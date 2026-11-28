@@ -110,6 +110,16 @@ Options after a key apply to that key. `--format` uses an ID from `outputs`;
 `--bibliography` with a style. With no command at a terminal, Ibis prints a
 start guide; without a command in a pipe, it reports a usage error.
 
+To cite a moment in a video or audio recording, give its key and a timestamp
+such as “12:34” or “1:02:03”. Add the time after the title in
+`search --shorthand` to find the recording and pick up its timestamp.
+If the selected format cannot include the timestamp, the citation is refused.
+
+```sh
+ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
+ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
+```
+
 At a terminal, search aligns the **key**, dim author/year and title. Titles
 end with `…` at the terminal width (80 columns if unavailable). Keys wider
 than a third of the screen get their own line, with the details indented;

@@ -346,17 +346,49 @@ impl SnapshotIndex {
         scope: Option<&[LibraryId]>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
+        self.search_matching(query, limit, |entry| in_scope(entry, scope), stop)
+    }
+
+    /// Rank only records with a playback position for an unlabelled time.
+    pub fn search_media(
+        &self,
+        query: &str,
+        limit: usize,
+        scope: Option<&[LibraryId]>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(Vec<RecordHit<'_>>, usize)> {
+        self.search_matching(
+            query,
+            limit,
+            |entry| {
+                in_scope(entry, scope)
+                    && matches!(
+                        &self.snapshot.objects()[entry.position].object,
+                        LibraryObject::Record(record) if record.has_playback_time()
+                    )
+            },
+            stop,
+        )
+    }
+
+    fn search_matching(
+        &self,
+        query: &str,
+        limit: usize,
+        allowed: impl Fn(&Entry) -> bool,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<(Vec<RecordHit<'_>>, usize)> {
         let (hits, total) = match by_identifier(
             self.entries
                 .iter()
                 .map(|entry| (entry, entry.record.identifiers.as_slice())),
             query,
             limit,
-            scope,
+            &allowed,
             stop,
         )? {
             Some(hits) => hits,
-            None => rank(&self.entries, &self.texts, query, limit, scope, stop)?,
+            None => rank(&self.entries, &self.texts, query, limit, &allowed, stop)?,
         };
         Some((
             hits.into_iter()

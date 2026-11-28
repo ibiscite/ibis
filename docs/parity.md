@@ -16,6 +16,8 @@ The picker, CLI `search --shorthand` and MCP read a leading signal (`see`,
 `cf.`) and trailing locators: `p. 34`, `pp. 45-48`, `ch. 3`, or
 `note "the epigraph"`. All 29 CSL locator terms are recognised. Short labels
 need a separator (`p 15` or `p.15`); `p15` remains search text.
+Audio and video searches can end with a timestamp such as `12:34` or
+`1:02:03`. A title that matches the whole search keeps its numbers.
 
 ## Shaping one citation
 
@@ -29,6 +31,8 @@ Each output lists its supported forms through `ibis outputs`; unsupported
 combinations are refused or report field losses. For example, Pandoc narrative
 requires one reference. CSL narrative has style and creator-list restrictions.
 Mixed forms are supported only where the output can represent them.
+A timestamp must appear in the citation. Ibis asks for a different format if
+the selected one would drop it.
 
 Cited since opening collects copied references for an editable, copyable or
 exportable bibliography. It does not inspect the document. Ibis cannot edit

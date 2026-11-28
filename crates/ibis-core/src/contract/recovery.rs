@@ -369,6 +369,7 @@ citation_diagnostics! {
     ConflictingKey => "conflicting-key", Recovery::ChooseStyle;
     InvalidKey => "invalid-key", Recovery::ChooseOutput;
     UnsupportedOutput => "unsupported-output", Recovery::ChooseOutput;
+    UnsupportedTimestamp => "unsupported-timestamp", Recovery::ChooseOutput;
     InvalidLocale => "invalid-locale", Recovery::ChooseLocale;
     Cancelled => "cancelled", Recovery::None { reason: NoRecoveryReason::Cancelled };
     FormatterUnavailable => "formatter-unavailable", Recovery::Retry;

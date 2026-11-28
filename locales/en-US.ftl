@@ -1679,6 +1679,7 @@ problem-unsupported-output = This citation output is unavailable.
     .named = There is no style { $output }.
     .cli = List the styles with: ibis styles
     .agent = The styles tool lists them.
+problem-unsupported-timestamp = This citation format cannot include a timestamp. Choose a different format.
 problem-invalid-locale = This citation language is unavailable.
     .named = That citation language is not available.
     .cli = List them with: ibis styles --locales
