@@ -1,4 +1,4 @@
-use super::super::tests::{act, session, two_books};
+use super::super::tests::{act, scope, session, two_books};
 use super::*;
 use serde_json::json;
 
@@ -28,7 +28,14 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     assert_eq!(loaded.as_ref(), Some(&draft));
 
     let mut restarted = session(&engine, "apa");
-    let state = restarted.restore(&engine, loaded.unwrap_or_default());
+    let state = restarted.open(
+        &engine,
+        true,
+        scope("apa"),
+        Vec::new(),
+        crate::catalogue::Language::English,
+        loaded.map(Into::into),
+    );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
     assert_eq!(cited, draft.items.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>());
     assert!(state.citation.iter().all(|entry| entry.added));
@@ -44,6 +51,58 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
 }
 
 #[test]
+fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
+    let (_library, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"see vale 12"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"i"}));
+    let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    let highlight = state.highlight.expect("the second match is highlighted");
+    let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000);
+    assert!(
+        picker.take_resume_at(false, at).is_none(),
+        "open work needs a dismissal"
+    );
+
+    picker.dismiss_at(at);
+    let resume = picker.take_resume_at(false, at + Duration::from_secs(179));
+    let reopened = picker.open(
+        &engine,
+        true,
+        scope("apa"),
+        Vec::new(),
+        crate::catalogue::Language::English,
+        resume,
+    );
+    assert_eq!(reopened.resumed.as_deref(), Some("Where you left off, 2 minutes ago"));
+    assert_eq!(reopened.query, "i");
+    assert_eq!(reopened.highlight, Some(highlight));
+    let entry = reopened.citation.iter().find(|entry| entry.added).unwrap();
+    assert_eq!(entry.note.as_deref(), Some("p. 12"));
+    assert_eq!(entry.details.prefix.as_deref(), Some("see"));
+
+    picker.dismiss_at(at);
+    picker.dismiss_at(at + Duration::from_secs(1));
+    assert!(picker.take_resume_at(false, at + KEPT_FOR).is_none());
+
+    picker.dismiss_at(at);
+    assert!(
+        picker
+            .take_resume_at(false, at + KEPT_FOR - Duration::from_millis(1))
+            .is_some()
+    );
+    let cleared = act(&mut picker, &engine, json!({"intent":"start-over"}));
+    assert!(cleared.query.is_empty() && !cleared.citation.iter().any(|entry| entry.added));
+    assert!(cleared.resumed.is_none() && !cleared.can_undo);
+    picker.dismiss_at(at);
+    assert!(
+        picker.take_resume_at(false, at).is_none(),
+        "a fresh picker has no draft"
+    );
+}
+
+#[test]
 fn a_reference_the_library_no_longer_has_is_left_out() {
     let (_library, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -56,7 +115,14 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     draft.held = Some("not-a-format".into());
 
     let mut restarted = session(&engine, "apa");
-    let state = restarted.restore(&engine, draft);
+    let state = restarted.open(
+        &engine,
+        true,
+        scope("apa"),
+        Vec::new(),
+        crate::catalogue::Language::English,
+        Some(draft.into()),
+    );
     assert_eq!(state.citation.len(), 1);
     assert_eq!(restarted.draft().held, None, "a format Ibis does not offer is dropped");
 }

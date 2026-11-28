@@ -112,7 +112,9 @@ yourself in the app. It has no account or crash-upload service. This page descri
   up the citation where it was. Never the typed search or citation text. The
   file is removed when the citation is delivered or emptied, when the picker
   opens afresh, or when Recent citations is turned off, and it is
-  ignored after ten minutes.
+  ignored after ten minutes. When the picker hides, its warm engine can
+  resume the draft, search and highlighted row for ten minutes. The search
+  and highlighted row stay in that connection’s memory.
 - **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
   Returns, none older than an hour, so a Return pastes at most once. It holds
   nothing about the citation, the app or the document.

@@ -310,6 +310,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
+    case dismiss
+    case startOver
 
     private enum CodingKeys: String, CodingKey {
         case intent = "intent"
@@ -359,6 +361,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .dismiss:
+            try container.encode("dismiss", forKey: .intent)
+        case .startOver:
+            try container.encode("start-over", forKey: .intent)
         }
     }
 }
@@ -391,21 +397,10 @@ struct PickerLocator: Codable, Hashable, Sendable {
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let file: String?
-    let keepQuery: Bool?
     let language: Language
     let reload: Bool?
     let resume: Bool?
     let site: String?
-
-    enum CodingKeys: String, CodingKey {
-        case app = "app"
-        case file = "file"
-        case keepQuery = "keep_query"
-        case language = "language"
-        case reload = "reload"
-        case resume = "resume"
-        case site = "site"
-    }
 }
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
@@ -531,6 +526,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
+    let resumed: String?
     let revision: UInt64
     let sections: [PickerSection]
     let status: [PickerStatus]
@@ -549,6 +545,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
+        case resumed = "resumed"
         case revision = "revision"
         case sections = "sections"
         case status = "status"

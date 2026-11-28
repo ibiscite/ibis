@@ -204,6 +204,14 @@ impl Picker<'_> {
         self.site = request.site();
         self.target = request.destination();
         let source = request.library(&self.settings)?;
+        let drafts = Drafts::beside(&self.settings);
+        let resume = if self.session.scope().is_some() {
+            self.session.take_resume(request.resume)
+        } else if request.resume && self.history().enabled(&self.settings) {
+            drafts.load().map(Into::into)
+        } else {
+            None
+        };
         let mut error = None;
         if request.reload || source != self.source {
             // Each picker connection has its own library selection; file reads
@@ -225,15 +233,9 @@ impl Picker<'_> {
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
-        // An opening that continues after the engine changed takes back the
-        // citation an earlier engine saved; any other opening starts afresh.
-        let drafts = Drafts::beside(&self.settings);
-        let draft = request.resume.then(|| drafts.load()).flatten();
-        if draft.is_none() {
-            // Nothing saved to take back, or a new moment of writing.
+        if resume.is_none() {
             let _ = drafts.save(&PickerDraft::default());
         }
-        let draft = draft.filter(|_| self.history().enabled(&self.settings));
         let (session, engine) = (&mut self.session, &self.engine);
         let result = picker::open_result(
             &self.settings,
@@ -243,18 +245,14 @@ impl Picker<'_> {
             error,
             request.language,
             |scope, ready| {
-                let state = session.open(
+                session.open(
                     engine,
                     ready,
                     scope.clone(),
                     recent,
                     request.language,
-                    request.keep_query,
-                );
-                match draft.filter(|_| ready) {
-                    Some(draft) => session.restore(engine, draft),
-                    None => state,
-                }
+                    resume.filter(|_| ready),
+                )
             },
         );
         let ready = result

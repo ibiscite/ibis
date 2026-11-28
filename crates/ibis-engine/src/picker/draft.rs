@@ -7,7 +7,6 @@
 //! search. It is removed once the citation is delivered or emptied, and is
 //! ignored when older than [`KEPT_FOR`].
 
-use super::PickerState;
 use super::session::{PickerDetails, PickerSession};
 use crate::{Engine, request};
 use ibis_core::contract::ItemRef;
@@ -18,7 +17,7 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// A draft older than this belongs to a different moment of writing.
+/// At this age, a draft belongs to a different moment of writing.
 pub const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 1;
@@ -94,8 +93,29 @@ impl Drafts {
             .read_to_end(&mut bytes)
             .ok()?;
         let file: File = serde_json::from_slice(&bytes).ok()?;
-        let fresh = now_ms().saturating_sub(file.at_ms) <= KEPT_FOR.as_millis() as u64;
+        let fresh = now_ms()
+            .checked_sub(file.at_ms)
+            .is_some_and(|age| age < KEPT_FOR.as_millis() as u64);
         (file.version == VERSION && fresh).then_some(file.draft)
+    }
+}
+
+/// The search and selected row stay in the warm session. Only the added
+/// citation is available to an engine recovering from the file.
+#[derive(Default)]
+pub struct PickerResume {
+    pub(super) citation: PickerDraft,
+    pub(super) query: String,
+    pub(super) highlight: Option<ItemRef>,
+    pub(super) dismissed_for: Option<Duration>,
+}
+
+impl From<PickerDraft> for PickerResume {
+    fn from(citation: PickerDraft) -> Self {
+        Self {
+            citation,
+            ..Self::default()
+        }
     }
 }
 
@@ -114,7 +134,7 @@ impl PickerSession {
 
     /// Take back a saved citation in a new opening and redraw. A reference
     /// the open library no longer has is left out; the others are read afresh.
-    pub fn restore(&mut self, engine: &Engine, draft: PickerDraft) -> PickerState {
+    pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
         let items = draft
             .items
             .into_iter()
@@ -128,7 +148,6 @@ impl PickerSession {
             })
             .collect();
         self.restored(items, draft.keep_order, draft.held);
-        self.refresh(engine)
     }
 }
 

@@ -74,6 +74,42 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testPickerResumesAfterLosingFocusAndStartsOverWithCommandDelete() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("see north 12")
+        store.add()
+        store.type("invented")
+        store.move(1)
+        // Losing focus can race the engine's replies. Reopen before they finish.
+        panel.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification, object: panel))
+        XCTAssertFalse(panel.pickerIsOpen)
+        panel.summon()
+        try await eventually { store.settled && store.resumed != nil }
+        XCTAssertEqual(store.query, "invented")
+        XCTAssertEqual(store.added.first?.note, "p. 12")
+        XCTAssertEqual(store.added.first?.details.prefix, "see")
+        XCTAssertEqual(store.highlight, store.rows.last?.id)
+        let command = try keyEvent("\u{7f}", key: UInt16(kVK_Delete), flags: [.command], to: panel)
+        XCTAssertTrue(panel.routeKey(command))
+        try await eventually { store.settled && store.resumed == nil }
+        XCTAssertTrue(store.query.isEmpty)
+        XCTAssertTrue(store.added.isEmpty)
+        panel.dismiss()
+        panel.summon()
+        try await eventually { store.settled }
+        XCTAssertNil(store.resumed)
+    }
+
+    @MainActor
     func testTypedPagesAndDetailsStayWithTheirReference() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -228,7 +264,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testOneTimeFormatKeepsTheCitationAndExpiresAtTheNextOpening() async throws {
+    func testOneTimeFormatStaysWithTheDraftUntilStartOver() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
@@ -244,8 +280,17 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.state?.format == "pandoc" }
         XCTAssertEqual(store.state?.formatHeld, true)
         XCTAssertEqual(store.added.first?.note, "p. 417")
-        store.present(app: "com.apple.TextEdit", name: "TextEdit")
-        try await eventually { store.settled && store.state?.format == initial }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit") { (nil, "unrelated invented text") }
+        try await eventually { store.settled && store.resumed != nil }
+        XCTAssertTrue(store.query.isEmpty, "the app selection cannot replace the resumed search")
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(store.state?.format, "pandoc")
+        XCTAssertEqual(store.state?.formatHeld, true)
+        XCTAssertEqual(store.added.first?.note, "p. 417")
+        store.startOver()
+        try await eventually { store.settled && store.resumed == nil }
+        XCTAssertEqual(store.state?.format, initial)
         XCTAssertEqual(store.state?.formatHeld, false)
         XCTAssertTrue(store.added.isEmpty)
     }

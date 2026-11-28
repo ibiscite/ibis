@@ -2217,6 +2217,17 @@ picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط �
 picker-native-open-library = فتح المكتبة
 picker-native-shortcut-unavailable = اختصار Ibis غير متاح.
 picker-native-shortcut-not-saved = تعذّر على Ibis تأكيد حفظ الاختصار.
+picker-native-start-over = البدء من جديد
+picker-native-resumed-now = حيث توقفت للتوّ
+picker-native-resumed-minutes =
+    { $count ->
+        [zero] حيث توقفت للتوّ
+        [one] حيث توقفت قبل دقيقة
+        [two] حيث توقفت قبل دقيقتين
+        [few] حيث توقفت قبل { $count } دقائق
+        [many] حيث توقفت قبل { $count } دقيقة
+       *[other] حيث توقفت قبل { $count } دقيقة
+    }
 picker-native-format = التنسيق
 picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.
