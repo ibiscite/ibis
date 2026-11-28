@@ -90,7 +90,7 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   assert.match(started.calls, /worktree add -b fix-shelf .*\/ibis-work\/fix-shelf origin\/main/);
   assert.match(started.calls, /pnpm -C apps\/desktop install --frozen-lockfile --offline/);
   assert.match(started.calls, /commit --allow-empty -s -m chore: fix shelf/);
-  assert.match(started.calls, /pr create --draft .*--title chore: fix shelf --body Refs #7/);
+  assert.match(started.calls, /pr create --draft .*--title chore: fix shelf --body Closes #7/);
   for (const env of [{ DIRTY: "1" }, { MERGED: "0" }, { BRANCH: "other" }]) {
     const result = run({ BRANCH: "fix-shelf", ...env }, ["end", "fix-shelf"]);
     assert.notEqual(result.status, 0);

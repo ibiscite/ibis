@@ -8,7 +8,7 @@ reviewing a change. Ibis’s product rules and recorded departures are in the
 [design index](../design.md). Apple’s platform guidance is in
 [Designing for macOS](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos).
 
-On the Mac, Ibis is becoming a native AppKit/SwiftUI app
+On the Mac, Ibis is a native AppKit/SwiftUI app
 ([0065](../decisions/0065-one-warm-engine-thin-shells.md), amended
 2026-11-26): there, use Apple's standard controls at their own metrics rather
 than measuring and copying them. Windows (WinUI 3) and Linux (GTK 4 with
@@ -73,8 +73,9 @@ point 7): each screen is compared with Apple's own apps (Spotlight, Finder,
 System Settings, Preview) and is not finished while one of them does the same
 thing better.
 
-The maintainer chose these from A/B mock-ups on 2026-11-28 (round four); they
-are built in this order of need.
+The maintainer chose these from A/B mock-ups on 2026-11-28 (round four). Each
+item below is an issue in the tracking issue's **Backlog**, built in that
+order; this page stays the design they follow.
 
 - **Settings are pages for what you have:** General holds the few global
   choices; then one page per library and one per app you have cited into,
@@ -237,36 +238,6 @@ Transparency. The WKWebView uses a surface tint for readable text and its
 overlay blur samples the app’s own content. Settings is opaque. In an
 AppKit/SwiftUI shell, use the platform’s control styles, materials and scroll
 edge effects directly. The same hierarchy and accessibility rules apply.
-
-## Accepted changes to the picker and shell
-
-[0063](../decisions/0063-form-follows-function.md) puts each choice and message
-where the person needs it. As that work lands, the search field will accept
-locators and semicolon-separated works through the shared citation grammar.
-Keep the drawer for less frequent details and for people who prefer locator
-menus. An empty search will show works cited since opening, followed by
-recents. The picker’s format palette will own format choices, including
-remembered choices. The list heading will show status with at most one fix.
-The delivery bar will show the citation and its action.
-
-[0064](../decisions/0064-one-citation-one-status-generated-surfaces.md) assigns
-the citation Draft, format resolution and typed status to the engine. Shells
-display that state, word problems from the shared catalogue and send intents.
-The same Draft can continue in another client. Focus, scrolling and open
-controls are shell state. The planned Settings row recipe in 0062 takes its
-rows from the settings schema at 0064 step 8. A shared rendering primitive
-owns each row recipe and displayed shortcut where the shell needs custom UI.
-
-[0065](../decisions/0065-one-warm-engine-thin-shells.md) starts by
-extracting the warm engine into `ibisd` and measuring Tauri as its client.
-With 10,000 generated references, Tauri must meet both the hidden whole-process
-budget of 200 MiB and the shortcut-to-typeable budget of 100 ms at p95. The
-AppKit/SwiftUI shell goes ahead if Tauri cannot meet the budgets together.
-Record idle wake-ups alongside memory and latency on the 10k and 100k
-fixtures. Either shell owns windows and controls, keeps native paste and focus
-in the signed app and opens the Reader in an isolated web view. See
-[release gates](../decisions/0032-release-gates.md) and
-[Reader isolation](../decisions/0036-reader-trust-boundary.md).
 
 ## macOS reference measurements
 

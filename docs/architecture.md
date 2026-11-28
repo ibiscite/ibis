@@ -37,7 +37,7 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-cli` | The `ibis` executable, its JSON-RPC server and MCP runtime over the engine's public calls, its same-user daemon and the child processes for PDFs, documents and built-in source adapters. Depends on core and engine, and enables the EndNote reader, the document readers and the PDF reader in `ibis-sources` for those processes. |
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
 | `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. |
-| `native/macos` | The repo-built macOS picker. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
+| `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `apps/desktop/src-tauri` | Native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
 | `apps/desktop/src` | React interface, shared controls in `ui/`, tokens in `tokens.css`. |
 
@@ -373,7 +373,7 @@ Enter. Platform coverage is in [compatibility](compatibility.md).
 
 ## Native macOS shell
 
-The [repo build](../native/macos/README.md) is an AppKit menu-bar app with a
+The [native Mac app](../native/macos/README.md) is an AppKit menu-bar app with a
 key-capable, non-activating `NSPanel`. SwiftUI and AppKit render stock
 controls. The shell owns selection, focus, scrolling and window lifetime.
 The daemon supplies result summaries, recent references, settings, formats

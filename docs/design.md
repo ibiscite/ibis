@@ -100,7 +100,7 @@ side of the same window, one region at a time, and folds back with Esc:
 
 ## Small delights
 
-The approved, final list; no new delights until the next design pass. Each lives only in About, the welcome, the notice slot or existing feedback; never changes results, output or focus; happens once within the motion cap; never loops or plays a sound. Warm, never childish: at most one short sentence, no slang, exclamation marks, emoji or jokes about the person's work. A delight is a person's action answered, or a real moment marked; nothing appears at random. The fun items sit behind Settings › General › **Small surprises** (on by default).
+The Tauri app's approved list; the native Mac app's are the small surprises in [Native app direction](design/macos.md#native-app-direction). Each lives only in About, the welcome, the notice slot or existing feedback; never changes results, output or focus; happens once within the motion cap; never loops or plays a sound. Warm, never childish: at most one short sentence, no slang, exclamation marks, emoji or jokes about the person's work. A delight is a person's action answered, or a real moment marked; nothing appears at random. The fun items sit behind Settings › General › **Small surprises** (on by default).
 
 - **Feel:** a pressed shortcut briefly presses its cap in the bar; holding ⌘ shows each of the first nine rows' digit in its lead column (`ui/HeldKeys`' `KeyMark`), so nothing floats, moves or covers anything; every other control's key is already printed beside it; Enter with nothing to paste shakes the action once and says why; ⌘+/⌘− change the text size for the session and show it briefly (the same type scale as Settings' Larger, `--text-zoom`; the window and its frame keep their size and the list absorbs the change); the menu bar ibis dips its beak after a copy.
 - **Saves time:** Services › Search with Ibis; a `.bib` dropped on the menu bar ibis becomes a library; every Undo names its action ("Undo Remove Vale 2021"); ⌥ on About shows the full build; once, after the first paste, a tip that ⇧⌘P keeps Ibis open between citations.
@@ -110,10 +110,6 @@ The approved, final list; no new delights until the next design pass. Each lives
 ## Brand and website
 
 [C16] Logos and icons come only from `brand/` ([brand/README.md](../brand/README.md)). The website's rules live in [website/README.md](../website/README.md#design); its demo uses the app's tokens and key-cap labels at every width.
-
-## Coming features
-
-How planned features fit these pages is in [ROADMAP.md](../ROADMAP.md).
 
 ## How the design changes
 

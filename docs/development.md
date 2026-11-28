@@ -1,7 +1,7 @@
 # Development
 
 How to work on Ibis day to day: one way to work for every agent and machine,
-the local-first loop, one command per job, the machines it runs on, the landing
+how agents work in parallel, the local-first loop, one command per job, the machines it runs on, the landing
 pitfalls that have cost a round, and how to work with the maintainer. Rules are in [AGENTS.md](../AGENTS.md); what each check proves is
 in [testing](testing.md).
 
@@ -16,19 +16,25 @@ are in [CONTRIBUTING.md](../CONTRIBUTING.md#setup). In a Linux cloud session,
 ## One way to work, everywhere
 
 The same steps hold in a cloud session, on the maintainer's machines and for
-any agent in any app, so any of them can resume where another stopped.
+any agent in any app, so several agents can work at once and any of them can
+resume where another stopped.
 
-1. **Resume.** Read the tracking issue's **In flight** list, then run
-   `git fetch origin --prune` and `node scripts/inflight.mjs`: the open pull
-   requests with their handoffs, this checkout's worktrees, and local branches
-   whose remote branch is gone. Continue an open pull request on its own branch
-   rather than starting a second one.
-2. **Claim.** One piece of work is one branch from `origin/main`, one worktree
-   and one pull request, opened as a draft straight away:
-   `bash scripts/land.sh start NAME [ISSUE]`. Where the agent's app names the
-   branch (cloud sessions use `claude/…`), keep that name and open the draft
-   with `gh api`. Titles are Conventional Commits.
-3. **Build** in the local-first loop below.
+1. **Pick.** The tracking issue's **Backlog** lists ready issues by area, in
+   order. Run `git fetch origin --prune` and `node scripts/inflight.mjs` (the
+   open pull requests with their handoffs, this checkout's worktrees and local
+   branches whose remote branch is gone), then take the first issue in your
+   area that no open pull request claims:
+   `gh api -X GET search/issues -f q='repo:ibiscite/ibis is:issue is:open -linked:pr label:area:mac-app' --jq '.items[] | "#\(.number) \(.title)"'`
+   lists the unclaimed ones. Continue an open pull request on its own branch
+   rather than starting a second one. Work no issue describes gets an issue
+   first, in the [task format](#task-format).
+2. **Claim.** One issue is one branch from `origin/main`, one worktree and one
+   pull request, opened as a draft straight away with `Closes #N` in its body:
+   `bash scripts/land.sh start NAME N`. That link is the claim, and GitHub
+   shows it on the issue. Where the agent's app names the branch (cloud
+   sessions use `claude/…`), keep that name and open the draft with `gh api`.
+   Titles are Conventional Commits.
+3. **Build** in the local-first loop below, inside the paths the issue names.
 4. **Hand off on every push or pause.** The pull request keeps the template's
    **Handoff** line current: what is left, the next command, any blocker, or
    "nothing left". The In flight list is regenerated from those lines whenever
@@ -36,8 +42,57 @@ any agent in any app, so any of them can resume where another stopped.
    **Waiting**, below it, is kept by hand for what waits on the maintainer, a
    machine or a review.
 5. **Finish.** After the merge, `bash scripts/land.sh end NAME` removes the
-   worktree and local branch; GitHub deletes the merged branch. Close a
-   superseded pull request with a link to the one that replaces it.
+   worktree and local branch; GitHub deletes the merged branch and closes the
+   issue. Close a superseded pull request with a link to the one that replaces
+   it. Work that turned out larger than its issue lands the part that is right;
+   the rest becomes a new issue in the Backlog.
+
+## Working in parallel
+
+Agents run at the same time on different issues. Two rules keep them out of
+each other's way: an issue stays inside its area's paths, and the few files
+every area touches follow one rule each.
+
+### Areas
+
+| Area and label | Paths | Read first | Focused check |
+| --- | --- | --- | --- |
+| Mac app, `area:mac-app` | `native/macos/`, `crates/ibis-native-ffi/` | [native/macos](../native/macos/README.md), [macOS design](design/macos.md) | `bash scripts/native-macos.sh test` (Mac) |
+| Engine, `area:core` | `crates/ibis-engine/`, `crates/ibis-core/`, `crates/ibis-os/` | [architecture](architecture.md) | `cargo test -p ibis-engine --locked FILTER` |
+| Sources, `area:zotero` | `crates/ibis-sources/` | [source adapters](source-adapters.md) | `cargo test -p ibis-sources --locked FILTER` |
+| Formatting, `area:formatting` | `crates/ibis-csl/` | [architecture › Citations](architecture.md#citations) | `cargo test -p ibis-csl --locked FILTER` |
+| Command line and agents, `area:cli` | `crates/ibis-cli/`, `plugins/` | [CLI](cli.md), [agents](agents.md) | `cargo test -p ibis --locked FILTER` |
+| Tauri app, fixes only, `area:desktop` | `apps/desktop/`, `crates/ibis-native/` | [design](design.md) | `pnpm -C apps/desktop exec vitest run FILE --maxWorkers=1` |
+| Website and docs, `type:docs` | `website/`, `docs/` | [design › Brand and website](design.md#brand-and-website) | `node website/build.mjs` |
+| Release and CI, `area:infra` | `.github/`, `scripts/`, packaging | [RELEASING](../RELEASING.md), [testing](testing.md) | the script's own test; independent review |
+
+A feature that needs the engine and a shell is one issue and one pull request
+(AGENTS.md › Working). When the engine half is large, it is its own issue that
+the shell issue names under **Depends on**, so two agents can take them in
+order.
+
+### Shared files
+
+| Files | Rule |
+| --- | --- |
+| Generated: `fixtures/engine-contract.schema.json`, `fixtures/cli-schema.json`, `fixtures/cli-surface.json`, `fixtures/mcp-tools.json`, `EngineContract.swift`, `PickerWords.swift`, `apps/desktop/src/bindings.ts`, the generated sections of `docs/cli.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
+| `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
+| `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
+| `docs/decisions.md` and `docs/decisions/` | A new decision takes the next free number when it merges; the later of two pull requests renumbers. |
+| `PickerView.swift`, `PickerStore.swift`, `SettingsWindow.swift` | Most Mac features meet here. Put the feature in its own file (a view, a store extension, a panel) and keep the edit here to the line that calls it. |
+| `CHANGELOG.md`, `version.txt` | Release Please only. |
+| The tracking issue | Only **Backlog** and **Waiting** are edited by hand. |
+
+### Task format
+
+Each Backlog issue is a brief an agent can start from cold. Its body says:
+
+- **Outcome:** what a person can do afterwards, in one sentence.
+- **Done when:** results a reviewer can run or see.
+- **Touches:** the paths it changes, and anything to leave alone.
+- **Check:** the focused command, and how to see it in the app.
+- **Depends on:** issues that must land first, or "nothing".
+- **Design:** the decision or design page it follows.
 
 ## The local-first loop
 
@@ -66,7 +121,8 @@ and is never waited on.
 | Job | Command |
 | --- | --- |
 | See what is in flight, here and on GitHub | `node scripts/inflight.mjs` |
-| Start a piece of work (worktree, branch, draft PR) | `bash scripts/land.sh start NAME [ISSUE]` |
+| Find unclaimed issues in an area | the search in [Pick](#one-way-to-work-everywhere) |
+| Claim an issue (worktree, branch, draft PR that closes it) | `bash scripts/land.sh start NAME [ISSUE]` |
 | Run the command line | `cargo run -p ibis -- --help` |
 | Run the desktop app | `pnpm -C apps/desktop tauri dev` |
 | Regenerate bindings, schemas and CLI options | `node scripts/gen.mjs` |
