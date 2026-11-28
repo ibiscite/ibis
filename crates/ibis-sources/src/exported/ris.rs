@@ -361,8 +361,9 @@ fn without_access_time(value: &str) -> &str {
 
 /// Publication or access date, and whether a value was dropped. Every
 /// value must give the same year, and fuller dates must extend shorter ones;
-/// otherwise the record is refused. Exact parts win over text kept as
-/// written unless they give only the year.
+/// otherwise the caller refuses the record, or for an access date keeps it
+/// without the date. Exact parts win over text kept as written unless they
+/// give only the year.
 fn date(years: &[&str], dates: &[&str]) -> Result<(Option<Value>, bool), RecordProblem> {
     const INVALID_DATE: RecordProblem = (WarningCause::Date, None);
     let mut dropped = false;
