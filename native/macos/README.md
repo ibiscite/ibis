@@ -59,5 +59,5 @@ a test run with its own daemon and settings profile. XCTest creates an
 isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs` after changing picker methods.
-Packaging it for the Mac nightly is release work, described in
-[RELEASING.md](../../RELEASING.md).
+The Mac nightly still ships the Tauri app; packaging this app for it is
+[#2127](https://github.com/ibiscite/ibis/issues/2127).
