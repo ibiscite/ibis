@@ -16,6 +16,15 @@
 - **First paste** (maintainer, 2026-11-18): on the first screen with the person's own library, before any paste, one Enter pastes what the bar's citation shows (the newest reference, highlighted first under Recently added) into a practice line inside Ibis, the notice line and the bar's action agreeing ("Try a paste here first: press Enter." over "Paste Here to Try ↵", then "(Aster, 2026) pasted here. Next, Enter pastes in your app."). It asks no question and needs no permission, since nothing leaves Ibis; the next Enter delivers as usual, and only a real paste can open the macOS permission guide. The engine offers it once on a computer (`Delights::practice_offered`, claimed with the picker's first view), whatever Small surprises says.
 - A successful copy hides Ibis, returns focus to the previous window and shows the notice. Pinned, Ibis stays.
 
+## Editable citations in Word (planned)
+
+When Zotero's integration can reliably insert an editable citation in the
+current Word document, Return defaults to that action. An explicit format
+choice takes precedence. The footer names the action before Return.
+Qualification includes changing a page locator after transfer to Google Docs
+and verifying the citations and bibliography after transfer back to Word.
+[Document handoff trial](https://github.com/ibiscite/ibis/issues/2114#issuecomment-7247573715).
+
 ## Notices
 
 A remark's eight seconds count only while visible. Hiding it keeps

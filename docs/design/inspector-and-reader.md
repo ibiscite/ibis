@@ -33,6 +33,13 @@ The citation's page, text before, text after and Show as open in one popover fro
   warnings, so taking the list's place at narrow widths never hides the reason.
 - **A wider panel**: at 34 rem the column keeps its width on the trailing edge and the document sits beside it, scrolling alone.
 
+## Native Library window (planned)
+
+The window opens to search for evidence. Results show the passage, its source
+and the page Ibis can cite. The writer can open it in the reader or cite the
+passage directly. Project history, collections and tags are available in the
+window's navigation. [Library window](https://github.com/ibiscite/ibis/issues/2116).
+
 ## Reader (planned, #1252)
 
 Amended by decision 0036 on 2026-11-25: the reader opens in its own read-only
