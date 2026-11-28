@@ -196,50 +196,53 @@ fn source_files_match_pinned_zotero_through_cli_and_framed_stdio() -> TestResult
 
 #[test]
 fn ris_access_dates_match_pinned_zotero_through_the_cli() -> TestResult {
-    let expected: BTreeMap<String, Value> = serde_json::from_str(include_str!(
+    let expected: BTreeMap<String, BTreeMap<String, Value>> = serde_json::from_str(include_str!(
         "../../../fixtures/formatted/source-files/ris-accessed-expected.json"
     ))?;
-    assert_eq!(expected.len(), 6);
+    assert_eq!(expected.len(), 2);
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ris/zotero-accessed.ris");
     let path = path.to_str().ok_or("fixture path")?.to_owned();
     let engine = Engine::new().map_err(|error| format!("{error:?}"))?;
-    let search = run(
-        engine.clone(),
-        vec![
-            "ibis".into(),
-            "search".into(),
-            "Invented tidal charts".into(),
-            "--file".into(),
-            path.clone(),
-            "--json".into(),
-        ],
-        vec![],
-    )?;
-    let results: Value = serde_json::from_slice(&search)?;
-    let hits = results["data"]["hits"].as_array().ok_or("search hits")?;
-    assert_eq!(hits.len(), 1);
-    let item = &hits[0]["item"]["object"]["data"]["id"];
-    assert!(item.is_object(), "search returned no item reference");
-    for (style, oracle) in expected {
-        let input = serde_json::to_vec(&json!({
-            "items": [{"item": item}], "form": "bibliography-only",
-            "output": {"kind": "csl", "style": style}, "output_locale": "en-US"
-        }))?;
-        let output = run(
+    for (title, styles) in expected {
+        assert_eq!(styles.len(), 6);
+        let search = run(
             engine.clone(),
             vec![
                 "ibis".into(),
-                "cite".into(),
-                "--request".into(),
+                "search".into(),
+                title.clone(),
                 "--file".into(),
                 path.clone(),
                 "--json".into(),
             ],
-            input,
+            vec![],
         )?;
-        let envelope: Value = serde_json::from_slice(&output)?;
-        let result: CitationResult = serde_json::from_value(envelope["data"].clone())?;
-        assert_oracle(&result, &oracle, 1, &style)?;
+        let results: Value = serde_json::from_slice(&search)?;
+        let hits = results["data"]["hits"].as_array().ok_or("search hits")?;
+        assert_eq!(hits.len(), 1);
+        let item = &hits[0]["item"]["object"]["data"]["id"];
+        assert!(item.is_object(), "search returned no item reference");
+        for (style, oracle) in styles {
+            let input = serde_json::to_vec(&json!({
+                "items": [{"item": item}], "form": "bibliography-only",
+                "output": {"kind": "csl", "style": style}, "output_locale": "en-US"
+            }))?;
+            let output = run(
+                engine.clone(),
+                vec![
+                    "ibis".into(),
+                    "cite".into(),
+                    "--request".into(),
+                    "--file".into(),
+                    path.clone(),
+                    "--json".into(),
+                ],
+                input,
+            )?;
+            let envelope: Value = serde_json::from_slice(&output)?;
+            let result: CitationResult = serde_json::from_value(envelope["data"].clone())?;
+            assert_oracle(&result, &oracle, 1, &format!("{title} ({style})"))?;
+        }
     }
     Ok(())
 }
