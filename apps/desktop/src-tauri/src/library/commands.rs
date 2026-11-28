@@ -132,7 +132,7 @@ pub(crate) async fn check_zotero_sharing(app: AppHandle) -> Result<ZoteroPresenc
     .await
     .map_err(|_| super::CommandError::NotPrepared)?
     .map_err(super::CommandError::from)?;
-    let problem = app.state::<Owner>().view().error.map(LibraryProblem::from);
+    let problem = app.state::<Owner>().status().problem;
     if zotero_answered(found, problem) {
         super::retry_zotero_on_focus(&app);
     }
