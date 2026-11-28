@@ -20,8 +20,10 @@ and maintain.
 The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now. This page
 holds direction and unfinished work. Versions are working steps, with scope
-rather than promised dates. Each finished milestone becomes a numbered release;
-Nightly carries daily testing. 1.0 adds no features: it qualifies everything in
+rather than promised dates. Until the features are built out and the native
+Mac app is packaged, nothing is released as a numbered version: every change
+ships in Nightly, and the next numbered release is the first with the native
+Mac app (the maintainer, 2026-11-28). Nightly carries daily testing. 1.0 adds no features: it qualifies everything in
 milestones A to E on real systems and apps, and the maintainer promotes it.
 Nothing is labelled Preview to escape that gate.
 
