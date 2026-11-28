@@ -63,6 +63,9 @@ desktop also provides the [editor endpoint](parity.md#better-bibtex-cite-as-you-
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
 
+The [Python stdio client](testing.md#python-stdio-client) is a reference consumer
+of `ibis serve --stdio`. It frames requests and reads replies through the CLI process.
+
 ## Warm local engine
 
 The command line, MCP and native Mac picker share a background `ibis daemon` process under
