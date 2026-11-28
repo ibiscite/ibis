@@ -87,7 +87,7 @@ Windows and Linux.
 A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version
 tags, the signing job uses the existing pinned certificate when configured.
-On a Mac, run `bash scripts/hands-on-macos.sh --package` to verify the published
+On a Mac, run `bash scripts/hands-on-macos.sh` to verify the published
 disk image and command-line archive in an isolated test profile. Pass a
 package directory after `--package` to test local artifacts instead.
 

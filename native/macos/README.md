@@ -58,6 +58,7 @@ a test run with its own daemon and settings profile. XCTest creates an
 isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs` after changing picker methods.
+
 ## Install Ibis Nightly
 
 The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)

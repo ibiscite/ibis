@@ -912,8 +912,6 @@ jobs:
           "$bin" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
 
       - name: Install, start and remove
-        env:
-          IBIS_CONFIG_DIR: ${{ runner.temp }}/ibis-install-profile
         run: bash scripts/install-and-start.sh
 
       - name: Keep install screenshots and logs

@@ -1,9 +1,9 @@
 #!/bin/bash
 # The maintainer's hands-on check on a Mac, as one command:
 #   curl -fsSL https://raw.githubusercontent.com/ibiscite/ibis/main/scripts/hands-on-macos.sh | bash
-# Run with --package to verify the native disk image in a temporary directory.
-# The interactive qualification below installs Ibis Nightly and CLI. Synthetic checks run with temporary
-# profile; the original profile is moved aside before launch and restored on
+# The default checks the native disk image and CLI in a temporary profile.
+# --package DIRECTORY uses local artifacts. --manual runs the Tauri
+# qualification against its own profile, backing it up and restoring it on
 # exit. An explicit opt-in Zotero check shows your own library in the picker.
 # Only answers and typed notes go to a fresh ~/Desktop/ibis-test-*/results.txt
 # and the clipboard. Keep notes free of library content, private names and paths.
@@ -251,7 +251,7 @@ summon() { echo "Press Command+Shift+Y (or click the Ibis menu bar icon and choo
 
 # Copy from the disk image as Finder would, with a disposable native profile.
 check_native_package() {
-  local installed="$dir/check/Ibis Nightly.app" plist version bin
+  local installed="$dir/check/Ibis Nightly.app" plist version build bin
   mount="$dir/mount"
   mkdir -p "$mount" "$(dirname "$installed")"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "Ibis-$system.dmg"
@@ -268,8 +268,11 @@ check_native_package() {
   export IBIS_CONFIG_DIR="$dir/profile"
   tar -xOzf "ibis-$system.tar.gz" ibis > bin/ibis
   chmod 700 bin/ibis
+  build=$(bin/ibis --version)
+  [[ "$build" == "ibis $version+"* ]] || fail "The command-line archive does not match the app version."
+  [ "$("$installed/Contents/MacOS/ibis" --version)" = "$build" ] || fail "The two command-line builds differ."
+  echo "$build"
   for bin in bin/ibis "$installed/Contents/MacOS/ibis"; do
-    "$bin" --version | grep -F "$version+"
     "$bin" search garcia --file fidelity.bib | grep -F 'accents2021'
     "$bin" cite accents2021 --file fidelity.bib --style apa
   done
@@ -278,7 +281,10 @@ check_native_package() {
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
     sleep 3
-    kill -0 "$pid"
+    if ! kill -0 "$pid" 2>/dev/null; then
+      cat "$dir/startup.log" >&2
+      fail "Ibis Nightly exited during startup."
+    fi
   )
   echo "Ibis Nightly $version started on macOS $(sw_vers -productVersion) ($system)."
 }
@@ -287,7 +293,8 @@ check_native_package() {
 [ "$(uname -s)" = Darwin ] || { fail "This check is for macOS."; exit 1; }
 journey=0 package=0 assets=""
 case "${1:-}" in
-  "") ;;
+  "") package=1 ;;
+  --manual) ;;
   --package)
     package=1
     if [ "$#" -eq 2 ]; then
@@ -303,7 +310,7 @@ case "${1:-}" in
     scripts=$(cd "$(dirname "$0")" && pwd)
     [ -f "$scripts/smoke-native.py" ] || { fail "Run the journey from a checkout: bash scripts/hands-on-macos.sh --journey"; exit 1; }
     ;;
-  *) fail "Usage: hands-on-macos.sh [--journey | --package [DIRECTORY]]"; exit 1 ;;
+  *) fail "Usage: hands-on-macos.sh [--package [DIRECTORY] | --manual | --journey]"; exit 1 ;;
 esac
 choose_assets
 [ "$journey" = 1 ] || [ "$package" = 1 ] || exec 3</dev/tty

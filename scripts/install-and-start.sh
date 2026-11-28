@@ -85,7 +85,8 @@ macos() {
   test -x "$app"
   echo "installed at $app"
   if [ "$executable" = IbisNative ]; then
-    bundled="$installed/Contents/MacOS/ibis"
+    export IBIS_CONFIG_DIR="${IBIS_CONFIG_DIR:-$RUNNER_TEMP/ibis-native-profile}"
+    local bundled="$installed/Contents/MacOS/ibis"
     "$bundled" search garcia --file fixtures/bibtex/fidelity.bib
     "$bundled" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
   fi
