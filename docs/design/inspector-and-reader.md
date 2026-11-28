@@ -6,15 +6,11 @@ The regions that unfold beside the list ([the model](../design.md#the-model), de
 
 [C23] One reference's citation details open from its token (decision 0045), as Zotero's bubbles open theirs: they belong to this citation and are forgotten after the paste.
 
-### Native macOS picker (repo build)
+### Native macOS app
 
-- **Page** is beside the citation in the delivery bar. Its field starts empty and belongs to the last added or clicked token. Each reference keeps its own value. Choose a locator type from the menu, which lists the CSL terms in the interface language. The field uses that type as its placeholder. ⌘L focuses the value, Tab returns to search, and Return runs the delivery action. To type a whole citation with a locator into Search, enter Type a Citation with ⌘T.
-- Click a token or press ⌘I to open its popover. **Text before** and **Text after** edit the text around that reference. **Show as** offers Name in brackets, Name in the text or Year only when the output supports them. The menu shows each form with the engine’s example for this reference. Escape or a click outside closes the popover and keeps the edits. The results keep their full height.
-- Remove a reference with its × on hover or focus, the token’s context menu, or More. Use ⌘Y to see the highlighted result’s full record in a read-only popover.
+The citation's page, text before, text after and Show as open in one popover from the footer (⌘L or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
 
-See [decision 0063](../decisions/0063-form-follows-function.md) for the placement of these controls.
-
-### Web picker (current desktop release)
+### Tauri picker
 
 - **Where**: in the drawer (`ui/Drawer`), which rises from the delivery bar across the window's width, on the window's own surface under a hairline: the list gives it room from its end, so it covers no row and no arrow points over a result, and the highlighted result stays in view above it. What it is about (the title, the byline, its notes) leads; Its controls begin on the title column below the full byline. Search, the list and the bar stay live.
 - **Citation controls**. One strip holds the Show as pop-up and a locator type joined to its value field. Quiet text links sit below it. Open the source and Show in Zotero live in More. The token’s × removes it and ⇧← or ⇧→ moves it.

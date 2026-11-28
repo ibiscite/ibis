@@ -17,7 +17,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     git worktree add -b "$name" "$worktree" origin/main
     (cd "$worktree"; pnpm -C apps/desktop install --frozen-lockfile --offline; git commit --allow-empty -s -m "$title"; git push -u origin "$name")
     body='Handoff: implement the change; next run the focused check; blockers: none.'
-    [ -z "$issue" ] || body=$(printf 'Refs #%s\n\n%s' "$issue" "$body")
+    [ -z "$issue" ] || body=$(printf 'Closes #%s\n\n%s' "$issue" "$body")
     gh pr create --draft --base main --head "$name" --title "$title" --body "$body"
   else
     [ -d "$worktree" ] || { echo 'Worktree not found.'; exit 1; }
