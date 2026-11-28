@@ -49,9 +49,8 @@ the features still to build are issues labelled `area:mac-app`, in the
 tracking issue's Backlog. With the Pasting switch off or paste unavailable,
 Ibis copies the citation. Automatic paste needs this copy of **Ibis**
 (`com.ibiscite.ibis.native`) allowed in System Settings › Privacy & Security ›
-Accessibility, separately from the Tauri Ibis and Ibis Nightly. The app keeps
-its own settings profile in Application Support; its recent citation history
-holds reference identities.
+Accessibility. The app keeps its own settings profile in Application
+Support. Recent citation history holds reference identities.
 
 The bundled engine joins a daemon from the same build. If several builds
 use a profile, the newer build wins. Use an absolute `IBIS_CONFIG_DIR` for
@@ -59,5 +58,23 @@ a test run with its own daemon and settings profile. XCTest creates an
 isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs` after changing picker methods.
-The Mac nightly still ships the Tauri app; packaging this app for it is
-[#2127](https://github.com/ibiscite/ibis/issues/2127).
+## Install Ibis Nightly
+
+The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+for Apple silicon and Intel now install the native app. The disk image contains
+Ibis Nightly.app (`com.ibiscite.ibis.native`), which replaces the Tauri Mac
+Nightly. Quit any local native build before opening Nightly. Both native
+builds use the same bundle ID and settings profile.
+
+Open each new Mac Nightly from its disk image and drag Ibis Nightly into
+Applications. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
+for verification and signing.
+
+## Build a local Nightly disk image
+
+Run `scripts/native-macos.sh package TARGET NOTICES` on macOS. Use
+`aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel.
+Install the Rust target with `rustup target add TARGET` and give the script
+the generated notices directory described in [Releasing](../../RELEASING.md).
+The release-mode app and its bundled `ibis` are built from this checkout.
+The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.

@@ -1,7 +1,8 @@
 #!/bin/bash
 # The maintainer's hands-on check on a Mac, as one command:
 #   curl -fsSL https://raw.githubusercontent.com/ibiscite/ibis/main/scripts/hands-on-macos.sh | bash
-# Installs the newest Ibis Nightly and CLI. Synthetic checks run with temporary
+# Run with --package to verify the native disk image in a temporary directory.
+# The interactive qualification below installs Ibis Nightly and CLI. Synthetic checks run with temporary
 # profile; the original profile is moved aside before launch and restored on
 # exit. An explicit opt-in Zotero check shows your own library in the picker.
 # Only answers and typed notes go to a fresh ~/Desktop/ibis-test-*/results.txt
@@ -248,20 +249,64 @@ opt_in_zotero() {
 }
 summon() { echo "Press Command+Shift+Y (or click the Ibis menu bar icon and choose to open the picker)."; }
 
+# Copy from the disk image as Finder would, with a disposable native profile.
+check_native_package() {
+  local installed="$dir/check/Ibis Nightly.app" plist version bin
+  mount="$dir/mount"
+  mkdir -p "$mount" "$(dirname "$installed")"
+  hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "Ibis-$system.dmg"
+  no_links "$mount/Ibis Nightly.app"
+  ditto "$mount/Ibis Nightly.app" "$installed"
+  hdiutil detach -quiet "$mount"
+  mount=""
+  codesign --verify --deep --strict "$installed"
+  plist="$installed/Contents/Info.plist"
+  [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = com.ibiscite.ibis.native ]
+  [ "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = IbisNative ]
+  version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
+
+  export IBIS_CONFIG_DIR="$dir/profile"
+  tar -xOzf "ibis-$system.tar.gz" ibis > bin/ibis
+  chmod 700 bin/ibis
+  for bin in bin/ibis "$installed/Contents/MacOS/ibis"; do
+    "$bin" --version | grep -F "$version+"
+    "$bin" search garcia --file fidelity.bib | grep -F 'accents2021'
+    "$bin" cite accents2021 --file fidelity.bib --style apa
+  done
+  (
+    "$installed/Contents/MacOS/IbisNative" > "$dir/startup.log" 2>&1 &
+    pid=$!
+    trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+    sleep 3
+    kill -0 "$pid"
+  )
+  echo "Ibis Nightly $version started on macOS $(sw_vers -productVersion) ($system)."
+}
+
 # Main: never source or run the installer in automated tests.
 [ "$(uname -s)" = Darwin ] || { fail "This check is for macOS."; exit 1; }
-journey=0
+journey=0 package=0 assets=""
 case "${1:-}" in
   "") ;;
+  --package)
+    package=1
+    if [ "$#" -eq 2 ]; then
+      assets=$(cd "$2" && pwd)
+      scripts=$(cd "$(dirname "$0")" && pwd)
+    elif [ "$#" -ne 1 ]; then
+      fail "Usage: hands-on-macos.sh --package [DIRECTORY]"
+      exit 1
+    fi
+    ;;
   --journey)
     journey=1
     scripts=$(cd "$(dirname "$0")" && pwd)
     [ -f "$scripts/smoke-native.py" ] || { fail "Run the journey from a checkout: bash scripts/hands-on-macos.sh --journey"; exit 1; }
     ;;
-  *) fail "Usage: hands-on-macos.sh [--journey]"; exit 1 ;;
+  *) fail "Usage: hands-on-macos.sh [--journey | --package [DIRECTORY]]"; exit 1 ;;
 esac
 choose_assets
-[ "$journey" = 1 ] || exec 3</dev/tty
+[ "$journey" = 1 ] || [ "$package" = 1 ] || exec 3</dev/tty
 no_links "$HOME/Desktop"
 dir=$(mktemp -d "$HOME/Desktop/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
 no_links "$dir"
@@ -275,9 +320,17 @@ say "1/4 Getting the newest Ibis Nightly and the synthetic test files"
 cd "$dir"
 for file in "Ibis-$system.dmg" "ibis-$system.tar.gz" "SHA256SUMS-$target.txt"; do
   regular_destination "$dir/$file"
-  curl -fsSL -o "$file" "$repo/releases/download/nightly/$file"
+  if [ -n "$assets" ]; then cp "$assets/$file" "$file"
+  else curl -fsSL -o "$file" "$repo/releases/download/nightly/$file"; fi
 done
 verify_downloads
+if [ "$package" = 1 ]; then
+  regular_destination "$dir/fidelity.bib"
+  if [ -n "$assets" ]; then cp "$scripts/../fixtures/bibtex/fidelity.bib" fidelity.bib
+  else curl -fsSL -o fidelity.bib "$raw/fixtures/bibtex/fidelity.bib"; fi
+  check_native_package
+  exit
+fi
 for file in real-world damaged empty; do
   regular_destination "$dir/$file.bib"
   curl -fsSL -o "$file.bib" "$raw/fixtures/bibtex/$file.bib"

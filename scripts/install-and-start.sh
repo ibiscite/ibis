@@ -84,6 +84,11 @@ macos() {
   test -f "$app"
   test -x "$app"
   echo "installed at $app"
+  if [ "$executable" = IbisNative ]; then
+    bundled="$installed/Contents/MacOS/ibis"
+    "$bundled" search garcia --file fixtures/bibtex/fidelity.bib
+    "$bundled" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
+  fi
   local qualification=0
   journey || qualification=$?
   if [ "$qualification" = 0 ]; then show python3 "$stays_up" "$app" || qualification=$?; fi

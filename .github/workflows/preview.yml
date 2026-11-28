@@ -12,7 +12,7 @@ name: Preview builds
 # - Once a day, and when run manually with "Only rerun the update test", the
 #   update-e2e job updates the nightly that the newest nightly replaced to the
 #   newest nightly, using the packages that nightly's run kept. Until #493 is
-#   fixed it fails on Windows and macOS, so it runs on its own schedule.
+#   fixed it can fail on Windows, so it runs on its own schedule.
 # - Run manually (Actions → Preview builds → Run workflow) for a dry run:
 #   leave publication unchecked; packages stay in workflow artifacts.
 # - A tag push, by a maintainer or by Release Please's app at a release merge,
@@ -248,6 +248,8 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      NATIVE_MACOS: ${{ contains(matrix.target, '-apple-darwin') && !startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -284,9 +286,11 @@ jobs:
           else
             version=$(node scripts/update-feed.mjs version)
             echo "Nightly build: Ibis Nightly $version"
-            config="$RUNNER_TEMP/nightly.conf.json"
-            node scripts/update-feed.mjs config "$version" > "$config"
-            echo "config=$config" >> "$GITHUB_OUTPUT"
+            if [ "$NATIVE_MACOS" != true ]; then
+              config="$RUNNER_TEMP/nightly.conf.json"
+              node scripts/update-feed.mjs config "$version" > "$config"
+              echo "config=$config" >> "$GITHUB_OUTPUT"
+            fi
             # The command line and About report this, so a report names the build.
             echo "IBIS_VERSION=$version+${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
           fi
@@ -311,6 +315,7 @@ jobs:
           cache-dependency-path: apps/desktop/pnpm-lock.yaml
 
       - name: Install web dependencies
+        if: env.NATIVE_MACOS != 'true'
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile
 
@@ -318,6 +323,7 @@ jobs:
       # agents. It runs here where it can, so a binary that cannot start is
       # never published (Intel macOS is cross-built on Apple silicon).
       - name: Build the command line
+        if: env.NATIVE_MACOS != 'true'
         env:
           TARGET: ${{ matrix.target }}
         run: bash scripts/build-cli.sh
@@ -329,10 +335,19 @@ jobs:
           name: third-party-notices
           path: apps/desktop/src-tauri/notices
 
+      - name: Build the native Mac app, bundled CLI and disk image
+        if: env.NATIVE_MACOS == 'true'
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bash scripts/native-macos.sh package "$TARGET" apps/desktop/src-tauri/notices
+          echo "CLI_TARGET=$TARGET" >> "$GITHUB_ENV"
+
       # On Windows retry a gateway failure fetching a pinned NSIS tool.
       # On macOS hdiutil can fail with "Resource busy" when creating the disk
       # image. A second attempt reuses the compiled app and normally succeeds.
       - name: Build the packages
+        if: env.NATIVE_MACOS != 'true'
         id: native_build
         working-directory: apps/desktop
         env:
@@ -353,7 +368,7 @@ jobs:
           fi
 
       - name: Capture the picker (Linux and macOS)
-        if: runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
+        if: env.NATIVE_MACOS != 'true' && runner.os != 'Windows' && matrix.target != 'x86_64-apple-darwin'
         working-directory: .
         env:
           TARGET: ${{ matrix.target }}
@@ -388,7 +403,7 @@ jobs:
       # Uploads still run after a job timeout (which counts as cancelled) so
       # a hang leaves its logs.
       - name: Keep screenshots and startup logs
-        if: always() && matrix.target != 'x86_64-apple-darwin'
+        if: always() && env.NATIVE_MACOS != 'true' && matrix.target != 'x86_64-apple-darwin'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: picker-${{ github.sha }}-${{ matrix.target }}
@@ -403,6 +418,7 @@ jobs:
         run: bash scripts/collect-packages.sh
 
       - name: Download the npm list
+        if: env.NATIVE_MACOS != 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: npm-packages
@@ -420,7 +436,9 @@ jobs:
           cargo fetch --locked
           python=python3
           if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-          "$python" scripts/sbom.py sbom "$TARGET" "$CLI_TARGET" "$(node scripts/update-feed.mjs expected "$REF")" "$NPM"
+          components=$NPM
+          if [ "$NATIVE_MACOS" = true ]; then components=--native-macos; fi
+          "$python" scripts/sbom.py sbom "$TARGET" "$CLI_TARGET" "$(node scripts/update-feed.mjs expected "$REF")" "$components"
 
       - name: Keep the SBOMs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -595,7 +613,7 @@ jobs:
     # the environment until configured: GitHub would otherwise create it.
     # Every job after build names its needs: a skipped ancestor (the nightly
     # commit choice on a tag) would otherwise skip it silently.
-    if: ${{ !cancelled() && vars.MACOS_SIGNING_LEAF != '' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build.result == 'success' }}
     name: Sign (${{ matrix.name }})
     needs: build
     runs-on: macos-15
@@ -616,8 +634,7 @@ jobs:
       run:
         shell: bash
     env:
-      # Matches "Choose the app identity" in the build job.
-      IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || 'com.ibiscite.ibis.nightly' }}
+      IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || 'com.ibiscite.ibis.native' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -761,9 +778,8 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           REF: ${{ github.ref }}
-          LEAF: ${{ vars.MACOS_SIGNING_LEAF }}
-          # Matches "Choose the app identity" in the build job.
-          IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || 'com.ibiscite.ibis.nightly' }}
+          LEAF: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF || '' }}
+          IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || (contains(matrix.target, '-apple-darwin') && 'com.ibiscite.ibis.native' || 'com.ibiscite.ibis.nightly') }}
           PRODUCT: ${{ startsWith(github.ref, 'refs/tags/v') && 'Ibis' || 'Ibis Nightly' }}
         run: |
           version=$(node scripts/update-feed.mjs expected "$REF")
@@ -868,8 +884,7 @@ jobs:
         shell: bash
     env:
       IBIS_LIBRARY: ${{ github.workspace }}/fixtures/bibtex/real-world.bib
-      # Matches "Choose the app identity" in the build job.
-      IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || 'com.ibiscite.ibis.nightly' }}
+      IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || (contains(matrix.target, '-apple-darwin') && 'com.ibiscite.ibis.native' || 'com.ibiscite.ibis.nightly') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -897,6 +912,8 @@ jobs:
           "$bin" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
 
       - name: Install, start and remove
+        env:
+          IBIS_CONFIG_DIR: ${{ runner.temp }}/ibis-install-profile
         run: bash scripts/install-and-start.sh
 
       - name: Keep install screenshots and logs
@@ -1157,8 +1174,8 @@ jobs:
 
   update-e2e:
     name: Update the previous nightly to the newest (${{ matrix.name }})
-    # Not in the nightly's own run until #493 is fixed: it fails on Windows and
-    # macOS. It reuses the files the newest nightly's own run kept, so it tests
+    # Runs separately from the nightly until #493 is fixed. It reuses the files
+    # the newest nightly's own run kept, so it tests
     # the same update that run would have tested.
     if: github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)
     runs-on: ${{ matrix.os }}
@@ -1175,7 +1192,6 @@ jobs:
         include:
           - { name: Linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, package: Ibis-Linux.AppImage }
           - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc, package: Ibis-Windows-setup.exe }
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin, package: Ibis-macOS-Apple-silicon.app.tar.gz }
     defaults:
       run:
         shell: bash
@@ -1271,19 +1287,15 @@ jobs:
           xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 qualification/scripts/update-e2e.py \
             --previous "previous/$PACKAGE" --expected "dist/$PACKAGE" --output update-e2e
 
-      # Installs the previous nightly into the runner account (setup
-      # executable for the current user on Windows, the .app from its update
-      # archive on macOS) and allows update checks in that account's settings.
-      - name: Update the previous nightly (Windows and macOS)
-        if: steps.decide.outputs.run == 'true' && runner.os != 'Linux'
+      # The Windows installer installs for the current runner account.
+      - name: Update the previous nightly (Windows)
+        if: steps.decide.outputs.run == 'true' && runner.os == 'Windows'
         env:
           PACKAGE: ${{ matrix.package }}
           VERSION: ${{ steps.decide.outputs.version }}
         run: |
-          python=python3
-          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-          "$python" qualification/scripts/update-e2e.py --self-test
-          "$python" qualification/scripts/update-e2e.py --previous "previous/$PACKAGE" --expected "dist/$PACKAGE" \
+          python qualification/scripts/update-e2e.py --self-test
+          python qualification/scripts/update-e2e.py --previous "previous/$PACKAGE" --expected "dist/$PACKAGE" \
             --version "$VERSION" --output update-e2e
 
       - name: Upload the update test logs

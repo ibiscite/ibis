@@ -62,7 +62,7 @@ versions/changelog and tags through the release app token, starting
 3. The sbom job attests each final package to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
    crates that target links, the embedded citeproc-js, CSL and Zotero files
-   and, for the app, the npm packages).
+   and, for packages built with Tauri, the npm packages).
 4. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
    signs updater archives, attaches packages and SBOMs to the draft and only
@@ -77,8 +77,22 @@ before replacing downloads; otherwise the preceding nightly stays.
 Main CI confirms the full platform matrix. Daily/manual CI adds installed nightly journeys, WebKit,
 release-mode/MSRV checks and bounded fuzzing; failures update one issue. Run
 `ci.yml` with `workflow_dispatch` on main for qualification before a stable release.
-Manual Preview with publication disabled retains artifacts for 14 days. The
-daily installed-update check still uses the previous nightly; see [testing](docs/testing.md#native-journeys-and-installed-updates).
+On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
+image links install the native app, replacing the Tauri Mac Nightly. The app
+is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
+15 or later. It bundles the matching `ibis` command and engine. Install each
+new Mac Nightly from its disk image. The Nightly in-app update feed serves
+Windows and Linux.
+
+A manual Preview run on a branch with publication disabled builds ad-hoc
+signed Mac packages and retains artifacts for 14 days. On main and version
+tags, the signing job uses the existing pinned certificate when configured.
+On a Mac, run `bash scripts/hands-on-macos.sh --package` to verify the published
+disk image and command-line archive in an isolated test profile. Pass a
+package directory after `--package` to test local artifacts instead.
+
+The daily installed-update check uses the previous Windows and Linux Nightly.
+See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store
 
