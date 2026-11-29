@@ -10,7 +10,8 @@ namespace IbisPicker;
 // ordering, highlighting and citation text, including the opaque ItemRef.
 internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
-internal sealed record PickerSettings(string SearchGlyph, string? Version);
+internal sealed record PickerSettings(string SearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
+internal sealed record SettingsPatch(string? SearchGlyph = null, string? LibraryFile = null);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
@@ -57,14 +58,14 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpen> OpenAsync(string file, CancellationToken cancellation, bool reload = false) =>
+    public Task<PickerOpen> OpenAsync(string? file, CancellationToken cancellation, bool reload = false) =>
         CallAsync<PickerOpen>("picker/open", new { file, language = "en-US", reload }, cancellation);
 
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
 
-    public Task<PickerSettings> SettingsAsync(string? glyph, CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings", glyph is null ? new { } : new { search_glyph = glyph }, cancellation);
+    public Task<PickerSettings> SettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings", patch, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
     {
