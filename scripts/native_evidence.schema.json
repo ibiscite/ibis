@@ -204,7 +204,7 @@
     "options": {
       "type": "object",
       "properties": {
-        "identifier": {"enum": ["com.ibiscite.ibis", "com.ibiscite.ibis.nightly", "com.ibiscite.ibis.development"]},
+        "identifier": {"enum": ["com.ibiscite.ibis", "com.ibiscite.ibis.nightly", "com.ibiscite.ibis.native", "com.ibiscite.ibis.development"]},
         "shortcut": {"type": "string", "pattern": "^(?:(?:(?:ctrl|shift|alt|super)\\+){1,3}(?:[a-z]|F[1-9]|F1[0-2]))$"},
         "skip_performance": {"type": "boolean"}
       },

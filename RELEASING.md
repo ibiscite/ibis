@@ -88,8 +88,12 @@ A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version
 tags, the signing job uses the existing pinned certificate when configured.
 On a Mac, run `bash scripts/hands-on-macos.sh` to verify the published
-disk image and command-line archive in an isolated test profile. Pass a
-package directory after `--package` to test local artifacts instead.
+disk image and command-line archive in a disposable profile. Add `--manual`
+to open the native picker on an invented library or `--journey` to run the
+TextEdit and Terminal checks. Allow Accessibility for the terminal and the
+staged native app before running the paste journey. The command prints the
+staged app path and how to retry that same copy. Pass a local package
+directory after the mode to check workflow artifacts.
 
 The daily installed-update check uses the previous Windows and Linux Nightly.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
