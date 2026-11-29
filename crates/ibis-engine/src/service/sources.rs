@@ -12,6 +12,8 @@ use std::{
 };
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
+
+type WatchResult = Result<(LoadedLibrary, SourceRevision), SourceError>;
 const MAX_WARNING_DETAILS: usize = 256;
 
 enum ZoteroRead {
@@ -556,7 +558,7 @@ impl Engine {
         generation: u64,
     ) -> (
         mpsc::Sender<()>,
-        impl Fn(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) {
         let (activation, accepted) = mpsc::channel();
         let accepted = Mutex::new(accepted);
@@ -655,7 +657,7 @@ impl Engine {
         path: &Path,
         observation: Option<ibis_sources::SourceSnapshot>,
         model: Snapshot,
-        callback: impl Fn(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        callback: impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) -> Result<SourceWatch, SourceError> {
         #[cfg(test)]
         if let Some(before_watch) = self.resources.before_watch.recover_lock().as_ref() {
@@ -1099,12 +1101,7 @@ impl Shared {
         Ok(true)
     }
 
-    fn file_changed(
-        &self,
-        id: u64,
-        generation: u64,
-        candidate: Result<(LoadedLibrary, SourceRevision), SourceError>,
-    ) -> Option<Snapshot> {
+    fn file_changed(&self, id: u64, generation: u64, candidate: WatchResult) -> Option<Snapshot> {
         let mut registry = self.sources.recover_lock();
         let slot = registry.slots.get(&id)?;
         if slot.generation != generation {
