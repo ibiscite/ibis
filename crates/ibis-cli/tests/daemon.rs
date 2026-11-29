@@ -855,7 +855,7 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
 
 /// One picker opening in a private engine: open, type, then deliver with
 /// `delivery` and report the write as done.
-fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) -> Value {
+fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, before_return: impl FnOnce()) -> Value {
     let mut engine = PrivateEngine::start(home);
     engine.call(
         "picker/open",
@@ -864,6 +864,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) ->
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
     assert!(preview["ticket"].is_string(), "{state}");
+    before_return();
     let grant = engine.call(
         "picker/deliver",
         json!({
@@ -940,10 +941,98 @@ fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
     let home = Home::new();
     let library = home.library();
     let once = "0123456789abcdef0123456789abcdef";
-    assert_eq!(deliver_from_a_private_engine(&home, &library, once)["paste"], true);
-    assert_eq!(deliver_from_a_private_engine(&home, &library, once)["paste"], false);
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
+        true
+    );
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
+        false
+    );
     let next = "fedcba9876543210fedcba9876543210";
-    assert_eq!(deliver_from_a_private_engine(&home, &library, next)["paste"], true);
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, next, || {})["paste"],
+        true
+    );
+}
+
+#[test]
+fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+
+    let home = Home::new();
+    let library = home.library();
+    let delivery = "0123456789abcdef0123456789abcdef";
+    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let app = AppId {
+        system: System::Macos,
+        id: "com.apple.TextEdit".into(),
+    };
+    let grants = Grants::beside(&settings);
+    let answer = deliver_from_a_private_engine(&home, &library, delivery, || {
+        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+    });
+    assert_eq!(answer["paste"], false);
+    assert!(!answer["text"].as_str().unwrap().is_empty());
+    grants.set_choice(&app, AppPaste::Paste, None).unwrap();
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, delivery, || {})["paste"],
+        true
+    );
+}
+
+#[test]
+fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+
+    let home = Home::new();
+    let library = home.library();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    let settings = profile.join("settings.json");
+    let app = AppId {
+        system: System::Macos,
+        id: "com.apple.TextEdit".into(),
+    };
+    let grants = Grants::beside(&settings);
+    let mut engine = PrivateEngine::start(&home);
+    engine.call("picker/open", json!({"app":app.id,"file":library,"language":"en-US"}));
+    let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let preview = &state["preview"];
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+            "delivery":"00000000000000000000000000000001"
+        }),
+    );
+    assert_eq!(grant["paste"], true);
+    assert_eq!(grants.paste_for(&app, None), Ok(None));
+    assert!(
+        !profile.join("apps.json.lock").exists(),
+        "an unopened grants store is still fresh"
+    );
+    let competing = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(profile.join("apps.json.delivery.lock"))
+        .unwrap();
+    assert!(matches!(competing.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+
+    let (started, running) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        started.send(()).unwrap();
+        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+    });
+    running.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(
+        !writer.is_finished(),
+        "the writer cannot commit ahead of the native effect"
+    );
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    writer.join().unwrap();
+    engine.close();
 }
 
 #[test]

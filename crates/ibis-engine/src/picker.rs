@@ -843,34 +843,35 @@ pub fn deliver<T>(
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
-        let paste = saved.is_some_and(|settings| settings.portable.paste());
+        let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
-        let paste = request.paste
-            && paste_at_opening
-            && paste
-            && target.is_some_and(|(app, identity)| {
-                let Ok(preference) = crate::grants::Grants::beside(settings_path).paste_for(app, identity) else {
-                    return false;
-                };
-                decide(
-                    &Target {
-                        system: System::Macos,
-                        app: Some(app.clone()),
-                        secure_field: false,
-                        elevated: false,
-                    },
-                    PastePermission {
-                        enabled: true,
-                        granted: true,
-                        app: preference,
-                    },
-                ) == Decision::Paste
-            })
-            && crate::delivered::Deliveries::beside(settings_path)
-                .claim(&request.delivery)
-                .unwrap_or(false);
+        let lease = target
+            .filter(|_| request.paste && paste_at_opening && enabled)
+            .and_then(|(app, identity)| {
+                crate::grants::Grants::beside(settings_path)
+                    .paste_lease(app, identity)
+                    .ok()
+                    .map(|lease| (app, lease))
+            });
+        let paste = lease.as_ref().is_some_and(|(app, lease)| {
+            decide(
+                &Target {
+                    system: System::Macos,
+                    app: Some((*app).clone()),
+                    secure_field: false,
+                    elevated: false,
+                },
+                PastePermission {
+                    enabled: true,
+                    granted: true,
+                    app: lease.preference,
+                },
+            ) == Decision::Paste
+        }) && crate::delivered::Deliveries::beside(settings_path)
+            .claim(&request.delivery)
+            .unwrap_or(false);
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
