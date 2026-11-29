@@ -99,6 +99,11 @@ headers of `scripts/smoke-native.py` and `scripts/update-e2e.py`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
 
+The [native Linux development picker](../native/linux/README.md) has an X11
+journey on Ubuntu. It checks initial search focus, the engine-selected result
+and citation preview, clipboard readback from the Copy button and Return, and
+engine exit when the window closes.
+
 ## Update consent keyboard safety
 
 An update offer waits for an idle, empty, focused picker; Later is the default
