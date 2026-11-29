@@ -18,6 +18,9 @@ from pathlib import Path
 
 PROTOCOL = "2026-07-28"
 QUERY = "invented lantern"
+LOWERCASE_HARBOR = (
+    "@book{harbor2024, title={Invented lantern chart}, author={Reed, Ada}, year={2025}}\n"
+)
 
 
 class McpSelectionProof(unittest.TestCase):
@@ -70,12 +73,23 @@ class McpSelectionProof(unittest.TestCase):
             "Invented lantern atlas": "(Vale, 2024)",
             "Invented lantern manual": "(Fen, 2023)",
             "Invented lantern almanac": "(Wren, 2022)",
+            "Invented lantern survey": "(Pike, 2024)",
+            "Invented lantern chart": "(Reed, 2025)",
         }
         refs = self.search()
         self.assertEqual(refs.keys(), expected.keys())
         self.assertEqual(len(set(refs.values())), len(expected))
         for title, citation in expected.items():
             self.assertEqual(self.answer(self.cite(refs[title], style="apa"))["text"], citation)
+
+        upper = refs["Invented lantern survey"]
+        lower = refs["Invented lantern chart"]
+        self.assertRegex(upper, r"\AHarbor2024#[0-9a-f]{8}\Z")
+        self.assertRegex(lower, r"\Aharbor2024#[0-9a-f]{8}\Z")
+        self.assert_refusal(
+            self.cite(f"harbor2024#{upper.rsplit('#', 1)[1]}", style="apa"),
+            "invalid-stale-reference", "search-references",
+        )
 
         self.assert_refusal(
             self.cite(refs["Invented lantern atlas"], format="pandoc"), "missing-key", "choose-style"
@@ -87,7 +101,8 @@ class McpSelectionProof(unittest.TestCase):
         replacement = bib.with_name("replacement.bib")
         changed = "Invented lantern index"
         replacement.write_text(
-            f"@book{{shared2026, title={{{changed}}}, author={{Moss, Bo}}, year={{2025}}}}\n",
+            f"@book{{shared2026, title={{{changed}}}, author={{Moss, Bo}}, year={{2025}}}}\n"
+            + LOWERCASE_HARBOR,
             encoding="utf-8",
         )
         replacement.replace(bib)
@@ -126,11 +141,20 @@ class McpSelectionProof(unittest.TestCase):
                     "author": [{"family": "Fen", "given": "Ola"}],
                     "issued": {"date-parts": [[2023]]},
                 },
+                {
+                    "id": "survey",
+                    "type": "book",
+                    "title": "Invented lantern survey",
+                    "citation-key": "Harbor2024",
+                    "author": [{"family": "Pike", "given": "Ava"}],
+                    "issued": {"date-parts": [[2024]]},
+                },
             ]
             csl.write_text(json.dumps(records), encoding="utf-8")
             bib = root / "south.bib"
             bib.write_text(
-                "@book{shared2026, title={Invented lantern almanac}, author={Wren, Ada}, year={2022}}\n",
+                "@book{shared2026, title={Invented lantern almanac}, author={Wren, Ada}, year={2022}}\n"
+                + LOWERCASE_HARBOR,
                 encoding="utf-8",
             )
             with subprocess.Popen(

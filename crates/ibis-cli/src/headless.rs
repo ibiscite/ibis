@@ -1,7 +1,9 @@
 //! Native command intents shared by the socket client and the in-process CLI.
 //! Public RPC connections go straight to the engine's method dispatcher.
 use crate::{Failure, app_libraries, daemon, keys, settings_backup, sources, writings};
-use ibis_core::contract::{CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject};
+use ibis_core::contract::{
+    CitationRequest, CitationResult, EngineError, ErrorCode, ErrorReason, LibraryId, Problem, SnapshotObject,
+};
 use ibis_engine::health::Checked;
 use ibis_engine::request::{KeyCitationRequest, ShowRequest, ZoteroLibrary};
 use ibis_engine::settings::{Owner, Watching, backup, writings::Writing};
@@ -64,6 +66,10 @@ pub(super) enum Intent {
     CiteKeys {
         request: KeyCitationRequest,
         writing: Option<Writing>,
+    },
+    CiteWriting {
+        request: CitationRequest,
+        writing: Writing,
     },
     KeyAdvice {
         key: String,
@@ -308,6 +314,7 @@ impl Host {
                 encode(keep_folder(engine, &settings, &folder, &skip, cancel))
             }
             Intent::CiteKeys { request, writing } => encode(cite_keys(engine, &request, writing.as_ref(), cancel)?),
+            Intent::CiteWriting { request, writing } => encode(engine.cite_writing(&writing, &request, cancel)?),
             Intent::KeyAdvice { key, reason } => encode(key_advice(engine, &key, reason)),
             Intent::Edit { nightly, edit } => encode(
                 edit.save(self.settings(nightly)?.as_ref())
@@ -544,6 +551,24 @@ impl<'a> Backend<'a> {
                 &Intent::CiteKeys {
                     request: request.clone(),
                     writing: writing.cloned(),
+                },
+                true,
+            ),
+        }
+    }
+
+    pub fn cite_writing(
+        &self,
+        request: &CitationRequest,
+        writing: &Writing,
+        cancel: &Cancellation,
+    ) -> Result<WritingCitation, EngineError> {
+        match self {
+            Self::Local(engine) => engine.cite_writing(writing, request, cancel),
+            Self::Remote(remote) => locked(remote).call(
+                &Intent::CiteWriting {
+                    request: request.clone(),
+                    writing: writing.clone(),
                 },
                 true,
             ),

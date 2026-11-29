@@ -2,7 +2,9 @@
 // Obsidian API: `IBIS=target/debug/ibis node --test plugins/obsidian/`.
 // crates/ibis-cli/tests/obsidian.rs runs it with the built command.
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import Module, { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -51,9 +53,26 @@ async function modal(data) {
 test("searching and choosing inserts the citation in Obsidian's format", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {
   const { opened, editor } = await modal({ file: references });
   const found = await opened.getSuggestions("synthetic signals");
-  assert.deepEqual(found, [{ key: "taylor2026", title: "Synthetic signals", details: "Taylor and Dale, 2026" }]);
+  const rendered = [];
+  opened.renderSuggestion(found[0], { createEl(_, { text }) { rendered.push(text); } });
+  assert.deepEqual(rendered, ["Synthetic signals", "Taylor and Dale, 2026 · taylor2026"]);
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "See [@taylor2026].");
+});
+
+test("a reused citation key leaves the note alone", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
+  const temp = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
+  t.after(() => rm(temp, { recursive: true, force: true }));
+  const file = join(temp, "invented.bib");
+  await writeFile(file, "@book{reused,title={Invented one},author={Alpha, A},year={2020}}\n");
+  const { opened, editor } = await modal({ file });
+  const [selected] = await opened.getSuggestions("Invented one");
+  assert.equal(selected.key, "reused");
+
+  await writeFile(file, "@book{reused,title={Invented two},author={Beta, A},year={2021}}\n@misc{broken,title={Missing brace}\n");
+  await opened.onChooseSuggestion(selected);
+  assert.equal(editor.value, "See .");
+  assert.match(notices.pop(), /changed while citing.*try again/i);
 });
 
 test("a note edited while citing is left alone", { skip: !process.env.IBIS && "IBIS is not set" }, async () => {

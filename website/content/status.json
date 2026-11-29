@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Obsidian cites the reference you selected",
+      "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
+    },
+    {
       "text": "Check a manuscript before it builds",
       "note": "With the ibis command: keys no library holds, records that changed since the project’s reference set, and quotations not on the cited page"
     }

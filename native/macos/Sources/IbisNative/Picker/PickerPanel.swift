@@ -65,6 +65,15 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.glass.refresh() }
         })
+        observers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak store] notification in
+            let pid = (notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?
+                .processIdentifier
+            MainActor.assumeIsolated {
+                if let pid { store?.pasteTargetActivated(pid) }
+            }
+        })
         store.$appearance.removeDuplicates().sink { [weak self] choice in
             self?.appearance = switch choice {
             case .system: nil
