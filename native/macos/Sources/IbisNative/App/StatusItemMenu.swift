@@ -94,6 +94,44 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         let pasteGranted: Bool
     }
 
+    /// State from settings and picker operations the app already performs.
+    struct State {
+        private enum Source {
+            case saved(SettingsLibrary?)
+            case opened(PickerOpenResult)
+        }
+
+        private var source: Source?
+        private var confirmedPaste: Bool?
+
+        var pasteEnabled: Bool { confirmedPaste ?? false }
+
+        mutating func seed(from saved: SettingsResult) {
+            if source == nil { source = .saved(saved.library) }
+            if confirmedPaste == nil { confirmedPaste = saved.paste }
+        }
+
+        mutating func opened(_ result: PickerOpenResult) {
+            source = .opened(result)
+            confirmedPaste = result.pasteEnabled
+        }
+
+        mutating func choseLibrary(_ saved: SettingsResult) {
+            source = .saved(saved.library)
+            appliedSettings(saved)
+        }
+
+        mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.paste }
+
+        func library(selection: LibrarySelection?) -> Library {
+            switch source {
+            case .saved(let saved): Library(saved: saved)
+            case .opened(let result): Library(opened: result, selection: selection)
+            case nil: .unconfirmed
+            }
+        }
+    }
+
     let menu = NSMenu()
     private let snapshot: () -> Snapshot
     private let perform: (Action) -> Void

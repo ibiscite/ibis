@@ -22,10 +22,12 @@ final class OpeningShortcuts: ObservableObject {
         self.updateMenu = updateMenu
     }
 
-    func start() {
+    func start(didReadSettings: @escaping (SettingsResult) -> Void = { _ in }) {
         registerSavedShortcut()
         Task {
-            if let saved = try? await engine.settings(.readOnly) { restore(saved.shortcut) }
+            guard let saved = try? await engine.settings(.readOnly) else { return }
+            if !didLoad { restore(saved.shortcut) }
+            didReadSettings(saved)
         }
     }
 
