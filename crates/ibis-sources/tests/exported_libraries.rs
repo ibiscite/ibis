@@ -4,7 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use ibis_core::contract::{ItemRef, LibraryObject, Record};
+use ibis_core::{
+    citable::CitableFields,
+    contract::{ItemRef, LibraryObject, Record},
+    ris,
+};
 use ibis_sources::{LoadedLibrary, SourceError, SourceWarning, WarningCause, WarningCode};
 use serde_json::{Value, json};
 
@@ -113,6 +117,42 @@ fn a_ris_export_reads_as_citations_without_keys() {
                 "issued": {"date-parts": [[2024]]},
                 "volume": "3",
                 "number": "e1234",
+            }),
+        ])
+    );
+}
+
+#[test]
+fn conference_papers_keep_their_event_and_proceedings_separate_on_reimport() {
+    let paper = json!({
+        "type": "paper-conference",
+        "title": "Invented currents",
+        "author": [{"family": "Quill", "given": "Ada"}],
+        "editor": [{"family": "Vale", "given": "Ivo"}],
+        "event-title": "Imaginary Hydrology Meeting",
+        "container-title": "Proceedings of Imaginary Hydrology",
+        "issued": {"date-parts": [[2024, 2, 29]]},
+    });
+    let fields = CitableFields::new(paper.as_object().unwrap().clone());
+    let written = ris::record(&fields).unwrap();
+    let earlier_export = concat!(
+        "TY  - CPAPER\r\n",
+        "TI  - An invented earlier export\r\n",
+        "T2  - Earlier invented proceedings\r\n",
+        "ER  - \r\n",
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let round_trip = copy(dir.path(), "conference-papers.ris", &(written + earlier_export));
+    let loaded = ibis_sources::load_file(&round_trip).unwrap();
+    assert_eq!(loaded.warnings, []);
+    assert_eq!(
+        citation_fields(&loaded),
+        by_title(vec![
+            paper,
+            json!({
+                "type": "paper-conference",
+                "title": "An invented earlier export",
+                "container-title": "Earlier invented proceedings",
             }),
         ])
     );

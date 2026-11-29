@@ -119,7 +119,7 @@ fn tag(line: &str) -> Option<(&str, &str)> {
 enum Group {
     /// Articles: T2 is the periodical.
     Article,
-    /// Chapters and papers: T2 is the book or proceedings.
+    /// Chapters and papers: a book or proceedings contains the work.
     Part,
     /// Books: T2 is the series, SP the number of pages.
     Book,
@@ -249,7 +249,15 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
             );
         }
         Group::Part => {
-            text(&mut csl, "container-title", one(&["T2", "BT"])?);
+            let container_tags = if kind == "paper-conference" && one(&["C3"])?.is_some() {
+                // Zotero writes the proceedings and the meeting separately.
+                text(&mut csl, "event-title", one(&["T2"])?);
+                &["C3", "BT"]
+            } else {
+                // Earlier exports give the proceedings or book title in T2 or BT.
+                &["T2", "BT"]
+            };
+            text(&mut csl, "container-title", one(container_tags)?);
             text(&mut csl, "collection-title", one(&["T3"])?);
         }
         Group::Book => text(&mut csl, "collection-title", one(&["T2", "T3"])?),
