@@ -80,8 +80,6 @@ impl PendingReceipt {
     /// AppKit event must never trigger a toggle or be written to.
     #[cfg(target_os = "macos")]
     pub fn open_native(path: &Path) -> io::Result<Self> {
-        use std::os::unix::fs::MetadataExt;
-
         let invalid = || io::Error::from(io::ErrorKind::InvalidInput);
         let name = path.file_name().and_then(|name| name.to_str()).ok_or_else(invalid)?;
         let (pid, nonce) = name
@@ -97,14 +95,24 @@ impl PendingReceipt {
             return Err(invalid());
         }
         let pending = Self::open(&root.join(name))?;
-        let metadata = pending.0.metadata()?;
-        if metadata.uid() != nix::unistd::geteuid().as_raw()
-            || metadata.mode() & 0o777 != 0o600
-            || metadata.nlink() != 1
-        {
+        if !pending.is_current_native() {
             return Err(invalid());
         }
         Ok(pending)
+    }
+
+    /// A request waiting for launch is withdrawn when its CLI removes it.
+    #[cfg(target_os = "macos")]
+    pub fn is_current_native(&self) -> bool {
+        use std::os::unix::fs::MetadataExt;
+
+        self.0.metadata().is_ok_and(|metadata| {
+            metadata.is_file()
+                && metadata.len() == 0
+                && metadata.nlink() == 1
+                && metadata.uid() == nix::unistd::geteuid().as_raw()
+                && metadata.mode() & 0o777 == 0o600
+        })
     }
 
     fn open(path: &Path) -> io::Result<Self> {
@@ -182,5 +190,10 @@ mod tests {
         assert!(PendingReceipt::open_native(request.path()).is_err());
         assert_eq!(document.as_file().metadata().unwrap().len(), 0);
         assert_eq!(fs::metadata(outside_request.path()).unwrap().len(), 0);
+
+        let withdrawn = Receipt::create_native().unwrap();
+        let pending = PendingReceipt::open_native(withdrawn.path()).unwrap();
+        drop(withdrawn);
+        assert!(!pending.is_current_native());
     }
 }
