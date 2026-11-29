@@ -404,7 +404,7 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
     docs: impl Iterator<Item = (&'r T, &'i [Identifier])>,
     query: &str,
     limit: usize,
-    scope: Option<&[T::Source]>,
+    allowed: &impl Fn(&T) -> bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Option<Ranked<'r, T>>> {
     if stop() {
@@ -422,7 +422,7 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
         if n % STOP_CHECK_INTERVAL == 0 && stop() {
             return None;
         }
-        if in_scope(reference, scope) && ids.contains(&wanted) {
+        if allowed(reference) && ids.contains(&wanted) {
             hits.push(Hit {
                 reference,
                 score: 3000,
@@ -802,7 +802,7 @@ fn rank<'r, T: SearchDocument>(
     texts: &Texts,
     query: &str,
     limit: usize,
-    scope: Option<&[T::Source]>,
+    allowed: &impl Fn(&T) -> bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Ranked<'r, T>> {
     let raw = query;
@@ -818,7 +818,7 @@ fn rank<'r, T: SearchDocument>(
     let searches = !query.terms.is_empty() || query.years.is_some();
 
     let exact = if searches {
-        matching(&query, docs, texts, &all, false, scope, &found, &mut packed, stop)?
+        matching(&query, docs, texts, &all, false, allowed, &found, &mut packed, stop)?
     } else {
         Vec::new()
     };
@@ -831,7 +831,7 @@ fn rank<'r, T: SearchDocument>(
         if n % STOP_CHECK_INTERVAL == 0 && stop() {
             return None;
         }
-        if !found[n] && in_scope(reference, scope) && reference.exact_key(&query.exact) {
+        if !found[n] && allowed(reference) && reference.exact_key(&query.exact) {
             found[n] = true;
             candidates.push(Candidate {
                 exact: 3,
@@ -863,7 +863,7 @@ fn rank<'r, T: SearchDocument>(
             continue;
         }
         let others: Vec<usize> = all.iter().copied().filter(|&other| other != t).collect();
-        let near = matching(&query, docs, texts, &others, false, scope, &found, &mut packed, stop)?;
+        let near = matching(&query, docs, texts, &others, false, allowed, &found, &mut packed, stop)?;
         for (i, (n, score, matched)) in near.into_iter().enumerate() {
             if i % STOP_CHECK_INTERVAL == 0 && stop() {
                 return None;
@@ -887,7 +887,7 @@ fn rank<'r, T: SearchDocument>(
     // Exact matching already exhausted metadata. Without abstract text this
     // pass cannot add a hit, including when an earlier pass found fewer than limit.
     if candidates.len() < limit && !query.terms.is_empty() && texts.abstracts.bytes().any(|byte| byte != b' ') {
-        for (n, score, matched) in matching(&query, docs, texts, &all, true, scope, &found, &mut packed, stop)? {
+        for (n, score, matched) in matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)? {
             candidates.push(candidate(&query, &docs[n], texts, n, Pass::Abstract, score, matched));
         }
     }
@@ -917,7 +917,8 @@ fn rank<'r, T: SearchDocument>(
         // Each record's words matched, score and fields; `None` when the hints leave it out.
         let mut partial: Vec<Option<(usize, u32, u8)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
         if !hinted.is_empty() {
-            for (n, score, matched) in matching(&query, docs, texts, &hinted, false, scope, &found, &mut packed, stop)?
+            for (n, score, matched) in
+                matching(&query, docs, texts, &hinted, false, allowed, &found, &mut packed, stop)?
             {
                 partial[n] = Some((0, score, matched));
             }
@@ -930,7 +931,7 @@ fn rank<'r, T: SearchDocument>(
         };
         for &t in &words {
             let typed = query.terms[t].count as usize;
-            for (n, score, matched) in matching(&query, docs, texts, &[t], false, scope, &found, &mut packed, stop)? {
+            for (n, score, matched) in matching(&query, docs, texts, &[t], false, allowed, &found, &mut packed, stop)? {
                 if let Some(record) = &mut partial[n] {
                     let score = score.wrapping_sub(year_score);
                     *record = (
@@ -1033,7 +1034,7 @@ fn matching<T: SearchDocument>(
     texts: &Texts,
     terms: &[usize],
     abstracts: bool,
-    scope: Option<&[T::Source]>,
+    allowed: &impl Fn(&T) -> bool,
     found: &[bool],
     packed: &mut ScanCache,
     stop: &dyn Fn() -> bool,
@@ -1043,9 +1044,7 @@ fn matching<T: SearchDocument>(
         None => (0, 0),
     };
     let usable = |n: usize| {
-        !found[n]
-            && in_scope(&docs[n], scope)
-            && query.years.as_ref().is_none_or(|years| years.contains(docs[n].year()))
+        !found[n] && allowed(&docs[n]) && query.years.as_ref().is_none_or(|years| years.contains(docs[n].year()))
     };
     let mut records: Vec<Partial> = Vec::new();
     // On a fallback pass, start from the rarest scan we already have rather

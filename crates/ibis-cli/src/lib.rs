@@ -2352,12 +2352,14 @@ fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
 }
 /// The canonical locator reader, applied to the whole value.
 fn locator(text: &str) -> Result<Locator, Failure> {
-    ibis_core::locator::read_given(text).ok_or_else(|| {
-        Failure::new(
-            ErrorCode::Usage,
-            cli("cli-locator-unreadable", &[("locator", &human::field(text))]),
-        )
-    })
+    ibis_core::locator::read_given(text)
+        .or_else(|| ibis_core::locator::read_time(text))
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorCode::Usage,
+                cli("cli-locator-unreadable", &[("locator", &human::field(text))]),
+            )
+        })
 }
 fn method_named(name: &str) -> Result<Method, Failure> {
     Method::parse(name).map_err(|code| {

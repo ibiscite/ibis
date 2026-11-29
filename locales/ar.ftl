@@ -1749,6 +1749,7 @@ problem-unsupported-output = إخراج الاستشهاد هذا غير متا�
     .named = لا يوجد نمط باسم { $output }.
     .cli = اعرض الأنماط باستخدام: ibis styles
     .agent = تعرضها أداة styles.
+problem-unsupported-timestamp = لا يمكن لتنسيق الاستشهاد هذا تضمين طابع زمني. اختر تنسيقًا آخر.
 problem-invalid-locale = لغة الاستشهاد هذه غير متاحة.
     .named = لغة الاستشهاد هذه غير متاحة.
     .cli = اعرضها باستخدام: ibis styles --locales
