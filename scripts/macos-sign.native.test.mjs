@@ -33,7 +33,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       run("clang", [join(dir, "main.c"), "-o", join(app, "Contents", "MacOS", "test")]);
       copyFileSync(join(app, "Contents", "MacOS", "test"), join(app, "Contents", "MacOS", "ibis"));
       run("codesign", ["--force", "--sign", "-", join(app, "Contents", "MacOS", "ibis")]);
-      writeFileSync(join(app, "Contents", "Info.plist"), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.ibiscite.ibis.nightly</string><key>CFBundleExecutable</key><string>test</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>${version}</string></dict></plist>`);
+      writeFileSync(join(app, "Contents", "Info.plist"), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.ibiscite.ibis.native</string><key>CFBundleExecutable</key><string>test</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>${version}</string></dict></plist>`);
       run("codesign", ["--force", "--sign", "-", app]);
       const dist = join(dir, `dist${version}`);
       mkdirSync(dist);
@@ -41,14 +41,14 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       run("hdiutil", ["create", "-srcfolder", source, "-volname", "Ibis signing test", "-format", "UDZO", join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       writeFileSync(join(dist, "ibis-macOS-Apple-silicon.tar.gz"), "unchanged CLI fixture");
       const env = { ...process.env, MACOS_SIGNING_P12: readFileSync(join(dir, "identity.p12")).toString("base64"), MACOS_SIGNING_P12_PASSWORD: "disposable-test", MACOS_SIGNING_LEAF: leaf };
-      run("bash", [script, "sign", dist, "macOS-Apple-silicon", "com.ibiscite.ibis.nightly"], { env });
+      run("bash", [script, "sign", dist, "macOS-Apple-silicon", "com.ibiscite.ibis.native"], { env });
       assert.equal(readFileSync(join(dist, "ibis-macOS-Apple-silicon.tar.gz"), "utf8"), "unchanged CLI fixture");
       run("shasum", ["-a", "256", "--check", "SHA256SUMS-aarch64-apple-darwin.txt"], { cwd: dist });
       const extracted = join(dir, `extracted${version}`);
       mkdirSync(extracted);
       run("tar", ["-xzf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", extracted]);
       const signed = join(extracted, "Ibis Signing Test.app");
-      run("bash", [script, "requirement", signed, "com.ibiscite.ibis.nightly", leaf]);
+      run("bash", [script, "requirement", signed, "com.ibiscite.ibis.native", leaf]);
       run("codesign", ["--verify", "--strict", `-R=certificate leaf = H"${leaf}"`, join(signed, "Contents", "MacOS", "ibis")]);
       // codesign writes its display output to stderr.
       const display = spawnSync("codesign", ["-d", "-r-", signed], { encoding: "utf8" });
@@ -57,7 +57,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       const mount = join(dir, `mount${version}`);
       run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       try {
-        run("bash", [script, "requirement", join(mount, "Ibis Signing Test.app"), "com.ibiscite.ibis.nightly", leaf]);
+        run("bash", [script, "requirement", join(mount, "Ibis Signing Test.app"), "com.ibiscite.ibis.native", leaf]);
       } finally {
         run("hdiutil", ["detach", mount]);
       }

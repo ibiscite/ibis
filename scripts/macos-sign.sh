@@ -17,7 +17,7 @@ run_step() {
 }
 
 validate() {
-  case "$1" in com.ibiscite.ibis|com.ibiscite.ibis.nightly) ;; *) echo 'Unknown Ibis identifier.' >&2; return 1 ;; esac
+  case "$1" in com.ibiscite.ibis|com.ibiscite.ibis.native) ;; *) echo 'Unknown Ibis identifier.' >&2; return 1 ;; esac
   [[ "$2" =~ ^[0-9a-f]{40}$ ]] || { echo 'Expected a lowercase SHA-1 certificate pin.' >&2; return 1; }
 }
 

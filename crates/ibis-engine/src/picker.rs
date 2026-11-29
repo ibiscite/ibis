@@ -8,6 +8,7 @@ use ibis_core::summary::Author;
 use ibis_sources::LibraryKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 mod draft;
@@ -436,8 +437,8 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             choices.push(join(&format!("{}…", author.short[..end].trim_end()), None, None));
         }
     }
-    choices.retain(|choice| !choice.is_empty());
-    choices.dedup();
+    let mut seen = HashSet::new();
+    choices.retain(|choice| !choice.is_empty() && seen.insert(choice.clone()));
     (full, choices)
 }
 
@@ -839,12 +840,13 @@ pub fn deliver<T>(
     let checked = engine
         .citations()
         .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
+    let items = checked.citation().items();
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
         let lease = target
@@ -880,7 +882,7 @@ pub fn deliver<T>(
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, checked.citation().items()))
+        Ok((result, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }

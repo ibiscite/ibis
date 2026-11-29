@@ -201,9 +201,11 @@ class CiResultTest(unittest.TestCase):
         for name in ["notices", "windows-paste"]:
             self.assertEqual(jobs[name]["needs"], "nightly-commit")
             self.assertEqual(jobs[name]["if"], gate)
-        # Every package carries the one notices folder (#1271): no build without it.
-        self.assertEqual(jobs["build"]["needs"], ["nightly-commit", "notices"])
-        self.assertEqual(jobs["build"]["if"], gate.replace(" }}", " && needs.notices.result == 'success' }}"))
+        # Reject conflicting Preview options before building. Every package
+        # carries the notices folder (#1271), so build also needs its success.
+        self.assertEqual(jobs["build"]["needs"], ["inputs", "nightly-commit", "notices"])
+        build_gate = gate.replace("!inputs.update_test", "needs.inputs.result == 'skipped' && !inputs.update_test")
+        self.assertEqual(jobs["build"]["if"], build_gate.replace(" }}", " && needs.notices.result == 'success' }}"))
         self.assertEqual(jobs["nightly"]["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) && needs.build.result == 'success' && needs.verify.result == 'success' && needs.sbom.result == 'success' && needs.install.result == 'success' }}")
         # build needs the nightly choice, which a tag skips; anything after build that
         # relied on the implicit success() check would be skipped with it.

@@ -2017,6 +2017,7 @@ cli-share-preview =
     }
 cli-share-not-in-list = تُسقط قائمة القراءة ما لا يستطيع نمطها كتابته: { $keys }
 cli-share-not-in-bibtex = يُسقط References.bib ما ليس له مفتاح استشهاد صالح: { $keys }
+cli-share-not-in-ris = تعذّر تصدير هذه المراجع بأمان بصيغة RIS: { $keys }
 cli-share-without-pdf = تعذّرت إضافة ملف PDF من مكتبتها لـ: { $keys }
 cli-outline-none = لا يحتوي هذا المرجع على مرفقات.
 cli-outline-pages = نص، عدد الصفحات: { $count }

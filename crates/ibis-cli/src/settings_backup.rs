@@ -83,14 +83,18 @@ pub(crate) fn settings_file(nightly: bool) -> Result<(&'static str, PathBuf), Fa
 pub(super) fn profile_file(nightly: bool) -> Result<(&'static str, PathBuf), Failure> {
     let directory = ibis_engine::identity::config_dir()
         .ok_or_else(|| Failure::new(ErrorCode::Usage, cli("cli-settings-no-folder", &[])))?;
-    let (identifier, app) = app_libraries::APPS[usize::from(nightly)];
+    let (identifier, app) = if nightly {
+        app_libraries::NIGHTLY_PROFILE
+    } else {
+        app_libraries::STABLE_PROFILE
+    };
     Ok((app, directory.join(identifier).join("settings.json")))
 }
 
 pub(super) fn is_nightly(path: &Path) -> bool {
     path.parent()
         .and_then(Path::file_name)
-        .is_some_and(|name| name == app_libraries::APPS[1].0)
+        .is_some_and(|name| name == app_libraries::NIGHTLY_PROFILE.0)
 }
 
 pub(crate) fn run(matches: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<DispatchResult, Failure> {

@@ -4,7 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
-use ibis_core::contract::{ItemRef, LibraryObject, Record};
+use ibis_core::{
+    citable::CitableFields,
+    contract::{ItemRef, LibraryObject, Record},
+    ris,
+};
 use ibis_sources::{LoadedLibrary, SourceError, SourceWarning, WarningCause, WarningCode};
 use serde_json::{Value, json};
 
@@ -116,6 +120,42 @@ fn a_ris_export_reads_as_citations_without_keys() {
             }),
         ])
     );
+}
+
+#[test]
+fn conference_papers_keep_their_event_and_proceedings_separate_on_reimport() {
+    let paper = json!({
+        "type": "paper-conference",
+        "title": "Invented currents",
+        "author": [{"family": "Quill", "given": "Ada"}],
+        "editor": [{"family": "Vale", "given": "Ivo"}],
+        "event-title": "Imaginary Hydrology Meeting",
+        "container-title": "Proceedings of Imaginary Hydrology",
+        "issued": {"date-parts": [[2024, 2, 29]]},
+    });
+    let event_only = json!({
+        "type": "paper-conference",
+        "title": "Invented workshop",
+        "event-title": "Imaginary Hydrology Meeting",
+    });
+    let proceedings_only = json!({
+        "type": "paper-conference",
+        "title": "Invented channels",
+        "container-title": "Proceedings of Imaginary Hydrology",
+    });
+    let papers = vec![paper, event_only, proceedings_only];
+    let written = papers
+        .iter()
+        .map(|paper| {
+            let fields = CitableFields::new(paper.as_object().unwrap().clone());
+            ris::record(&fields).unwrap()
+        })
+        .collect::<String>();
+    let dir = tempfile::tempdir().unwrap();
+    let round_trip = copy(dir.path(), "conference-papers.ris", &written);
+    let loaded = ibis_sources::load_file(&round_trip).unwrap();
+    assert_eq!(loaded.warnings, []);
+    assert_eq!(citation_fields(&loaded), by_title(papers));
 }
 
 // Zotero's RIS translator writes webpages as ELEC and accessDate as Y2.
