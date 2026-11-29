@@ -18,6 +18,14 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 schemars = "=1.2.3"
 
+# Share the existing portal client with the GTK picker on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = "5.19.0"
+tokio = { version = "1.52", features = ["rt", "time"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile = "3.27.0"
+
 # Already locked through Tauri. Safe AppKit, Core Graphics, Core Foundation
 # and Foundation bindings for the target capture, the focus proof and ⌘V.
 [target.'cfg(target_os = "macos")'.dependencies]
