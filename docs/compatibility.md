@@ -130,8 +130,9 @@ process) and appends one entry per PDF to `ibis-references.bib` in the folder,
 with a key and the PDF as its file. Then `--file FOLDER` opens that file like
 any `.bib`; Zotero, JabRef and Overleaf import it with its PDFs. Keeping again
 adds only new PDFs, never changes an entry and never touches a PDF, so your own
-edits to the file stay. Subfolders are read four levels deep; links and hidden
-files are left out. A PDF whose details say nothing is still listed and its
+edits to the file stay. If another program creates the bibliography during the
+first save, Ibis leaves that file in place and asks you to run Keep again.
+Subfolders are read four levels deep. Links and hidden files are left out. A PDF whose details say nothing is still listed and its
 text searchable, but it is not cited until its entry has a title, author or
 editor: any library's reference without one refuses with `missing-details`.
 A DOI printed on a first page is never taken as the PDF's own. The desktop app

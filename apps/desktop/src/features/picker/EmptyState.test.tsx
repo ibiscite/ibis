@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { testStates } from "../../test-fixtures";
-import type { LibraryStatus } from "../../api";
+import type { LibraryStatus, ZoteroProfiles } from "../../api";
 import { PickerShown } from "./pickerShown";
 import { EmptyState, type ZoteroRecovery } from "./EmptyState";
 import { LibrarySetup, type EmptyLibraryChoices } from "../../LibrarySetup";
@@ -30,7 +30,29 @@ test("several profiles are offered by name and a choice names only that", async 
   recovery(waiting("zotero_profiles"), { listProfiles: async () => ({ names: ["Home", "Work"], chosen: null, running: false }), chooseProfile });
   expect(screen.getByText("Which Zotero profile?")).toBeTruthy();
   fireEvent.click(await screen.findByRole("option", { name: /Work/ }));
-  expect(chooseProfile).toHaveBeenCalledExactlyOnceWith("Work");
+  expect(chooseProfile).toHaveBeenCalledExactlyOnceWith("Work", false);
+});
+
+test.each(["zotero_access_off", "zotero_profiles"] as const)("%s offers a profile with a saved copy", async (problem) => {
+  const chooseProfile = vi.fn();
+  recovery(waiting(problem), {
+    listProfiles: async () => ({ names: ["Work"], chosen: null, running: true }),
+    chooseProfile,
+  });
+  expect(await screen.findByText("Choose a profile to search its saved personal library.")).toBeTruthy();
+  fireEvent.click(await screen.findByRole("option", { name: /Work/ }));
+  expect(chooseProfile).toHaveBeenCalledExactlyOnceWith("Work", true);
+});
+
+test("sharing off retires the earlier list of closed profiles while the saved choice loads", async () => {
+  const listProfiles = vi.fn<() => Promise<ZoteroProfiles>>()
+    .mockResolvedValueOnce({ names: ["Home", "Work"], chosen: null, running: false })
+    .mockImplementationOnce(() => new Promise(() => undefined));
+  const zotero = { listProfiles, chooseProfile: vi.fn() };
+  const { rerender } = recovery(waiting("zotero_profiles"), zotero);
+  expect(await screen.findByRole("option", { name: /Home/ })).toBeTruthy();
+  rerender(empty(waiting("zotero_access_off"), zotero));
+  expect(screen.queryByRole("option", { name: /Home|Work/ })).toBeNull();
 });
 
 const obstacle = (props: Partial<Parameters<typeof EmptyState>[0]>) => {

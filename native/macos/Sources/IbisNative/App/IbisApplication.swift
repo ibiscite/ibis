@@ -16,7 +16,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate {
+private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -62,6 +62,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let openItem = NSMenuItem(title: PickerWords.text(.open), action: #selector(toggle), keyEquivalent: "")
+    private let secureInputItem = NSMenuItem(title: PickerWords.text(.secureInputShortcut), action: nil, keyEquivalent: "")
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
@@ -91,7 +92,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         status.button?.setAccessibilityLabel(PickerWords.text(.app))
         let menu = NSMenu()
         openItem.target = self
+        menu.delegate = self
         menu.addItem(openItem)
+        secureInputItem.isHidden = true
+        menu.addItem(secureInputItem)
         menu.addItem(item(PickerWords.text(.choose), action: #selector(chooseLibraryItem)))
         menu.addItem(item(PickerWords.text(.allowPaste), action: #selector(showPasteSettings)))
         menu.addItem(.separator())
@@ -118,6 +122,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         } else if launch.show {
             panel.summon()
         }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        secureInputItem.isHidden = !ibis_native_secure_input_enabled()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

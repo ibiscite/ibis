@@ -50,7 +50,8 @@ the fixture’s exact text.
 After stdin closes, the process drains both complete requests and exits 0.
 An unknown method returns JSON-RPC `-32601` (`usage`) with the request ID.
 EOF one byte short of a frame returns `-32700` (`bad-input`) with a null ID
-and exits 3. The proof covers one record and these two refusals.
+and exits 3. A search limit of zero returns `-32602` (`bad-input`) with the
+request ID. A limit of one still succeeds in the same session.
 
 The CLI server test runs the client with Cargo’s built executable and requires
 Python 3 on `PATH` (`python` on Windows). To use an installed build, pass its path.

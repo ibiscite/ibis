@@ -2,7 +2,7 @@
   "current": [
     {
       "text": "Your reference library",
-      "note": "Zotero open or closed, or BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files"
+      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
     },
     {
       "text": "Citation keys",
@@ -54,7 +54,7 @@
     },
     {
       "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder"
+      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder. Nightly leaves a bibliography created during the first save in place."
     },
     {
       "text": "EndNote 21",

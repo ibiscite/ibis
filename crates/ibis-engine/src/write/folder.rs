@@ -4,12 +4,13 @@
 //! `ibis-references.bib`, holding only what the PDF said about itself. No
 //! entry is edited or removed and no PDF is touched. The append goes through
 //! the proposal writer: its cross-process lock, a refusal if the file changed
-//! since it was read, an atomic replace and backups in Ibis's data folder.
+//! since it was read, and backups before replacing an existing bibliography.
 
 use super::bib;
 use super::{Proposals, Target, WriteError, WriteProblem};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
+use ibis_os::atomic_file::AtomicFile;
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::folder::{LIBRARY_FILE, file_value, list, unkept};
 use ibis_sources::pdf::{PdfDetails, PdfReader, Refusal};
@@ -17,6 +18,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -66,10 +68,10 @@ impl Engine {
         let readable = ibis_sources::folder::readable(&given).map_err(|_| WriteProblem::Unreadable)?;
         let path = resolved.join(LIBRARY_FILE);
         let before = state(&path)?;
-        let text = before.clone().unwrap_or_default();
-        let file = BibFile::read(&text).map_err(bib::problem)?;
+        let text = before.as_deref().unwrap_or_default();
+        let file = BibFile::read(text).map_err(bib::problem)?;
         let listing = list(&resolved, &|| cancel.is_cancelled()).map_err(|_| WriteProblem::Unreadable)?;
-        let named = ibis_sources::folder::kept_files(&text);
+        let named = ibis_sources::folder::kept_files(text);
         let waiting: Vec<String> = unkept(&listing, &named)
             .into_iter()
             .filter(|relative| !skip.contains(relative))
@@ -114,15 +116,10 @@ impl Engine {
                 Ok(report)
             };
         }
-        let mut after = text.clone();
+        let mut after = text.to_owned();
         for entry in &entries {
             after = BibFile::read(&after).map_err(bib::problem)?.append(entry);
         }
-        let target = Target {
-            library: ibis_sources::folder::library_id(&path),
-            path: path.clone(),
-            resolved: path.clone(),
-        };
         // Nothing may have changed: not the file (absent stays absent, a read
         // failure is a change), not the folder (never swapped for a link or
         // another folder), and the keep not cancelled.
@@ -140,11 +137,39 @@ impl Engine {
                 _ => Err(WriteProblem::FolderChanged),
             }
         };
-        store.replace_library(&target, text.as_bytes(), after.as_bytes(), check)?;
+        publish_library(store, &path, before.as_deref(), &after, check)?;
         // The file watch would see it too; reading now shows the entries at once.
         let _ = self.reload_files(None, &Cancellation::default());
         Ok(report)
     }
+}
+
+fn publish_library(
+    store: &Proposals,
+    path: &Path,
+    before: Option<&str>,
+    after: &str,
+    check: impl FnOnce() -> Result<(), WriteProblem>,
+) -> Result<(), WriteError> {
+    let Some(before) = before else {
+        let staged = AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
+        check()?;
+        // An external writer can take the name after the recheck.
+        return staged.create().map_err(|error| {
+            if error.kind() == ErrorKind::AlreadyExists {
+                WriteProblem::FolderChanged.into()
+            } else {
+                WriteProblem::NotWritten.into()
+            }
+        });
+    };
+    let target = Target {
+        library: ibis_sources::folder::library_id(path),
+        path: path.to_path_buf(),
+        resolved: path.to_path_buf(),
+    };
+    store.replace_library(&target, before.as_bytes(), after.as_bytes(), check)?;
+    Ok(())
 }
 
 /// The library file's text, or `None` when there is none; any other failure

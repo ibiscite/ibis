@@ -320,7 +320,19 @@ impl Engine {
     ) -> Result<PreparedCitation, EngineError> {
         cancel.check()?;
         let state = self.state()?;
-        let context = super::receipt::CitationContext::capture(&state, request);
+        self.prepare_in_state(&state, request, every_library, project_fields, cancel)
+    }
+
+    /// Render a request whose items were resolved against this immutable state.
+    pub(super) fn prepare_in_state(
+        &self,
+        state: &super::State,
+        request: &CitationRequest,
+        every_library: bool,
+        project_fields: FieldProjection,
+        cancel: &Cancellation,
+    ) -> Result<PreparedCitation, EngineError> {
+        let context = super::receipt::CitationContext::capture(state, request);
         let source_health = super::health::SourceHealth::of(
             state
                 .libraries
