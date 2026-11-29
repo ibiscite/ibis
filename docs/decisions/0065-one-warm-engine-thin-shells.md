@@ -72,6 +72,8 @@ No more effort goes into making the web view imitate macOS.
      [0060](0060-one-document-pipeline.md)). A crashed daemon is restarted by
      the next client.
    - **`ibis serve --stdio`** remains for clients that cannot use the socket.
+     It drains accepted replies after stdin closes. A failed reply write
+     closes the connection even if the client keeps stdin open.
 2. **Shells are thin clients.** They render state, own their windows and
    controls, send intents, and hold no rules of their own.
    - **macOS: a native SwiftUI/AppKit shell is the flagship.** It has a
