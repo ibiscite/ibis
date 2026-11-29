@@ -210,7 +210,11 @@ private struct ResultsList: View {
             })
             .coordinateSpace(name: "results")
             .onChange(of: store.revealed, initial: true) {
-                if let highlight = store.highlight { scroll.scrollTo(highlight) }
+                guard let highlight = store.highlight, !store.visibleRows.contains(highlight) else { return }
+                // Align to the clipped edge even if the lazy stack has not laid out that row yet.
+                let firstVisible = store.visibleRows.first
+                let first = store.rows.first { $0.id == highlight || $0.id == firstVisible }
+                scroll.scrollTo(highlight, anchor: first?.id == highlight ? .top : .bottom)
             }
         }
         .accessibilityLabel(PickerWords.text(.references))

@@ -360,3 +360,6 @@ fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_author
     ));
     assert!(!folder.path("final.docx").exists());
 }
+
+#[path = "document_format/word.rs"]
+mod word;

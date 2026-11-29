@@ -2307,9 +2307,12 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
  "uiautomation",
  "windows",
  "winsafe",
+ "zbus",
 ]
 
 [[package]]

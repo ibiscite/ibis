@@ -22,7 +22,11 @@ mkdir -m 700 "$scratch/home" "$scratch/runtime" "$scratch/config" "$scratch/cach
 cp /var/lib/dpkg/status "$database/status"
 cp /var/lib/dpkg/info/*.list "$database/info/"
 package=$(dpkg-deb --field "$archive" Package)
-test "$package" = ibis-gtk-dev
+case "$package" in
+  ibis-gtk-dev) launcher=ibis-gtk ;;
+  ibis-nightly) launcher=ibis-nightly ;;
+  *) echo "Unexpected package: $package" >&2; exit 1 ;;
+esac
 fakeroot dpkg --root="$installed" --log="$scratch/dpkg.log" --install "$archive"
 test "$(dpkg-query --admindir="$database" -W -f='${Status}' "$package")" = 'install ok installed'
 mapfile -t entries < <(dpkg-query --admindir="$database" -L "$package" |
@@ -37,9 +41,9 @@ env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
   IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo \
   PYTHONDONTWRITEBYTECODE=1 \
   xvfb-run -a dbus-run-session -- /usr/bin/python3 "$here/check-launch.py" \
-    "$installed" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"
+    "$installed" "$package" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"
 
 fakeroot dpkg --root="$installed" --log="$scratch/dpkg.log" --remove "$package"
 test ! -e "$installed$desktop"
-test ! -L "$installed/usr/bin/ibis-gtk"
+test ! -L "$installed/usr/bin/$launcher"
 test ! -e "$installed/usr/lib/$package/ibis"

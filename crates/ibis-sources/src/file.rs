@@ -252,6 +252,14 @@ pub struct SourceRevision {
     digest: Fingerprint,
 }
 
+impl SourceRevision {
+    /// Check a selected path against the bytes and canonical identity it supplied.
+    pub fn is_current(&self, path: &Path) -> bool {
+        SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))
+            .is_ok_and(|current| current.revision() == *self)
+    }
+}
+
 /// Reuse parsing across warm connections while reading the bytes that exist
 /// now. The spelling of a source path still controls its write capabilities.
 #[derive(Default)]
@@ -732,7 +740,7 @@ impl SourceWatch {
         mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) + Send + 'static,
     ) -> Result<Self, SourceError> {
         Self::start(path, None, None, move |candidate| {
-            changed(candidate);
+            changed(candidate.map(|(loaded, _)| loaded));
             None
         })
     }
@@ -745,18 +753,18 @@ impl SourceWatch {
         mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) + Send + 'static,
     ) -> Result<Self, SourceError> {
         Self::start(path, Some(snapshot), None, move |candidate| {
-            changed(candidate);
+            changed(candidate.map(|(loaded, _)| loaded));
             None
         })
     }
 
-    /// Seed parsing with the already loaded model. The callback returns the
-    /// source-scoped model it installed after coalescing, or None on rejection.
+    /// Seed parsing with the already loaded model. The callback gets its exact
+    /// source revision and returns the installed model, or None on rejection.
     pub fn with_library(
         path: &Path,
         observation: Option<SourceSnapshot>,
         model: Snapshot,
-        changed: impl FnMut(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + 'static,
+        changed: impl FnMut(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot> + Send + 'static,
     ) -> Result<Self, SourceError> {
         Self::start(path, observation, Some(model), changed)
     }
@@ -765,7 +773,7 @@ impl SourceWatch {
         path: &Path,
         snapshot: Option<SourceSnapshot>,
         model: Option<Snapshot>,
-        changed: impl FnMut(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + 'static,
+        changed: impl FnMut(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot> + Send + 'static,
     ) -> Result<Self, SourceError> {
         Self::start_with_policy(path, snapshot, model, changed, io::supports_notifications)
     }
@@ -774,7 +782,7 @@ impl SourceWatch {
         path: &Path,
         snapshot: Option<SourceSnapshot>,
         mut model: Option<Snapshot>,
-        mut changed: impl FnMut(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + 'static,
+        mut changed: impl FnMut(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot> + Send + 'static,
         supports_notifications: impl FnOnce(&Path) -> bool,
     ) -> Result<Self, SourceError> {
         if !supports_notifications(path) {
@@ -910,8 +918,8 @@ impl SourceWatch {
 
 fn publish_candidate(
     model: &mut Option<Snapshot>,
-    loaded: LoadedLibrary,
-    changed: &mut impl FnMut(Result<LoadedLibrary, SourceError>) -> Option<Snapshot>,
+    loaded: (LoadedLibrary, SourceRevision),
+    changed: &mut impl FnMut(Result<(LoadedLibrary, SourceRevision), SourceError>) -> Option<Snapshot>,
 ) {
     if let Some(installed) = changed(Ok(loaded)) {
         *model = Some(installed);
@@ -925,7 +933,7 @@ fn stable_read(
     snapshot: &mut Option<SourceRevision>,
     error_reported: bool,
     previous: Option<&Snapshot>,
-) -> Result<Option<LoadedLibrary>, SourceError> {
+) -> Result<Option<(LoadedLibrary, SourceRevision)>, SourceError> {
     let cancelled = || stopped.load(Ordering::SeqCst);
     let scope = &io::Scope::new(&cancelled);
     let before = SourceSnapshot::read_with(path, || {}, scope)?.revision();
@@ -948,7 +956,7 @@ fn stable_read(
     if snapshot.take().is_some_and(|previous| previous == seen) && !error_reported {
         return Ok(None);
     }
-    parse(path, &after, previous, scope).map(Some)
+    parse(path, &after, previous, scope).map(|loaded| Some((loaded, seen)))
 }
 
 impl Drop for SourceWatch {
