@@ -41,11 +41,13 @@ download table, verification steps, signing warning and changed CSL styles;
 
 ## How a release is built
 
-Release Please maintains `chore: release X.Y.Z`. Until the next numbered
-release ([ROADMAP.md](ROADMAP.md): the first with the native Mac app), leave that
-pull request open and unmerged; Nightly ships everything. Prepare the final head against
-main and run `bash scripts/land.sh` like any other branch. Merge updates
-versions/changelog and tags through the release app token, starting
+Ibis Nightly is the public beta during development. Public stable starts at
+1.0 after the complete companion scope is qualified ([ROADMAP.md](ROADMAP.md)).
+Release Please maintains `chore: release X.Y.Z`. Leave that pull request open
+while Nightly carries development builds. When the maintainer approves the
+release, prepare the final head against main and run `bash scripts/land.sh`
+like any other branch. Merge updates versions/changelog and tags through the
+release app token, starting
 [Preview](.github/workflows/preview.yml).
 
 1. Build Windows, macOS Apple silicon/Intel and Linux packages. Compare CSL
