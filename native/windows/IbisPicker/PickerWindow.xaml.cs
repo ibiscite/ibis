@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -18,6 +19,8 @@ public sealed partial class PickerWindow : Window
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
     private readonly UISettings appearance = new();
+    private readonly Dictionary<string, RadioMenuFlyoutItem> formats = new();
+    private readonly MenuFlyoutItem usualFormat = new() { Text = "Use default format", IsEnabled = false };
     private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
     private XamlRoot? layoutRoot;
     private (double Display, double Text) limitsScale;
@@ -26,6 +29,7 @@ public sealed partial class PickerWindow : Window
     private bool running;
     private bool applying;
     private bool active;
+    private bool formatMenuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
     private long queryRevision;
@@ -39,6 +43,8 @@ public sealed partial class PickerWindow : Window
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         SetInitialSize();
+        FormatMenu.Opened += (_, _) => formatMenuOpen = true;
+        FormatMenu.Closed += (_, _) => formatMenuOpen = false;
         Layout.Loaded += Open;
         appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) => active = args.WindowActivationState != WindowActivationState.Deactivated;
@@ -123,6 +129,7 @@ public sealed partial class PickerWindow : Window
                 return;
             }
 
+            ShowFormats(opened.Formats);
             Show(opened.State, currentInput: true);
             Search.IsEnabled = true;
             Search.Focus(FocusState.Programmatic);
@@ -146,7 +153,8 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Enter)
+        if (args.Key == VirtualKey.Enter &&
+            FormatChooser.FocusState == FocusState.Unfocused && !formatMenuOpen)
         {
             args.Handled = true;
             SubmitCopy();
@@ -163,6 +171,36 @@ public sealed partial class PickerWindow : Window
     {
         if (!applying && shownQueryRevision == queryRevision && Results.SelectedItem is PickerRow row)
             SubmitAct(new { intent = "highlight", item = row.Id });
+    }
+
+    private void ShowFormats(PickerFormat[] choices)
+    {
+        usualFormat.Click += (_, _) => SelectFormat(null);
+        FormatMenu.Items.Add(usualFormat);
+        FormatMenu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var choice in choices)
+        {
+            var item = new RadioMenuFlyoutItem { Text = choice.Name, GroupName = "CitationFormats" };
+            item.Click += (_, _) => SelectFormat(choice.Id);
+            FormatMenu.Items.Add(item);
+            formats.Add(choice.Id, item);
+        }
+
+        FormatChooser.IsEnabled = choices.Length > 0;
+    }
+
+    private void SelectFormat(string? id)
+    {
+        long query = queryRevision;
+        long input = ++inputRevision;
+        InvalidatePreview();
+        Preview.Text = "";
+        Enqueue(async engine =>
+        {
+            var state = await engine.ActAsync(new { intent = "use-format", id }, closing.Token);
+            if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
+                Show(state, input == inputRevision);
+        });
     }
 
     private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
@@ -295,9 +333,20 @@ public sealed partial class PickerWindow : Window
             if (selected >= 0)
                 Results.ScrollIntoView(rows[selected]);
 
+            if (currentInput)
+            {
+                if (formats.TryGetValue(state.Format, out var format))
+                {
+                    format.IsChecked = true;
+                    FormatLabel.Text = format.Text;
+                    AutomationProperties.SetName(FormatChooser, $"Citation format, {format.Text}");
+                }
+                usualFormat.IsEnabled = state.FormatHeld;
+                Preview.Text = state.Preview?.Text ?? "";
+            }
+
             preview = selected >= 0 && currentInput ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
-            Preview.Text = state.Preview?.Text ?? "";
             Status.Text = state.Status.FirstOrDefault()?.Text ?? state.CountLabel ?? "";
         }
         finally
@@ -349,6 +398,7 @@ public sealed partial class PickerWindow : Window
         engine = null;
         turns.Clear();
         Search.IsEnabled = false;
+        FormatChooser.IsEnabled = false;
         InvalidatePreview();
         Results.ItemsSource = null;
         Preview.Text = "";

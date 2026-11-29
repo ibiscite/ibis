@@ -71,23 +71,34 @@
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
+                <DropDownButton x:Name="FormatChooser"
+                                AutomationProperties.Name="Citation format"
+                                IsEnabled="False"
+                                MaxWidth="148">
+                    <TextBlock x:Name="FormatLabel" Text="Citation format" TextTrimming="CharacterEllipsis" />
+                    <DropDownButton.Flyout>
+                        <MenuFlyout x:Name="FormatMenu" />
+                    </DropDownButton.Flyout>
+                </DropDownButton>
                 <TextBlock x:Name="Preview"
+                           Grid.Column="1"
                            AutomationProperties.Name="Citation preview"
                            IsTextSelectionEnabled="True"
                            TextWrapping="Wrap"
                            VerticalAlignment="Center"
                            Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <Button x:Name="CopyCitation"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Content="Copy citation"
                         Style="{StaticResource AccentButtonStyle}"
                         IsEnabled="False"
                         Click="CopyClicked" />
                 <TextBlock x:Name="Status"
-                           Grid.Row="1" Grid.ColumnSpan="2"
+                           Grid.Row="1" Grid.ColumnSpan="3"
                            AutomationProperties.LiveSetting="Polite"
                            Text="Opening sample library…"
                            TextWrapping="Wrap"
