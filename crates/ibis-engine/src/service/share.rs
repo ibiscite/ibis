@@ -1,5 +1,5 @@
 //! A pack of references to hand to someone (#1953, decision 0051): a reading
-//! list in HTML and Markdown, a `.bib` file and, only when asked, the
+//! list in HTML and Markdown, BibTeX and RIS, and, only when asked, the
 //! references' PDFs, zipped by default.
 //!
 //! Pack metadata is made from share-safe fields: the reading list by the CSL
@@ -26,6 +26,8 @@ pub const READING_LIST: &str = "Reading list.html";
 const MARKDOWN_LIST: &str = "Reading list.md";
 /// The BibTeX file's place in the pack.
 pub const BIBTEX_FILE: &str = "References.bib";
+const RIS_FILE: &str = "References.ris";
+const RIS_OMISSION: &str = "Not included in RIS.";
 /// The folder the PDFs go in.
 pub const PDF_FOLDER: &str = "PDFs";
 /// The most bytes one pack holds, well within what any zip reader opens
@@ -52,6 +54,9 @@ pub struct ShareResult {
     /// References without a usable citation key, which the `.bib` leaves out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_bibtex: Vec<usize>,
+    /// References omitted from RIS: their zero-based places in items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_in_ris: Vec<usize>,
     /// With PDFs asked for, references none of whose PDFs could be added: it
     /// has none, or they are outside its library's folder, missing, linked,
     /// not on this computer or over 256 MiB.
@@ -61,7 +66,10 @@ pub struct ShareResult {
 impl ShareResult {
     /// Every reference is in every file it was asked for.
     pub fn complete(&self) -> bool {
-        self.not_in_list.is_empty() && self.not_in_bibtex.is_empty() && self.without_pdf.is_empty()
+        self.not_in_list.is_empty()
+            && self.not_in_bibtex.is_empty()
+            && self.not_in_ris.is_empty()
+            && self.without_pdf.is_empty()
     }
 }
 
@@ -125,7 +133,8 @@ impl Engine {
                 expected_annotation_cite: None,
             })
             .collect();
-        let listed = self.prepare_with_fields(
+        let listed = self.prepare_in_state(
+            &state,
             &CitationRequest {
                 strict: false,
                 items: items.clone(),
@@ -152,7 +161,8 @@ impl Engine {
                 _ => pack_fields(serde_json::Map::new()),
             })
             .collect();
-        let bibtex = match self.prepare_with_fields(
+        let bibtex = match self.prepare_in_state(
+            &state,
             &CitationRequest {
                 strict: false,
                 items,
@@ -181,6 +191,15 @@ impl Engine {
                 }
                 text
             });
+        let mut ris = String::new();
+        let mut not_in_ris = Vec::new();
+        for (at, fields) in fields.iter().enumerate() {
+            cancel.check()?;
+            match ibis_core::ris::record(fields) {
+                Ok(record) => ris.push_str(&record),
+                Err(_) => not_in_ris.push(at),
+            }
+        }
         let mut pdf_files = Vec::new();
         let mut without_pdf = Vec::new();
         if request.pdfs {
@@ -197,13 +216,22 @@ impl Engine {
                 }
             }
         }
-        let list = reading_list(listed.result(), &fields, bibtex.is_some(), !pdf_files.is_empty())?;
+        let list = reading_list(
+            listed.result(),
+            &fields,
+            bibtex.is_some(),
+            !pdf_files.is_empty(),
+            &not_in_ris,
+        )?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
         ];
         if let Some(text) = bibtex {
             files.push((BIBTEX_FILE.to_owned(), Content::Bytes(text.into_bytes())));
+        }
+        if !ris.is_empty() {
+            files.push((RIS_FILE.to_owned(), Content::Bytes(ris.into_bytes())));
         }
         files.extend(pdf_files);
         let place = |rendered: &[usize]| -> Vec<usize> {
@@ -234,6 +262,7 @@ impl Engine {
             total_bytes,
             not_in_list: place(&list.items),
             not_in_bibtex: place(&in_bibtex),
+            not_in_ris: not_in_ris.into_iter().map(|at| picks[at].0).collect(),
             without_pdf,
         };
         ensure_budget(&result)?;
@@ -375,6 +404,7 @@ fn reading_list(
     fields: &[CitableFields],
     bibtex: bool,
     pdfs: bool,
+    not_in_ris: &[usize],
 ) -> Result<ReadingList, EngineError> {
     let mut order: Vec<usize> = Vec::new();
     let mut entries: BTreeMap<usize, Vec<&DisplayRun>> = BTreeMap::new();
@@ -444,18 +474,31 @@ fn reading_list(
         } else {
             markdown_text(&mut markdown, text.trim());
         }
-        markdown.push('\n');
         page.push_str("<li>");
         page.push_str(entry.trim());
+        if not_in_ris.contains(item) {
+            page.push_str(" <em>");
+            escape(&mut page, RIS_OMISSION);
+            page.push_str("</em>");
+            markdown.push_str(" (");
+            markdown_text(&mut markdown, RIS_OMISSION);
+            markdown.push(')');
+        }
+        markdown.push('\n');
         page.push_str("</li>\n");
     }
     page.push_str("</ol>\n");
     // Say only what the pack holds.
-    let notes: Vec<String> = [(bibtex, "app-share-page-import"), (pdfs, "app-share-page-pdfs")]
-        .into_iter()
-        .filter(|(held, _)| *held)
-        .map(|(_, id)| words(id))
-        .collect();
+    let mut notes = Vec::new();
+    if bibtex {
+        notes.push(words("app-share-page-import"));
+    }
+    if not_in_ris.len() < fields.len() {
+        notes.push(format!("Import {RIS_FILE} into a reference manager that reads RIS."));
+    }
+    if pdfs {
+        notes.push(words("app-share-page-pdfs"));
+    }
     if !notes.is_empty() {
         let notes = notes.join(" ");
         page.push_str("<p>");

@@ -1913,6 +1913,7 @@ cli-share-preview =
     }
 cli-share-not-in-list = die Leseliste lässt aus, was ihr Stil nicht schreiben kann: { $keys }
 cli-share-not-in-bibtex = References.bib lässt aus, was keinen brauchbaren Zitierschlüssel hat: { $keys }
+cli-share-not-in-ris = RIS konnte diese Einträge nicht sicher exportieren: { $keys }
 cli-share-without-pdf = für diese konnte kein PDF aus ihrer Bibliothek hinzugefügt werden: { $keys }
 cli-outline-none = Diese Referenz hat keine Anhänge.
 cli-outline-pages = Text, { $count } Seiten

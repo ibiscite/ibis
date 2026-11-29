@@ -534,10 +534,10 @@ fn command() -> Command {
                         .help("The words to find, ignoring case; quote several words"),
                 ),
             Method::Share => subcommand
-                .about("Make a pack of references to send: a reading list, a .bib file and, if asked, their PDFs")
+                .about("Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs")
                 .after_help(
                     "The pack includes Reading list.html and Reading list.md with the references and their links.\n\
-                     Import the references with References.bib. Add --pdfs to include a PDFs folder.\n\
+                     Import with References.bib or References.ris. Add --pdfs to include a PDFs folder.\n\
                      The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs\n  \
