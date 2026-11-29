@@ -1,4 +1,4 @@
-//! Closed-only Zotero reader. Source files are read as bytes; SQLite opens only
+//! Private Zotero reader. Closed source files are read as bytes; SQLite opens only
 //! a private per-user cache. No source lock is taken, including at startup.
 //!
 //! Unchanged sources reuse one file set across readers and processes. A cache
@@ -219,6 +219,13 @@ pub struct ClosedReader {
     cache: PathBuf,
 }
 
+/// The snapshot from a committed private copy and when it was last checked
+/// against its closed source.
+pub(crate) struct CommittedCopy {
+    pub snapshot: ClosedSnapshot,
+    pub read_at_ms: u64,
+}
+
 impl ClosedReader {
     /// `cache` must be the app's per-user cache parent, never library storage.
     /// Ibis creates its own child with backup exclusion. The caller owns OS paths.
@@ -241,6 +248,17 @@ impl ClosedReader {
     ) -> Result<ClosedSnapshot, ClosedError> {
         let control = Control::new(cancelled);
         self.read_with_control(data, &control)
+    }
+
+    pub(crate) fn read_committed(
+        &self,
+        data: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<CommittedCopy, ClosedError> {
+        let control = Control::new(cancelled);
+        let cache = self.cache.clone();
+        let data = data.to_owned();
+        control.io(move |control| private_copy::Store::read_committed(&cache, &data, control))
     }
 
     fn read_with_control(&self, data: &Path, control: &Control) -> Result<ClosedSnapshot, ClosedError> {

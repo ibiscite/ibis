@@ -67,8 +67,10 @@ export type ZoteroRecovery = {
 
 /** Recover the requested source even while earlier references stay searchable. */
 export function useZoteroRecovery(library: LibraryStatus | null | undefined, checkSharing: ZoteroRecovery["checkSharing"], enabled = true) {
-  const waiting = enabled && library?.state === "error" && library.zotero
-    && (zoteroWaits(library.problem) || library.problem === "zotero_missing");
+  const waiting = enabled && library?.zotero && (
+    (library.state === "error" && (zoteroWaits(library.problem) || library.problem === "zotero_missing"))
+    || (library.stale && library.snapshot_zotero && library.source_is_requested)
+  );
   useWhileShown(waiting ? checkSharing : undefined, ZOTERO_CHECK_EVERY);
 }
 

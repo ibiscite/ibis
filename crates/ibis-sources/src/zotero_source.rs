@@ -107,6 +107,7 @@ fn live_error(error: LiveError) -> ZoteroError {
 pub enum ZoteroMode {
     Live,
     Closed,
+    Cached { read_at_ms: u64 },
 }
 /// What tells one Zotero profile from another, so two profiles never share an
 /// id. Live and closed reads of one profile must agree on it.
@@ -189,8 +190,8 @@ impl ZoteroSource {
             data: None,
         })
     }
-    /// Read this profile while Zotero is closed. A running Zotero answers for
-    /// whichever profile it opened, so this says nothing about a live read.
+    /// Choose the profile for private reads. Zotero's API answers for whichever
+    /// profile it opened.
     pub fn with_profile(mut self, profile: Option<String>) -> Self {
         self.profile_name = profile;
         self
@@ -198,9 +199,9 @@ impl ZoteroSource {
     pub fn profile(&self) -> Option<&str> {
         self.profile_name.as_deref()
     }
-    /// Group libraries the last read listed, when that read was closed.
+    /// Group libraries the last private read listed.
     pub fn closed_groups(&self) -> Option<&[Group]> {
-        (self.mode == Some(ZoteroMode::Closed)).then_some(&self.closed_groups)
+        matches!(self.mode, Some(ZoteroMode::Closed | ZoteroMode::Cached { .. })).then_some(&self.closed_groups)
     }
     /// Read as this profile from now on, whatever discovery would say.
     pub fn on_profile(mut self, identity: &[u8]) -> Self {
@@ -274,31 +275,66 @@ impl ZoteroSource {
             on_full,
         )
     }
-    /// Only the closed reader's own process/locality/copy checks establish that
-    /// the discovered directory can be read; API failure establishes none of it.
     pub fn refresh_native(
         &mut self,
         reload: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
-        // Discovery reads two small configuration files and no library.
         let found = here();
-        // A chosen profile only says which database a closed read copies;
-        // it never changes the identity either read gives.
-        match &found {
+        let cache = crate::identity::cache_dir();
+        self.refresh_discovered(
+            DEFAULT_PORT,
+            found.as_ref().map_err(|error| *error),
+            cache.as_deref(),
+            reload,
+            cancelled,
+            on_full,
+        )
+    }
+
+    /// Refresh through the local API and the caller's discovered directories.
+    /// Only an explicit sharing refusal can select the committed-copy reader.
+    pub fn refresh_discovered(
+        &mut self,
+        port: u16,
+        found: Result<&discovery::Discovery, ZoteroError>,
+        cache: Option<&Path>,
+        reload: bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        on_full: &mut impl FnMut() -> Result<(), LiveError>,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        match found {
             Ok(found) => self.use_discovery(found),
             Err(_) => self.profile = Profile::Running,
         }
-        // Zotero's API never says where its files are; while it runs they are
-        // looked for only in the directory a closed read would copy.
-        self.data = found
-            .as_ref()
-            .ok()
-            .and_then(|found| chosen_directory(found, self.profile_name.as_deref()).ok())
-            .map(|data| closed::trusted_folder(&data));
-        match self.refresh_observed(DEFAULT_PORT, reload, &|| cancelled(), on_full) {
-            Ok(loaded) => return Ok(loaded),
+        let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
+        match self.refresh_observed(port, reload, &|| cancelled(), on_full) {
+            Ok(loaded) => {
+                self.data = data.ok().map(|data| closed::trusted_folder(&data));
+                return Ok(loaded);
+            }
+            Err(refusal @ ZoteroError::Live(LiveError::NotAllowed)) => {
+                let (Ok(data), Some(cache)) = (data, cache) else {
+                    return Err(refusal);
+                };
+                on_full()?;
+                let copy = closed::ClosedReader::new(cache)
+                    .read_committed(&data, cancelled.clone())
+                    .map_err(|error| {
+                        if error == ClosedError::Cancelled {
+                            error.into()
+                        } else {
+                            refusal
+                        }
+                    })?;
+                let mode = ZoteroMode::Cached {
+                    read_at_ms: copy.read_at_ms,
+                };
+                return self
+                    .publish_private(&copy.snapshot, mode, None, &|| cancelled())
+                    .map_err(|error| if error.cancelled() { error } else { refusal });
+            }
             Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => (),
             Err(error) => return Err(error),
         }
@@ -306,9 +342,9 @@ impl ZoteroSource {
         if cancelled() {
             return Err(LiveError::Cancelled.into());
         }
-        let data = found.and_then(|found| chosen_directory(&found, self.profile_name.as_deref()))?;
-        let cache = crate::identity::cache_dir().ok_or(closed::ClosedError::PrivateStorage)?;
-        let acquired = read_closed_at(&data, &cache, cancelled.clone())
+        let data = data?;
+        let cache = cache.ok_or(closed::ClosedError::PrivateStorage)?;
+        let acquired = read_closed_at(&data, cache, cancelled.clone())
             .map_err(|error| chosen_read_failed(error, self.profile_name.as_deref()))?;
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
     }
@@ -407,6 +443,7 @@ impl ZoteroSource {
                     better_bibtex_keys: bbt_keys.get(&raw.key).cloned().into_iter().collect(),
                 }),
                 warnings,
+                ZoteroMode::Live,
                 cancelled,
             )?;
             loaded.push(mapped);
@@ -423,7 +460,17 @@ impl ZoteroSource {
         data: Option<&Path>,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        self.publish_private(snapshot, ZoteroMode::Closed, data, cancelled)
+    }
+    fn publish_private(
+        &mut self,
+        snapshot: &closed::ClosedSnapshot,
+        mode: ZoteroMode,
+        data: Option<&Path>,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let mut attachments = BTreeMap::new();
+        let attachment_rows = snapshot.attachments.as_ref().filter(|_| mode == ZoteroMode::Closed);
         let chosen = self.libraries();
         let profile = match &self.profile {
             Profile::Known(profile) => profile.clone(),
@@ -468,7 +515,7 @@ impl ZoteroSource {
                     field: None,
                 })
                 .collect();
-            if let Some(found_attachments) = &snapshot.attachments {
+            if let Some(found_attachments) = attachment_rows {
                 let mut by_parent = BTreeMap::<String, Vec<closed::ClosedAttachment>>::new();
                 for attachment in found_attachments
                     .iter()
@@ -509,12 +556,13 @@ impl ZoteroSource {
                     }
                 }),
                 warnings,
+                mode,
                 cancelled,
             )?);
         }
         self.current = loaded.clone();
-        self.mode = Some(ZoteroMode::Closed);
-        self.closed_attachments = snapshot.attachments.as_ref().map(|_| Arc::new(attachments));
+        self.mode = Some(mode);
+        self.closed_attachments = attachment_rows.map(|_| Arc::new(attachments));
         self.data = data.map(closed::trusted_folder);
         self.readers = Self::readers(&chosen);
         self.closed_groups = closed_groups(snapshot);
@@ -525,6 +573,7 @@ impl ZoteroSource {
         library: LibraryId,
         items: impl IntoIterator<Item = ZoteroItem>,
         mut warnings: Vec<SourceWarning>,
+        mode: ZoteroMode,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Arc<LoadedLibrary>, ZoteroError> {
         // Better BibTeX may hold a key that disagrees with an item's Extra
@@ -618,7 +667,7 @@ impl ZoteroSource {
         let loaded = Arc::new(LoadedLibrary {
             library,
             kind: LibraryKind::Zotero,
-            capabilities: crate::SourceCapability::ZOTERO,
+            capabilities: crate::SourceCapability::zotero(!matches!(mode, ZoteroMode::Cached { .. })),
             snapshot,
             warnings,
             duplicate_keys: parsed.duplicate_keys,
@@ -711,6 +760,7 @@ impl ZoteroReading {
                     location: found.path.clone(),
                 })
                 .collect(),
+            Some(ZoteroMode::Cached { .. }) => return Err(LiveError::NotAllowed.into()),
             None => return Err(ZoteroError::LibraryNotFound),
         })
     }
@@ -762,6 +812,7 @@ impl ZoteroReading {
                     _ => None,
                 }
             }
+            Some(ZoteroMode::Cached { .. }) => return Err(LiveError::NotAllowed.into()),
             None => return Err(ZoteroError::LibraryNotFound),
         };
         let indexed = indexed.map(|(text, indexed_pages, total_pages, revision)| {
@@ -1068,7 +1119,13 @@ mod tests {
                     item.fields.insert("citationKey".into(), key.into());
                 }
                 let loaded = ZoteroSource::default()
-                    .map_items(LibraryId::digest(b"invented"), [item], vec![], &|| false)
+                    .map_items(
+                        LibraryId::digest(b"invented"),
+                        [item],
+                        vec![],
+                        ZoteroMode::Live,
+                        &|| false,
+                    )
                     .unwrap();
                 let warning = loaded
                     .warnings

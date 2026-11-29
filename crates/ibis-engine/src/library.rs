@@ -114,7 +114,10 @@ impl Current {
                 Ok(Self::new(engine, Source::Samples(path), None))
             }
             Source::Zotero(chosen) => {
-                open_zotero(&engine, &chosen, profile, cancel)?;
+                let request = json!({"action":"open-zotero","libraries":chosen.libraries(),"profile":profile});
+                engine
+                    .dispatch(Method::Libraries, &request, cancel)
+                    .map_err(LoadError::Zotero)?;
                 Ok(Self::new(engine, Source::Zotero(chosen), None))
             }
         }
@@ -622,10 +625,19 @@ impl Shared {
     }
 
     fn begin_zotero_retry(&self, state: &mut State, only_failed: bool) -> Option<(u64, Source, bool)> {
-        if state.opening || state.checking || (only_failed && state.error.is_none()) {
+        if state.opening || state.checking {
             return None;
         }
         let source = zotero_to_check(state)?;
+        if only_failed
+            && state.error.is_none()
+            && !state
+                .current
+                .as_ref()
+                .is_some_and(|current| needs_check(&current.engine))
+        {
+            return None;
+        }
         let reload = state.source() == Some(&source);
         let request = if reload {
             // A retained library stays visible, with its failure, until Zotero answers.
@@ -733,8 +745,7 @@ impl Shared {
         if !self.install(intent, request, loaded) {
             return;
         }
-        // A running Zotero answers for whichever profile it opened, so only a
-        // closed read proves the name. Nothing else may save it.
+        // The private reader verifies which profile supplied the data.
         let profile = profile.filter(|_| {
             self.with_state(|state| state.current.clone())
                 .is_some_and(|current| current.engine.zotero_read_closed())
@@ -1030,32 +1041,6 @@ fn accept(current: &Current, prepared: Prepared) -> Result<(), LoadError> {
             result => result.map_err(LoadError::file_refresh),
         },
         Prepared::Zotero(prepared) => current.engine.accept_zotero_reload(prepared).map_err(LoadError::Zotero),
-    }
-}
-
-/// Read the chosen Zotero libraries into a new engine.
-fn open_zotero(
-    engine: &Engine,
-    chosen: &ZoteroLibraries,
-    profile: Option<&str>,
-    cancel: &Cancellation,
-) -> Result<(), LoadError> {
-    let request = json!({"action":"open-zotero","libraries":chosen.libraries(),"profile":profile});
-    engine
-        .dispatch(Method::Libraries, &request, cancel)
-        .map_err(LoadError::Zotero)?;
-    let info = engine.libraries().map_err(LoadError::Zotero)?;
-    match info.libraries.iter().find_map(|info| {
-        info.refresh_error.map(|code| EngineError {
-            code,
-            reason: info.refresh_reason,
-            detail: None,
-            strict_cause: None,
-            citation_error: None,
-        })
-    }) {
-        Some(failure) => Err(LoadError::Zotero(failure)),
-        None => Ok(()),
     }
 }
 

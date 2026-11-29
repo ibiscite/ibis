@@ -2263,6 +2263,7 @@ dependencies = [
  "indexmap 2.14.2",
  "libc",
  "notify",
+ "rusqlite",
  "rustix",
  "schemars 1.2.3",
  "serde",

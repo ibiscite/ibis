@@ -1,7 +1,8 @@
 //! Byte-only acquisition and one persistent private cache. SQLite never sees a source path.
-use super::{ClosedError, ClosedSnapshot, ClosedWarning, Control, FileLease, database, keys, platform};
+use super::{ClosedError, ClosedSnapshot, ClosedWarning, CommittedCopy, Control, FileLease, database, keys, platform};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{create_numbered, create_private, sync_directory};
+use serde::{Deserialize, Serialize};
 use std::fs::{File, Metadata};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,8 @@ pub(super) const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const CHUNK: usize = 1024 * 1024;
 const ROOT: &str = "ibis-zotero-closed";
 const STAMP: &str = "stamp";
+const STAMP_VERSION: u8 = 2;
+const MAX_STAMP: u64 = 16 * 1024;
 /// Only the main database must exist. Better BibTeX is acquired at the same
 /// quiet moment; SHM is activity evidence, never copied.
 const FILES: [&str; 8] = [
@@ -26,6 +29,37 @@ const FILES: [&str; 8] = [
 const BBT: usize = 4;
 const MAX_BBT_FILE: u64 = 256 * 1024 * 1024;
 const COPY_ORDER: [usize; 7] = [1, 2, 0, 5, 6, 4, 7];
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Stamp {
+    version: u8,
+    read_at_ms: u64,
+    capture: Capture,
+}
+
+#[derive(Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Capture {
+    profile: Fingerprint,
+    files: [StampedFile; FILES.len()],
+}
+
+#[derive(Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+enum StampedFile {
+    Missing,
+    Skipped,
+    Present {
+        size: u64,
+        mtime: (bool, u64, u32),
+        fingerprint: Fingerprint,
+    },
+}
+
+fn profile(data: &Path) -> Fingerprint {
+    Fingerprint::of_bytes(data.as_os_str().as_encoded_bytes())
+}
 
 fn source_path(data: &Path, name: &str) -> PathBuf {
     name.split('/').fold(data.to_owned(), |path, part| path.join(part))
@@ -45,15 +79,16 @@ impl Store {
         let parent = cache_directory(cache, control).map_err(|e| e.context(ClosedError::PrivateStorage))?;
         let root = parent.join(ROOT);
         match std::fs::symlink_metadata(&root) {
-            Ok(_) => platform::secure(&root, control)?,
+            Ok(_) => (),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => platform::create_private(&root, control)?,
             Err(_) => return Err(ClosedError::PrivateStorage),
         }
-        let lock = platform::private_lock(&root.join(".lock"), control)?;
-        platform::exclude_backups(&root, control)?;
+        let store = Self::lease(root, control)?;
+        let root = &store.root;
+        platform::exclude_backups(root, control)?;
         // Stale numbered temp files are never queried. Remove only ordinary
         // files with our exact staging names while holding the cache lease.
-        for entry in std::fs::read_dir(&root).map_err(|_| ClosedError::PrivateStorage)? {
+        for entry in std::fs::read_dir(root).map_err(|_| ClosedError::PrivateStorage)? {
             control.check()?;
             let entry = entry.map_err(|_| ClosedError::PrivateStorage)?;
             let name = entry.file_name();
@@ -71,7 +106,33 @@ impl Store {
             }
         }
         control.check()?;
+        Ok(store)
+    }
+
+    fn lease(root: PathBuf, control: &Control) -> Result<Self, ClosedError> {
+        platform::secure(&root, control)?;
+        let lock = platform::private_lock(&root.join(".lock"), control)?;
         Ok(Self { root, _lock: lock })
+    }
+
+    pub(super) fn read_committed(cache: &Path, data: &Path, control: &Control) -> Result<CommittedCopy, ClosedError> {
+        // Resolve the chosen directory exactly as acquisition did. There are
+        // no source file opens on this path.
+        let data = platform::directory(data, control)?;
+        let root = platform::directory(cache, control)?.join(ROOT);
+        let store = Self::lease(root, control)?;
+        if overlapping(&data, &store.root)? {
+            return Err(ClosedError::UnsafeSource);
+        }
+        let stamp = store.stamp()?.ok_or(ClosedError::NotFound)?;
+        if stamp.capture.profile != profile(&data) || !store.matches_copy(&stamp.capture, control)? {
+            return Err(ClosedError::NotFound);
+        }
+        let snapshot = store.query(&stamp.capture, control)?;
+        Ok(CommittedCopy {
+            snapshot,
+            read_at_ms: stamp.read_at_ms,
+        })
     }
 
     pub(super) fn read(&self, data: &Path, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
@@ -135,11 +196,12 @@ impl Store {
         size(&sources.files[..BBT])
             .filter(|sum| *sum <= MAX_BYTES)
             .ok_or(ClosedError::TooLarge)?;
-        let stamp = sources.stamp(data)?;
+        let capture = sources.capture(data)?;
         let copy = Copy {
             path: self.root.clone(),
         };
-        let hit = self.matches(&stamp, &sources)?;
+        let hit =
+            self.stamp()?.is_some_and(|stamp| stamp.capture == capture) && self.matches_copy(&capture, control)?;
         if hit {
             sources.validate(input, data, None, control)?;
             check_closed()?;
@@ -196,85 +258,164 @@ impl Store {
                     remove(&destination)?;
                 }
             }
-            remove(&copy.file("better-bibtex.sqlite-shm"))?;
             sync_directory(&self.root.join(STAMP));
         }
-        // Supply every sidecar SQLite might create, on all platforms, through
-        // the shared private creator. Read-only SQLite never checkpoints WAL.
-        for (main, wal) in [(0, 1), (4, 5)] {
-            if sources.files[main]
-                .as_ref()
-                .is_some_and(|s| s.header.get(19) == Some(&2))
-                || sources.files[wal].is_some()
-            {
-                for name in [FILES[wal].to_owned(), format!("{}-shm", FILES[main])] {
-                    let path = copy.file(&name);
-                    match platform::open_regular(&path).map_err(|_| ClosedError::PrivateStorage)? {
-                        Some(_) => (),
-                        None => create_private(&path)
-                            .and_then(|f| f.sync_all())
-                            .map_err(|_| ClosedError::PrivateStorage)?,
-                    }
-                }
-            }
-        }
-        let skipped = sources.skipped.contains(&true);
         // Drop every source handle before querying the cache.
         drop(sources);
-        let (mut snapshot, zotero) = database::read(&copy, control)?;
-        keys::attach(&copy, zotero, skipped, &mut snapshot, control)?;
-        control.check()?;
-        if !hit {
-            let path = self.root.join(STAMP);
-            let (temporary, mut file) = create_numbered(&path, ".tmp").map_err(|_| ClosedError::PrivateStorage)?;
-            let staged = Staged {
-                files: vec![Some(temporary.clone())],
-            };
-            file.write_all(&stamp)
-                .and_then(|()| file.sync_all())
-                .map_err(|_| ClosedError::PrivateStorage)?;
-            drop(file);
-            std::fs::rename(temporary, &path).map_err(|_| ClosedError::PrivateStorage)?;
-            sync_directory(&path);
-            drop(staged);
-        }
+        let snapshot = self.query(&capture, control)?;
+        let read_at_ms = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()
+            .and_then(|time| u64::try_from(time.as_millis()).ok())
+            .filter(|time| *time > 0)
+            .ok_or(ClosedError::PrivateStorage)?;
+        self.write_stamp(Stamp {
+            version: STAMP_VERSION,
+            read_at_ms,
+            capture,
+        })?;
         Ok(snapshot)
     }
 
-    fn matches(&self, stamp: &[u8], sources: &Sources) -> Result<bool, ClosedError> {
-        let Some(file) = platform::open_regular(&self.root.join(STAMP)).map_err(|_| ClosedError::PrivateStorage)?
-        else {
-            return Ok(false);
+    fn stamp(&self) -> Result<Option<Stamp>, ClosedError> {
+        let Some(file) = open_private_file(&self.root.join(STAMP))? else {
+            return Ok(None);
         };
         let mut saved = Vec::new();
-        file.take(16 * 1024)
+        file.take(MAX_STAMP + 1)
             .read_to_end(&mut saved)
             .map_err(|_| ClosedError::PrivateStorage)?;
-        if saved != stamp {
-            return Ok(false);
+        if saved.len() as u64 > MAX_STAMP {
+            return Ok(None);
         }
-        for (index, name) in FILES.iter().enumerate() {
+        Ok(serde_json::from_slice::<Stamp>(&saved)
+            .ok()
+            .filter(|stamp| stamp.version == STAMP_VERSION && stamp.read_at_ms > 0 && stamp.capture.valid()))
+    }
+
+    fn write_stamp(&self, stamp: Stamp) -> Result<(), ClosedError> {
+        let bytes = serde_json::to_vec(&stamp).map_err(|_| ClosedError::PrivateStorage)?;
+        let path = self.root.join(STAMP);
+        let (temporary, mut file) = create_numbered(&path, ".tmp").map_err(|_| ClosedError::PrivateStorage)?;
+        let _staged = Staged {
+            files: vec![Some(temporary.clone())],
+        };
+        file.write_all(&bytes)
+            .and_then(|()| file.sync_all())
+            .map_err(|_| ClosedError::PrivateStorage)?;
+        drop(file);
+        std::fs::rename(temporary, &path).map_err(|_| ClosedError::PrivateStorage)?;
+        sync_directory(&path);
+        Ok(())
+    }
+
+    fn matches_copy(&self, capture: &Capture, control: &Control) -> Result<bool, ClosedError> {
+        for (index, (name, expected)) in FILES.iter().zip(&capture.files).enumerate() {
             if index == 3 {
                 continue;
             }
-            let cached =
-                platform::open_regular(&self.root.join(private_name(name))).map_err(|_| ClosedError::PrivateStorage)?;
-            match (&sources.files[index], cached) {
-                (Some(source), Some(mut cached))
-                    if cached.metadata().is_ok_and(|m| m.len() == source.metadata.len()) =>
-                {
-                    if fingerprint(&mut cached, source.metadata.len())? != source.fingerprint {
+            control.check()?;
+            let cached = open_private_file(&self.root.join(private_name(name)))?;
+            match (expected, cached) {
+                (
+                    StampedFile::Present {
+                        size,
+                        fingerprint: hash,
+                        ..
+                    },
+                    Some(mut cached),
+                ) if cached.metadata().is_ok_and(|m| m.len() == *size) => {
+                    if fingerprint(&mut cached, *size)? != *hash {
                         return Ok(false);
                     }
                 }
-                (None, None) => (),
+                (StampedFile::Missing | StampedFile::Skipped, None) => (),
                 // SQLite can need an empty WAL even when Zotero removed its own.
-                (None, Some(cached)) if matches!(index, 1 | 5) && cached.metadata().is_ok_and(|m| m.len() == 0) => (),
+                (StampedFile::Missing, Some(cached))
+                    if matches!(index, 1 | 5) && cached.metadata().is_ok_and(|m| m.len() == 0) => {}
                 _ => return Ok(false),
             }
         }
         Ok(true)
     }
+
+    fn query(&self, capture: &Capture, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
+        let copy = Copy {
+            path: self.root.clone(),
+        };
+        let skipped = capture.files[BBT..].contains(&StampedFile::Skipped);
+        for (main, wal) in [(0, 1), (4, 5)] {
+            control.check()?;
+            // SHM is SQLite's scratch index, never part of the committed
+            // files. Rebuild it from the validated WAL under the lease.
+            let shm = copy.file(&format!("{}-shm", FILES[main]));
+            remove(&shm)?;
+            if main == BBT && skipped {
+                continue;
+            }
+            let Some(mut database) = open_private_file(&copy.file(FILES[main]))? else {
+                continue;
+            };
+            if header(&mut database)?.get(19) == Some(&2) || matches!(capture.files[wal], StampedFile::Present { .. }) {
+                for path in [copy.file(FILES[wal]), shm] {
+                    if open_private_file(&path)?.is_none() {
+                        create_private(&path)
+                            .and_then(|f| f.sync_all())
+                            .map_err(|_| ClosedError::PrivateStorage)?;
+                    }
+                }
+            }
+        }
+        let (mut snapshot, zotero) = database::read(&copy, control)?;
+        keys::attach(&copy, zotero, skipped, &mut snapshot, control)?;
+        control.check()?;
+        Ok(snapshot)
+    }
+}
+
+impl Capture {
+    fn valid(&self) -> bool {
+        let mut zotero_bytes = 0u64;
+        if !matches!(self.files[0], StampedFile::Present { size: 1.., .. }) {
+            return false;
+        }
+        for (index, file) in self.files.iter().enumerate() {
+            match file {
+                StampedFile::Present {
+                    size,
+                    mtime: (_, _, nanos),
+                    ..
+                } => {
+                    if *nanos >= 1_000_000_000 || (index >= BBT && *size > MAX_BBT_FILE) {
+                        return false;
+                    }
+                    if index < BBT {
+                        zotero_bytes = zotero_bytes.saturating_add(*size);
+                    }
+                }
+                StampedFile::Skipped if index < BBT => return false,
+                _ => (),
+            }
+        }
+        zotero_bytes <= MAX_BYTES
+    }
+}
+
+fn open_private_file(path: &Path) -> Result<Option<File>, ClosedError> {
+    let Some(file) = platform::open_regular(path).map_err(|_| ClosedError::PrivateStorage)? else {
+        return Ok(None);
+    };
+    let metadata = file.metadata().map_err(|_| ClosedError::PrivateStorage)?;
+    // A hard link could lead SQLite back to a live file.
+    super::unlinked_file_identity(&file, &metadata).ok_or(ClosedError::PrivateStorage)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if metadata.uid() != nix::unistd::geteuid().as_raw() || metadata.mode() & 0o777 != 0o600 {
+            return Err(ClosedError::PrivateStorage);
+        }
+    }
+    Ok(Some(file))
 }
 
 fn overlapping(data: &Path, cache: &Path) -> Result<bool, ClosedError> {
@@ -353,7 +494,6 @@ impl Copy {
 struct Source {
     file: File,
     metadata: Metadata,
-    header: Vec<u8>,
     fingerprint: Fingerprint,
 }
 impl Source {
@@ -363,12 +503,10 @@ impl Source {
         if !platform::same(seen, &metadata) {
             return Err(ClosedError::Changing);
         }
-        let header = header(&mut file)?;
         let fingerprint = fingerprint(&mut file, metadata.len())?;
         Ok(Self {
             file,
             metadata,
-            header,
             fingerprint,
         })
     }
@@ -410,33 +548,30 @@ impl Sources {
         Ok(Self { files, skipped })
     }
 
-    fn stamp(&self, data: &Path) -> Result<Vec<u8>, ClosedError> {
-        let files: Vec<_> = self
-            .files
-            .iter()
-            .zip(&self.skipped)
-            .map(|(source, skipped)| {
-                let Some(source) = source else {
-                    return Ok(serde_json::json!({"skipped": skipped}));
-                };
-                let modified = source.metadata.modified().map_err(|_| ClosedError::Unreadable)?;
-                let (before_epoch, time) = match modified.duration_since(SystemTime::UNIX_EPOCH) {
-                    Ok(time) => (false, time),
-                    Err(error) => (true, error.duration()),
-                };
-                Ok(serde_json::json!({
-                    "size": source.metadata.len(),
-                    "mtime": [before_epoch, time.as_secs(), time.subsec_nanos()],
-                    "fingerprint": source.fingerprint.as_str(),
-                }))
-            })
-            .collect::<Result<_, ClosedError>>()?;
-        serde_json::to_vec(&serde_json::json!({
-            "version": 1,
-            "source": Fingerprint::of_bytes(data.as_os_str().as_encoded_bytes()).as_str(),
-            "files": files,
-        }))
-        .map_err(|_| ClosedError::PrivateStorage)
+    fn capture(&self, data: &Path) -> Result<Capture, ClosedError> {
+        let mut files = [const { StampedFile::Missing }; FILES.len()];
+        for (index, (source, skipped)) in self.files.iter().zip(&self.skipped).enumerate() {
+            files[index] = match source {
+                Some(source) => {
+                    let modified = source.metadata.modified().map_err(|_| ClosedError::Unreadable)?;
+                    let (before_epoch, time) = match modified.duration_since(SystemTime::UNIX_EPOCH) {
+                        Ok(time) => (false, time),
+                        Err(error) => (true, error.duration()),
+                    };
+                    StampedFile::Present {
+                        size: source.metadata.len(),
+                        mtime: (before_epoch, time.as_secs(), time.subsec_nanos()),
+                        fingerprint: source.fingerprint.clone(),
+                    }
+                }
+                None if *skipped => StampedFile::Skipped,
+                None => StampedFile::Missing,
+            };
+        }
+        Ok(Capture {
+            profile: profile(data),
+            files,
+        })
     }
 
     fn validate(
