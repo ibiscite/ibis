@@ -184,22 +184,22 @@ Fork PRs skip every job, so their **CI result** fails; they keep read-only title
 feedback.
 
 
-All three systems run on GitHub's hosted runners
-([decision 0049](decisions/0049-local-gate.md)). The repository variable `RUNNERS`
-can send the macOS job to the maintainer's Mac as a self-hosted runner instead:
-`{"macos-15":["self-hosted","ibis-mac"]}` maps the hosted label to the machine's
-labels, and `{}` or no variable keeps it hosted. That Mac serves one job at a time,
-so with many open PRs it becomes the queue. Its runner is GitHub's official
-[actions/runner](https://github.com/actions/runner), registered to this repository
-and run as the maintainer's user with its own `CARGO_HOME` and `RUSTUP_HOME`
-(set in the runner's `.env`), and the Rust build cache action runs only on hosted
-machines, so jobs never touch the maintainer's toolchain. The runner keeps state
-between jobs. Dependabot pull requests always use hosted runners.
+All three systems use GitHub-hosted runners by default
+([decision 0049](decisions/0049-local-gate.md)). Pull requests use hosted
+runners. On push, scheduled, and manually dispatched CI runs on `main`, the
+repository variable `RUNNERS` can send the macOS Rust and desktop job to the
+maintainer's Mac. `{"macos-15":["self-hosted","ibis-mac"]}` maps the hosted
+label to the machine's labels. `{}` or an unset variable keeps the job hosted.
+The Mac serves one job at a time and keeps state between jobs. It runs GitHub's
+[actions/runner](https://github.com/actions/runner) as the maintainer's user,
+with its own `CARGO_HOME` and `RUSTUP_HOME` set in the runner's `.env`. The Rust
+build cache action runs only on hosted machines.
+
 Preview's builds, signing and attestations always run on fresh hosted machines.
-A fork PR runs its own copy of the workflows and could target it, so the
-repository requires approval for every outside contributor's workflow run; never
-approve one while the runner is registered. Windows and Linux stay hosted: the Notepad paste test needs an
-unlocked desktop and the Linux job installs packages with sudo.
+A fork PR runs its own copy of the workflows. The repository requires approval
+for every outside contributor's workflow run. Keep those runs unapproved while
+the runner is registered. Windows and Linux stay hosted. The Notepad paste
+test needs an unlocked desktop and the Linux job installs packages with sudo.
 
 Daily/manual runs add WebKit, two minutes of fuzzing for every parser in the
 [threat model](threat-model.md) (`ibis-fuzz`, with the grown corpus cached between
