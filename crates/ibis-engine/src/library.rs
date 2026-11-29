@@ -156,6 +156,8 @@ pub enum Intent {
         save: Save,
         profile: Option<String>,
     },
+    /// Open the named profile's saved personal library.
+    OpenSavedZoteroProfile { profile: String },
     /// The picker was shown: check Zotero, and a file that cannot be watched
     /// or failed to read, without a busy state; retry a Zotero choice that
     /// has not opened.
@@ -320,6 +322,7 @@ impl State {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpenIntent {
     Remember,
+    SavedProfile,
     Read,
     ReadOnly,
     Refresh,
@@ -336,6 +339,10 @@ impl From<Save> for OpenIntent {
 }
 
 impl OpenIntent {
+    fn remembers_source(self) -> bool {
+        matches!(self, Self::Remember | Self::SavedProfile)
+    }
+
     fn rereads_source(self, source: &Source, reload: bool) -> bool {
         reload && (matches!(source, Source::File(_)) || self != Self::Refresh)
     }
@@ -346,7 +353,7 @@ impl OpenIntent {
             (Source::File(previous), LibrarySetting::Bibtex(next)) => previous.as_os_str() != next.as_os_str(),
             _ => source.setting().as_ref() != Some(chosen),
         };
-        self == Self::Remember || (self == Self::Read && changed)
+        self.remembers_source() || (self == Self::Read && changed)
     }
 
     fn retry(reload: bool) -> Self {
@@ -432,6 +439,11 @@ impl Owner {
             Intent::Open { source, save, profile } => {
                 let (request, reload) = shared.with_state(|state| shared.record_open(state, source.clone()));
                 shared.run(request, source, reload, save.into(), profile);
+            }
+            Intent::OpenSavedZoteroProfile { profile } => {
+                let source = Source::Zotero(ZoteroLibrary::User.into());
+                let (request, _) = shared.with_state(|state| shared.record_open(state, source.clone()));
+                shared.run(request, source, false, OpenIntent::SavedProfile, Some(profile));
             }
             Intent::Check => {
                 if let Some((request, source)) = shared.with_state(|state| shared.begin_check(state)) {
@@ -730,6 +742,14 @@ impl Shared {
             &self.file_reads
         };
         let loaded = supervise(&source, &cancel, LOAD_DEADLINE, in_flight, move || {
+            if intent == OpenIntent::SavedProfile {
+                let profile = read_profile.as_deref().ok_or(LoadError::Stopped)?;
+                let engine = (shared.engine)().map_err(LoadError::Zotero)?;
+                engine
+                    .read_saved_zotero_profile(profile, &token)
+                    .map_err(LoadError::Zotero)?;
+                return Ok(Loaded::New(Arc::new(Current::new(engine, read_source, None))));
+            }
             let profile = match (&read_source, read_profile) {
                 (Source::Zotero(_), Some(profile)) => Some(profile),
                 (Source::Zotero(_), None) if intent != OpenIntent::ReadOnly => shared
@@ -779,8 +799,7 @@ impl Shared {
         // Settings are written without the lock used by commands; the request
         // is checked again inside the settings turn, so a newer choice saves after this one.
         let saved = self.store.save(&mut |settings| {
-            if self.is_current(request)
-                && (intent == OpenIntent::Remember || settings.portable.library == source.setting())
+            if self.is_current(request) && (intent.remembers_source() || settings.portable.library == source.setting())
             {
                 settings.portable.library = Some(chosen.clone());
                 if profile.is_some() {

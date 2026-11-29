@@ -220,6 +220,7 @@ export const PICKER_IDS = [
   "setup-zotero-profiles-title",
   "setup-zotero-profiles-line",
   "setup-zotero-profiles-failed",
+  "setup-zotero-saved-copy",
   "setup-other-title",
   "setup-the-library",
   "setup-try-again",
