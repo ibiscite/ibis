@@ -1910,6 +1910,7 @@ cli-bibliography-needs-style = يحتاج --bibliography إلى نمط: حدّد
 cli-project-too-many-keys = يمكن التحقق من 1000 مفتاح كحد أقصى في المرة الواحدة.
 cli-styles-limit = يجب أن تكون قيمة --limit بين 1 و20000.
 cli-request-help = يجب أن يحتوي stdin على كائن JSON واحد من نوع CitationRequest؛ انظر: ibis schema cite
+cli-request-app-output = احذف output من طلب JSON عندما يختار ‎--for-app‎ التنسيق.
 cli-records-help = يجب أن يحتوي stdin على مصفوفة JSON واحدة من سجلات CSL-JSON؛ انظر: ibis schema records
 cli-id-help = يجب أن تكون قيمة --id معرّف مرجع، أي JSON الذي يطبعه ibis search --json.
 cli-key-option-owner = يجب أن يأتي --{ $flag } بعد المفتاح الذي يخصه.

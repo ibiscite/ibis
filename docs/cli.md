@@ -838,6 +838,11 @@ on any OS (for example `com.microsoft.Word` or `WINWORD.EXE` suggests APA,
 your usual format of that kind; `--nightly` selects Nightly settings.
 Unreadable settings stop the command. MCP's `for_app` follows the same rule.
 
+Clients that show search results can pass the selected item's ID and full
+`expected_cite` fingerprint to `ibis cite --request --for-app ID`. Leave
+`output` out of the JSON so Ibis supplies the app's format. The command
+checks the selection against the same library snapshot it uses to cite.
+
 JSON adds `destination`: app, known `name`, `output`, `from` (`writing`, `app`,
 `yours` or `suggestion`), selected `writing`, and `delivery` (`paste` or `copy`
 with its reason, with pasting on and permitted). Writing citations put this

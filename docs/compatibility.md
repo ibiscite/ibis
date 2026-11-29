@@ -240,7 +240,8 @@ citation logic of their own:
   Pandoc 3.1.1 or later.
 - The [Obsidian plugin](../plugins/obsidian/README.md) adds **Insert
   citation**, which searches with Ibis and inserts the citation in the format
-  Ibis uses for Obsidian. It runs on Obsidian's desktop apps only and is not
+  Ibis uses for Obsidian. If the selected reference changes while citing,
+  Ibis asks you to search again and leaves the note alone. It runs on Obsidian's desktop apps only and is not
   yet in Obsidian's community directory, so it is installed by copying two
   files.
 

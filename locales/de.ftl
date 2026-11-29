@@ -1822,6 +1822,7 @@ cli-bibliography-needs-style = --bibliography braucht einen Stil: geben Sie --st
 cli-project-too-many-keys = es können höchstens 1000 Schlüssel auf einmal geprüft werden.
 cli-styles-limit = --limit muss zwischen 1 und 20000 liegen.
 cli-request-help = stdin muss genau ein CitationRequest-JSON-Objekt enthalten; siehe: ibis schema cite
+cli-request-app-output = Lass output in der JSON-Anfrage weg, wenn --for-app das Format auswählt.
 cli-records-help = stdin muss genau ein JSON-Array mit CSL-JSON-Datensätzen enthalten; siehe: ibis schema records
 cli-id-help = --id muss die ID einer Referenz sein, also das JSON, das ibis search --json ausgibt.
 cli-key-option-owner = --{ $flag } muss auf den Schlüssel folgen, zu dem es gehört.
