@@ -14,8 +14,6 @@ pub(crate) mod snapshot;
 pub(crate) use snapshot::Presentation;
 mod full_screen;
 mod layout;
-#[cfg(target_os = "linux")]
-mod portal;
 pub(crate) mod wayland;
 pub(crate) use wayland::{desktop_owned, start_shortcut};
 mod registration;

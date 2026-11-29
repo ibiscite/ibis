@@ -11,6 +11,7 @@ use ibis_core::syntax::marker::{self, Found};
 mod archive;
 mod docx;
 mod odt;
+pub(super) mod word;
 mod xml;
 
 /// The largest office file read.

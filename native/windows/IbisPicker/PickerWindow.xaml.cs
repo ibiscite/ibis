@@ -1,4 +1,6 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -6,7 +8,9 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
 using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
 
@@ -14,11 +18,18 @@ public sealed partial class PickerWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
+    private readonly UISettings appearance = new();
+    private readonly Dictionary<string, RadioMenuFlyoutItem> formats = new();
+    private readonly MenuFlyoutItem usualFormat = new() { Text = "Use default format", IsEnabled = false };
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
+    private XamlRoot? layoutRoot;
+    private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
     private PickerPreview? preview;
     private bool running;
     private bool applying;
     private bool active;
+    private bool formatMenuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
     private long queryRevision;
@@ -27,20 +38,83 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        dispatcher = DispatcherQueue;
         SystemBackdrop = new MicaBackdrop();
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        SetInitialSize();
+        FormatMenu.Opened += (_, _) => formatMenuOpen = true;
+        FormatMenu.Closed += (_, _) => formatMenuOpen = false;
         Layout.Loaded += Open;
+        appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) => active = args.WindowActivationState != WindowActivationState.Deactivated;
         Closed += (_, _) =>
         {
             closing.Cancel();
+            appearance.TextScaleFactorChanged -= TextScaleChanged;
+            if (layoutRoot is not null)
+                layoutRoot.Changed -= ViewportChanged;
             turns.Clear();
             engine?.Dispose();
         };
     }
 
+    private void SetInitialSize()
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        double scale = Math.Max(1, GetDpiForWindow(handle) / 96.0);
+        double text = appearance.TextScaleFactor;
+        ApplySizeLimits(scale, text);
+        AppWindow.ResizeClient(new SizeInt32(Pixels(560, scale), Pixels(ClientHeight(text), scale)));
+    }
+
+    private static double ClientHeight(double text) => 232 + 128 * (text - 1);
+
+    private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
+
+    private void ViewportChanged(XamlRoot sender, XamlRootChangedEventArgs args) => RefreshSizeLimits();
+
+    private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
+
+    private void RefreshSizeLimits()
+    {
+        if (!closing.IsCancellationRequested && layoutRoot is not null)
+            ApplySizeLimits(layoutRoot.RasterizationScale, appearance.TextScaleFactor);
+    }
+
+    private void ApplySizeLimits(double scale, double text)
+    {
+        if (limitsScale == (scale, text))
+            return;
+        limitsScale = (scale, text);
+
+        var window = AppWindow;
+        if (window.Presenter is not OverlappedPresenter presenter)
+            return;
+
+        // The presenter limits include the native title bar and frame.
+        var client = window.ClientSize;
+        var frame = window.Size;
+        int width = Pixels(360 + 40 * (text - 1), scale);
+        int height = Pixels(ClientHeight(text) - 4, scale);
+        presenter.PreferredMinimumWidth = width + frame.Width - client.Width;
+        presenter.PreferredMinimumHeight = height + frame.Height - client.Height;
+
+        if (window.IsVisible && presenter.State == OverlappedPresenterState.Restored &&
+            (client.Width < width || client.Height < height))
+            window.ResizeClient(new SizeInt32(Math.Max(width, client.Width), Math.Max(height, client.Height)));
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(nint hwnd);
+
     private async void Open(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= Open;
+        layoutRoot = Layout.XamlRoot;
+        if (layoutRoot is not null)
+            layoutRoot.Changed += ViewportChanged;
+        RefreshSizeLimits();
         try
         {
             string folder = AppContext.BaseDirectory;
@@ -55,6 +129,7 @@ public sealed partial class PickerWindow : Window
                 return;
             }
 
+            ShowFormats(opened.Formats);
             Show(opened.State, currentInput: true);
             Search.IsEnabled = true;
             Search.Focus(FocusState.Programmatic);
@@ -78,7 +153,8 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Enter)
+        if (args.Key == VirtualKey.Enter &&
+            FormatChooser.FocusState == FocusState.Unfocused && !formatMenuOpen)
         {
             args.Handled = true;
             SubmitCopy();
@@ -95,6 +171,36 @@ public sealed partial class PickerWindow : Window
     {
         if (!applying && shownQueryRevision == queryRevision && Results.SelectedItem is PickerRow row)
             SubmitAct(new { intent = "highlight", item = row.Id });
+    }
+
+    private void ShowFormats(PickerFormat[] choices)
+    {
+        usualFormat.Click += (_, _) => SelectFormat(null);
+        FormatMenu.Items.Add(usualFormat);
+        FormatMenu.Items.Add(new MenuFlyoutSeparator());
+        foreach (var choice in choices)
+        {
+            var item = new RadioMenuFlyoutItem { Text = choice.Name, GroupName = "CitationFormats" };
+            item.Click += (_, _) => SelectFormat(choice.Id);
+            FormatMenu.Items.Add(item);
+            formats.Add(choice.Id, item);
+        }
+
+        FormatChooser.IsEnabled = choices.Length > 0;
+    }
+
+    private void SelectFormat(string? id)
+    {
+        long query = queryRevision;
+        long input = ++inputRevision;
+        InvalidatePreview();
+        Preview.Text = "";
+        Enqueue(async engine =>
+        {
+            var state = await engine.ActAsync(new { intent = "use-format", id }, closing.Token);
+            if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
+                Show(state, input == inputRevision);
+        });
     }
 
     private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
@@ -227,9 +333,20 @@ public sealed partial class PickerWindow : Window
             if (selected >= 0)
                 Results.ScrollIntoView(rows[selected]);
 
+            if (currentInput)
+            {
+                if (formats.TryGetValue(state.Format, out var format))
+                {
+                    format.IsChecked = true;
+                    FormatLabel.Text = format.Text;
+                    AutomationProperties.SetName(FormatChooser, $"Citation format, {format.Text}");
+                }
+                usualFormat.IsEnabled = state.FormatHeld;
+                Preview.Text = state.Preview?.Text ?? "";
+            }
+
             preview = selected >= 0 && currentInput ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
-            Preview.Text = state.Preview?.Text ?? "";
             Status.Text = state.Status.FirstOrDefault()?.Text ?? state.CountLabel ?? "";
         }
         finally
@@ -281,6 +398,7 @@ public sealed partial class PickerWindow : Window
         engine = null;
         turns.Clear();
         Search.IsEnabled = false;
+        FormatChooser.IsEnabled = false;
         InvalidatePreview();
         Results.ItemsSource = null;
         Preview.Text = "";
