@@ -477,9 +477,7 @@ struct Term {
     /// A `#tag` names a whole tag word once it is typed out.
     whole_only: bool,
     typo: Typo,
-    /// An all-kana term's romanised reading, matched in names only: the
-    /// reading every kana name is also indexed under, so `たなか` finds
-    /// Tanaka as `tanaka` finds たなか.
+    /// A kana or Hangul reading, matched in author names in both directions.
     reading: Option<Box<Term>>,
 }
 
