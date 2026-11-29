@@ -53,8 +53,6 @@ nothing that macOS already draws.
   results viewport takes the space left after search, status and delivery.
   After the engine accepts an arrow key move, a clipped row scrolls fully into
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
-  An open Peek follows the picker’s effective text size, including temporary
-  keyboard changes, and stays within the visible display as the picker resizes.
 - **Footer:** the citation in primary text on the panel's own glass; a
   match not yet added is drawn in secondary text, and the count names only
   added references. A click opens Details for one reference and the references
