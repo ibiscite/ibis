@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Search in the GTK picker header",
+      "note": "In the native Linux development build, search sits beside the menu and close button. Dates line up at the end of the results where available."
+    },
+    {
       "text": "Dates line up in the native Mac picker",
       "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
     },
