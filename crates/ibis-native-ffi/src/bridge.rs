@@ -35,8 +35,13 @@ struct OpeningPolicy {
     preference: Option<AppPaste>,
 }
 
-#[derive(Clone)]
-struct Host(Option<OpeningPolicy>);
+type PeerOpen = extern "C" fn(*mut std::ffi::c_void) -> bool;
+
+#[derive(Clone, Default)]
+struct Host {
+    opening: Option<OpeningPolicy>,
+    peer: Option<(usize, PeerOpen)>,
+}
 impl macos::Host for Host {
     fn run_on_main(&self, work: impl FnOnce() + Send + 'static) -> bool {
         DispatchQueue::main().exec_async(work);
@@ -58,10 +63,24 @@ impl macos::Host for Host {
         command_key(0x09, b'v')
     }
 
+    fn delivery_active(&self) -> bool {
+        self.peer
+            .is_none_or(|(context, peer_open)| peer_open(std::ptr::with_exposed_provenance_mut(context)))
+    }
+
     fn paste_choice(&self, id: &AppId, identity: Option<&str>) -> Option<(Option<AppPaste>, bool)> {
-        let policy = self.0.as_ref()?;
+        let policy = self.opening.as_ref()?;
         (policy.app == *id && policy.identity.as_deref() == identity).then_some((policy.preference, policy.enabled))
     }
+}
+
+// SAFETY: The exported symbol takes only a process id.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_opening_focus(expected_pid: i32) -> u32 {
+    if MainThreadMarker::new().is_none() {
+        return 0;
+    }
+    macos::opening_focus(expected_pid).unwrap_or(0)
 }
 
 // SAFETY: The caller owns the writable output buffer for this call.
@@ -108,6 +127,7 @@ extern "C" fn ibis_native_command_key(preferred: u16, lower_ascii: u8) -> i32 {
 unsafe extern "C" fn ibis_native_capture(
     window_number: isize,
     expected_pid: i32,
+    opening: u32,
     app_id: IbisUtf8,
     identity: IbisUtf8,
     choice: u32,
@@ -124,8 +144,8 @@ unsafe extern "C" fn ibis_native_capture(
     cancel();
     let own = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
     // SAFETY: The buffers are borrowed for this call only.
-    let host = Host(
-        match (unsafe { app_id.borrow() }, unsafe { identity.borrow() }, choice) {
+    let host = Host {
+        opening: match (unsafe { app_id.borrow() }, unsafe { identity.borrow() }, choice) {
             (Ok(Some(id)), Ok(identity), 1..=4) => Some(OpeningPolicy {
                 app: AppId {
                     system: System::Macos,
@@ -141,9 +161,10 @@ unsafe extern "C" fn ibis_native_capture(
             }),
             _ => None,
         },
-    );
+        ..Host::default()
+    };
     let (front, ()) = site::read(own, || {
-        let mut front = macos::frontmost_for(&host, Some(expected_pid));
+        let mut front = macos::frontmost_for(&host, Some((expected_pid, opening)));
         SELECTED.set(
             front
                 .as_mut()
@@ -338,14 +359,30 @@ impl From<CopyReason> for IbisDelivery {
     }
 }
 
-// SAFETY: This unique symbol consumes only an integer receipt. Native objects
-// are checked and used by ibis-native on the main queue.
+// SAFETY: The caller keeps the callback and context live for this call. A
+// queued native post is completed or cancelled before it returns, so it
+// cannot use this context afterwards.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste(token: u32) -> IbisDelivery {
+extern "C" fn ibis_native_paste(
+    token: u32,
+    context: *mut std::ffi::c_void,
+    peer_open: Option<PeerOpen>,
+) -> IbisDelivery {
     if token == 0 || MainThreadMarker::new().is_some() {
         return IbisDelivery::Copied;
     }
-    match paste::deliver_copy(&Host(None), || Some(true), Some(token)) {
+    let Some(peer_open) = peer_open else {
+        return IbisDelivery::Copied;
+    };
+    let host = Host {
+        peer: Some((context.expose_provenance(), peer_open)),
+        ..Host::default()
+    };
+    match paste::deliver_copy(
+        &host,
+        || macos::Host::delivery_active(&host).then_some(true),
+        Some(token),
+    ) {
         Delivered::Pasted { .. } => IbisDelivery::Pasted,
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
@@ -442,12 +479,15 @@ mod tests {
             id: "org.example.InventedEditor".into(),
         };
         let identity = "a".repeat(64);
-        let policy = Host(Some(OpeningPolicy {
-            app: app.clone(),
-            identity: Some(identity.clone()),
-            enabled: true,
-            preference: Some(AppPaste::Paste),
-        }));
+        let policy = Host {
+            opening: Some(OpeningPolicy {
+                app: app.clone(),
+                identity: Some(identity.clone()),
+                enabled: true,
+                preference: Some(AppPaste::Paste),
+            }),
+            ..Host::default()
+        };
         assert_eq!(
             policy.paste_choice(&app, Some(&identity)),
             Some((Some(AppPaste::Paste), true))

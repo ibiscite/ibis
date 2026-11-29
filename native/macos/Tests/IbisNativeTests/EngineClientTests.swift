@@ -1,9 +1,34 @@
+import CIbisNative
 import Darwin
 import Foundation
 import XCTest
 @testable import IbisNative
 
 final class EngineClientTests: XCTestCase {
+    @MainActor
+    func testClosedPeerAfterWritingLeavesTheCitationCopied() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let witness = try DaemonSocket(DaemonEndpoint(binary: fixture.binary, configuration: fixture.configuration))
+        let client = fixture.client()
+        _ = try await client.open(fixture.opening)
+        let search = try await client.typed("north")
+        let preview = try XCTUnwrap(search.preview)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), paste: true, ticket: preview.ticket)
+        var copied: String?
+        let result = try await client.deliver(request) { grant in
+            XCTAssertTrue(grant.paste)
+            copied = grant.text
+            fixture.stop(signal: SIGKILL)
+            let deadline = ContinuousClock.now + .milliseconds(250)
+            while witness.peerIsOpen, ContinuousClock.now < deadline { usleep(1000) }
+            XCTAssertFalse(witness.peerIsOpen)
+            return 42
+        }
+        XCTAssertEqual(result, IbisCopied)
+        XCTAssertEqual(copied, preview.text)
+    }
+
     @MainActor
     func testSavedLibrarySurvivesNewClientAndRejectedReplacement() async throws {
         let fixture = try Fixture()

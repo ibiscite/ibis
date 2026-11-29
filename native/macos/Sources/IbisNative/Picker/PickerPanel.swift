@@ -123,10 +123,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 ? nil : app
         }
         guard let app, let id = app.bundleIdentifier else {
-            present(app, identity: nil, choice: nil)
+            present(app, focus: 0, identity: nil, choice: nil)
             return
         }
         let pid = app.processIdentifier
+        let focus = ibis_native_opening_focus(pid)
         var bytes = [UInt8](repeating: 0, count: 64)
         let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
         let identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
@@ -138,11 +139,11 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             opening = nil
             let current = NSWorkspace.shared.frontmostApplication
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
-            present(sameApp ? app : nil, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
+            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
         }
     }
 
-    private func present(_ app: NSRunningApplication?, identity: String?, choice: PasteChoice?) {
+    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
         display = focusedDisplay(for: app)
             ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
             ?? NSScreen.main
@@ -160,7 +161,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier, identity: identity) {
             let site = withUtf8(appID) { id in
                 withUtf8(identity) { identity in
-                    ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, id, identity, policy)
+                    ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
                 }
             }
             var bytes = [UInt8](repeating: 0, count: 1024)
