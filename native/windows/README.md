@@ -6,6 +6,10 @@ highlight. Press Return or choose **Copy citation** to copy the highlighted
 citation as plain text. A successful copy clears the search field. Rust
 checks the displayed citation before WinUI writes it to the clipboard.
 
+The picker opens at a height that fits two results and the citation bar.
+Resize it with the standard window controls to see more rows. Search uses
+the Ibis mark and supports Windows text size and contrast settings.
+
 ## Build and open
 
 Use a Windows x64 development machine with the .NET 8 SDK, Rust, and the
