@@ -1,6 +1,6 @@
 use crate::publish_macos;
 use dispatch2::DispatchQueue;
-use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_KEPT_FOR};
+use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
-    PICKER_DRAFT_KEPT_FOR.as_secs()
+    PICKER_DRAFT_RETENTION_SECONDS
 }
 
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
