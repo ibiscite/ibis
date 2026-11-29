@@ -74,17 +74,15 @@ final class PermissionHelper {
     /// Beside the System Settings window when it is on screen, else the top
     /// right of the screen, where System Settings will open.
     private func place(_ panel: NSPanel) {
-        let size = panel.frame.size
-        let gap: CGFloat = 12
-        guard let screen = NSScreen.main else { return }
+        let screens = NSScreen.screens
+        let settings = Self.systemSettingsFrame()
+        let index = settings.flatMap { PanelPlacement.displayIndex(for: $0, in: screens.map(\.frame)) }
+        guard let screen = index.map({ screens[$0] }) ?? NSScreen.main ?? screens.first else { return }
         let area = screen.visibleFrame
-        var origin = NSPoint(x: area.maxX - size.width - gap * 2, y: area.maxY - size.height - gap * 2)
-        if let settings = Self.systemSettingsFrame() {
-            let right = settings.maxX + gap
-            let x = right + size.width <= area.maxX ? right : settings.minX - gap - size.width
-            origin = NSPoint(x: max(area.minX, x), y: settings.maxY - size.height - 52)
-        }
-        panel.setFrameOrigin(origin)
+        let size = panel.frame.size
+        let frame = settings.map { PanelPlacement.beside(size: size, anchor: $0, within: area, gap: 12) }
+            ?? PanelPlacement.topTrailing(size: size, within: area, margin: 24)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
     /// Window bounds need no screen recording access; only window titles do.
@@ -124,10 +122,9 @@ private struct PermissionCard: View {
             Text(PickerWords.text(.accessDrag))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Text(PickerWords.text(.accessWait))
+            Text(PickerWords.text(.accessWait, Self.appName))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ProgressView().controlSize(.small)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
