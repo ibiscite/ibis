@@ -270,21 +270,29 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
 }
 
 #[test]
-fn share_names_a_reference_omitted_only_from_ris() {
+fn share_names_references_omitted_only_from_ris() {
     let library = Library::new("ris-omission");
     let bib = library.root.join("refs.bib");
     let mut entries = std::fs::read_to_string(&bib).unwrap();
-    entries.push_str("\n@misc{tides2026, author={Cove, Ari}, title={Tides measured in the field}, year={2026}}\n");
+    entries.push_str(concat!(
+        "\n@misc{tides2026, author={Cove, Ari}, title={Tides measured in the field}, year={2026}}\n",
+        "@book{guide2026, editor={{Hall, Cove Institute}}, title={An invented field guide}, year={2026}}\n",
+    ));
     std::fs::write(&bib, entries).unwrap();
 
-    let (status, stdout, stderr) = library.run(&["share", "atlas2026", "tides2026"]);
+    let mut args = vec!["share", "atlas2026", "tides2026", "guide2026"];
+    let (status, stdout, stderr) = library.run(&args);
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert!(stdout.contains("References.ris\t"), "{stdout}");
-    assert!(stderr.contains("RIS") && stderr.contains("tides2026"), "{stderr}");
+    assert!(
+        stderr.contains("RIS") && stderr.contains("tides2026") && stderr.contains("guide2026"),
+        "{stderr}"
+    );
 
-    let (status, stdout, stderr) = library.run(&["share", "atlas2026", "tides2026", "--json"]);
+    args.push("--json");
+    let (status, stdout, stderr) = library.run(&args);
     assert_eq!(status, 1, "{stdout}{stderr}");
     let answer: Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(answer["data"]["not_in_ris"], serde_json::json!([1]));
+    assert_eq!(answer["data"]["not_in_ris"], serde_json::json!([1, 2]));
     assert!(answer["data"].get("not_in_bibtex").is_none(), "{answer}");
 }

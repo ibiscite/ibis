@@ -237,10 +237,9 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         Err(_) => dropped = true,
     }
 
-    let containers = one(&["T2", "JF"])?;
     match group {
         Group::Article => {
-            text(&mut csl, "container-title", containers);
+            text(&mut csl, "container-title", one(&["T2", "JF"])?);
             // Never expanded: an abbreviation stays the short title.
             text(
                 &mut csl,
@@ -249,19 +248,18 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
             );
         }
         Group::Part => {
-            let container_tags = if kind == "paper-conference" && one(&["C3"])?.is_some() {
-                // Zotero writes the proceedings and the meeting separately.
+            let container = if kind == "paper-conference" {
+                // Zotero uses T2 for the meeting even when the proceedings are absent.
                 text(&mut csl, "event-title", one(&["T2"])?);
-                &["C3", "BT"]
+                one(&["C3", "BT"])?
             } else {
-                // Earlier exports give the proceedings or book title in T2 or BT.
-                &["T2", "BT"]
+                one(&["T2", "BT"])?
             };
-            text(&mut csl, "container-title", one(container_tags)?);
+            text(&mut csl, "container-title", container);
             text(&mut csl, "collection-title", one(&["T3"])?);
         }
         Group::Book => text(&mut csl, "collection-title", one(&["T2", "T3"])?),
-        Group::Web => text(&mut csl, "container-title", containers),
+        Group::Web => text(&mut csl, "container-title", one(&["T2", "JF"])?),
         Group::Other => {}
     }
 

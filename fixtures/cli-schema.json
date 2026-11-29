@@ -15800,7 +15800,7 @@
             "type": "array"
           },
           "not_in_ris": {
-            "description": "References with a type RIS cannot represent: their zero-based places in items.",
+            "description": "References omitted from RIS: their zero-based places in items.",
             "items": {
               "format": "uint",
               "minimum": 0,
@@ -16734,7 +16734,7 @@
                 "type": "array"
               },
               "not_in_ris": {
-                "description": "References with a type RIS cannot represent: their zero-based places in items.",
+                "description": "References omitted from RIS: their zero-based places in items.",
                 "items": {
                   "format": "uint",
                   "minimum": 0,

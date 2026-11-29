@@ -150,6 +150,21 @@ fn dates_keep_their_roles_and_only_state_known_precision() {
 }
 
 #[test]
+fn an_ambiguous_comma_in_a_contributors_name_reports_an_omission() {
+    for name in [
+        json!({"literal":"Hall, Cove Institute"}),
+        json!({"family":"Cove, Vale","given":"Ivo"}),
+    ] {
+        let record = fields(json!({
+            "type":"article-journal",
+            "title":"Invented observations",
+            "editor":[name]
+        }));
+        assert_eq!(ris::record(&record), Err(ris::ExportError::AmbiguousName));
+    }
+}
+
+#[test]
 fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
     for kind in [
         json!("presentation"),
@@ -158,6 +173,6 @@ fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
         Value::Null,
     ] {
         let fields = fields(json!({"type": kind, "title": "Still in the reading list"}));
-        assert_eq!(ris::record(&fields), Err(ris::UnsupportedType));
+        assert_eq!(ris::record(&fields), Err(ris::ExportError::UnsupportedType));
     }
 }

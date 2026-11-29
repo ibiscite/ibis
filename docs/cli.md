@@ -739,7 +739,8 @@ Markdown editors. Both use APA unless `--style` names another style and
 link each reference to its DOI or address when available. Import the
 references into a manager using `References.bib` or `References.ris`. RIS
 includes supported references without citation keys. Both reading lists flag
-entries with a type that RIS cannot represent. Add `--pdfs` to include a
+entries omitted from RIS. Ibis omits an entry when RIS would change its
+reference type or split an organization name. Add `--pdfs` to include a
 folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
 reference picked twice is packed once.
@@ -758,7 +759,7 @@ as they are, including anything inside them. PDFs come only from inside the
 opens them (a regular local file, never a link) and at most 256 MiB each,
 whatever **Allow attachment text outside the library’s folder** says. A
 reference the style cannot write, one without a usable citation key for
-BibTeX, one with an unsupported RIS type, or one whose PDFs cannot be added
+BibTeX, one that could not be safely exported to RIS, or one whose PDFs cannot be added
 is named on stderr with exit status 1. The `--json` result gives their
 zero-based positions in the selection in `not_in_list`, `not_in_bibtex`,
 `not_in_ris` and `without_pdf`. The result lists files inside the pack.

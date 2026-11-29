@@ -54,7 +54,7 @@ pub struct ShareResult {
     /// References without a usable citation key, which the `.bib` leaves out.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_bibtex: Vec<usize>,
-    /// References with a type RIS cannot represent: their zero-based places in items.
+    /// References omitted from RIS: their zero-based places in items.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_in_ris: Vec<usize>,
     /// With PDFs asked for, references none of whose PDFs could be added: it

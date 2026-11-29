@@ -133,29 +133,29 @@ fn conference_papers_keep_their_event_and_proceedings_separate_on_reimport() {
         "container-title": "Proceedings of Imaginary Hydrology",
         "issued": {"date-parts": [[2024, 2, 29]]},
     });
-    let fields = CitableFields::new(paper.as_object().unwrap().clone());
-    let written = ris::record(&fields).unwrap();
-    let earlier_export = concat!(
-        "TY  - CPAPER\r\n",
-        "TI  - An invented earlier export\r\n",
-        "T2  - Earlier invented proceedings\r\n",
-        "ER  - \r\n",
-    );
+    let event_only = json!({
+        "type": "paper-conference",
+        "title": "Invented workshop",
+        "event-title": "Imaginary Hydrology Meeting",
+    });
+    let proceedings_only = json!({
+        "type": "paper-conference",
+        "title": "Invented channels",
+        "container-title": "Proceedings of Imaginary Hydrology",
+    });
+    let papers = vec![paper, event_only, proceedings_only];
+    let written = papers
+        .iter()
+        .map(|paper| {
+            let fields = CitableFields::new(paper.as_object().unwrap().clone());
+            ris::record(&fields).unwrap()
+        })
+        .collect::<String>();
     let dir = tempfile::tempdir().unwrap();
-    let round_trip = copy(dir.path(), "conference-papers.ris", &(written + earlier_export));
+    let round_trip = copy(dir.path(), "conference-papers.ris", &written);
     let loaded = ibis_sources::load_file(&round_trip).unwrap();
     assert_eq!(loaded.warnings, []);
-    assert_eq!(
-        citation_fields(&loaded),
-        by_title(vec![
-            paper,
-            json!({
-                "type": "paper-conference",
-                "title": "An invented earlier export",
-                "container-title": "Earlier invented proceedings",
-            }),
-        ])
-    );
+    assert_eq!(citation_fields(&loaded), by_title(papers));
 }
 
 // Zotero's RIS translator writes webpages as ELEC and accessDate as Y2.

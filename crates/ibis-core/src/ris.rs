@@ -1,5 +1,5 @@
 //! RIS transfer of share-safe references. The caller owns selection and can
-//! report any reference whose CSL type has no supported RIS representation.
+//! report references the writer cannot represent without changing their meaning.
 
 use std::fmt::Write;
 
@@ -7,10 +7,14 @@ use serde_json::{Map, Value};
 
 use crate::citable::{CitableFields, ExportName};
 
-/// The record's type has no mapping in the RIS writer.
+/// A reference the pack must leave out of its RIS file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("the reference type is unsupported in RIS")]
-pub struct UnsupportedType;
+pub enum ExportError {
+    #[error("the reference type is unsupported in RIS")]
+    UnsupportedType,
+    #[error("RIS would split the contributor's name at a comma")]
+    AmbiguousName,
+}
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -24,7 +28,7 @@ enum Kind {
 }
 
 impl Kind {
-    fn from_csl(csl: Option<&Value>) -> Result<Self, UnsupportedType> {
+    fn from_csl(csl: Option<&Value>) -> Result<Self, ExportError> {
         Ok(match csl.and_then(Value::as_str) {
             Some("article-journal") => Self::Journal,
             Some("article-magazine") => Self::Magazine,
@@ -33,7 +37,7 @@ impl Kind {
             Some("chapter") => Self::Chapter,
             Some("paper-conference") => Self::ConferencePaper,
             Some("webpage") => Self::Webpage,
-            _ => return Err(UnsupportedType),
+            _ => return Err(ExportError::UnsupportedType),
         })
     }
 
@@ -53,7 +57,7 @@ impl Kind {
 
 /// Write one UTF-8 RIS record, including its terminating CRLF. An error lets
 /// the caller report the omission while including the reference elsewhere.
-pub fn record(fields: &CitableFields) -> Result<String, UnsupportedType> {
+pub fn record(fields: &CitableFields) -> Result<String, ExportError> {
     let csl = fields.plain();
     let kind = Kind::from_csl(csl.get("type"))?;
     let mut output = String::new();
@@ -61,7 +65,7 @@ pub fn record(fields: &CitableFields) -> Result<String, UnsupportedType> {
     scalar(&mut output, csl, "title", "TI");
     for (role, tag) in [("author", "AU"), ("editor", "ED")] {
         for name in fields.names(role) {
-            field(&mut output, tag, &person(name));
+            field(&mut output, tag, &person(name)?);
         }
     }
     match kind {
@@ -130,22 +134,30 @@ fn scalar(output: &mut String, fields: &Map<String, Value>, name: &str, tag: &st
     }
 }
 
-fn person(name: &ExportName) -> String {
+fn person(name: &ExportName) -> Result<String, ExportError> {
+    // RIS readers including Zotero split names at the first comma.
     if let Some(literal) = &name.literal {
-        return literal.clone();
+        return if literal.contains(',') {
+            Err(ExportError::AmbiguousName)
+        } else {
+            Ok(literal.clone())
+        };
     }
     let family = name.family.as_deref().unwrap_or_default();
     let family = match name.non_dropping.as_deref() {
         Some(prefix) if prefix.ends_with(['\'', '’', '-']) => format!("{prefix}{family}"),
         prefix => words([prefix, Some(family)]),
     };
+    if family.contains(',') {
+        return Err(ExportError::AmbiguousName);
+    }
     let given = words([name.given.as_deref(), name.dropping.as_deref()]);
-    [Some(family.as_str()), Some(given.as_str()), name.suffix.as_deref()]
+    Ok([Some(family.as_str()), Some(given.as_str()), name.suffix.as_deref()]
         .into_iter()
         .flatten()
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
-        .join(", ")
+        .join(", "))
 }
 
 fn words(parts: [Option<&str>; 2]) -> String {
