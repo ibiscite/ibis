@@ -115,7 +115,19 @@ if [ -z "$number" ]; then
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
 fi
-[ "$(gh pr view "$number" --repo "$repo" --json headRefOid --jq .headRefOid)" = "$sha" ] || { echo 'PR head moved; rerun.'; exit 1; }
+# The push can reach the branch before GitHub updates the PR's cached head.
+confirm_pr_head() {
+  local attempt pr_head published
+  for attempt in 1 2 3 4 5 6; do
+    pr_head=$(gh pr view "$number" --repo "$repo" --json headRefOid --jq .headRefOid) || return 1
+    if [ "$pr_head" = "$sha" ]; then return 0; fi
+    [ "$attempt" -lt 6 ] || return 1
+    published=$(git ls-remote --exit-code origin "refs/heads/$branch") || return 1
+    [ "$published" = "$sha"$'\t'"refs/heads/$branch" ] || return 1
+    sleep 1 || return 1
+  done
+}
+confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 # Workflow, script, updater and app-permission changes merge only after another

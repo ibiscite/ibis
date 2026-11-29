@@ -1,10 +1,8 @@
-//! One bounded reading per all-kana name or query term; never a source-data conversion.
+//! One bounded kana or Hangul reading for an author name or query term.
 use unicode_normalization::UnicodeNormalization;
 
 use crate::model::Name;
 
-/// Orthographic Hepburn: explicit vowels, ー repeats a vowel, n' before a
-/// vowel/y. No inferred Han readings, alternative spellings or dictionaries.
 /// A name with unsupported characters or over 256 NFKC scalars has no alias.
 pub(super) fn alias(name: &Name) -> Option<String> {
     let parts: Vec<&str> = if let Some(literal) = &name.literal {
@@ -31,8 +29,7 @@ pub(super) fn alias(name: &Name) -> Option<String> {
     )
 }
 
-/// The same reading for any text, such as a query term, so a kana query
-/// finds a name written in romaji exactly as a romaji query finds a kana name.
+/// Query terms use the same reading as written names.
 pub(super) fn reading(text: impl Iterator<Item = char>) -> Option<String> {
     let chars: Vec<char> = text
         .nfkc()
@@ -45,16 +42,25 @@ pub(super) fn reading(text: impl Iterator<Item = char>) -> Option<String> {
     if chars.len() > 256 {
         return None;
     }
-    let words = chars
+    let mut words = chars
         .split(|c| c.is_whitespace() || *c == '・')
-        .filter(|word| !word.is_empty())
-        .map(word)
+        .filter(|word| !word.is_empty());
+    let first = words.next()?;
+    let read_word: fn(&[char]) -> Option<String> = if matches!(first[0], '가'..='힣') {
+        hangul
+    } else {
+        kana
+    };
+    let words = std::iter::once(first)
+        .chain(words)
+        .map(read_word)
         .collect::<Option<Vec<_>>>()?;
     let alias = super::normalize(&words.join(" "));
     (!alias.is_empty()).then_some(alias)
 }
 
-fn word(chars: &[char]) -> Option<String> {
+/// Orthographic Hepburn with explicit vowels and n' before a vowel or y.
+fn kana(chars: &[char]) -> Option<String> {
     // U+3041..U+3096, including empty entries for unsupported small kana.
     const KANA: [&str; 86] = [
         "", "a", "", "i", "", "u", "", "e", "", "o", "ka", "ga", "ki", "gi", "ku", "gu", "ke", "ge", "ko", "go", "sa",
@@ -126,6 +132,32 @@ fn word(chars: &[char]) -> Option<String> {
             out.push('\'');
         }
         i += 1;
+    }
+    Some(out)
+}
+
+/// Read modern Hangul syllables separately, using Revised Romanization
+/// spellings and the ordinary syllable-final sounds.
+fn hangul(chars: &[char]) -> Option<String> {
+    // Unicode orders syllables by initial consonant, vowel, then final consonant.
+    const INITIAL: [&str; 19] = [
+        "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h",
+    ];
+    const VOWEL: [&str; 21] = [
+        "a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu",
+        "eu", "ui", "i",
+    ];
+    const FINAL: [&str; 28] = [
+        "", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng",
+        "t", "t", "k", "t", "p", "t",
+    ];
+    let mut out = String::new();
+    for &c in chars {
+        let syllable = (c as usize).checked_sub('가' as usize)?;
+        let vowel = syllable / FINAL.len();
+        out.push_str(INITIAL.get(vowel / VOWEL.len())?);
+        out.push_str(VOWEL[vowel % VOWEL.len()]);
+        out.push_str(FINAL[syllable % FINAL.len()]);
     }
     Some(out)
 }

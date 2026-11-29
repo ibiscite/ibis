@@ -18,7 +18,6 @@ use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest, StylesReq
 use ibis_engine::{Cancellation, Engine};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
 
 /// Search results returned to an agent at most.
 pub const MAX_HITS: usize = 25;
@@ -477,10 +476,10 @@ fn search(
         .collect();
     let mut complete = result.complete && records.len() <= limit;
     let snapshot = engine.snapshot()?;
-    let refs = references(&snapshot, records.iter().take(limit).map(|(hit, _)| &hit.item));
     let mut hits = Vec::new();
     let mut size = 0;
-    for ((hit, record), reference) in records.iter().zip(refs) {
+    for (hit, record) in records.into_iter().take(limit) {
+        let reference = checked_reference(&snapshot, &hit.item);
         let mut data = view::summary(&CitableFields::new(record.csl.to_map()), reference);
         data.insert("partial".into(), json!(hit.partial));
         data.insert("typo".into(), json!(hit.typo));
@@ -512,39 +511,19 @@ fn search(
     with_library_notes(answer, engine, &result.source_health)
 }
 
-/// A ref for each object: its citation key when that selects it alone and reads
-/// as written, or else its id, then the check that refuses it once the record changes.
-fn references<'a>(snapshot: &Snapshot, objects: impl Iterator<Item = &'a SnapshotObject>) -> Vec<String> {
-    let objects: Vec<_> = objects.collect();
-    let usable = |object: &'a SnapshotObject| match &object.object {
-        LibraryObject::Record(record) => record
-            .citation_key()
-            .ok()
-            .flatten()
-            .filter(|key| !key.is_empty() && !key.starts_with("id:") && *key == view::clean(key)),
+/// Use a readable key while it still uniquely names this item. The check comes
+/// from the item the caller read, including when the library has since refreshed.
+fn checked_reference(snapshot: &Snapshot, object: &SnapshotObject) -> String {
+    let id = object.object.id();
+    let key = match &object.object {
+        LibraryObject::Record(record) => record.citation_key().ok().flatten(),
         _ => None,
     };
-    let wanted: BTreeSet<&str> = objects.iter().filter_map(|object| usable(object)).collect();
-    let mut holders = BTreeMap::<&str, usize>::new();
-    for item in snapshot.objects() {
-        if let LibraryObject::Record(record) = &item.object {
-            for key in &wanted {
-                if record.answers_to(key) {
-                    *holders.entry(key).or_default() += 1;
-                }
-            }
-        }
-    }
-    objects
-        .into_iter()
-        .map(|object| {
-            let base = match usable(object) {
-                Some(key) if holders.get(key) == Some(&1) => key.to_owned(),
-                _ => view::reference(object.object.id()),
-            };
-            view::checked(base, object.fingerprints.cite.as_str())
-        })
-        .collect()
+    let base = key
+        .filter(|key| snapshot.unique_key_owner(key) == Some(id))
+        .filter(|key| !key.starts_with("id:") && *key == view::clean(key))
+        .map_or_else(|| view::reference(id), str::to_owned);
+    view::checked(base, object.fingerprints.cite.as_str())
 }
 
 fn show_input() -> Value {
@@ -575,7 +554,7 @@ fn show(engine: &Engine, _: &Formats, arguments: &Map<String, Value>, cancel: &C
         LibraryObject::Record(record) => {
             let citable = CitableFields::new(record.csl.to_map());
             let snapshot = engine.snapshot()?;
-            let reference = references(&snapshot, std::iter::once(&shown)).remove(0);
+            let reference = checked_reference(&snapshot, &shown);
             let mut data = view::summary(&citable, reference);
             data.insert("fields".into(), view::details(&citable));
             data.insert("provenance".into(), json!(PROVENANCE));
@@ -1091,6 +1070,26 @@ fn styles(
         offset: number("offset", 0, None)?,
     })?;
     serde_json::to_value(page).map_err(|_| EngineError::new(ErrorCode::Internal).into())
+}
+
+#[test]
+fn a_key_rebound_after_search_keeps_the_original_checked_identity() {
+    let case: ibis_core::contract::GoldenCase =
+        serde_json::from_str(include_str!("../../../../fixtures/cases/02-pandoc.json")).unwrap();
+    let original = &case.library.objects()[0];
+    let LibraryObject::Record(mut replacement) = original.object.clone() else {
+        panic!("expected an invented record");
+    };
+    replacement.id.key = "another-record".into();
+    let current = Snapshot::new(vec![LibraryObject::Record(replacement)]).unwrap();
+
+    assert_eq!(
+        checked_reference(&current, original),
+        view::checked(
+            view::reference(original.object.id()),
+            original.fingerprints.cite.as_str()
+        )
+    );
 }
 
 /// Run by `node scripts/gen.mjs`, which places it in `fixtures/mcp-tools.json`.

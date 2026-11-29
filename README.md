@@ -65,8 +65,10 @@ and [citation features](docs/parity.md) explain the differences.
 ## Use with Zotero
 
 Ibis reads Zotero 7–10, open or closed, including selected group libraries.
+While sharing is off, the desktop offers the Zotero profile with a saved
+copy. You can search its personal library and see when Ibis last read it.
 For a running Zotero, enable Settings › Advanced › Allow other applications
-on this computer to communicate with Zotero.
+on this computer to communicate with Zotero to get current references.
 
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import type { EmptyLibraryChoices, SourceChoice } from "../../LibrarySetup";
 import type { LibraryStatus, ZoteroProfiles } from "../../api";
 import { ChoiceIcon, Icon } from "../../icons";
@@ -10,7 +10,7 @@ import { useDelayed } from "../../ui/timers";
 import { Button } from "../../ui/Button";
 import { IbisMark } from "../../ui/IbisMark";
 import { ResultsEmpty, useResultsLayout } from "../../ui/ResultsArea";
-import { zoteroWaits } from "./PickerLibraryStatus";
+import { useZoteroProfiles, zoteroWaits } from "./PickerLibraryStatus";
 import { useWhileShown } from "./useWhileShown";
 import "../../ui/EmptyState.css";
 import { Stack } from "../../ui/Stack";
@@ -61,14 +61,16 @@ export const ZOTERO_CHECK_EVERY = 2_000;
 
 export type ZoteroRecovery = {
   listProfiles?: () => Promise<ZoteroProfiles>;
-  chooseProfile?: (name: string) => void;
+  chooseProfile?: (name: string, savedCopy: boolean) => void;
   checkSharing?: () => Promise<unknown>;
 };
 
 /** Recover the requested source even while earlier references stay searchable. */
 export function useZoteroRecovery(library: LibraryStatus | null | undefined, checkSharing: ZoteroRecovery["checkSharing"], enabled = true) {
-  const waiting = enabled && library?.state === "error" && library.zotero
-    && (zoteroWaits(library.problem) || library.problem === "zotero_missing");
+  const waiting = enabled && library?.zotero && (
+    (library.state === "error" && (zoteroWaits(library.problem) || library.problem === "zotero_missing"))
+    || (library.stale && library.snapshot_zotero && library.source_is_requested)
+  );
   useWhileShown(waiting ? checkSharing : undefined, ZOTERO_CHECK_EVERY);
 }
 
@@ -84,15 +86,10 @@ function Recovery({ library, onFind, onReload, setup, source, zotero }: {
 }) {
   const [switching, setSwitching] = useState(false);
   const askingProfile = library.zotero && library.problem === "zotero_profiles";
-  // Undefined while listing; null when the list could not be read.
-  const [profiles, setProfiles] = useState<string[] | null | undefined>(undefined);
-  const listProfiles = askingProfile ? zotero?.listProfiles : undefined;
-  useEffect(() => {
-    if (!listProfiles) return;
-    let current = true;
-    void listProfiles().then((found) => { if (current) setProfiles(found.names); }, () => { if (current) setProfiles(null); });
-    return () => { current = false; };
-  }, [listProfiles]);
+  const sharingOff = library.zotero && library.problem === "zotero_access_off";
+  const choicesResult = useZoteroProfiles(askingProfile || sharingOff ? zotero?.listProfiles : undefined, sharingOff);
+  const profiles = choicesResult?.names;
+  const savedCopy = Boolean(choicesResult?.running && profiles?.length);
   // While this screen waits on Zotero, and only then, notice the fix by itself.
   const waiting = library.zotero && !switching && zoteroWaits(library.problem);
   const missing = library.zotero && library.problem === "zotero_missing";
@@ -103,9 +100,11 @@ function Recovery({ library, onFind, onReload, setup, source, zotero }: {
   const reason = library.error ? fullStop(library.error, true) : undefined;
   const problem = library.problem ?? "other";
   const [title, line] = library.zotero && problem === "zotero_closed" ? [say("setup-zotero-closed-title"), say("setup-zotero-closed-line")]
-    : library.zotero && problem === "zotero_access_off" ? [say("setup-zotero-access-off-title"), `${say("setup-zotero-access-off")} ${say("setup-zotero-access-off-waiting")}`]
+    : sharingOff || savedCopy ? [say("setup-zotero-access-off-title"), savedCopy
+      ? say("setup-zotero-saved-copy")
+      : `${say("setup-zotero-access-off")} ${say("setup-zotero-access-off-waiting")}`]
     : missing ? [say("setup-zotero-missing-title"), say("setup-zotero-missing-line")]
-    : askingProfile ? [say("setup-zotero-profiles-title"), profiles === null ? say("setup-zotero-profiles-failed") : say("setup-zotero-profiles-line")]
+    : askingProfile ? [say("setup-zotero-profiles-title"), choicesResult === null ? say("setup-zotero-profiles-failed") : say("setup-zotero-profiles-line")]
     : problem === "missing" ? [say("setup-missing-title", { name }), say("setup-missing-line")]
     : problem === "unreadable" ? [say("setup-unreadable-title", { name }), reason]
     : [say("setup-other-title", { name }), reason];
@@ -132,7 +131,7 @@ function Recovery({ library, onFind, onReload, setup, source, zotero }: {
       <ChoiceList title={title} line={line} choices={choices}
         onChoose={(id) => {
           const profile = id.startsWith("profile-") ? profiles?.[Number(id.slice("profile-".length))] : undefined;
-          if (profile !== undefined) zotero?.chooseProfile?.(profile);
+          if (profile !== undefined) zotero?.chooseProfile?.(profile, savedCopy);
           else if (id === "source") source?.open();
           else if (id === "find") onFind();
           else if (id === "retry") onReload();

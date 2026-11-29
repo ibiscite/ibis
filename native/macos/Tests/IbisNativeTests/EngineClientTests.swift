@@ -1,3 +1,4 @@
+import CIbisNative
 import Darwin
 import Foundation
 import XCTest
@@ -5,11 +6,35 @@ import XCTest
 
 final class EngineClientTests: XCTestCase {
     @MainActor
+    func testClosedPeerAfterWritingLeavesTheCitationCopied() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let witness = try DaemonSocket(DaemonEndpoint(binary: fixture.binary, configuration: fixture.configuration))
+        let client = fixture.client()
+        _ = try await client.open(fixture.opening)
+        let search = try await client.typed("north")
+        let preview = try XCTUnwrap(search.preview)
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), paste: true, ticket: preview.ticket)
+        var copied: String?
+        let result = try await client.deliver(request) { grant in
+            XCTAssertTrue(grant.paste)
+            copied = grant.text
+            fixture.stop(signal: SIGKILL)
+            let deadline = ContinuousClock.now + .milliseconds(250)
+            while witness.peerIsOpen, ContinuousClock.now < deadline { usleep(1000) }
+            XCTAssertFalse(witness.peerIsOpen)
+            return 42
+        }
+        XCTAssertEqual(result, IbisCopied)
+        XCTAssertEqual(copied, preview.text)
+    }
+
+    @MainActor
     func testSavedLibrarySurvivesNewClientAndRejectedReplacement() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let settings = fixture.client()
-        let opening = PickerOpenRequest(app: nil, file: nil, keepQuery: nil, language: .enUS, reload: nil, resume: nil, site: nil)
+        let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS, reload: nil, resume: nil, site: nil)
         let empty = try await settings.open(opening)
         XCTAssertNil(empty.library)
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -69,7 +94,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(stored.rememberedFor, text.app)
 
         func browser(_ site: String) -> PickerOpenRequest {
-            PickerOpenRequest(app: "com.apple.Safari", file: fixture.library.path, keepQuery: nil, language: .enUS, reload: nil, resume: nil, site: site)
+            PickerOpenRequest(app: "com.apple.Safari", file: fixture.library.path, identity: nil, language: .enUS, reload: nil, resume: nil, site: site)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")

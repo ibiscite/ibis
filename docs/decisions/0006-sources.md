@@ -7,6 +7,9 @@ inheritance parent, because Ibis cannot know which one was meant. Repeated
 CSL `id` values likewise refuse every affected record. A CSL `id` is not a
 citation key. File libraries are parsed fresh.
 
+A document export may create a file at a free destination the person chooses.
+The export claims that name exclusively when the staged file is ready.
+
 Library IDs are opaque tokens keyed by a private local secret. They reveal
 neither the source kind nor a guessed path. The command line may create that
 identity key and save explicitly requested Ibis settings, never source data.
@@ -26,13 +29,23 @@ cache copy**, refreshed only when Zotero's files change. The source adapter's
 path owner supplies the shared desktop/CLI app cache directory; the reader
 does not choose OS paths. Switching profiles replaces this same cache set.
 
-The adjacent versioned JSON stamp records a digest of the source directory,
+The adjacent versioned JSON stamp records the last successful closed read
+time, a digest of the source directory,
 each file's size, nanosecond modification time and SHA-256 of its first/last
 64 KiB, and absent or skipped Better BibTeX files. Zotero's database, WAL,
 journal and SHM activity evidence and the Better BibTeX files share one stamp.
 An unchanged stamp reuses the set after another quiet-moment recheck; a missing
 or invalid cache triggers acquisition. Refresh retains the source bounds,
 full byte comparison and three-attempt limit. SQLite receives cache paths only.
+
+When Zotero refuses sharing, Ibis queries a committed copy only for the chosen
+data directory. It validates the stamp and private files under the same lease,
+opens no Zotero database files and reports the copy's last successful closed
+read time. Live reads take precedence as soon as Zotero answers. A copy made
+before Ibis recorded the read time becomes eligible after the next closed read.
+With sharing off, profile setup offers configured names that match the
+validated copy. Selecting a name validates the copy again and opens its
+saved personal library. The next source check can resume live Zotero reads.
 
 All files use `ibis_core::atomic_file` private creation. Refresh stages and
 fsyncs the files beside their destinations, removes the old stamp before

@@ -114,7 +114,10 @@ impl Current {
                 Ok(Self::new(engine, Source::Samples(path), None))
             }
             Source::Zotero(chosen) => {
-                open_zotero(&engine, &chosen, profile, cancel)?;
+                let request = json!({"action":"open-zotero","libraries":chosen.libraries(),"profile":profile});
+                engine
+                    .dispatch(Method::Libraries, &request, cancel)
+                    .map_err(LoadError::Zotero)?;
                 Ok(Self::new(engine, Source::Zotero(chosen), None))
             }
         }
@@ -153,6 +156,8 @@ pub enum Intent {
         save: Save,
         profile: Option<String>,
     },
+    /// Open the named profile's saved personal library.
+    OpenSavedZoteroProfile { profile: String },
     /// The picker was shown: check Zotero, and a file that cannot be watched
     /// or failed to read, without a busy state; retry a Zotero choice that
     /// has not opened.
@@ -317,6 +322,7 @@ impl State {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpenIntent {
     Remember,
+    SavedProfile,
     Read,
     ReadOnly,
     Refresh,
@@ -333,6 +339,10 @@ impl From<Save> for OpenIntent {
 }
 
 impl OpenIntent {
+    fn remembers_source(self) -> bool {
+        matches!(self, Self::Remember | Self::SavedProfile)
+    }
+
     fn rereads_source(self, source: &Source, reload: bool) -> bool {
         reload && (matches!(source, Source::File(_)) || self != Self::Refresh)
     }
@@ -343,7 +353,7 @@ impl OpenIntent {
             (Source::File(previous), LibrarySetting::Bibtex(next)) => previous.as_os_str() != next.as_os_str(),
             _ => source.setting().as_ref() != Some(chosen),
         };
-        self == Self::Remember || (self == Self::Read && changed)
+        self.remembers_source() || (self == Self::Read && changed)
     }
 
     fn retry(reload: bool) -> Self {
@@ -429,6 +439,11 @@ impl Owner {
             Intent::Open { source, save, profile } => {
                 let (request, reload) = shared.with_state(|state| shared.record_open(state, source.clone()));
                 shared.run(request, source, reload, save.into(), profile);
+            }
+            Intent::OpenSavedZoteroProfile { profile } => {
+                let source = Source::Zotero(ZoteroLibrary::User.into());
+                let (request, _) = shared.with_state(|state| shared.record_open(state, source.clone()));
+                shared.run(request, source, false, OpenIntent::SavedProfile, Some(profile));
             }
             Intent::Check => {
                 if let Some((request, source)) = shared.with_state(|state| shared.begin_check(state)) {
@@ -622,10 +637,19 @@ impl Shared {
     }
 
     fn begin_zotero_retry(&self, state: &mut State, only_failed: bool) -> Option<(u64, Source, bool)> {
-        if state.opening || state.checking || (only_failed && state.error.is_none()) {
+        if state.opening || state.checking {
             return None;
         }
         let source = zotero_to_check(state)?;
+        if only_failed
+            && state.error.is_none()
+            && !state
+                .current
+                .as_ref()
+                .is_some_and(|current| needs_check(&current.engine))
+        {
+            return None;
+        }
         let reload = state.source() == Some(&source);
         let request = if reload {
             // A retained library stays visible, with its failure, until Zotero answers.
@@ -718,6 +742,14 @@ impl Shared {
             &self.file_reads
         };
         let loaded = supervise(&source, &cancel, LOAD_DEADLINE, in_flight, move || {
+            if intent == OpenIntent::SavedProfile {
+                let profile = read_profile.as_deref().ok_or(LoadError::Stopped)?;
+                let engine = (shared.engine)().map_err(LoadError::Zotero)?;
+                engine
+                    .read_saved_zotero_profile(profile, &token)
+                    .map_err(LoadError::Zotero)?;
+                return Ok(Loaded::New(Arc::new(Current::new(engine, read_source, None))));
+            }
             let profile = match (&read_source, read_profile) {
                 (Source::Zotero(_), Some(profile)) => Some(profile),
                 (Source::Zotero(_), None) if intent != OpenIntent::ReadOnly => shared
@@ -733,8 +765,7 @@ impl Shared {
         if !self.install(intent, request, loaded) {
             return;
         }
-        // A running Zotero answers for whichever profile it opened, so only a
-        // closed read proves the name. Nothing else may save it.
+        // The private reader verifies which profile supplied the data.
         let profile = profile.filter(|_| {
             self.with_state(|state| state.current.clone())
                 .is_some_and(|current| current.engine.zotero_read_closed())
@@ -768,8 +799,7 @@ impl Shared {
         // Settings are written without the lock used by commands; the request
         // is checked again inside the settings turn, so a newer choice saves after this one.
         let saved = self.store.save(&mut |settings| {
-            if self.is_current(request)
-                && (intent == OpenIntent::Remember || settings.portable.library == source.setting())
+            if self.is_current(request) && (intent.remembers_source() || settings.portable.library == source.setting())
             {
                 settings.portable.library = Some(chosen.clone());
                 if profile.is_some() {
@@ -1030,32 +1060,6 @@ fn accept(current: &Current, prepared: Prepared) -> Result<(), LoadError> {
             result => result.map_err(LoadError::file_refresh),
         },
         Prepared::Zotero(prepared) => current.engine.accept_zotero_reload(prepared).map_err(LoadError::Zotero),
-    }
-}
-
-/// Read the chosen Zotero libraries into a new engine.
-fn open_zotero(
-    engine: &Engine,
-    chosen: &ZoteroLibraries,
-    profile: Option<&str>,
-    cancel: &Cancellation,
-) -> Result<(), LoadError> {
-    let request = json!({"action":"open-zotero","libraries":chosen.libraries(),"profile":profile});
-    engine
-        .dispatch(Method::Libraries, &request, cancel)
-        .map_err(LoadError::Zotero)?;
-    let info = engine.libraries().map_err(LoadError::Zotero)?;
-    match info.libraries.iter().find_map(|info| {
-        info.refresh_error.map(|code| EngineError {
-            code,
-            reason: info.refresh_reason,
-            detail: None,
-            strict_cause: None,
-            citation_error: None,
-        })
-    }) {
-        Some(failure) => Err(LoadError::Zotero(failure)),
-        None => Ok(()),
     }
 }
 

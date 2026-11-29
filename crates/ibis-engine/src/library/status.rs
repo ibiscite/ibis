@@ -254,9 +254,13 @@ pub(super) fn status(library: &State) -> LibraryStatus {
         .flatten()
         .collect(),
     };
+    let mut zotero_read_at = None::<u64>;
     for info in sources {
         if crate::health::classify(info).1 == "refresh-failed" {
             result.stale = true;
+            if info.kind == LibraryKind::Zotero {
+                zotero_read_at = Some(zotero_read_at.map_or(info.updated_at_ms, |last| last.min(info.updated_at_ms)));
+            }
             if result.error.is_none() {
                 result.kept_references = references > 0;
                 result.error = Some(refresh_failure(info.kind, info.refresh_error, info.refresh_reason));
@@ -265,6 +269,9 @@ pub(super) fn status(library: &State) -> LibraryStatus {
                 result.problem = result.error_reason.map(LibraryProblem::from);
             }
         }
+    }
+    if let Some(last) = zotero_read_at {
+        result.checked_at = Some(last as f64);
     }
     if result.stale && library.error.is_some() && !source_is_requested {
         let note = words("app-library-retained-not-refreshed", &[]);
@@ -283,6 +290,9 @@ fn refresh_failure(kind: LibraryKind, code: Option<ErrorCode>, reason: Option<Er
     match (kind, code, reason) {
         (LibraryKind::File | LibraryKind::Folder, Some(code), Some(reason)) => {
             LoadError::file_refresh(EngineError::because(code, reason)).with_snapshot_context(true, false)
+        }
+        (LibraryKind::Zotero, Some(code), Some(reason @ ErrorReason::ZoteroSharingOff)) => {
+            LoadError::Zotero(EngineError::because(code, reason)).with_snapshot_context(true, true)
         }
         _ => words("app-library-not-refreshed", &[]),
     }

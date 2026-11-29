@@ -23,6 +23,8 @@ pub struct Server {
     /// Zotero's "Allow other applications" setting, on by default.
     #[allow(dead_code)]
     pub sharing_off: Arc<AtomicBool>,
+    #[allow(dead_code)] // The engine's cache recovery scenario interrupts the transport.
+    pub malformed_response: Arc<AtomicBool>,
     #[allow(dead_code)] // Used by the desktop's mixed-library recovery scenario.
     pub group_warning: Arc<AtomicBool>,
     #[allow(dead_code)]
@@ -47,6 +49,8 @@ impl Server {
         let empty = empty_group.clone();
         let sharing_off = Arc::new(AtomicBool::new(false));
         let off = sharing_off.clone();
+        let malformed_response = Arc::new(AtomicBool::new(false));
+        let malformed = malformed_response.clone();
         let group_warning = Arc::new(AtomicBool::new(false));
         let warn_group = group_warning.clone();
         let title = Arc::new(Mutex::new("Invented atlas".to_owned()));
@@ -77,6 +81,10 @@ impl Server {
                     request.push(byte[0]);
                 }
                 let request = String::from_utf8(request).unwrap();
+                if malformed.load(Ordering::Relaxed) {
+                    let _ = stream.write_all(b"Invented malformed response\r\n");
+                    continue;
+                }
                 let inventory = request.contains("format=versions");
                 // Group 99 does not exist.
                 let missing = request.contains("groups/99/");
@@ -140,6 +148,7 @@ impl Server {
             paused,
             empty_group,
             sharing_off,
+            malformed_response,
             group_warning,
             title,
             attachment,

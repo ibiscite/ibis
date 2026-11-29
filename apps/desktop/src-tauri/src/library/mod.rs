@@ -51,11 +51,15 @@ pub(crate) fn apply_file_settings(app: &AppHandle, source: Option<LibrarySetting
     });
 }
 
-pub(crate) fn use_zotero_profile(app: &AppHandle, name: String) {
-    app.state::<Owner>().submit(Intent::Open {
-        source: Source::Zotero(current_zotero_choice(app)),
-        save: Save::Always,
-        profile: Some(name),
+pub(crate) fn use_zotero_profile(app: &AppHandle, name: String, saved_copy: bool) {
+    app.state::<Owner>().submit(if saved_copy {
+        Intent::OpenSavedZoteroProfile { profile: name }
+    } else {
+        Intent::Open {
+            source: Source::Zotero(current_zotero_choice(app)),
+            save: Save::Always,
+            profile: Some(name),
+        }
     });
 }
 

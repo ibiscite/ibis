@@ -87,6 +87,9 @@ order; this page stays the design they follow.
   leaves the clipboard alone if you copied something in between.
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
+- **Selected words start the search:** in a Mac app that can receive Paste,
+  a short selection fills the picker's search when it opens. Type to replace
+  that query. If you leave it untouched, it clears when the picker closes.
 - **Shortcuts on from the start; Spotlight asked once per library**
   (the maintainer, 2026-11-28, after Sol and Astra noted that Spotlight makes
   unpublished titles findable outside Ibis): when a library is first added,
@@ -128,9 +131,12 @@ placement and focus.
   written on; a drag moves it there for that display. Reset Position is in the
   menu bar menu and on a long press of the bird; a spot now off screen falls
   back to the centre.
-- **Click away keeps the draft:** the whole draft (search, added references,
-  selected row) returns if the shortcut is pressed within 10 minutes, under one
-  line: “Where you left off, 3 minutes ago · Start Over ⌘⌫”.
+- **Click away keeps the draft:** the search, added references and their
+  details, selected row and one-time format return if the shortcut is pressed
+  less than 10 minutes after the picker hides. One line says “Where you left
+  off, 3 minutes ago · Start Over ⌘⌫”. Clicking away, toggling the picker closed, or Esc when nothing
+  remains to close or clear hides it. Closing Peek or the details popover
+  leaves it open. Start Over or a successful copy or paste clears the draft.
 - **Keep Open** (⌘K): a small floating picker beside the document that stays
   across pastes; ↩ pastes and clears, a pin shows in the field, Esc closes it.
 - **Edit the citation at the caret:** inside `\cite{…}` or on a Word citation

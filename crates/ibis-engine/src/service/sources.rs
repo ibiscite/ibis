@@ -3,7 +3,7 @@ use super::*;
 use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_local::api::TransportError;
-use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroSource};
+use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroMode, ZoteroSource};
 use ibis_sources::{LoadedLibrary, SourceError, SourceWatch};
 use std::{
     collections::BTreeMap,
@@ -13,6 +13,11 @@ use std::{
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
 const MAX_WARNING_DETAILS: usize = 256;
+
+enum ZoteroRead {
+    Refresh(bool),
+    SavedProfile,
+}
 #[cfg(test)]
 #[path = "../../tests/support/zotero.rs"]
 #[allow(dead_code)]
@@ -25,6 +30,8 @@ pub(super) struct Owners {
     adapters: Mutex<Adapters>,
     zotero: Mutex<ZoteroSource>,
     zotero_port: Option<u16>,
+    #[cfg(test)]
+    zotero_discovery: Option<(Arc<ibis_sources::zotero_source::discovery::Discovery>, PathBuf)>,
     /// What the last closed read listed. Apart from `zotero`, which a read
     /// holds throughout, so listing never waits for one to finish.
     closed_groups: Mutex<Option<Vec<ibis_sources::zotero_source::Group>>>,
@@ -235,6 +242,8 @@ impl Engine {
                 Owners {
                     zotero: Mutex::new(source),
                     zotero_port: self.resources.zotero_port,
+                    #[cfg(test)]
+                    zotero_discovery: self.resources.zotero_discovery.clone(),
                     closed_groups: Mutex::new(groups),
                     ..Owners::default()
                 },
@@ -257,7 +266,7 @@ impl Engine {
         };
         let mut expected = base;
         let mut retirement_error = None;
-        let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
+        let outcome = candidate.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || {
             let retirement = (|| {
                 let mut retired = None;
                 guard(&mut || {
@@ -857,12 +866,22 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        self.read_zotero_observed(reload, libraries, profile, cancel, || Ok(()))
+        self.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || Ok(()))
+    }
+
+    pub(crate) fn read_saved_zotero_profile(&self, profile: &str, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.read_zotero_observed(
+            ZoteroRead::SavedProfile,
+            Some(&[Library::User]),
+            Some(profile),
+            cancel,
+            || Ok(()),
+        )
     }
 
     fn read_zotero_observed(
         &self,
-        reload: bool,
+        read: ZoteroRead,
         libraries: Option<&[ZoteroLibrary]>,
         profile: Option<&str>,
         cancel: &Cancellation,
@@ -884,7 +903,10 @@ impl Engine {
                     .map_err(|_| error(ErrorCode::BadInput))
             })
             .transpose()?;
-        let reload = reload || !self.state()?.zotero_ready;
+        let read = match read {
+            ZoteroRead::Refresh(reload) => ZoteroRead::Refresh(reload || !self.state()?.zotero_ready),
+            ZoteroRead::SavedProfile => ZoteroRead::SavedProfile,
+        };
         let mut guard_error = None;
         let mut began = false;
         let mut on_full = || {
@@ -898,12 +920,7 @@ impl Engine {
             Ok(())
         };
         let target = chosen.as_mut().unwrap_or(&mut *source);
-        let result = if let Some(port) = self.resources.zotero_port {
-            target.refresh_observed(port, reload, &|| cancel.is_cancelled(), &mut on_full)
-        } else {
-            let cancel = cancel.clone();
-            target.refresh_native(reload, Arc::new(move || cancel.is_cancelled()), &mut on_full)
-        };
+        let result = self.resources.refresh_zotero(target, read, cancel, &mut on_full);
         let read = target.libraries();
         if let Some(failure) = guard_error {
             return Err(failure);
@@ -917,6 +934,12 @@ impl Engine {
                     .map(|(loaded, library)| {
                         let mut info = info(loaded);
                         info.zotero = Some(library);
+                        if let Some(ZoteroMode::Cached { read_at_ms }) = target.mode() {
+                            let sharing = zotero_error(LiveError::NotAllowed.into());
+                            info.refresh_error = Some(sharing.code);
+                            info.refresh_reason = sharing.reason;
+                            info.updated_at_ms = read_at_ms;
+                        }
                         (info, &loaded.snapshot)
                     })
                     .collect();
@@ -993,6 +1016,39 @@ impl Engine {
                 name: group.name,
             })
             .collect())
+    }
+}
+
+impl Owners {
+    fn refresh_zotero(
+        &self,
+        target: &mut ZoteroSource,
+        read: ZoteroRead,
+        cancel: &Cancellation,
+        on_full: &mut impl FnMut() -> Result<(), LiveError>,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        let cancel = cancel.clone();
+        let cancelled = move || cancel.is_cancelled();
+        let reload = match read {
+            ZoteroRead::Refresh(reload) => reload,
+            ZoteroRead::SavedProfile => {
+                on_full()?;
+                #[cfg(test)]
+                if let Some((found, cache)) = &self.zotero_discovery {
+                    return target.refresh_saved_discovered(found, cache, Arc::new(cancelled));
+                }
+                return target.refresh_saved_profile(Arc::new(cancelled));
+            }
+        };
+        if let Some(port) = self.zotero_port {
+            #[cfg(test)]
+            if let Some((found, cache)) = &self.zotero_discovery {
+                return target.refresh_discovered(port, Ok(found), Some(cache), reload, Arc::new(cancelled), on_full);
+            }
+            target.refresh_observed(port, reload, &cancelled, on_full)
+        } else {
+            target.refresh_native(reload, Arc::new(cancelled), on_full)
+        }
     }
 }
 impl Shared {
@@ -1096,6 +1152,194 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn sharing_off_serves_the_chosen_private_copy_and_recovers_in_place() {
+        use crate::library::{Intent, LibraryProblem, Owner, Save, Source};
+        use ibis_sources::zotero_local::closed::ClosedReader;
+        use ibis_sources::zotero_source::discovery::{DiscoveryRoots, Platform, discover};
+
+        let home = tempfile::tempdir().unwrap();
+        let cache = home.path().join("cache");
+        let data = home.path().join("library");
+        let other = home.path().join("other");
+        let registry = home.path().join(".zotero/zotero");
+        let mut ini = String::new();
+        for (index, (name, path)) in [("Invented library", &data), ("Other library", &other)]
+            .into_iter()
+            .enumerate()
+        {
+            let profile = registry.join(name);
+            std::fs::create_dir_all(&profile).unwrap();
+            std::fs::create_dir_all(path).unwrap();
+            let prefs = format!(
+                "user_pref(\"extensions.zotero.dataDir\", {});\nuser_pref(\"extensions.zotero.useDataDir\", true);\n",
+                serde_json::to_string(path).unwrap()
+            );
+            std::fs::write(profile.join("prefs.js"), prefs).unwrap();
+            ini.push_str(&format!("[Profile{index}]\nName={name}\nIsRelative=1\nPath={name}\n"));
+        }
+        std::fs::write(registry.join("profiles.ini"), ini).unwrap();
+        let found = Arc::new(discover(&DiscoveryRoots::new(
+            Platform::Linux,
+            home.path().into(),
+            None,
+        )));
+        let server = zotero_fixture::Server::new();
+        let port = server.port;
+        let engine_cache = cache.clone();
+        let engine = move || {
+            let mut engine = Engine::with_zotero_port(port)?;
+            Arc::get_mut(&mut engine.resources).unwrap().zotero_discovery = Some((found.clone(), engine_cache.clone()));
+            Ok(engine)
+        };
+        let cancel = Cancellation::default();
+        let open = |profile| json!({"action":"open-zotero","profile":profile});
+        let refusal = Some(ErrorReason::ZoteroSharingOff);
+        server.sharing_off.store(true, Ordering::SeqCst);
+        assert_eq!(
+            engine()
+                .unwrap()
+                .dispatch(Method::Libraries, &open("Invented library"), &cancel)
+                .unwrap_err()
+                .reason,
+            refusal
+        );
+
+        let path = data.join("zotero.sqlite");
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute_batch(include_str!("../../../ibis-sources/fixtures/zotero/closed/schema.sql"))
+            .unwrap();
+        db.execute_batch(include_str!(
+            "../../../ibis-sources/fixtures/zotero/closed/zotero10.sql"
+        ))
+        .unwrap();
+        db.execute_batch("UPDATE itemDataValues SET value='Cached Zirconium' WHERE valueID=1")
+            .unwrap();
+        drop(db);
+        let first = now_ms();
+        let seed = ClosedReader::new(&cache).read(&data);
+        if seed == Err(ibis_sources::zotero_source::ClosedError::Running) {
+            eprintln!("close Zotero to run the synthetic closed-acquisition fixture");
+            return;
+        }
+        seed.unwrap();
+        let last = now_ms();
+        // The open fallback cannot need a source database handle.
+        std::fs::remove_file(&path).unwrap();
+        let empty = engine().unwrap();
+        assert_eq!(
+            empty
+                .dispatch(Method::Libraries, &open("Other library"), &cancel)
+                .unwrap_err()
+                .reason,
+            refusal
+        );
+        assert!(empty.snapshot().unwrap().objects().is_empty());
+
+        let settings = Arc::new(crate::settings::Owner::open(home.path().join("settings.json")));
+        let owner = Owner::new(settings.clone(), engine, |_| {});
+        owner.submit(Intent::Open {
+            source: Source::Zotero(Library::User.into()),
+            save: Save::Never,
+            profile: Some("Invented library".into()),
+        });
+        let timeout = std::time::Duration::from_secs(5);
+        assert!(owner.wait_idle(timeout));
+        let status = owner.status();
+        assert!(status.has_snapshot && status.stale);
+        assert_eq!(status.problem, Some(LibraryProblem::ZoteroAccessOff));
+        let current = owner.current().unwrap();
+        let engine = &current.engine;
+        let listing = engine.libraries().unwrap().libraries.remove(0);
+        assert_eq!(listing.refresh_reason, refusal);
+        assert!(!listing.capabilities.contains(&SourceCapability::AttachmentText));
+        assert!((first..=last).contains(&listing.updated_at_ms));
+        assert_eq!(status.checked_at, Some(listing.updated_at_ms as f64));
+        let search = |query: &str| {
+            engine
+                .dispatch(Method::Search, &json!({"query": query}), &cancel)
+                .unwrap()
+        };
+        let hits = |reply: &DispatchResult| reply.data["hits"].as_array().unwrap().len();
+        assert_eq!(hits(&search("Zirconium")), 1);
+
+        let (retiring, retired) = mpsc::channel();
+        let (release, blocked) = mpsc::channel();
+        std::thread::scope(|scope| {
+            let cancellation = &cancel;
+            let read = scope.spawn(move || {
+                engine.prepare_zotero_reload_guarded(false, None, None, cancellation, |retire| {
+                    retire()?;
+                    retiring.send(()).unwrap();
+                    blocked.recv_timeout(timeout).unwrap();
+                    Ok(())
+                })
+            });
+            retired.recv_timeout(timeout).unwrap();
+            assert_eq!(hits(&search("Zirconium")), 1);
+            release.send(()).unwrap();
+            engine.accept_zotero_reload(read.join().unwrap().unwrap()).unwrap();
+        });
+        assert_eq!(
+            engine.libraries().unwrap().libraries[0].updated_at_ms,
+            listing.updated_at_ms
+        );
+
+        server.malformed_response.store(true, Ordering::SeqCst);
+        owner.submit(Intent::RetryFailed);
+        assert!(owner.wait_idle(timeout));
+        let status = owner.status();
+        assert!(status.stale);
+        assert_eq!(status.problem, Some(LibraryProblem::Other));
+        assert_eq!(status.checked_at, Some(listing.updated_at_ms as f64));
+        assert_ne!(engine.libraries().unwrap().libraries[0].refresh_reason, refusal);
+        assert_eq!(hits(&search("Zirconium")), 1);
+
+        server.malformed_response.store(false, Ordering::SeqCst);
+        server.sharing_off.store(false, Ordering::SeqCst);
+        *server.title.lock().unwrap() = "Current live atlas".into();
+        owner.submit(Intent::RetryFailed);
+        assert!(owner.wait_idle(timeout));
+        assert!(Arc::ptr_eq(&current, &owner.current().unwrap()));
+        assert!(!owner.status().stale);
+        assert!(
+            engine.libraries().unwrap().libraries[0]
+                .capabilities
+                .contains(&SourceCapability::AttachmentText)
+        );
+        assert_eq!(hits(&search("Current live")), 1);
+        assert_eq!(hits(&search("Zirconium")), 0);
+
+        let group = Source::Zotero(Library::Group(7).into());
+        owner.submit(Intent::Open {
+            source: group.clone(),
+            save: Save::Never,
+            profile: None,
+        });
+        assert!(owner.wait_idle(timeout));
+        assert_eq!(owner.current().unwrap().source, group);
+        // A saved row might be clicked just after sharing comes back. The
+        // click still chooses the named private personal library.
+        owner.submit(Intent::OpenSavedZoteroProfile {
+            profile: "Invented library".into(),
+        });
+        assert!(owner.wait_idle(timeout));
+        let saved = owner.status();
+        assert!(saved.stale);
+        assert_eq!(saved.zotero_libraries, [Library::User]);
+        assert_eq!(saved.checked_at, Some(listing.updated_at_ms as f64));
+        assert_eq!(
+            settings.read().cites().unwrap().device.zotero_profile.as_deref(),
+            Some("Invented library")
+        );
+        let current = owner.current().unwrap();
+        let matches = current
+            .engine
+            .dispatch(Method::Search, &json!({"query": "Zirconium"}), &cancel)
+            .unwrap();
+        assert_eq!(hits(&matches), 1);
+    }
 
     #[test]
     fn a_warm_file_check_advances_its_successful_read_time_without_reparsing() {

@@ -12,10 +12,19 @@ the selected personal/group Zotero libraries or library file. Empty search can
 show app recents and recently added references. It can open a selected Zotero
 item through its Zotero URI.
 
+The picker, CLI and MCP accept unhyphenated, syllable-by-syllable readings of
+Hangul author names, such as `namu hana` for 나무 하나. The reading is used for search.
+For a personal spelling, search the author name as it appears in the
+reference. [Unicode Hangul syllables](https://www.unicode.org/versions/Unicode16.0.0/core-spec/chapter-3/)
+and [Korean romanisation](https://www.korean.go.kr/front_eng/roman/roman_01.do)
+describe the syllable structure and spellings.
+
 The picker, CLI `search --shorthand` and MCP read a leading signal (`see`,
 `cf.`) and trailing locators: `p. 34`, `pp. 45-48`, `ch. 3`, or
 `note "the epigraph"`. All 29 CSL locator terms are recognised. Short labels
 need a separator (`p 15` or `p.15`); `p15` remains search text.
+Audio and video searches can end with a timestamp such as `12:34` or
+`1:02:03`. A title that matches the whole search keeps its numbers.
 
 ## Shaping one citation
 
@@ -29,6 +38,8 @@ Each output lists its supported forms through `ibis outputs`; unsupported
 combinations are refused or report field losses. For example, Pandoc narrative
 requires one reference. CSL narrative has style and creator-list restrictions.
 Mixed forms are supported only where the output can represent them.
+A timestamp must appear in the citation. Ibis asks for a different format if
+the selected one would drop it.
 
 Cited since opening collects copied references for an editable, copyable or
 exportable bibliography. It does not inspect the document. Ibis cannot edit

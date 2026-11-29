@@ -36,7 +36,7 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-engine` | Typed methods, source lifecycle, prepared citations and citation sessions, settings owner, recents, frame and result budgets. Speaks no transport. |
 | `crates/ibis-cli` | The `ibis` executable, its JSON-RPC server and MCP runtime over the engine's public calls, its same-user daemon and the child processes for PDFs, documents and built-in source adapters. Depends on core and engine, and enables the EndNote reader, the document readers and the PDF reader in `ibis-sources` for those processes. |
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
-| `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. |
+| `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `apps/desktop/src-tauri` | Native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
 | `apps/desktop/src` | React interface, shared controls in `ui/`, tokens in `tokens.css`. |
@@ -62,6 +62,9 @@ Contracts for the CLI, JSON-RPC and MCP are in [the CLI reference](cli.md); the
 desktop also provides the [editor endpoint](parity.md#better-bibtex-cite-as-you-write).
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
+
+The [Python stdio client](testing.md#python-stdio-client) is a reference consumer
+of `ibis serve --stdio`. It frames requests and reads replies through the CLI process.
 
 ## Warm local engine
 
@@ -118,18 +121,23 @@ file, so two engines never drop each other's history. Paste approvals in
 every answer reads the file and every change rewrites it under
 `apps.json.lock`, so two processes never undo each other's choices.
 
+The [WinUI picker](../native/windows/README.md) uses `ibis __picker_daemon`. The
+CLI does the same-user and build checks, then relays opening and search turns
+over the authenticated Windows named pipe. The daemon accepts only opening
+and picker intents on that connection.
+
 The daemon is meant to be a speed-up, never a requirement.
 `ibis __picker_stdio` is a private engine that answers the same picker turns
 on its standard streams. The Mac shell starts one when no daemon can be
 started (`PrivateEngine` in `Engine/DaemonSocket.swift`). It never stands in
 for a newer engine, or for a runtime directory or socket that is not the
-person's own: those are reported instead. Nothing the picker
-needs lives only in one engine's memory. The citation being built is saved to
-`picker-draft.json` whenever it changes. A shell whose opening continues on
-a new engine opens with `resume` and gets it back, with each reference read
-afresh; the Mac shell does this when it reconnects after the engine changed.
-Any other opening, even one soon after that keeps the search, starts with an
-empty citation. Every Return carries a new
+person's own: those are reported instead. The engine keeps the search and
+highlight in the picker's connection. A summon less than ten minutes after
+the window hides can resume the session. With Recent citations on, the
+engine also saves added references and their details to `picker-draft.json`
+as they change. The Mac shell continues with `resume` after a reconnect, and
+the replacement engine reads each saved reference afresh.
+Every Return carries a new
 `DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again
 with the same ID, of the same or another engine, can copy but never paste a

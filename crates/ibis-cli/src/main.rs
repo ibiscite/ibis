@@ -1,4 +1,6 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
+mod stdio;
+
 use std::io::IsTerminal;
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -55,8 +57,13 @@ fn main() -> std::process::ExitCode {
         };
         termination.exit(status);
     }
-    if arguments.len() == 2 && arguments[1] == "__picker_stdio" {
-        let status = if ibis::daemon::picker_stdio().is_ok() { 0 } else { 5 };
+    if arguments.len() == 2 && (arguments[1] == "__picker_stdio" || arguments[1] == "__picker_daemon") {
+        let result = if arguments[1] == "__picker_daemon" {
+            ibis::daemon::picker_daemon()
+        } else {
+            ibis::daemon::picker_stdio()
+        };
+        let status = if result.is_ok() { 0 } else { 5 };
         #[cfg(unix)]
         termination.exit(status);
         #[cfg(not(unix))]
@@ -75,7 +82,11 @@ fn main() -> std::process::ExitCode {
         stderr: std::io::stderr().is_terminal(),
         stdin: std::io::stdin().is_terminal(),
     };
-    let status = ibis::run(arguments, std::io::stdin().lock(), output, std::io::stderr(), mode);
+    let status = if ibis::server::uses_framed_stdio(&arguments) {
+        stdio::run(arguments, output, mode)
+    } else {
+        ibis::run(arguments, std::io::stdin().lock(), output, std::io::stderr(), mode)
+    };
     #[cfg(unix)]
     termination.exit(status);
     #[cfg(not(unix))]

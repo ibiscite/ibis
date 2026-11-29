@@ -39,6 +39,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("openLibrary", "picker-native-open-library"),
         ("missingShortcut", "picker-native-shortcut-unavailable"),
         ("search", "picker-search-label"),
+        ("startOver", "picker-native-start-over"),
         ("format", "picker-native-format"),
         ("best", "picker-best-matches"),
         ("closest", "picker-closest-matches"),
@@ -116,6 +117,20 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
         ("copyFailed", "picker-native-copy-failed"),
+        ("pasteOff", "picker-native-paste-off"),
+        ("pasteNoTarget", "picker-native-paste-no-target"),
+        ("pasteCopyOnly", "picker-native-paste-copy-only"),
+        ("pasteTargetChanged", "picker-native-paste-target-changed"),
+        ("pasteSecureField", "picker-native-paste-secure-field"),
+        ("pasteSecureInput", "picker-native-paste-secure-input"),
+        ("pasteUnavailable", "picker-native-paste-unavailable"),
+        ("pasteNoPermission", "picker-native-paste-no-permission"),
+        (
+            "pasteAccessibilityRequired",
+            "picker-native-paste-accessibility-required",
+        ),
+        ("pasteSelectionNotShown", "picker-native-paste-selection-not-shown"),
+        ("secureInputShortcut", "picker-native-secure-input-shortcut"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
         ("wrongPeer", "picker-native-engine-peer"),
@@ -127,6 +142,13 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     ];
     const VALUE: &str = "{IBIS_VALUE}";
     let with_args = [
+        ("copiedWithReason", "picker-native-copied-with-reason", "reason", VALUE),
+        (
+            "copiedClipboardChanged",
+            "copied-notice-reason",
+            "reason",
+            "clipboard-changed",
+        ),
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),

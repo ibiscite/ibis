@@ -2,14 +2,14 @@
 //! app's own settings (decision 0042), from a `.bib` to final text, and says
 //! whether the app pastes or copies (#1240). Each run has a home of its own,
 //! so no real settings are ever read.
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const LIBRARY: &str =
-    "@book{taylor2026,title={Synthetic signals},author={Taylor, Avery},year={2026},publisher={Imaginary Press}}\n";
+const LIBRARY: &str = "@book{taylor2026,title={Synthetic signals},author={Taylor, Avery},year={2026},publisher={Imaginary Press},doi={10.5555/imaginary-signals}}\n";
 
 fn library() -> Result<PathBuf> {
     static WRITTEN: std::sync::OnceLock<std::io::Result<PathBuf>> = std::sync::OnceLock::new();
@@ -43,15 +43,35 @@ fn config(root: &Path) -> PathBuf {
     }
 }
 
-fn run_in(root: &Path, args: &[&str]) -> Result<(u8, String, String)> {
-    let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
-        .arg("--file")
-        .arg(library()?)
-        .args(args)
+fn command(root: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
+    command
         .env("HOME", root)
         .env("APPDATA", config(root))
-        .env("XDG_CONFIG_HOME", config(root))
-        .output()?;
+        .env("XDG_CONFIG_HOME", config(root));
+    command
+}
+
+fn run_in(root: &Path, args: &[&str]) -> Result<(u8, String, String)> {
+    result(command(root).arg("--file").arg(library()?).args(args).output()?)
+}
+
+fn send_request(root: &Path, request: &Value) -> Result<(u8, String, String)> {
+    let mut child = command(root)
+        .args(["cite", "--request", "--for-app", "obsidian.exe"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("stdin")?
+        .write_all(&serde_json::to_vec(request)?)?;
+    result(child.wait_with_output()?)
+}
+
+fn result(output: Output) -> Result<(u8, String, String)> {
     let code = output.status.code().ok_or("signal")?;
     Ok((
         u8::try_from(code)?,
@@ -119,11 +139,86 @@ fn the_answer_says_whether_the_app_pastes_or_copies() -> Result {
 }
 
 #[test]
-fn a_missing_id_or_a_request_with_its_own_output_is_refused() -> Result {
+fn a_missing_app_id_is_refused() -> Result {
     let (code, _, errors) = run(&["cite", "taylor2026", "--for-app", ""])?;
     assert_eq!(code, 2, "{errors}");
-    let (code, _, errors) = run(&["cite", "--request", "--for-app", "md.obsidian"])?;
-    assert_eq!(code, 2, "{errors}");
+    Ok(())
+}
+
+fn select_reference(root: &Path) -> Result<Value> {
+    let (code, text, errors) = result(command(root).args(["search", "Synthetic signals", "--json"]).output()?)?;
+    assert_eq!(code, 0, "{errors}");
+    let search: Value = serde_json::from_str(&text)?;
+    let item = &search["data"]["hits"][0]["item"];
+    let request =
+        json!({"items": [{"item": item["object"]["data"]["id"], "expected_cite": item["fingerprints"]["cite"]}]});
+    assert!(request["items"][0]["expected_cite"].is_string());
+    Ok(request)
+}
+
+#[test]
+fn a_checked_selection_uses_the_apps_format_and_library() -> Result {
+    let root = home(
+        "checked",
+        Some(
+            &json!({
+                "schema_version": 2,
+                "library": {"bibtex": library()?},
+                "app_outputs": [{"app": {"system": "windows", "id": "obsidian.exe"}, "output": "apa"}]
+            })
+            .to_string(),
+        ),
+    )?;
+    let mut request = select_reference(&root)?;
+
+    let (code, text, errors) = send_request(&root, &request)?;
+    assert_eq!((code, text.as_str()), (0, "(Taylor, 2026)\n"), "{errors}");
+
+    request["output"] = json!({"kind":"key", "syntax":"pandoc"});
+    let (code, text, errors) = send_request(&root, &request)?;
+    assert_eq!((code, text.as_str()), (2, ""), "{errors}");
+    assert!(errors.contains("Omit output from the JSON request"), "{errors}");
+    Ok(())
+}
+
+#[test]
+fn a_checked_selection_checks_the_apps_project_bibliography() -> Result {
+    let root = home("checked-project", None)?;
+    let source = root.join("source.bib");
+    std::fs::write(&source, LIBRARY)?;
+    let bibliography = root.join("project.bib");
+    std::fs::write(
+        &bibliography,
+        "@book{taylor2026,title={Different work},doi={10.5555/imaginary-other}}\n",
+    )?;
+    let settings = config(&root).join("com.ibiscite.ibis");
+    std::fs::create_dir_all(&settings)?;
+    std::fs::write(
+        settings.join("settings.json"),
+        json!({
+            "schema_version": 2,
+            "library": {"bibtex": source},
+            "writings": [{"name": "Examples", "format": "pandoc", "bibliography": bibliography}],
+            "writing_apps": {"windows:obsidian.exe": "Examples"}
+        })
+        .to_string(),
+    )?;
+    let selected = select_reference(&root)?;
+    let (code, text, errors) = send_request(&root, &selected)?;
+    assert_eq!((code, text.as_str()), (1, ""), "{errors}");
+    assert!(errors.contains("identifies a different work"), "{errors}");
+
+    std::fs::write(&bibliography, LIBRARY)?;
+    std::fs::write(&source, LIBRARY.replace("imaginary-signals", "imaginary-other"))?;
+    let (code, text, errors) = send_request(&root, &selected)?;
+    assert_eq!((code, text.as_str()), (1, ""), "{errors}");
+    assert!(
+        errors
+            .lines()
+            .next()
+            .is_some_and(|line| line.contains("changed while citing")),
+        "{errors}"
+    );
     Ok(())
 }
 

@@ -153,6 +153,36 @@ pub fn read_given(text: &str) -> Option<Locator> {
         .map(|split| split.locator)
 }
 
+/// Read one playback time in minutes and seconds, or hours, minutes and seconds.
+pub fn read_time(text: &str) -> Option<Locator> {
+    let text = text.trim();
+    (text.len() <= MAX_LOCATOR_LEN && is_time(text)).then(|| Locator {
+        term: LocatorTerm::Timestamp,
+        value: text.to_owned(),
+    })
+}
+
+/// A typed timestamp can also hold a list or range of playback times.
+pub(crate) fn valid_timestamp(text: &str) -> bool {
+    let text = text.trim();
+    text.len() <= MAX_LOCATOR_LEN && is_value(text, Value::Time)
+}
+
+/// Split off an unlabelled time. The caller must establish that it names media.
+pub(crate) fn trailing_time(query: &str) -> Option<TrailingLocator> {
+    let (search, typed) = query.trim_end().rsplit_once(|c: char| c == ',' || c.is_whitespace())?;
+    let locator = read_time(typed)?;
+    let search = search.trim_end_matches(|c: char| c == ',' || c.is_whitespace());
+    if search.is_empty() {
+        return None;
+    }
+    Some(TrailingLocator {
+        search: search.to_owned(),
+        locator,
+        typed: typed.to_owned(),
+    })
+}
+
 /// Why a locator field cannot become a locator, and the type that needs a
 /// value: the field's own, or the one its typed label names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,6 +220,9 @@ pub fn read_field(term: LocatorTerm, text: &str) -> Result<Locator, FieldError> 
         if let Some((label, _)) = find_label(&spaced).filter(|(_, rest)| rest.trim().is_empty()) {
             return Err(FieldError::MissingValue(label.term));
         }
+    }
+    if term == LocatorTerm::Timestamp && !valid_timestamp(trimmed) {
+        return Err(FieldError::InvalidValue(term));
     }
     Ok(Locator {
         term,
@@ -264,7 +297,7 @@ fn explicit_label(tail: &str, names: &[(String, LocatorTerm)]) -> Option<Locator
         if rest.starts_with(|c: char| c.is_whitespace() || c == '.' || c.is_numeric()) {
             let label = LABELS.iter().find(|label| label.term == *term)?;
             let value = rest.trim_start_matches('.').trim();
-            if let Some(value) = quoted(value).or_else(|| is_value(value, label.value).then_some(value)) {
+            if let Some(value) = labelled_value(value, label.value) {
                 return Some(Locator {
                     term: *term,
                     value: value.to_owned(),
@@ -321,7 +354,7 @@ fn value_start(text: &str) -> Option<usize> {
 fn read(tail: &str, after_comma: bool) -> Option<Locator> {
     if let Some((label, rest)) = find_label(tail) {
         let value = rest.trim();
-        let value = quoted(value).or_else(|| is_value(value, label.value).then_some(value))?;
+        let value = labelled_value(value, label.value)?;
         return Some(Locator {
             term: label.term,
             value: value.to_string(),
@@ -331,6 +364,12 @@ fn read(tail: &str, after_comma: bool) -> Option<Locator> {
         term: LocatorTerm::Page,
         value: tail.to_string(),
     })
+}
+
+fn labelled_value(value: &str, kind: Value) -> Option<&str> {
+    quoted(value)
+        .filter(|text| kind != Value::Time || is_value(text, kind))
+        .or_else(|| is_value(value, kind).then_some(value))
 }
 
 /// The text inside straight or curly double quotes, when it is all of `value`.
@@ -439,11 +478,7 @@ fn is_range(item: &str, kind: Value) -> bool {
 
 fn is_single(text: &str, kind: Value) -> bool {
     if kind == Value::Time {
-        let parts: Vec<&str> = text.split(':').collect();
-        return (2..=3).contains(&parts.len())
-            && parts
-                .iter()
-                .all(|part| (1..=2).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_digit()));
+        return is_time(text);
     }
     if kind == Value::Lettered && text.chars().count() == 1 && text.chars().all(|c| c.is_ascii_alphabetic()) {
         return true;
@@ -458,6 +493,19 @@ fn is_single(text: &str, kind: Value) -> bool {
         return digits <= 9 && suffix;
     }
     is_roman(text)
+}
+
+fn is_time(text: &str) -> bool {
+    let Some((before, seconds)) = text.rsplit_once(':') else {
+        return false;
+    };
+    let clock_part = |part: &str| matches!(part.as_bytes(), [b'0'..=b'5', b'0'..=b'9']);
+    let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
+    clock_part(seconds)
+        && match before.split_once(':') {
+            Some((hours, minutes)) => digits(hours) && clock_part(minutes),
+            None => (1..=2).contains(&before.len()) && digits(before),
+        }
 }
 
 /// A well-formed Roman numeral from 1 to 3999, in either case.
@@ -517,6 +565,26 @@ fn to_roman(mut value: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playback_time_has_two_digit_seconds_and_minutes_after_hours() {
+        for value in ["0:00", "09:02", "12:34", "1:02:03", "100:00:00"] {
+            let time = read_time(value).unwrap();
+            assert_eq!((time.term, time.value.as_str()), (LocatorTerm::Timestamp, value));
+        }
+        for value in [
+            "2024",
+            "2024-12-01",
+            "12:3",
+            "12:60",
+            "1:60:03",
+            "1:2:03",
+            "12:34:56:78",
+            "-1:02",
+        ] {
+            assert!(read_time(value).is_none(), "{value}");
+        }
+    }
 
     #[derive(serde::Deserialize)]
     struct Case {

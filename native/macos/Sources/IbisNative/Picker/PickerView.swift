@@ -47,6 +47,9 @@ struct PickerView: View {
         let grid = PickerGrid(s: store.scale)
         VStack(spacing: 0) {
             SearchHeader(store: store, grid: grid)
+            if let resumed = store.resumed {
+                ResumedDraftLine(text: resumed, grid: grid) { store.run(.startOver) }
+            }
             if let readsAs = store.state?.readsAs {
                 Text(readsAs)
                     .font(grid.font(12))
@@ -92,6 +95,7 @@ private struct SearchHeader: View {
             }
             NativeTextField(
                 text: store.query,
+                selectAllOnChange: store.selectionSeed,
                 placeholder: PickerWords.text(.search),
                 label: PickerWords.text(.search),
                 style: .plain,
@@ -190,7 +194,7 @@ private struct ResultsList: View {
                         .sorted { $0.value.minY < $1.value.minY }
                         .map(\.key)
                 }
-                .onChange(of: store.revealed) {
+                .onChange(of: store.revealed, initial: true) {
                     if let highlight = store.highlight { scroll.scrollTo(highlight) }
                 }
             }

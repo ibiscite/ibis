@@ -15,7 +15,7 @@ fn find(engine: &Engine, query: &str, recent: &[ItemRef], language: Language) ->
     search(engine, query, recent, language, &Cancellation::default()).unwrap()
 }
 
-fn scope(format: &str) -> PickerFormatScope {
+pub(super) fn scope(format: &str) -> PickerFormatScope {
     PickerFormatScope {
         format: Some(format.into()),
         from: FormatFrom::Yours,
@@ -29,7 +29,7 @@ fn scope(format: &str) -> PickerFormatScope {
 
 pub(super) fn session(engine: &Engine, format: &str) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope(format), Vec::new(), Language::English, false);
+    session.open(engine, true, scope(format), Vec::new(), Language::English, None);
     session
 }
 
@@ -169,7 +169,7 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
     );
     let german = {
         let mut picker = PickerSession::default();
-        picker.open(&engine, true, scope("apa"), Vec::new(), Language::German, false);
+        picker.open(&engine, true, scope("apa"), Vec::new(), Language::German, None);
         act(
             &mut picker,
             &engine,
@@ -225,7 +225,8 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
     let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
     assert!(state.revision > first);
     picker.delivered();
-    let state = picker.open(&engine, true, scope("apa"), Vec::new(), Language::English, true);
+    let resume = picker.take_resume(false);
+    let state = picker.open(&engine, true, scope("apa"), Vec::new(), Language::English, resume);
     assert!(state.citation.len() <= 1 && state.citation.iter().all(|entry| !entry.added));
 }
 
@@ -282,7 +283,7 @@ fn ids(engine: &Engine) -> (ItemRef, ItemRef) {
 
 fn with_recent(engine: &Engine, recent: Vec<ItemRef>) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope("apa"), recent, Language::English, false);
+    session.open(engine, true, scope("apa"), recent, Language::English, None);
     session
 }
 

@@ -593,9 +593,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, package: 'Ibis-Linux.*' }
-          - { os: macos-15, package: Ibis-macOS-Apple-silicon.dmg }
-          - { os: windows-2025, package: Ibis-Windows-setup.exe }
+          - { os: ubuntu-24.04, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
+          - { os: macos-15, packages: Ibis-macOS-Apple-silicon.dmg }
+          - { os: windows-2025, packages: Ibis-Windows-setup.exe }
     defaults:
       run:
         shell: bash
@@ -609,13 +609,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PACKAGE: ${{ matrix.package }}
+          PACKAGES: ${{ matrix.packages }}
         run: |
           sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha)
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          gh release download nightly --repo "$REPO" --pattern "$PACKAGE" --dir dist
-          for file in dist/*; do
-            gh attestation verify "$file" --repo "$REPO" --source-ref refs/heads/main --source-digest "$sha" --signer-workflow "$REPO/.github/workflows/preview.yml"
+          read -r -a installers <<< "$PACKAGES"
+          patterns=()
+          for installer in "${installers[@]}"; do
+            patterns+=(--pattern "$installer")
+          done
+          gh release download nightly --repo "$REPO" "${patterns[@]}" --dir dist
+          for installer in "${installers[@]}"; do
+            gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$sha" --signer-workflow "$REPO/.github/workflows/preview.yml"
           done
           echo "Installed journey uses nightly $sha" >> "$GITHUB_STEP_SUMMARY"
 

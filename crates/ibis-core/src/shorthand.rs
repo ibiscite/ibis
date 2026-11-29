@@ -10,7 +10,7 @@
 
 use crate::{
     contract::LocatorTerm,
-    locator::{TrailingLocator, parse_typed},
+    locator::{TrailingLocator, parse_typed, trailing_time},
 };
 
 /// Signals that open a citation, longest first so `see also` wins over `see`.
@@ -48,16 +48,24 @@ pub fn read(query: &str) -> Option<Shorthand> {
 
 /// The same grammar with the interface's local locator names.
 pub fn read_with_labels(query: &str, labels: &[(String, LocatorTerm)]) -> Option<Shorthand> {
+    read_query(query, |rest| parse_typed(rest, labels))
+}
+
+/// Read a candidate for a search limited to audio and video references.
+pub fn read_media(query: &str) -> Option<Shorthand> {
+    read_query(query, trailing_time).filter(|read| read.locator.is_some())
+}
+
+fn read_query(query: &str, read_locator: impl FnOnce(&str) -> Option<TrailingLocator>) -> Option<Shorthand> {
     let trimmed = query.trim_start();
-    let lower = trimmed.to_lowercase();
     let signal = SIGNALS.iter().find_map(|signal| {
-        let rest = trimmed.get(signal.len()..)?;
+        let (start, rest) = trimmed.split_at_checked(signal.len())?;
         // A signal is whole words, then a space and more to search for.
-        (lower.starts_with(signal) && rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
-            .then(|| (trimmed[..signal.len()].to_string(), rest.trim_start()))
+        (start.eq_ignore_ascii_case(signal) && rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
+            .then(|| (start.to_owned(), rest.trim_start()))
     });
     let (prefix, rest) = signal.map_or((None, trimmed), |(prefix, rest)| (Some(prefix), rest));
-    let locator = parse_typed(rest, labels);
+    let locator = read_locator(rest);
     if prefix.is_none() && locator.is_none() {
         return None;
     }

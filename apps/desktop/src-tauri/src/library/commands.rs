@@ -82,21 +82,19 @@ pub(crate) async fn zotero_groups(library: State<'_, Owner>) -> Result<Vec<Zoter
 pub(crate) struct ZoteroProfiles {
     pub(crate) names: Vec<String>,
     pub(crate) chosen: Option<String>,
-    /// Zotero is running, so it answers for the profile it opened and a choice
-    /// here would change nothing on screen.
+    /// Zotero answered the live request, including a refusal to share.
     pub(crate) running: bool,
 }
 
-/// The profiles to choose from for reading while Zotero is closed. Their
-/// locations stay native.
+/// The profiles available to choose. Their locations stay native.
 #[tauri::command]
 #[ibis_desktop_macros::command]
 pub(crate) async fn zotero_profiles(app: AppHandle) -> Result<ZoteroProfiles, super::CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
         let chosen = app.state::<crate::preferences::SettingsFile>().zotero_profile()?;
-        let running = discovery::find_zotero(InspectionPolicy::Setup, false, &Cancellation::default())?
-            != discovery::ZoteroPresence::Absent;
-        super::engine_library::zotero_profiles().map(|names| ZoteroProfiles { names, chosen, running })
+        let sharing_off = app.state::<Owner>().status().problem == Some(LibraryProblem::ZoteroAccessOff);
+        discovery::zotero_profile_choices(sharing_off, &Cancellation::default())
+            .map(|(names, running)| ZoteroProfiles { names, chosen, running })
     })
     .await
     .map_err(|_| super::CommandError::NotPrepared)?
@@ -104,11 +102,11 @@ pub(crate) async fn zotero_profiles(app: AppHandle) -> Result<ZoteroProfiles, su
 }
 
 /// Read this Zotero profile from now on; the result arrives as
-/// `library:changed`, and only a closed read that used it saves the choice.
+/// `library:changed`, and a private read that used it saves the choice.
 #[tauri::command]
 #[ibis_desktop_macros::command(main)]
-pub(crate) fn use_zotero_profile(app: AppHandle, name: String) {
-    super::use_zotero_profile(&app, name);
+pub(crate) fn use_zotero_profile(app: AppHandle, name: String, saved_copy: bool) {
+    super::use_zotero_profile(&app, name, saved_copy);
 }
 
 /// Whether to read Zotero again after asking it: it now shares, or it opened
@@ -132,7 +130,7 @@ pub(crate) async fn check_zotero_sharing(app: AppHandle) -> Result<ZoteroPresenc
     .await
     .map_err(|_| super::CommandError::NotPrepared)?
     .map_err(super::CommandError::from)?;
-    let problem = app.state::<Owner>().view().error.map(LibraryProblem::from);
+    let problem = app.state::<Owner>().status().problem;
     if zotero_answered(found, problem) {
         super::retry_zotero_on_focus(&app);
     }
