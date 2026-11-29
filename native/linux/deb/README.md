@@ -47,8 +47,9 @@ The archive uses the `ibis-nightly` Debian package name. Test installation in
 a disposable machine to keep the currently installed package available. The
 installed desktop file and GTK application use the same Nightly ID. Launch
 **Ibis Nightly**, choose **Choose Library…**, and select a BibTeX file. Ibis
-saves the choice in its native Nightly profile for the next launch. The copy
-action writes the selected citation to the desktop clipboard.
+saves the choice in its native Nightly profile for the next launch. If a saved
+library is missing, choose a replacement in the picker. The copy action
+writes the selected citation to the desktop clipboard.
 
 To qualify an upgrade, install the published Linux Nightly Debian package in
 the disposable environment, then install the candidate over it. The upgrade
