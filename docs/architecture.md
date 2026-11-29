@@ -121,6 +121,11 @@ file, so two engines never drop each other's history. Paste approvals in
 every answer reads the file and every change rewrites it under
 `apps.json.lock`, so two processes never undo each other's choices.
 
+The [WinUI picker](../native/windows/README.md) uses `ibis __picker_daemon`. The
+CLI does the same-user and build checks, then relays opening and search turns
+over the authenticated Windows named pipe. The daemon accepts only opening
+and picker intents on that connection.
+
 The daemon is meant to be a speed-up, never a requirement.
 `ibis __picker_stdio` is a private engine that answers the same picker turns
 on its standard streams. The Mac shell starts one when no daemon can be
