@@ -17,8 +17,8 @@ const LIBRARY: &str = r"@article{aster2026lanterns,
   year = {2026},
   doi = {10.5555/lantern.1},
   url = {http://192.168.1.7/private/aster},
-  note = {SECRET-NOTE-TEXT},
-  annote = {SECRET-ANNOTATION-TEXT},
+  note = {SECRETNOTETEXT},
+  annote = {SECRETANNOTATIONTEXT},
   file = {papers/aster.pdf}
 }
 @book{aster2026guide,
@@ -139,16 +139,17 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
         names,
         [
             "Reading list.html",
+            "Reading list.md",
             "References.bib",
             "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
             // The same name to a system that ignores case, numbered in order.
             "PDFs/Aster 2026 - Brass lanterns at dusk (2).pdf",
         ]
     );
-    assert_eq!(files[2].1, ORIGINAL_PDF);
+    assert_eq!(files[3].1, ORIGINAL_PDF);
     let private = [
-        "SECRET-NOTE-TEXT",
-        "SECRET-ANNOTATION-TEXT",
+        "SECRETNOTETEXT",
+        "SECRETANNOTATIONTEXT",
         "192.168.1.7",
         "papers/",
         "outside.pdf",
@@ -174,7 +175,23 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
     assert!(page.contains("<a href=\"https://example.org/clouds\">"), "{page}");
     // Each reference once, though it was picked twice.
     assert_eq!(page.matches("<li>").count(), 3, "{page}");
-    let bib = String::from_utf8_lossy(&files[1].1);
+    let markdown = String::from_utf8_lossy(&files[1].1);
+    assert!(markdown.starts_with("# Reading list\n\n"), "{markdown}");
+    assert_eq!(
+        markdown.lines().filter(|line| line.starts_with("- ")).count(),
+        3,
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("](<https://doi.org/10.5555/lantern.1>)"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("](<https://example.org/clouds>)"), "{markdown}");
+    assert!(
+        markdown.find("Brass lanterns").unwrap() < markdown.find("Counting clouds").unwrap(),
+        "{markdown}"
+    );
+    let bib = String::from_utf8_lossy(&files[2].1);
     assert_eq!(bib.matches('@').count(), 3, "{bib}");
     assert!(bib.contains("@article{aster2026lanterns,"), "{bib}");
 }
@@ -218,11 +235,18 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
     assert!(written.complete(), "{written:?}");
     assert_eq!(
         written.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "References.bib", "PDFs/Aster 2026.pdf"]
+        [
+            "Reading list.html",
+            "Reading list.md",
+            "References.bib",
+            "PDFs/Aster 2026.pdf",
+        ]
     );
     let list = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
     let bib = std::fs::read_to_string(destination.join("References.bib")).unwrap();
     assert!(!list.contains("privatetitle"), "{list}");
+    let markdown = std::fs::read_to_string(destination.join("Reading list.md")).unwrap();
+    assert!(!markdown.contains("privatetitle"), "{markdown}");
     assert!(!bib.contains("privatetitle"), "{bib}");
     assert!(bib.contains("@book{a:/_,"), "{bib}");
 }
@@ -233,7 +257,7 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
     let without = share(&fixture.engine, json!({})).unwrap();
     assert_eq!(
         without.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "References.bib"]
+        ["Reading list.html", "Reading list.md", "References.bib"]
     );
     assert!(without.complete(), "{without:?}");
     let destination = fixture.root.join("pack");
@@ -247,6 +271,41 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
         assert_eq!(bytes.len() as u64, file.bytes, "{}", file.path);
     }
     assert_eq!(std::fs::read_dir(destination.join("PDFs")).unwrap().count(), 2);
+}
+
+#[test]
+fn markdown_keeps_title_punctuation_literal_and_links_to_bare_domains() {
+    let fixture = fixture_with_library(
+        r"@misc{wild,
+          author = {Aster, Mira},
+          title = {Lanterns [at dusk] and *switches* at x^2^},
+          year = {2026},
+          url = {example.org/path?first=1&second=2}
+        }",
+    );
+    let destination = fixture.root.join("pack");
+    share(
+        &fixture.engine,
+        json!({
+            "items": [{"by": "key", "value": "wild"}],
+            "folder": true,
+            "destination": destination,
+        }),
+    )
+    .unwrap();
+    let markdown = std::fs::read_to_string(destination.join("Reading list.md")).unwrap();
+    assert!(markdown.contains(r"\[at dusk\]"), "{markdown}");
+    assert!(markdown.contains(r"\*switches\*"), "{markdown}");
+    assert!(markdown.contains(r"x\^2\^"), "{markdown}");
+    assert!(
+        markdown.contains("](<https://example.org/path?first=1&amp;second=2>)"),
+        "{markdown}"
+    );
+    let html = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
+    assert!(
+        html.contains("href=\"https://example.org/path?first=1&amp;second=2\""),
+        "{html}"
+    );
 }
 
 #[test]
@@ -370,7 +429,7 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     assert_eq!(keyless.not_in_bibtex, [0]);
     assert_eq!(
         keyless.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html"]
+        ["Reading list.html", "Reading list.md"]
     );
     // The page names no file the pack does not hold.
     assert!(
