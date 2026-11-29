@@ -63,6 +63,7 @@ pub struct Stream {
 
 pub enum Turn {
     Open(Option<String>),
+    ChooseLibrary(String),
     Search(String),
     Move(i32),
     Highlight(ItemRef),
@@ -79,8 +80,14 @@ pub enum Reply {
 #[derive(Deserialize)]
 pub struct Opened {
     pub formats: Vec<Format>,
+    pub library: Option<OpenedLibrary>,
     pub status: Vec<Status>,
     pub state: State,
+}
+
+#[derive(Deserialize)]
+pub struct OpenedLibrary {
+    pub condition: String,
 }
 
 #[derive(Deserialize)]
@@ -127,12 +134,11 @@ pub struct Status {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file) => self
-                .request(
-                    "picker/open",
-                    json!({ "file": file, "language": catalogue::language() }),
-                )
-                .map(Reply::Opened),
+            Turn::Open(file) => self.open(file),
+            Turn::ChooseLibrary(file) => {
+                self.request::<Value>("settings", json!({ "library_file": file }))?;
+                self.open(None)
+            }
             Turn::Search(query) => self.act(json!({ "intent": "type", "query": query })),
             Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
             Turn::Highlight(item) => self.act(json!({ "intent": "highlight", "item": item })),
@@ -153,6 +159,11 @@ impl Stream {
                 Ok(Reply::Copy(grant.text))
             }
         }
+    }
+
+    fn open(&mut self, file: Option<String>) -> io::Result<Reply> {
+        self.request("picker/open", json!({ "file": file, "language": catalogue::language() }))
+            .map(Reply::Opened)
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {
