@@ -1,0 +1,163 @@
+//! The wire form of a single share-safe record, independent of pack layout.
+#![allow(clippy::unwrap_used)]
+
+use ibis_core::{citable::CitableFields, ris};
+use serde_json::{Value, json};
+
+fn fields(csl: Value) -> CitableFields {
+    CitableFields::with_path_filter(csl.as_object().unwrap().clone(), |word| word.starts_with("~synthetic/"))
+}
+
+#[test]
+fn a_keyless_article_writes_only_approved_fields_to_a_single_crlf_record() {
+    let article = fields(json!({
+        "type": "article-journal",
+        "title": "Invented <i>café</i> observations\r\nER  - fake\u{2028}TY  - BOOK",
+        "title-short": "Café",
+        "author": [
+            {"family": "Vale", "given": "Ivo"},
+            {"literal": "Invented Research Group"}
+        ],
+        "container-title": "Journal of Invented Tides",
+        "container-title-short": "J. Invent. Tides",
+        "volume": 12,
+        "issue": 3,
+        "page": "101–118",
+        "issued": {"date-parts": [[2024, 2, 29]]},
+        "DOI": "https://doi.org/10.0000/invented.2024.1",
+        "ISSN": "1234-5679",
+        "URL": "https://example.org/tides",
+        "id": "private-source-id",
+        "citation-key": "private-cite-key",
+        "annote": "private annotation",
+        "note": "private note",
+        "publisher": "~synthetic/private.pdf"
+    }));
+    let bytes = ris::record(&article).unwrap();
+    assert_eq!(
+        bytes,
+        concat!(
+            "TY  - JOUR\r\n",
+            "TI  - Invented café observations ER  - fake TY  - BOOK\r\n",
+            "AU  - Vale, Ivo\r\n",
+            "AU  - Invented Research Group\r\n",
+            "T2  - Journal of Invented Tides\r\n",
+            "J2  - J. Invent. Tides\r\n",
+            "SN  - 1234-5679\r\n",
+            "ST  - Café\r\n",
+            "VL  - 12\r\n",
+            "IS  - 3\r\n",
+            "DO  - 10.0000/invented.2024.1\r\n",
+            "UR  - https://example.org/tides\r\n",
+            "SP  - 101\r\n",
+            "EP  - 118\r\n",
+            "DA  - 2024/02/29\r\n",
+            "ER  - \r\n",
+        )
+    );
+}
+
+#[test]
+fn the_kind_controls_the_container_tags_and_named_roles_stay_distinct() {
+    let chapter = fields(json!({
+        "type": "chapter",
+        "title": "Tides of the invented lake",
+        "author": [{"family": "Quill", "given": "Ada"}],
+        "editor": [{
+            "family": "Étang",
+            "non-dropping-particle": "d’",
+            "given": "Ena",
+            "suffix": "Jr."
+        }],
+        "container-title": "The Invented Handbook",
+        "collection-title": "Invented Field Guides",
+        "ISBN": "978-0-00-000000-2",
+        "issued": {"date-parts": [[2025]]},
+    }));
+    let section = ris::record(&chapter).unwrap();
+    for line in [
+        "TY  - CHAP",
+        "AU  - Quill, Ada",
+        "ED  - d’Étang, Ena, Jr.",
+        "T2  - The Invented Handbook",
+        "T3  - Invented Field Guides",
+        "SN  - 978-0-00-000000-2",
+        "DA  - 2025",
+    ] {
+        assert!(section.lines().any(|candidate| candidate == line), "{line}");
+    }
+
+    let conference = fields(json!({
+        "type": "paper-conference",
+        "title": "Invented currents",
+        "event-title": "Imaginary Hydrology Meeting",
+        "container-title": "Proceedings of Imaginary Hydrology",
+    }));
+    let paper = ris::record(&conference).unwrap();
+    assert!(paper.starts_with("TY  - CPAPER\r\n"));
+    assert!(paper.contains("\r\nT2  - Imaginary Hydrology Meeting\r\n"));
+    assert!(paper.contains("\r\nC3  - Proceedings of Imaginary Hydrology\r\n"));
+
+    let book = fields(json!({
+        "type": "book",
+        "collection-title": "Invented Maps",
+        "number-of-pages": 320
+    }));
+    let book = ris::record(&book).unwrap();
+    assert_eq!(book, "TY  - BOOK\r\nT2  - Invented Maps\r\nSP  - 320\r\nER  - \r\n");
+
+    for (kind, tag) in [("article-magazine", "MGZN"), ("article-newspaper", "NEWS")] {
+        let article = ris::record(&fields(json!({"type":kind}))).unwrap();
+        assert!(article.starts_with(&format!("TY  - {tag}\r\n")));
+    }
+}
+
+#[test]
+fn dates_keep_their_roles_and_only_state_known_precision() {
+    let complete = fields(json!({
+        "type": "webpage",
+        "title": "Invented monitoring station",
+        "container-title": "Imaginary Water Service",
+        "issued": {"date-parts": [[2024, 11]]},
+        "accessed": {"date-parts": [[2026, 1, 5]]}
+    }));
+    let page = ris::record(&complete).unwrap();
+    assert_eq!(
+        page,
+        concat!(
+            "TY  - ELEC\r\n",
+            "TI  - Invented monitoring station\r\n",
+            "T2  - Imaginary Water Service\r\n",
+            "DA  - 2024/11\r\n",
+            "Y2  - 2026/01/05\r\n",
+            "ER  - \r\n",
+        )
+    );
+
+    for issued in [
+        json!({"date-parts": [[2023], [2024]]}),
+        json!({"date-parts": [[2023]], "circa": true}),
+        json!({"date-parts": [[2023, 14]]}),
+        json!({"literal": "forthcoming"}),
+    ] {
+        let incomplete = fields(json!({
+            "type": "webpage",
+            "issued": issued,
+            "accessed": {"date-parts": [[2026, 1]]}
+        }));
+        assert_eq!(ris::record(&incomplete).unwrap(), "TY  - ELEC\r\nER  - \r\n");
+    }
+}
+
+#[test]
+fn unmapped_or_missing_types_report_an_omission_instead_of_changing_kind() {
+    for kind in [
+        json!("presentation"),
+        json!("document"),
+        json!("unrecognized"),
+        Value::Null,
+    ] {
+        let fields = fields(json!({"type": kind, "title": "Still in the reading list"}));
+        assert_eq!(ris::record(&fields), Err(ris::UnsupportedType));
+    }
+}
