@@ -133,7 +133,8 @@ impl Engine {
                 expected_annotation_cite: None,
             })
             .collect();
-        let listed = self.prepare_with_fields(
+        let listed = self.prepare_in_state(
+            &state,
             &CitationRequest {
                 strict: false,
                 items: items.clone(),
@@ -160,7 +161,8 @@ impl Engine {
                 _ => pack_fields(serde_json::Map::new()),
             })
             .collect();
-        let bibtex = match self.prepare_with_fields(
+        let bibtex = match self.prepare_in_state(
+            &state,
             &CitationRequest {
                 strict: false,
                 items,
