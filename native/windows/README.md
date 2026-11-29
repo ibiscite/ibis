@@ -14,11 +14,14 @@ Resize it with the standard window controls to see more rows. Search uses
 the Ibis mark and supports Windows text size and contrast settings.
 
 Open **Settings** beside Search or press Ctrl+, when the picker is active.
-Settings groups General, Appearance and Library. Under Appearance,
-**Search field symbol** changes the leading icon and saves the choice.
-General reads the version from the bundled engine. Library shows the
-bundled source and lets you reload it or reconnect if the engine is
-unavailable. Press Escape in Settings to return to the control that opened it.
+The same window groups Library, Appearance and General. Under Library, use
+**Choose Library…** to open a bibliography. Ibis keeps the current source if
+a replacement is refused or you cancel. The chosen source reopens on the
+next launch. If it moves, use **Find…** to choose a replacement. Settings
+keeps the last known source readable when the engine disconnects and offers
+**Reconnect engine**. Appearance saves the search field symbol. General
+shows the bundled engine version. Press Escape to close Settings and return
+to the control that opened it.
 
 ## Build and open
 
