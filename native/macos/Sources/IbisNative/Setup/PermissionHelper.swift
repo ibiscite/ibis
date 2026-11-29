@@ -103,11 +103,13 @@ final class PermissionHelper {
     }
 }
 
-private struct PermissionCard: View {
+struct PermissionCard: View {
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
         ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? PickerWords.text(.app)
     let close: () -> Void
+
+    var recoveryText: Text { Text(PickerWords.text(.accessWait, Self.appName)) }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -121,7 +123,7 @@ private struct PermissionCard: View {
             Text(PickerWords.text(.accessDrag))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Text(PickerWords.text(.accessWait, Self.appName))
+            recoveryText
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
