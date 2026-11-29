@@ -29,11 +29,19 @@ fn application_id() -> &'static str {
 }
 
 fn main() -> ExitCode {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments.len() == 1 && arguments[0] == "--application-id" {
+        println!("{}", application_id());
+        return ExitCode::SUCCESS;
+    }
+    if arguments.len() == 1 && arguments[0] == "--version" {
+        println!("{}", ibis_core::VERSION);
+        return ExitCode::SUCCESS;
+    }
     let preferred = glib::language_names();
     catalogue::use_language(catalogue::Language::negotiate(
         preferred.iter().map(|name| name.as_str()),
     ));
-    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let file = match arguments.as_slice() {
         [] => None,
         [path] => match engine::absolute_filename(path) {
