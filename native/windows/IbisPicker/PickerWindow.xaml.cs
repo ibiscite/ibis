@@ -17,7 +17,6 @@ namespace IbisPicker;
 public sealed partial class PickerWindow : Window
 {
     private const string EngineConnectionMessage = "Ibis could not connect to the engine. Close and reopen the picker to try again.";
-    private const string SettingsConnectionMessage = "Ibis is disconnected. Reconnect from Library to edit settings.";
 
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
@@ -30,7 +29,7 @@ public sealed partial class PickerWindow : Window
     private PickerEngine? engine;
     private SettingsWindow? settingsWindow;
     private PickerSettings? savedSettings;
-    private string libraryName = "";
+    private PickerLibrary? library;
     private string? libraryProblem;
     private PickerPreview? preview;
     private bool running;
@@ -43,6 +42,7 @@ public sealed partial class PickerWindow : Window
     private long shownQueryRevision = -1;
     private long queryRevision;
     private long inputRevision;
+    private long libraryRevision;
 
     public PickerWindow()
     {
@@ -134,7 +134,7 @@ public sealed partial class PickerWindow : Window
         try
         {
             engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: false);
-            Enqueue(client => OpenSample(client, initial));
+            Enqueue(client => OpenLibrary(client, initial));
         }
         catch (Exception error) when (IsEngineError(error))
         {
@@ -142,13 +142,19 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenSample(PickerEngine client, bool initial)
+    private async Task OpenLibrary(PickerEngine client, bool initial, PickerSettings? confirmed = null)
     {
         PickerOpen? opened = null;
         try
         {
-            opened = await client.OpenAsync(
-                Path.Combine(AppContext.BaseDirectory, "sample.bib"), closing.Token, reload: !initial);
+            confirmed ??= await client.SettingsAsync(new SettingsPatch(), closing.Token);
+            if (closing.IsCancellationRequested)
+                return;
+
+            // Only an authoritative Settings reply can distinguish an absent
+            // saved library from a settings file that the engine cannot read.
+            string? sample = confirmed.Library is null ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
+            opened = await client.OpenAsync(sample, closing.Token, reload: !initial);
         }
         catch (PickerRequestException error)
         {
@@ -160,8 +166,8 @@ public sealed partial class PickerWindow : Window
         bool ready = opened?.Library?.Condition == "ready";
         if (opened is not null)
         {
-            libraryName = opened.Library?.Name ?? "";
-            libraryProblem = ready ? null : opened.Status.FirstOrDefault()?.Text ?? "The sample library could not be opened.";
+            library = opened.Library;
+            libraryProblem = ready ? null : opened.Status.FirstOrDefault()?.Text ?? "The library could not be opened.";
             ShowSearchGlyph(opened.SearchGlyph);
         }
 
@@ -176,8 +182,15 @@ public sealed partial class PickerWindow : Window
 
         opening = false;
         UpdateLibrarySettings();
-        if (settingsWindow is not null)
-            Enqueue(connected => ApplySettings(connected, null));
+        if (confirmed is not null)
+            savedSettings = confirmed;
+        if (settingsWindow is { } window)
+        {
+            if (confirmed is not null)
+                window.Show(confirmed);
+            else if (libraryProblem is not null)
+                window.ShowFailure(libraryProblem);
+        }
         else if (initial && initialFocusPending)
             (ready ? (Control)Search : OpenSettingsButton).Focus(FocusState.Programmatic);
     }
@@ -187,7 +200,17 @@ public sealed partial class PickerWindow : Window
         if (opening || closing.IsCancellationRequested)
             return;
 
+        BeginLibraryOpen();
+        if (engine is null)
+            ConnectLibrary(initial: false);
+        else
+            Enqueue(client => OpenLibrary(client, initial: false));
+    }
+
+    private void BeginLibraryOpen()
+    {
         opening = true;
+        libraryRevision++;
         queryRevision++;
         inputRevision++;
         InvalidatePreview();
@@ -197,17 +220,13 @@ public sealed partial class PickerWindow : Window
         Search.Text = "";
         Preview.Text = "";
         Results.ItemsSource = null;
-        Status.Text = "Opening the sample library…";
+        Status.Text = "Opening library…";
         UpdateLibrarySettings();
         settingsWindow?.ShowOpening();
-        if (engine is null)
-            ConnectLibrary(initial: false);
-        else
-            Enqueue(client => OpenSample(client, initial: false));
     }
 
     private void UpdateLibrarySettings() =>
-        settingsWindow?.ShowLibrary(libraryName, libraryProblem, opening, engine is not null);
+        settingsWindow?.ShowLibrary(library, libraryProblem, opening, engine is not null);
 
     private void QueryChanged(object sender, TextChangedEventArgs args)
     {
@@ -265,7 +284,10 @@ public sealed partial class PickerWindow : Window
         }
 
         initialFocusPending = false;
-        var window = new SettingsWindow(glyph => Enqueue(client => ApplySettings(client, glyph)), ReloadLibrary);
+        var window = new SettingsWindow(
+            glyph => Enqueue(client => ApplySettings(client, new SettingsPatch(SearchGlyph: glyph))),
+            (chooser, file) => Enqueue(client => ApplySettings(client, new SettingsPatch(LibraryFile: file), chooser)),
+            ReloadLibrary);
         settingsWindow = window;
         window.Closed += (_, _) =>
         {
@@ -282,29 +304,48 @@ public sealed partial class PickerWindow : Window
         UpdateLibrarySettings();
         if (savedSettings is { } known)
             window.Show(known);
-        if (opening)
+        if (!opening && engine is null)
+            window.ShowConnectionFailure();
+        else
             window.ShowOpening();
-        else if (engine is null)
-            window.ShowConnectionFailure(SettingsConnectionMessage);
         window.Activate();
         if (!opening && engine is not null)
-            Enqueue(client => ApplySettings(client, null));
+            Enqueue(client => ApplySettings(client, new SettingsPatch()));
     }
 
-    private async Task ApplySettings(PickerEngine client, string? glyph)
+    private async Task ApplySettings(PickerEngine client, SettingsPatch patch, SettingsWindow? chooser = null)
     {
+        bool libraryRefused = false;
         try
         {
-            var state = await client.SettingsAsync(glyph, closing.Token);
+            var state = await client.SettingsAsync(patch, closing.Token);
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
             ShowSearchGlyph(state.SearchGlyph);
-            settingsWindow?.Show(state);
+            if (chooser is null)
+                settingsWindow?.Show(state);
+            else
+            {
+                chooser.ShowLibraryProblem(null);
+                libraryProblem = null;
+                BeginLibraryOpen();
+                await OpenLibrary(client, initial: false, confirmed: state);
+            }
         }
         catch (PickerRequestException error)
         {
-            settingsWindow?.ShowFailure(error.Message);
+            if (chooser is null)
+                settingsWindow?.ShowFailure(error.Message);
+            else
+            {
+                chooser.ShowLibraryProblem(error.Message);
+                libraryRefused = true;
+            }
+        }
+        finally
+        {
+            chooser?.FinishLibraryChoice(restoreFocus: libraryRefused);
         }
     }
 
@@ -336,12 +377,15 @@ public sealed partial class PickerWindow : Window
 
     private void SelectFormat(string? id)
     {
+        long source = libraryRevision;
         long query = queryRevision;
         long input = ++inputRevision;
         InvalidatePreview();
         Preview.Text = "";
         Enqueue(async engine =>
         {
+            if (source != libraryRevision)
+                return;
             var state = await engine.ActAsync(new { intent = "use-format", id }, closing.Token);
             if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
                 Show(state, input == inputRevision);
@@ -555,7 +599,7 @@ public sealed partial class PickerWindow : Window
         if (settingsWindow is { } open)
         {
             UpdateLibrarySettings();
-            open.ShowConnectionFailure(SettingsConnectionMessage);
+            open.ShowConnectionFailure();
         }
         else if (active)
             OpenSettingsButton.Focus(FocusState.Programmatic);

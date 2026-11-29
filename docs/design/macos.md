@@ -126,6 +126,13 @@ order; this page stays the design they follow.
   then each manager's collections and files. Agent suggestions and document
   reports live there.
 
+The menu bar starts with **Open Ibis** and the working shortcut. It offers a
+route to Shortcuts when registration fails. Its Library section shows the
+confirmed source and offers Open Library when available, Choose Library for
+setup, or one recovery for an unavailable source. The menu bar button speaks
+the same source status. **Allow Paste…** appears when automatic paste is on and
+macOS still needs consent. Settings and About follow, and Quit is last.
+
 Quality-of-life choices (the maintainer, 2026-11-28, all twelve as proposed).
 The engine owns the citation and what it remembers; the app owns windows,
 placement and focus.

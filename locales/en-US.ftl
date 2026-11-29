@@ -226,6 +226,7 @@ app-file-dialog-formats = { -library-formats }
 
 app-window-settings = Ibis Settings
 picker-native-settings-picker = Picker
+picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
 # Read by screen readers; never the citation.

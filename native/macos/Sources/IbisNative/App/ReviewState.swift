@@ -60,7 +60,7 @@ enum ReviewState: String, CaseIterable {
         case .results: store.type("invented")
         case .search, .copyReason: store.type("shore")
         case .noMatches: store.type("zzqxv")
-        case .larger: store.changeSize(50); store.type("shore")
+        case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:
             store.type("shore")
             await settle(store)

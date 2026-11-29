@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Dates line up in the native Mac picker",
+      "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
+    },
+    {
       "text": "Obsidian cites the reference you selected",
       "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
     },
@@ -92,7 +96,7 @@
     },
     {
       "text": "A native picker for Windows",
-      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button. Settings saves the search field symbol and can reconnect to the bundled engine."
+      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button. Settings chooses and reopens a library, saves the search field symbol, and can reconnect to the bundled engine."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."

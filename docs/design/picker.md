@@ -42,6 +42,12 @@ Windows and Linux pickers use the same row.
 | Dataset or software | Authors · “dataset” or “software” · version | Year | Version |
 | Legal and other | The style's own short form | Year or date | The type's own |
 
+## Native Linux app
+
+The GTK results list uses the height of its rows up to a limit. The citation
+preview and Copy Citation sit just below a short list. Longer lists scroll.
+The window can be resized while the arrow keys move the selection in Search.
+
 The sections below describe the web picker and its design targets.
 
 ## Search bar
