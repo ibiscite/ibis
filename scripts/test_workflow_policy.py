@@ -109,7 +109,6 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["EVENT"], "${{ github.event_name }}")
         self.assertEqual(choose["env"]["LABELS"], "${{ toJSON(github.event.pull_request.labels.*.name) }}")
         self.assertEqual(choose["env"]["SELECTION"], "${{ vars.CI_SELECTION }}")
-        self.assertEqual(choose["env"]["MACOS_RUNNER_OVERRIDE"], "${{ github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] && 'true' || '' }}")
         self.assertFalse(choose.get("continue-on-error", False))
         result = next(step for step in jobs["result"]["steps"] if step.get("run") == "scripts/ci-result.sh")
         self.assertEqual(result["env"]["SELECTED"], "rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}")
@@ -275,11 +274,13 @@ class CiResultTest(unittest.TestCase):
                 if "Swatinem/rust-cache" in step.get("uses", ""):
                     self.assertEqual(step.get("if"), "runner.environment == 'github-hosted'", name)
 
-    def test_dependabot_pull_requests_stay_on_hosted_macos(self):
+    def test_only_reviewed_main_runs_can_use_the_self_hosted_mac(self):
         runs_on = self.workflow["jobs"]["rust"]["runs-on"]
-        self.assertIn(
-            "github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')",
+        self.assertEqual(
             runs_on,
+            "${{ matrix.os == 'macos-15' && github.ref == 'refs/heads/main' "
+            "&& contains(fromJSON('[\"push\",\"schedule\",\"workflow_dispatch\"]'), github.event_name) "
+            "&& fromJSON(vars.RUNNERS || '{}')['macos-15'] || matrix.os }}",
         )
 
     def test_actions_are_pinned_to_immutable_revisions(self):
