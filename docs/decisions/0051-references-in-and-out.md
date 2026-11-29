@@ -90,8 +90,8 @@ Nothing that exists is replaced. The independent review still comes
 before it ships.
 
 The RIS file keeps references with reliable type mappings. Every citable
-reference stays in the reading lists. The preview and result identify which
-references were omitted from RIS ([#2145](https://github.com/ibiscite/ibis/issues/2145),
+reference stays in the reading lists. The preview, result and reading lists
+identify which references were omitted from RIS ([#2145](https://github.com/ibiscite/ibis/issues/2145),
 2026-11-28).
 
 ## Agents and the command line
