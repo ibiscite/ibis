@@ -740,7 +740,7 @@ link each reference to its DOI or address when available. Import the
 references into a manager using `References.bib` or `References.ris`. RIS
 includes supported references without citation keys. Both reading lists flag
 entries omitted from RIS. Ibis omits an entry when RIS would change its
-reference type or split an organization name. Add `--pdfs` to include a
+reference type or split a contributor’s name. Add `--pdfs` to include a
 folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
 reference picked twice is packed once.
