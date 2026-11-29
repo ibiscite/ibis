@@ -14,12 +14,12 @@ enum ReviewState: String, CaseIterable {
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
 
-    static var requested: ReviewState? {
+    static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
         return arguments.firstIndex(of: "--state").flatMap { index in
             arguments.indices.contains(index + 1) ? ReviewState(rawValue: arguments[index + 1]) : nil
         }
-    }
+    }()
 
     func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
         // Every shot on the built-in display, at its 2x scale.
@@ -91,7 +91,8 @@ enum ReviewState: String, CaseIterable {
         }
         await settle(store)
         await pause(500)
-        guard columnsLineUp(store) else { exit(1) }
+        guard columnsLineUp(store), resultsFit(panel) else { exit(1) }
+        if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
         report(area(of: NSApp.windows.filter {
             $0.isVisible && $0.level >= .floating && $0 !== Self.backdropWindow && !$0.className.contains("StatusBar")
         }))
@@ -147,6 +148,58 @@ enum ReviewState: String, CaseIterable {
         }
         trace("settle timeout")
         FileHandle.standardError.write(Data("settle timeout \(rawValue)\n".utf8))
+    }
+
+    /// A dense fixture in the larger-text shot must visibly reveal both ends.
+    private func checkArrowReveal(_ panel: PickerPanel) async -> Bool {
+        let store = panel.store
+        guard let first = store.rows.first?.id, let last = store.rows.last?.id else { return false }
+        panel.focusSearch()
+        for (item, arrow, key) in [(last, "\u{f701}", UInt16(125)), (first, "\u{f700}", UInt16(126))] {
+            for _ in store.rows.dropFirst() {
+                guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                                   windowNumber: panel.windowNumber, context: nil, characters: arrow,
+                                                   charactersIgnoringModifiers: arrow, isARepeat: false, keyCode: key)
+                else { return false }
+                panel.sendEvent(event)
+            }
+            await settle(store)
+            await pause(250)
+            let layout = store.resultsLayout
+            guard store.highlight == item, store.revealRequest == nil, layout.visibleRows.contains(item),
+                  let clip = store.anchors[.results], let row = store.anchors[.selectedRow],
+                  row.minY >= clip.minY - 0.5, row.maxY <= clip.maxY + 0.5 else {
+                trace("reveal mismatch for \(item.key), offset \(layout.offset), "
+                      + "viewport \(store.anchors[.results].debugDescription), row \(store.anchors[.selectedRow].debugDescription)")
+                return false
+            }
+            trace("arrow revealed \(item.key), offset \(layout.offset), row \(row.minY)...\(row.maxY) in \(clip.minY)...\(clip.maxY)")
+        }
+        return panel.searchField?.hasFocus == true
+    }
+
+    /// Compare the planned viewport with the drawn controls on a real display.
+    private func resultsFit(_ panel: PickerPanel) -> Bool {
+        let store = panel.store
+        guard store.showsList else { return true }
+        let bounds = CGRect(origin: .zero, size: panel.frame.size).insetBy(dx: -0.5, dy: -0.5)
+        let expected = store.resultsLayout.viewport
+        let anchors = store.anchors
+        let controls: [PickerStore.Anchor] = [.query, .format, .delivery, .actions]
+        guard let results = anchors[.results], abs(results.minY - expected.minY) <= 0.5,
+              abs(results.height - expected.height) <= 0.5,
+              controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
+            FileHandle.standardError.write(Data("results layout mismatch \(rawValue)\n".utf8))
+            return false
+        }
+        if store.problem != nil {
+            guard let status = anchors[.status], let delivery = anchors[.delivery],
+                  results.maxY <= status.minY + 0.5, status.maxY <= delivery.minY + 0.5 else {
+                FileHandle.standardError.write(Data("status layout mismatch \(rawValue)\n".utf8))
+                return false
+            }
+        }
+        return true
     }
 
     /// The grid holds when the search glyph sits centred over the first row's

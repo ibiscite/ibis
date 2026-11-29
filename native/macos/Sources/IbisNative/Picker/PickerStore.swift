@@ -18,7 +18,7 @@ final class PickerStore: ObservableObject {
 
     /// Where controls sit, so menus open at them; the glyph and the first
     /// row's icon and title let review shots check the grid.
-    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, results, status, delivery }
+    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status, delivery }
 
     /// The line above the footer: what went wrong, or what just happened.
     struct Problem {
@@ -42,15 +42,15 @@ final class PickerStore: ObservableObject {
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
-    @Published private(set) var visibleRows: [ItemRef] = []
+    @Published private var resultsOffset: CGFloat = 0
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
     @Published private(set) var pasteDecision: IbisDelivery?
     /// "Removed Vale · Undo ⌘Z", for a few seconds after a removal.
     @Published private(set) var removal: String?
-    /// Changes when the keyboard moves the highlight, so only then the list scrolls.
-    @Published private(set) var revealed = 0
+    /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
+    @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
     @Published var searchGlyph: SearchGlyph = .bird
@@ -221,26 +221,34 @@ final class PickerStore: ObservableObject {
     /// The library being searched, by name, for "No matches in …".
     var libraryName: String { catalog?.library?.name ?? PickerWords.text(.library) }
 
+    private func upperBands(_ grid: PickerGrid) -> CGFloat {
+        grid.header + (resumed == nil ? 0 : grid.hint) + (state?.readsAs == nil ? 0 : grid.hint)
+    }
+
+    private func lowerBands(_ grid: PickerGrid) -> CGFloat {
+        (problem == nil ? 0 : grid.status) + (showsFooter ? 1 + grid.footer : 0)
+    }
+
     /// The panel's height follows its content, as Spotlight's does.
     func height(_ grid: PickerGrid) -> CGFloat {
-        var height = grid.header
-        if resumed != nil { height += grid.hint }
-        if state?.readsAs != nil { height += grid.hint }
+        var height = upperBands(grid) + lowerBands(grid)
         if emptyState != nil { height += 1 + grid.empty }
-        else if showsList { height += 1 + listHeight(grid) }
-        if problem != nil { height += grid.status }
-        if showsFooter { height += 1 + grid.footer }
+        else if showsList { height += 1 + resultsLayout(in: .zero, grid: grid).preferredHeight }
         return ceil(height)
     }
 
-    func listHeight(_ grid: PickerGrid) -> CGFloat {
-        let content = CGFloat(rows.count) * grid.row(density) + CGFloat(sections.count) * grid.heading + 12 * grid.s
-        return min(content, grid.row(density) * 8 + grid.heading * 2 + 12 * grid.s)
+    func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
+        PickerResultsLayout(sections: sections, grid: grid, density: density, window: size,
+                            top: upperBands(grid) + 1, bottom: lowerBands(grid), offset: offset ?? resultsOffset)
     }
 
-    func number(for item: ItemRef) -> Int? {
-        guard numbers, let index = visibleRows.prefix(9).firstIndex(of: item) else { return nil }
-        return index + 1
+    var resultsLayout: PickerResultsLayout { currentLayout() }
+
+    /// A second arrow can arrive before SwiftUI draws the preceding reveal.
+    var navigationLayout: PickerResultsLayout { currentLayout(offset: revealRequest) }
+
+    private func currentLayout(offset: CGFloat? = nil) -> PickerResultsLayout {
+        resultsLayout(in: panel?.frame.size ?? .zero, grid: PickerGrid(s: scale), offset: offset)
     }
 
     // MARK: Opening and closing
@@ -319,7 +327,7 @@ final class PickerStore: ObservableObject {
                 refreshPasteDecision()
                 query = opened.state.query
                 apply(opened.state)
-                if resumed { revealed += 1 }
+                if resumed { revealHighlight() }
                 if let text = typed {
                     type(text)
                 } else if let selection, !resumed {
@@ -363,6 +371,7 @@ final class PickerStore: ObservableObject {
         closeEditing(refocus: false)
         peek = nil
         showNumbers(false)
+        resetResultsScroll()
         setOptionHeld(false)
         removalTask?.cancel()
         removal = nil
@@ -426,7 +435,7 @@ final class PickerStore: ObservableObject {
                 }
                 if opening != nil, !isOpening {
                     apply(next)
-                    if case .move = intent { revealed += 1 }
+                    if case .move = intent { revealHighlight() }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -457,6 +466,7 @@ final class PickerStore: ObservableObject {
     private func apply(_ next: PickerState) {
         let countChanged = next.countLabel != state?.countLabel || next.query != state?.query
         state = next
+        if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
         // Peek follows the highlight, as Quick Look follows the selection.
         if peek != nil { peek = highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil } }
@@ -712,13 +722,28 @@ final class PickerStore: ObservableObject {
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
 
-    func updateVisibleRows(_ rows: [ItemRef]) {
-        if visibleRows != rows { visibleRows = rows }
+    private func resetResultsScroll() {
+        if resultsOffset != 0 { resultsOffset = 0 }
+        if revealRequest != nil { revealRequest = nil }
+    }
+
+    func updateResultsOffset(_ offset: CGFloat, byUser: Bool = false) {
+        guard showsList else { return }
+        if resultsOffset != offset { resultsOffset = offset }
+        if revealRequest != nil, byUser || abs(navigationLayout.offset - offset) <= 0.5 { revealRequest = nil }
+    }
+
+    private func revealHighlight() {
+        guard let highlight, let target = navigationLayout.revealOffset(for: highlight) else { return }
+        revealRequest = target
     }
 
     func selectNumber(_ number: Int) -> Bool {
-        guard visibleRows.indices.contains(number - 1) else { return false }
-        highlight(visibleRows[number - 1])
+        // Wait for the scroll view to reach the requested offset before using its shortcuts.
+        guard revealRequest == nil else { return false }
+        let numbered = resultsLayout.numberedRows
+        guard numbered.indices.contains(number - 1) else { return false }
+        highlight(numbered[number - 1])
         return true
     }
 
