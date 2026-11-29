@@ -53,7 +53,10 @@
         "launch-journey",
         "open-document",
         "select-placeholder",
-        "open-terminal"
+        "open-terminal",
+        "bundled-toggle-open",
+        "bundled-toggle-hide",
+        "bundled-toggle-reopen"
       ]
     },
     "request": {"type": "string", "pattern": "^(?:(?:wait|check)-[0-9]{1,5})$"}
