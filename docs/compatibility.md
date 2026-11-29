@@ -79,8 +79,10 @@ available. Closing the picker hides it.
 ### Bind a system shortcut
 
 `ibis toggle` starts the desktop app if needed, shows a hidden picker or hides
-an open one, including a pinned picker. The CLI is a separate download. To
-choose a build, use `ibis toggle --app PATH`; on macOS an app name also works.
+an open one, including a pinned picker. On Mac, both the bundled and standalone
+CLI can toggle the native picker. The command succeeds when the app handles the
+request. To choose a native Mac build, pass its app bundle path to
+`ibis toggle --app PATH`. The Tauri Mac launcher also accepts an app name.
 On Linux, bind the desktop executable directly if preferred:
 
 ```sh

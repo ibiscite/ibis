@@ -25,6 +25,11 @@ unicode-segmentation = "1.13.3"
 # Parser resource limits and the daemon's peer credentials and socket waits.
 nix = { version = "0.31.3", default-features = false, features = ["fs", "poll", "resource", "socket", "user"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSWorkspace"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+
 [target.'cfg(windows)'.dependencies]
 # The daemon uses Tokio's overlapped named pipes with an explicit SID DACL.
 tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "time"] }
