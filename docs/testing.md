@@ -40,6 +40,26 @@ in its job summary ([decision 0028](decisions/0028-engine-first.md)).
 To update a reviewed Rust snapshot, use `INSTA_UPDATE=always cargo test -p CRATE`
 and inspect the `.snap` diff.
 
+## Python stdio client
+
+The [Python client](../crates/ibis-cli/tests/stdio_client.py) uses only the Python 3
+standard library and starts `ibis serve --stdio` with a temporary configuration
+directory. It sends the invented record from [case 05](../fixtures/cases/05-unicode-key.json)
+as CSL-JSON with no library flags and compares the returned Pandoc citation to
+the fixture’s exact text.
+After stdin closes, the process drains both complete requests and exits 0.
+An unknown method returns JSON-RPC `-32601` (`usage`) with the request ID.
+EOF one byte short of a frame returns `-32700` (`bad-input`) with a null ID
+and exits 3. The proof covers one record and these two refusals.
+
+The CLI server test runs the client with Cargo’s built executable and requires
+Python 3 on `PATH` (`python` on Windows). To use an installed build, pass its path.
+
+```sh
+cargo test -p ibis --locked --test server python_client_proves_stdio
+python3 crates/ibis-cli/tests/stdio_client.py /path/to/ibis
+```
+
 ## What exists
 
 | Layer | What it checks | Limit |
