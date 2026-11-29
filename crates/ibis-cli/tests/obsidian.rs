@@ -21,6 +21,7 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         .env("APPDATA", &home)
         .env("XDG_CONFIG_HOME", &home)
         .arg("--test")
+        .arg("--test-reporter=tap")
         .arg(&tests)
         .output()
         .unwrap_or_else(|e| panic!("cannot run node: {e}"));
@@ -30,5 +31,5 @@ fn obsidian_plugin_searches_and_inserts_a_citation() {
         "{report}\n{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(report.contains("# pass 4"), "{report}");
+    assert!(report.lines().any(|line| line == "# pass 4"), "{report}");
 }
