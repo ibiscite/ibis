@@ -16,7 +16,7 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Page, prefix and suffix:** ⌘L, or a click on the citation in the footer, opens a popover with the locator menu and field, Before, After and Show as. Esc closes it.
 - **Footer:** the format pop-up, the citation exactly as ↩ delivers it, the delivery (the target app's icon and name, or Copy) with ↩, and Actions ⌘K. ⌥↩ copies instead. A problem or notice takes one line above it, with at most one fix. After a delivery the menu bar bird nods (not under Reduce Motion). Only when the citation was copied rather than pasted does a short notice near the top of the screen say “Copied. Press ⌘V to paste.”
 - **Actions (⌘K):** a real `NSMenu` of every command that can run now, grouped, with its key equivalent and toggle state.
-- **Peek (⌘Y):** its own non-activating glass panel beside the picker, as Quick Look shows a file, with the kind, title, every author, journal, year and citation key. Typing goes on while it is open.
+- **Peek (⌘Y):** its own non-activating glass panel, as Quick Look shows a file, with the kind, title, every author, journal, year and citation key. Peek opens beside the picker when there is room, then tries below or above, and stays within the display’s visible area. Typing goes on while it is open.
 - **Paste permission:** asked only at the first paste. A card beside System Settings names the switch, and its app icon can be dragged into the list. It closes itself once access is on; until then citations are copied for ⌘V.
 - **Empty states:** `ContentUnavailableView` with one primary action.
 
