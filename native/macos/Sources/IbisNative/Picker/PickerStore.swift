@@ -18,7 +18,7 @@ final class PickerStore: ObservableObject {
 
     /// Where controls sit, so menus open at them; the glyph and the first
     /// row's icon and title let review shots check the grid.
-    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle }
+    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, results, status, delivery }
 
     /// The line above the footer: what went wrong, or what just happened.
     struct Problem {
@@ -422,7 +422,10 @@ final class PickerStore: ObservableObject {
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
-                if opening != nil, !isOpening { apply(next) }
+                if opening != nil, !isOpening {
+                    apply(next)
+                    if case .move = intent { revealed += 1 }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
@@ -462,7 +465,6 @@ final class PickerStore: ObservableObject {
 
     func move(_ step: Int) {
         send(.move(step: Int64(step)))
-        revealed += 1
     }
 
     func highlight(_ item: ItemRef) {

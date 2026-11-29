@@ -65,16 +65,18 @@ struct PickerView: View {
                 EmptyStateView(state: empty, store: store, grid: grid).frame(height: grid.empty)
             } else if store.showsList {
                 Divider()
-                ResultsList(store: store, grid: grid).frame(height: store.listHeight(grid))
+                ResultsList(store: store, grid: grid)
+                    .frame(maxHeight: store.listHeight(grid))
+                    .anchor(.results)
             }
             if let problem = store.problem {
-                StatusLine(problem: problem, store: store, grid: grid)
+                StatusLine(problem: problem, store: store, grid: grid).anchor(.status)
             }
             if store.showsFooter {
                 Divider()
                 Footer(store: store, grid: grid)
             }
-            Spacer(minLength: 0)
+            if !store.showsList { Spacer(minLength: 0) }
         }
         .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
     }
@@ -581,6 +583,7 @@ private struct Footer: View {
                 deliveryButton(store.deliveryShortTitle)
             }
             .layoutPriority(1)
+            .anchor(.delivery)
 
             Button { store.openActionsMenu() } label: {
                 HStack(spacing: 5 * grid.s) {
