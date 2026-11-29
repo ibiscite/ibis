@@ -89,7 +89,8 @@ if [ -n "$red" ] && ! [[ "$title" =~ $repair ]]; then
 fi
 root=$(git rev-parse --show-toplevel)
 export CARGO_TARGET_DIR="$root/target"
-export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=1
+export CARGO_PROFILE_DEV_DEBUG=0
+export CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-0}
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 # Empty values override wrappers set in Cargo's config too.
 export RUSTC_WRAPPER='' RUSTC_WORKSPACE_WRAPPER=''
