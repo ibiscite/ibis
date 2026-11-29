@@ -3,7 +3,7 @@ use crate::catalogue::{self, Audience, Language};
 use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, System};
+use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
 use ibis_core::summary::Author;
 use ibis_sources::LibraryKind;
 use schemars::JsonSchema;
@@ -47,6 +47,8 @@ impl PickerCapturePolicyRequest {
 pub struct PickerOpenRequest {
     pub file: Option<String>,
     pub app: Option<String>,
+    /// A digest of the program proved by the native capture.
+    pub identity: Option<String>,
     pub site: Option<String>,
     pub language: Language,
     #[serde(default)]
@@ -830,6 +832,7 @@ pub fn deliver<T>(
     settings_path: &Path,
     request: PickerDeliverRequest,
     paste_at_opening: bool,
+    target: Option<(&AppId, Option<&str>)>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> T,
 ) -> Result<(T, Vec<ItemRef>), SessionError> {
@@ -847,6 +850,24 @@ pub fn deliver<T>(
         let paste = request.paste
             && paste_at_opening
             && paste
+            && target.is_some_and(|(app, identity)| {
+                let Ok(preference) = crate::grants::Grants::beside(settings_path).paste_for(app, identity) else {
+                    return false;
+                };
+                decide(
+                    &Target {
+                        system: System::Macos,
+                        app: Some(app.clone()),
+                        secure_field: false,
+                        elevated: false,
+                    },
+                    PastePermission {
+                        enabled: true,
+                        granted: true,
+                        app: preference,
+                    },
+                ) == Decision::Paste
+            })
             && crate::delivered::Deliveries::beside(settings_path)
                 .claim(&request.delivery)
                 .unwrap_or(false);

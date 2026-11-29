@@ -42,7 +42,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
-        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request) }
+        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
@@ -198,7 +198,7 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file,
+            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)

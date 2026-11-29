@@ -857,7 +857,10 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
 /// `delivery` and report the write as done.
 fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) -> Value {
     let mut engine = PrivateEngine::start(home);
-    engine.call("picker/open", json!({"app":null,"file":library,"language":"en-US"}));
+    engine.call(
+        "picker/open",
+        json!({"app":"com.apple.TextEdit","file":library,"language":"en-US"}),
+    );
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
     assert!(preview["ticket"].is_string(), "{state}");

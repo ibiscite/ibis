@@ -189,6 +189,7 @@ struct Picker<'a> {
     engine: Engine,
     source: Option<settings::LibrarySetting>,
     target: Option<AppId>,
+    target_identity: Option<String>,
     site: Option<AppId>,
     session: PickerSession,
     paste_at_opening: bool,
@@ -204,6 +205,7 @@ impl Picker<'_> {
         self.paste_at_opening = false;
         self.site = request.site();
         self.target = request.destination();
+        self.target_identity = request.identity.clone();
         let source = request.library(&self.settings)?;
         let drafts = Drafts::beside(&self.settings);
         let resume = if self.session.scope().is_some() {
@@ -313,6 +315,7 @@ pub(crate) fn serve(
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
+        target_identity: None,
         site: None,
         session: PickerSession::default(),
         paste_at_opening: false,
@@ -393,6 +396,10 @@ pub(crate) fn serve(
                         &picker.settings,
                         params,
                         picker.paste_at_opening,
+                        picker
+                            .target
+                            .as_ref()
+                            .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
                             picker.session.scope().is_some_and(|scope| {
                                 scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())

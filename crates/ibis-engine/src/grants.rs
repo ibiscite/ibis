@@ -77,8 +77,13 @@ pub struct PasteChoice {
 /// refused store or settings recovery supplies no consent.
 pub fn paste_choice(settings: &Path, app: &AppId, identity: Option<&str>) -> Option<PasteChoice> {
     let preference = Grants::beside(settings).paste_for(app, identity).ok()?;
-    let enabled = crate::settings::load(settings).paste_consent()?;
+    let enabled = paste_consent(&crate::settings::load(settings))?;
     Some(PasteChoice { enabled, preference })
+}
+
+/// Only settings that can govern native effects may authorize Paste.
+pub fn paste_consent(loaded: &crate::settings::Loaded) -> Option<bool> {
+    Some(loaded.cites().ok()?.portable.paste())
 }
 
 impl Grants {
