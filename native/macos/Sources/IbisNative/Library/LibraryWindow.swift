@@ -29,12 +29,13 @@ final class LibraryWindow: NSWindowController, NSWindowDelegate {
         let engine = LibraryEngine(binary: binary, file: selection.file)
         let content = NSHostingController(rootView: LibraryView(source: selection.source, engine: engine))
         content.sizingOptions = []
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 560),
+        let window = NSWindow(contentRect: .zero,
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.contentViewController = content
         window.title = PickerWords.text(.library)
         window.minSize = NSSize(width: 640, height: 380)
+        window.setContentSize(NSSize(width: 920, height: 560))
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)
