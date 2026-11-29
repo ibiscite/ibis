@@ -177,12 +177,20 @@ test("Vite reports the icon imported by the settings canvas", {
   assert.deepEqual(await canvasInputs(paths), new Set([icon]));
 });
 
+test("static website copy uses the existing web checks", () => {
+  for (const path of ["website/pages/home.html", "website/pages/cli.html", "website/content/status.json"]) {
+    assert.deepEqual(selected([path]), { rust: false, workspace: false, pictures: false, csl: false, full: false }, path);
+    assert.deepEqual(selected([path, "crates/ibis-engine/src/lib.rs"]),
+      { rust: true, workspace: true, pictures: false, csl: false, full: false }, path);
+  }
+});
+
 test("shared, generated, gate and unknown paths run the full suite", () => {
   for (const path of ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml", "crates/ibis-core/build.rs", "apps/desktop/src-tauri/build.rs",
     "crates/ibis-sources/Cargo.toml", "apps/desktop/src-tauri/Cargo.lock", "apps/desktop/rust-toolchain", "apps/desktop/.cargo/config.toml", "apps/desktop/src-tauri",
     "fixtures/cases/02-pandoc.json", ".github/workflows/ci.yml", "scripts/ci-plan.mjs", "scripts/csl-suite.mjs", "scripts/csl-bundle.mjs",
     "locales/en-US.ftl", "docs/cli.md", "apps/desktop/src/bindings.ts",
-    "website/pages/home.html", "plugins/ibis/plugin.json", "brand/logo.svg", ".config/nextest.toml", "fuzz/src/lib.rs", "docs/macos-metrics.swift",
+    "website/build.mjs", "plugins/ibis/plugin.json", "brand/logo.svg", ".config/nextest.toml", "fuzz/src/lib.rs", "docs/macos-metrics.swift",
     "deny.toml", "clippy.toml", "version.txt", "flake.nix", "nix/package.nix", "a-new-folder/file.txt", "apps/desktop", "cratesish/x.rs"]) {
     const result = plan(["docs/testing.md", path], workspace);
     assert.equal(result.full, true, path);
