@@ -92,12 +92,13 @@ tags, the signing job uses the existing pinned certificate when configured.
 On a Mac, run `bash scripts/hands-on-macos.sh` to verify the published
 disk image and command-line archive in a disposable profile. Add `--manual`
 to open the native picker on an invented library or `--journey` to run the
-TextEdit and Terminal checks. Allow Accessibility for the terminal and the
-staged native app before running the paste journey. The command prints the
-staged app path and how to retry that same copy. Pass a local package
-directory after the mode to check workflow artifacts. Enable
-`macos_installed_journey` in a publication-disabled branch Preview to drive
-the installed Apple silicon app on the hosted Mac runner.
+TextEdit selection and paste, Terminal copy, and bundled toggle checks. Run
+the journey in a clean Mac session with Accessibility enabled for the
+terminal and staged app. The command prints the staged app path and how to
+retry that same copy. Pass the directory containing the exact Preview
+packages and checksum file after `--journey` to test a downloaded build.
+Enable `macos_installed_journey` in a publication-disabled branch Preview
+to exercise the same checks on the hosted Apple silicon runner.
 
 The daily installed-update check uses the previous Windows and Linux Nightly.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).

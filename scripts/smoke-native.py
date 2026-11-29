@@ -2173,6 +2173,28 @@ class MacApp:
         return [int(parts[0]) for parts in rows if len(parts) == 2
                 and (parts[1] == self.marker or parts[1].startswith(self.marker + " "))]
 
+    def require_single_instance(self):
+        assert self.running() == [self.pid], "Bundled toggle must keep exactly the original native app process"
+
+    def toggle(self):
+        assert self.bundle is not None, "Bundled toggle requires the staged .app"
+        bundled = self.bundle / "Contents/MacOS/ibis"
+        with subprocess.Popen([str(bundled), "toggle", "--json"], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True) as command:
+            try:
+                def answered():
+                    self.require_single_instance()
+                    return command.poll() is not None
+
+                wait_for(answered, "the installed app acknowledges bundled toggle", timeout=15, interval=.05)
+                assert command.returncode == 0, f"Bundled ibis toggle failed with exit {command.returncode}"
+                assert json.load(command.stdout) == {"ibis": 1, "ok": True, "data": {"toggled": True}}, (
+                    "Bundled ibis toggle did not report an acknowledged request"
+                )
+            finally:
+                if command.poll() is None:
+                    command.kill()
+
     def poll(self):
         if self.process:
             return self.process.poll()
@@ -2287,6 +2309,7 @@ def _journey_main(args):
                     if not native_shell:
                         raise
                     selection_failure = error
+                    report["selection_at_timeout"] = native.last_picker
             if not native.reads_selection or selection_failure:
                 wait_for(native.ibis_focused, f"the shortcut opens Ibis from {editor}")
                 native.key(native.select_all)
@@ -2365,6 +2388,21 @@ def _journey_main(args):
         assert received.read_bytes() == b"", "Ibis typed or pasted into the terminal"
         passed("a terminal gets exactly the citation copied and no keystrokes" if native_shell
                else "a terminal gets exactly the citation copied, a notice and no keystrokes")
+
+        if native_shell:
+            wait_for(lambda: not native.picker_onscreen(), "the picker is hidden before bundled toggle")
+            for action, visible in (("open", True), ("hide", False), ("reopen", True)):
+                app.require_single_instance()
+                with recording("action", f"bundled-toggle-{action}"):
+                    app.toggle()
+                if visible:
+                    wait_for(native.ibis_focused, f"bundled toggle can {action} and focus the picker")
+                else:
+                    wait_for(lambda: not native.picker_onscreen(), "bundled toggle can hide the picker")
+                app.require_single_instance()
+            assert received.read_bytes() == b"", "Bundled toggle sent keystrokes to the terminal"
+            assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
+            passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         report["status"], exit_code = "passed", 0
     except Unavailable as error:
         unavailable(error.code)
