@@ -88,7 +88,7 @@
     },
     {
       "text": "A native picker for Windows",
-      "note": "The WinUI 3 development build supports keyboard search and citation previews from a sample library."
+      "note": "The WinUI 3 development build searches a sample library and copies the checked citation with Return or the Copy citation button."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."
