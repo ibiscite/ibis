@@ -61,6 +61,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     func start() {
+        if updater.sendsSystemProfile { updater.sendsSystemProfile = false }
         try? updater.start()
     }
 

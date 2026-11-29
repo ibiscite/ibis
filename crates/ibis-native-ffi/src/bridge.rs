@@ -1,6 +1,6 @@
 use crate::publish_macos;
 use dispatch2::DispatchQueue;
-use ibis_core::contract::ClipboardContent;
+use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_KEPT_FOR};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
@@ -12,6 +12,11 @@ use objc2_core_graphics::{
 use objc2_foundation::MainThreadMarker;
 use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
+    PICKER_DRAFT_KEPT_FOR.as_secs()
+}
 
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
 fn write_token() -> Result<u32, String> {

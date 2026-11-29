@@ -1,6 +1,11 @@
 //! Shared client drafts and citation presentation.
 use super::*;
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
+
+/// A dismissed picker draft belongs to a different moment of writing at this age.
+pub const PICKER_DRAFT_KEPT_FOR: Duration = Duration::from_secs(10 * 60);
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DraftItem {

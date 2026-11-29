@@ -382,6 +382,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     /// The engine validates a chosen source before saving it.
     private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
+        guard !restartingForUpdate else { return }
         panel.choosingLibrary = true
         if fromSettings { settings.setLibraryBusy(true) }
         Task {

@@ -26,6 +26,8 @@ typedef enum {
     IbisClipboardChanged = 12,
 } IbisDelivery;
 
+uint64_t ibis_native_picker_draft_retention_seconds(void);
+
 // Main thread. Capture the external target before making the panel key.
 int32_t ibis_native_command_key(uint16_t preferred, uint8_t lower_ascii);
 // A canonical site name in static UTF-8 storage, or NULL.

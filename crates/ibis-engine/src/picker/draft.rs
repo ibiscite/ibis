@@ -10,6 +10,7 @@
 use super::session::{PickerDetails, PickerSession};
 use crate::{Engine, request};
 use ibis_core::contract::ItemRef;
+pub use ibis_core::contract::PICKER_DRAFT_KEPT_FOR as KEPT_FOR;
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -17,8 +18,6 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// At this age, a draft belongs to a different moment of writing.
-pub const KEPT_FOR: Duration = Duration::from_secs(10 * 60);
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 1;
 

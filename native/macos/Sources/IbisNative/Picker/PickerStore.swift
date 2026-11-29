@@ -71,14 +71,21 @@ final class PickerStore: ObservableObject {
     /// Review shots name an invented app instead of the one in front.
     var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
+    private enum HiddenDraft {
+        case empty
+        case unconfirmed
+        case retained(until: Date)
+    }
+
     private let engine: EngineClient
+    private let now: () -> Date
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
     private var openingTask: Task<Void, Never>?
     private(set) var dismissal: Task<Void, Never>?
     private var pendingDismissals = 0
-    private var dismissedEmpty = true
+    private var hiddenDraft = HiddenDraft.empty
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
     /// Return pressed before the engine caught up, bound to the query it was
@@ -103,8 +110,10 @@ final class PickerStore: ObservableObject {
     private var removalTask: Task<Void, Never>?
 
     init(engine: EngineClient, file: URL? = nil,
+         now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
+        self.now = now
         self.file = file
         self.nativePasteDecision = nativePasteDecision
     }
@@ -124,7 +133,12 @@ final class PickerStore: ObservableObject {
 
     // A hidden picker may still hold work that exists only in the warm engine.
     var canRestartForUpdate: Bool {
-        opening == nil && !isDelivering && !choosingLibrary && pendingDismissals == 0 && dismissedEmpty
+        guard opening == nil, !isDelivering, !choosingLibrary, pendingDismissals == 0 else { return false }
+        return switch hiddenDraft {
+        case .empty: true
+        case .unconfirmed: false
+        case let .retained(until): now() >= until
+        }
     }
 
     func entry(_ item: ItemRef) -> PickerEntry? { citation.first { $0.row.id == item } }
@@ -352,7 +366,7 @@ final class PickerStore: ObservableObject {
         opening = nil
         openingTask?.cancel()
         if wasOpen {
-            dismissedEmpty = false
+            hiddenDraft = .unconfirmed
         }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
@@ -371,13 +385,17 @@ final class PickerStore: ObservableObject {
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
                 self.pendingDismissals -= 1
-                self.dismissedEmpty = !hasQuery && !composing && final.map { state in
-                    // A deliberate selection from Recents is also warm-only.
-                    let first = state.sections.lazy.compactMap { $0.rows.first?.id }.first
-                    let hasSelection = state.highlight != nil && state.highlight != first
-                    return state.query.isEmpty && !state.formatHeld && !hasSelection
-                        && !state.citation.contains(where: \.added)
-                } == true
+                guard let final else {
+                    self.hiddenDraft = .unconfirmed
+                    return
+                }
+                // A deliberate selection from Recents is also warm-only.
+                let first = final.sections.lazy.compactMap { $0.rows.first?.id }.first
+                let hasSelection = final.highlight != nil && final.highlight != first
+                let inProgress = hasQuery || composing || !final.query.isEmpty || final.formatHeld
+                    || hasSelection || final.citation.contains(where: \.added)
+                let retention = TimeInterval(ibis_native_picker_draft_retention_seconds())
+                self.hiddenDraft = inProgress ? .retained(until: self.now().addingTimeInterval(retention)) : .empty
             }
         }
         pendingReturn = nil
@@ -682,7 +700,7 @@ final class PickerStore: ObservableObject {
                 }
                 if result != nil {
                     query = ""
-                    dismissedEmpty = true
+                    hiddenDraft = .empty
                 }
             } catch {
                 guard delivery == attempt else { return }

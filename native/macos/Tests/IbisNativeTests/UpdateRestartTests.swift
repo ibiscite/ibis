@@ -103,7 +103,9 @@ final class UpdateRestartTests: XCTestCase {
     func testDismissedSearchAloneBlocksUpdateUntilCleared() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
+        var clock = Date(timeIntervalSinceReferenceDate: 0)
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, now: { clock },
+                                nativePasteDecision: { _, _, _ in IbisCopied })
 
         store.present(app: nil)
         try await eventually { store.settled && store.libraryReady }
@@ -111,6 +113,11 @@ final class UpdateRestartTests: XCTestCase {
         store.dismiss()
         await store.dismissal?.value
         XCTAssertFalse(store.canRestartForUpdate)
+        let retention = TimeInterval(ibis_native_picker_draft_retention_seconds())
+        clock += retention - 1
+        XCTAssertFalse(store.canRestartForUpdate)
+        clock += 1
+        XCTAssertTrue(store.canRestartForUpdate)
 
         store.present(app: nil)
         try await eventually { store.settled && store.resumed != nil && store.query == "north" }
