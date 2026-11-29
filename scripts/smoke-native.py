@@ -1743,6 +1743,21 @@ class MacOS:
     def ibis_strings(self):
         return self.helper("strings", self.app.pid)["strings"]
 
+    def textedit_paste_offer(self):
+        strings = self.ibis_strings()
+        if shows(strings, "Paste into TextEdit"):
+            return "paste"
+        if not shows(strings, "Copy Citation"):
+            return "unknown"
+        reasons = {
+            "Ibis needs Accessibility access to paste safely.": "accessibility-required",
+            "Ibis needs your OK to paste.": "paste-permission-required",
+            "Ibis replaces only text it showed you.": "selection-not-shown",
+            "The target app or window changed.": "target-changed",
+            "Automatic paste is unavailable in this app.": "copy-only",
+        }
+        return next((reason for message, reason in reasons.items() if message in strings), "copy")
+
     def picker_onscreen(self):
         return self.picker_title in self.helper("picker", self.app.pid)["onscreen"]
 
@@ -2374,11 +2389,15 @@ def _journey_main(args):
                 native.text(JOURNEY_QUERY)
                 wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the search holds the typed query")
             wait_for(lambda: native.ibis_shows(JOURNEY_TITLE), "the invented reference is found")
-            if native_shell and native.ibis_shows("Copy Citation") and not native.ibis_shows(f"Paste into {editor}"):
-                raise Unavailable("Ibis Nightly offers Copy in TextEdit. Check Accessibility for the staged app.",
-                                  "accessibility-driver")
+            if native_shell:
+                offer = native.textedit_paste_offer()
+                report["textedit_paste_offer"] = offer
+                if offer in {"accessibility-required", "paste-permission-required"}:
+                    raise Unavailable(f"The staged app reports {offer} for TextEdit.", "accessibility-driver")
             if selection_failure:
                 raise selection_failure
+            if native_shell:
+                assert offer == "paste", "Ibis did not offer to paste into TextEdit"
             if report["paste_attempts"] == 1:
                 passed(f"the shortcut opens the picker from {editor} and searches the selection" if native.reads_selection
                        else f"the shortcut opens the picker from {editor} and finds the typed query")
