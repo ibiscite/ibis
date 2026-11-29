@@ -19,8 +19,14 @@ const ALWAYS_FULL = [
   /^docs\/cli\.md$/,
   /^apps\/desktop\/src\/bindings\.ts$/,
 ];
-// The web job checks links in prose.
-const DOCS = [/^docs\/.+\.md$/, /^[^/]+\.md$/, /^\.github\/pull_request_template\.md$/, /^\.(agents|claude)\/skills(\/|$)/];
+// The web job tests links, site page templates and the generated status page.
+const DOCS = [
+  /^docs\/.+\.md$/,
+  /^[^/]+\.md$/,
+  /^\.github\/pull_request_template\.md$/,
+  /^\.(agents|claude)\/skills(\/|$)/,
+  /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
+];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
 // Pandoc filter and the Obsidian plugin.
 const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];

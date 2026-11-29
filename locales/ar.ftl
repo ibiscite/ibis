@@ -990,6 +990,7 @@ setup-add-references-help = أضف المراجع هناك
 setup-zotero-profiles-title = أي ملف تعريف في Zotero؟
 setup-zotero-profiles-line = Zotero مغلق. اختر ملف التعريف المراد قراءته.
 setup-zotero-profiles-failed = تعذّر على Ibis عرض ملفات تعريف Zotero. افتح Zotero وسيتابع Ibis تلقائيًا.
+setup-zotero-saved-copy = اختر ملف تعريف للبحث في النسخة المحفوظة من مكتبته الشخصية.
 setup-other-title = تعذّر فتح { $name }
 setup-the-library = المكتبة
 setup-try-again = إعادة المحاولة
