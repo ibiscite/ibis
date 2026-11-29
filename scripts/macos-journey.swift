@@ -163,8 +163,10 @@ case "collector-key":
           arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }
     let front = NSWorkspace.shared.frontmostApplication
     let app = AXUIElementCreateApplication(target)
+    // Terminal can have app-level AX focus when the system-wide attribute is absent.
     guard front?.processIdentifier == target, front?.bundleIdentifier == "com.apple.Terminal",
-          let focused = attribute(system, kAXFocusedUIElementAttribute),
+          let focused = attribute(system, kAXFocusedUIElementAttribute)
+              ?? attribute(app, kAXFocusedUIElementAttribute),
           pid(of: focused as! AXUIElement) == target,
           let window = attribute(app, kAXFocusedWindowAttribute),
           string(window as! AXUIElement, kAXTitleAttribute).contains(arguments[2]) else {
