@@ -49,7 +49,10 @@ nothing that macOS already draws.
   status symbol share the 30 pt icon column; the query, hint, titles and
   bylines start on `title` (58 pt); the selection fill keeps `rowInset` (8 pt).
   Review shots fail when the glyph and the first row's icon, or the query and
-  its title, differ by more than half a point.
+  its title, differ by more than half a point. On a short display, the
+  results viewport takes the space left after search, status and delivery.
+  After the engine accepts an arrow key move, a clipped row scrolls fully into
+  view at the nearest edge. Moving to a row already in view keeps the scroll position.
 - **Footer:** the citation in primary text on the panel's own glass; a
   match not yet added is drawn in secondary text, and the count names only
   added references. A click opens Details for one reference and the references
@@ -87,6 +90,9 @@ order; this page stays the design they follow.
   leaves the clipboard alone if you copied something in between.
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
+- **Selected words start the search:** in a Mac app that can receive Paste,
+  a short selection fills the picker's search when it opens. Type to replace
+  that query. If you leave it untouched, it clears when the picker closes.
 - **Shortcuts on from the start; Spotlight asked once per library**
   (the maintainer, 2026-11-28, after Sol and Astra noted that Spotlight makes
   unpublished titles findable outside Ibis): when a library is first added,

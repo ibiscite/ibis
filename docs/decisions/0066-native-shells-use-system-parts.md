@@ -73,16 +73,18 @@ plan for a native feel on every system later. It refines the shell part of
    repo build keeps its own bundle ID (`com.ibiscite.ibis.native`) and
    settings profile so it runs beside the Tauri app.
 
-7. **The bar is the best app on its system** (the maintainer, 2026-11-28:
-   using Ibis should be a no-brainer, and hold up for the long term). Each
-   native app is judged against that system's own first-party apps and its
-   guidelines (Apple's HIG, Fluent, the GNOME HIG), not against the other
-   Ibis apps. It uses every system integration that helps citing (on the Mac
-   Spotlight, Shortcuts, Services and Control Center; on Windows search,
-   Share and the Store; on GNOME the shell search provider and portals),
-   works fully with the system's screen reader, keyboard conventions, text
-   size and contrast settings, and beats the Tauri baseline in point 4. A
-   screen that a stock app on that system does better is not finished.
+7. **The same Ibis, built with each system's parts** (the maintainer,
+   2026-11-29). Keep the visual hierarchy, labels and workflow familiar across
+   systems. In the picker, the Ibis bird and search come first, results keep
+   the same title and metadata priorities, and the selected citation preview
+   and primary action follow. Typing, selection, delivery and dismissal have
+   the same outcomes, using each system's key conventions. Let native controls
+   determine metrics, typography, materials, focus and window chrome. Judge
+   each app against its platform's guidelines and compare the same picker
+   states side by side with the same sample library. Check that the hierarchy
+   and actions hold in light and dark, with larger text, high contrast and the
+   native screen reader. Use the system integrations that help people cite,
+   and measure each shell against the performance baseline in point 4.
 
 ## Consequences
 

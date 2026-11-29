@@ -33,8 +33,9 @@ const LAYERS: [(&str, &[&str]); 11] = [
     ),
     // Native paste for any front end; the host supplies the paste setting.
     ("crates/ibis-native", &["ibis-core"]),
-    // The macOS C ABI and clipboard writer link no engine or library code.
-    ("crates/ibis-native-ffi", &["ibis-core", "ibis-native"]),
+    // The macOS C ABI uses ibis-os for the shared CLI toggle receipt. It
+    // links no engine or library code.
+    ("crates/ibis-native-ffi", &["ibis-core", "ibis-native", "ibis-os"]),
     (
         "apps/desktop/src-tauri",
         &[

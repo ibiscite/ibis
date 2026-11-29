@@ -157,13 +157,14 @@ updates off; that covers the tested runtime, not every OS service.
 
 ## Local storage locations
 
-Stable uses `com.ibiscite.ibis`; Nightly uses `com.ibiscite.ibis.nightly`.
-Replace `<id>` below with the channel ID. They have separate settings and
-app-specific WebView data.
+Stable uses `com.ibiscite.ibis`. Native Mac Nightly uses `com.ibiscite.ibis.native`.
+Windows and Linux Nightly builds and earlier Tauri Mac Nightlies use
+`com.ibiscite.ibis.nightly`. Replace `<id>` below with your app's ID.
 
 | OS | Settings | WebView data/cache defaults |
 | --- | --- | --- |
-| macOS | `~/Library/Application Support/<id>` | `~/Library/WebKit/<id>`, `~/Library/Caches/<id>`, temporary `$TMPDIR/<id>/WebKit`. |
+| macOS, native Nightly | `~/Library/Application Support/com.ibiscite.ibis.native` | — |
+| macOS, Tauri builds | `~/Library/Application Support/<id>` | `~/Library/WebKit/<id>`, `~/Library/Caches/<id>`, temporary `$TMPDIR/<id>/WebKit`. |
 | Windows | `%APPDATA%\<id>` | `%LOCALAPPDATA%\<id>`, including `EBWebView` and its Crashpad reports. |
 | Linux | `$XDG_CONFIG_HOME/<id>`, default `~/.config/<id>` | `$XDG_DATA_HOME/<id>`, default `~/.local/share/<id>`. |
 

@@ -351,6 +351,46 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectionSeedIsReplaceableAndAnEarlyQueryPreservesUnshownText() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
+            preserving ? IbisSelectionNotShown : IbisPasted
+        }
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        let seed = "North Quay"
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        let search = try XCTUnwrap(panel.searchField)
+        try await eventually {
+            store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
+        }
+        try send("b", key: 11, to: panel)
+        try await eventually { store.settled && store.query == "b" && !store.selectionSeed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query == "b" }
+        store.startOver()
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        try await eventually { store.settled && store.query == seed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.type("bridges")
+        try await eventually { store.settled && store.query == "bridges" && store.canDeliver }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+    }
+
+    @MainActor
     func testNonactivatingPanelTakesSearchAndArrowKeys() async throws {
         guard CGMainDisplayID() != 0, CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to host an AppKit panel.")
@@ -373,6 +413,7 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
+        try await eventually { panel.isVisible && panel.searchField?.hasFocus == true }
         store.type("invented")
         try await eventually { store.settled && store.canDeliver && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
@@ -433,6 +474,125 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: 53, to: panel) // Clears the field.
         try send("\u{1b}", key: 53, to: panel) // Closes the picker.
         try await eventually { !panel.isVisible }
+    }
+
+    @MainActor
+    func testDensePickerFitsShortDisplayAndRevealsArrowSelection() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("A WindowServer session is needed to lay out an AppKit panel.")
+        }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let records: [[String: Any]] = (0..<24).map { index in
+            [
+                "id": "invented-\(index)", "citation-key": "invented\(index)", "type": "article-journal",
+                "title": "Invented reference \(index)", "container-title": "Invented Journal",
+                "author": [["family": "Vale", "given": "Mira"], ["family": "Lin", "given": "Jo"]],
+                "issued": ["date-parts": [[2024]]],
+            ]
+        }
+        try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.settings(.patch(density: .compact, largerText: true))
+        let store = PickerStore(engine: engine, file: fixture.library)
+        store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        defer { store.dismiss() }
+        store.present(app: "com.example.invented-writer")
+        store.setOptionHeld(true)
+        try await eventually { store.settled && store.scale == 1.5 }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == records.count }
+
+        let grid = PickerGrid(s: store.scale)
+        let availableHeight: CGFloat = 900 * 0.8
+        XCTAssertGreaterThan(store.height(grid), availableHeight)
+        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.contentView?.displayIfNeeded()
+        try await eventually { store.anchors[.delivery] != nil && !store.visibleRows.isEmpty }
+        let searchField = try XCTUnwrap(panel.searchField)
+        searchField.focus()
+        XCTAssertTrue(searchField.hasFocus)
+
+        func assertVisibleControls() throws -> CGRect {
+            let bounds = CGRect(x: 0, y: 0, width: panel.frame.width, height: panel.frame.height)
+            for key: PickerStore.Anchor in [.query, .format, .delivery, .actions] {
+                let control = try XCTUnwrap(store.anchors[key], "\(key)")
+                XCTAssertTrue(bounds.insetBy(dx: -0.5, dy: -0.5).contains(control), "\(key): \(control)")
+            }
+            return try XCTUnwrap(store.anchors[.results])
+        }
+
+        XCTAssertTrue(store.optionHeld)
+        XCTAssertNil(store.problem?.text)
+        XCTAssertNil(store.anchors[.status])
+
+        // At 920 points, the eighth row just fits until the status appears.
+        let numberedHeight: CGFloat = 920 * 0.8
+        panel.setContentSize(NSSize(width: grid.width, height: numberedHeight))
+        store.showNumbers(true)
+        let eighth = store.rows[7].id
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
+        let eighthBottom = 6 * grid.s + grid.heading + 8 * grid.row(store.density)
+        try await eventually(details: "the results viewport must fit the eighth row before showing status") {
+            (store.anchors[.results]?.height ?? 0) > eighthBottom && store.number(for: eighth) == 8
+        }
+        let numberedViewport = try XCTUnwrap(store.anchors[.results])
+        store.setOptionHeld(false)
+        try await eventually(details: "the status must shrink the actual clip below row eight") {
+            guard let clip = store.anchors[.results], store.anchors[.status] != nil else { return false }
+            return abs(numberedViewport.height - clip.height - grid.status) < 0.5 && clip.height < eighthBottom - 0.5
+        }
+        try await eventually(details: "row bottom \(eighthBottom), viewport \(String(describing: store.anchors[.results])), numbered rows \(store.visibleRows)") {
+            store.number(for: eighth) == nil
+        }
+        XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
+        store.setOptionHeld(true)
+        try await eventually(details: "a fully visible result must regain its shortcut") {
+            store.anchors[.status] == nil
+                && store.anchors[.results] == numberedViewport
+                && store.number(for: eighth) == 8
+        }
+        store.showNumbers(false)
+
+        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
+        try await eventually { store.anchors[.status] == nil && abs(panel.frame.height - availableHeight) < 0.5 }
+        let before = try assertVisibleControls()
+        store.setOptionHeld(false)
+        try await eventually { store.anchors[.status] != nil }
+        let after = try assertVisibleControls()
+        let status = try XCTUnwrap(store.anchors[.status])
+        let delivery = try XCTUnwrap(store.anchors[.delivery])
+        XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
+        XCTAssertLessThanOrEqual(after.maxY, status.minY + 0.5)
+        XCTAssertLessThanOrEqual(status.maxY, delivery.minY + 0.5)
+
+        let last = try XCTUnwrap(store.rows.last?.id)
+        for _ in store.rows.dropFirst() {
+            try send("\u{f701}", key: 125, to: panel)
+        }
+        try await eventually { store.settled && store.highlight == last }
+        try await eventually(details: "Highlight \(last), visible rows \(store.visibleRows), viewport \(after)") {
+            store.visibleRows.contains(last)
+        }
+
+        let visibleAtBottom = store.visibleRows
+        let penultimate = try XCTUnwrap(store.rows.dropLast().last?.id)
+        XCTAssertTrue(visibleAtBottom.contains(penultimate))
+        try send("\u{f700}", key: 126, to: panel)
+        try await eventually { store.settled && store.highlight == penultimate }
+        XCTAssertEqual(store.visibleRows, visibleAtBottom, "Moving within the viewport keeps its scroll position.")
+
+        let first = try XCTUnwrap(store.rows.first?.id)
+        for _ in store.rows.dropLast(2) {
+            try send("\u{f700}", key: 126, to: panel)
+        }
+        try await eventually(details: "The first result must be fully visible after moving up") {
+            store.settled && store.highlight == first && store.visibleRows.contains(first)
+        }
+        XCTAssertTrue(searchField.hasFocus)
     }
 
     @MainActor

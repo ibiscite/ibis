@@ -11,12 +11,15 @@ use ibis_engine::request::ZoteroLibrary;
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError};
 use std::path::{Path, PathBuf};
 
-/// The apps whose settings are read, in order: the first one with a settings
-/// file is used, so the stable app wins over Nightly when both are installed.
-pub(crate) const APPS: [(&str, &str); 2] = [
-    ("com.ibiscite.ibis", "Ibis"),
-    ("com.ibiscite.ibis.nightly", "Ibis Nightly"),
-];
+pub(crate) const STABLE_PROFILE: (&str, &str) = ("com.ibiscite.ibis", "Ibis");
+pub(crate) const NIGHTLY_PROFILE: (&str, &str) = (
+    if cfg!(target_os = "macos") {
+        "com.ibiscite.ibis.native"
+    } else {
+        "com.ibiscite.ibis.nightly"
+    },
+    "Ibis Nightly",
+);
 
 /// What the app chose, and where that choice was read.
 #[derive(Debug)]
@@ -30,7 +33,8 @@ pub(crate) struct AppLibraries {
 pub(crate) fn load() -> Result<AppLibraries, Failure> {
     let missing = || Failure::new(ErrorCode::Usage, cli("cli-app-settings-missing", &[]));
     let directory = ibis_engine::identity::config_dir().ok_or_else(missing)?;
-    for (identifier, app) in APPS {
+    // The first saved profile wins, even when its settings cannot be used.
+    for (identifier, app) in [STABLE_PROFILE, NIGHTLY_PROFILE] {
         if let Some(chosen) = read(app, &directory.join(identifier).join("settings.json"))? {
             return Ok(chosen);
         }

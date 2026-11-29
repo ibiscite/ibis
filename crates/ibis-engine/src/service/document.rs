@@ -856,3 +856,6 @@ pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, Format
 #[cfg(test)]
 #[path = "document_tests.rs"]
 mod tests;
+
+mod word;
+pub use word::{WordEdit, WordError, WordReport, WordSelection};

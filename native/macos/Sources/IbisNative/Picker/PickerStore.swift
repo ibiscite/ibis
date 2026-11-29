@@ -18,7 +18,7 @@ final class PickerStore: ObservableObject {
 
     /// Where controls sit, so menus open at them; the glyph and the first
     /// row's icon and title let review shots check the grid.
-    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle }
+    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, results, status, delivery }
 
     /// The line above the footer: what went wrong, or what just happened.
     struct Problem {
@@ -42,6 +42,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
+    @Published private(set) var visibleRows: [ItemRef] = []
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -56,7 +57,6 @@ final class PickerStore: ObservableObject {
     @Published var textPercent = 100
 
     var anchors: [Anchor: CGRect] = [:]
-    var visibleRows: [ItemRef] = []
     var choosingLibrary = false
     var file: URL?
     weak var panel: PickerPanel?
@@ -91,6 +91,8 @@ final class PickerStore: ObservableObject {
     private var targetPID: Int32?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
+    @Published private(set) var selectionSeed = false
+    private var editedDuringOpen = false
     private var copyPreservingSelection = false
     private var hasTemporaryTextSize = false
     private var announcement: Task<Void, Never>?
@@ -242,9 +244,13 @@ final class PickerStore: ObservableObject {
 
     // MARK: Opening and closing
 
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
+        try? await engine.capturePolicy(request)
+    }
+
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
-    func present(app: String?, name: String? = nil, pid: Int32? = nil,
+    func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
@@ -257,13 +263,13 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
                                reload: nil, resume: nil, site: site))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
                                reload: true, resume: true, site: opening.site))
     }
 
@@ -273,7 +279,7 @@ final class PickerStore: ObservableObject {
         catalog = nil
         state = nil
         notice = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
@@ -285,7 +291,7 @@ final class PickerStore: ObservableObject {
         let dismissal = dismissal
         isOpening = true
         // Text typed while the library opens is the person's and must survive the reply.
-        let queryAtOpen = query
+        editedDuringOpen = false
         openingTask = Task {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
@@ -305,16 +311,18 @@ final class PickerStore: ObservableObject {
                 if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
                 let selection = selectionSearch.take()
                 let resumed = opened.state.resumed != nil
-                // A resumed draft has not shown the app's selection. Copy preserves that text.
-                if resumed, selection != nil { copyPreservingSelection = true }
+                let typed = editedDuringOpen ? query : nil
+                // A draft or early keystroke can hide the original selection.
+                if resumed || typed != nil, selection != nil { copyPreservingSelection = true }
                 isOpening = false
                 refreshPasteDecision()
-                let typed = query != queryAtOpen ? query : nil
                 query = opened.state.query
                 apply(opened.state)
                 if resumed { revealed += 1 }
-                if let text = typed ?? (resumed ? nil : selection) {
+                if let text = typed {
                     type(text)
+                } else if let selection, !resumed {
+                    type(selection, selectionSeed: true)
                 } else {
                     consumePendingReturn()
                 }
@@ -329,6 +337,9 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         let wasOpen = opening != nil
+        let discardSeed = selectionSeed
+        selectionSeed = false
+        selectionSearch = nil
         opening = nil
         openingTask?.cancel()
         if wasOpen && !forDelivery {
@@ -339,6 +350,7 @@ final class PickerStore: ObservableObject {
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
+                if discardSeed { _ = try? await engine.act(.type(query: "")) }
                 _ = try? await engine.act(.dismiss)
             }
         }
@@ -374,8 +386,10 @@ final class PickerStore: ObservableObject {
 
     // MARK: Intents
 
-    func type(_ text: String) {
+    func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
+        if isOpening { editedDuringOpen = true }
+        self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
         notice = nil
@@ -408,7 +422,10 @@ final class PickerStore: ObservableObject {
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
-                if opening != nil, !isOpening { apply(next) }
+                if opening != nil, !isOpening {
+                    apply(next)
+                    if case .move = intent { revealed += 1 }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
@@ -418,7 +435,7 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file,
+                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                            language: opening.language, reload: nil, resume: true, site: opening.site))
                     return
                 }
@@ -448,7 +465,6 @@ final class PickerStore: ObservableObject {
 
     func move(_ step: Int) {
         send(.move(step: Int64(step)))
-        revealed += 1
     }
 
     func highlight(_ item: ItemRef) {
@@ -694,6 +710,10 @@ final class PickerStore: ObservableObject {
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
 
+    func updateVisibleRows(_ rows: [ItemRef]) {
+        if visibleRows != rows { visibleRows = rows }
+    }
+
     func selectNumber(_ number: Int) -> Bool {
         guard visibleRows.indices.contains(number - 1) else { return false }
         highlight(visibleRows[number - 1])
@@ -792,7 +812,7 @@ func pickerError(_ error: Error) -> String {
 }
 
 /// Rust borrows this buffer only while body runs.
-private func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
+func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
     guard let text else { return body(IbisUtf8(data: nil, len: 0)) }
     return Array(text.utf8).withUnsafeBufferPointer { bytes in
         body(IbisUtf8(data: bytes.baseAddress, len: bytes.count))

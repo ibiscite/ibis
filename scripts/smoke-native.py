@@ -18,7 +18,7 @@ Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-t
   with Shift+Insert into its xterm editor and reads the citation back.
   Require passing `smoke.json`; 100k launch/memory figures are diagnostics.
 - **macOS journey:** `bash scripts/hands-on-macos.sh --journey` installs a
-  nightly in an isolated profile and invokes the harness. From TextEdit,
+  native Nightly in a temporary folder and invokes the harness. From TextEdit,
   selected text becomes the search; Enter must replace it with the expected
   citation exactly once, verified through Accessibility. A safe copy gets
   one retry. A Terminal collector must receive no keys. Missing terminal
@@ -36,7 +36,7 @@ accessibility exposes it. These journeys do not establish every editor,
 keyboard layout, screen reader, cloud provider or Wayland compositor.
 """
 import argparse
-from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout, suppress
 from contextvars import ContextVar
 import json
 import math
@@ -979,10 +979,15 @@ def linux_census_worker(pid, wm_pid):
 
 
 # Disable terminal line buffering so a lost prefix is observable without Return.
-# ECHO stays enabled, making this the same visible synthetic editor as cat.
 SYNTHETIC_EDITOR_SCRIPT = """import os, sys, tty
 with open(sys.argv[1], "ab", buffering=0) as received:
-    tty.setcbreak(sys.stdin.fileno())
+    if len(sys.argv) > 2:
+        tty.setraw(sys.stdin.fileno())
+        print(chr(27) + "]0;" + sys.argv[3] + chr(7), end="", flush=True)
+        with open(sys.argv[2], "x", encoding="ascii") as ready:
+            print(os.getpid(), file=ready)
+    else:
+        tty.setcbreak(sys.stdin.fileno())
     while chunk := os.read(sys.stdin.fileno(), 4096):
         received.write(chunk)
 """
@@ -1632,6 +1637,8 @@ JOURNEY_PASTED = "As shown in (Example, 2026), sleep matters.\n"
 # The safe copy when the last check before pasting cannot finish in time.
 COPIED_HINT = "Copied. Ibis couldn\u2019t confirm where the text would go. Press ⌘V to paste."
 JOURNEY_SETTINGS = b'{"schema_version": 2, "update_checks": false}'
+NATIVE_MAC_IDENTIFIER = "com.ibiscite.ibis.native"
+NATIVE_MAC_JOURNEY_SETTINGS = b'{"schema_version": 2, "update_checks": false, "paste": true}'
 # The journey starts with no settings, so its paste is the first with a
 # suggested format and says so instead of naming the app (decision 0042).
 PASTED_NOTICE = "Pasted in APA"
@@ -1670,10 +1677,10 @@ class MacOS:
     pasted_notice, terminal_notice, copied_hint = PASTED_NOTICE, TERMINAL_NOTICE, COPIED_HINT
 
     @staticmethod
-    def preflight():
+    def preflight(native_shell=False):
         if running("TextEdit"):
             raise Unavailable("Quit TextEdit before the journey; it opens its own invented document", "native-session")
-        if running("ibis-desktop"):
+        if running("IbisNative" if native_shell else "ibis-desktop"):
             raise Unavailable(ANOTHER_IBIS, "disposable-settings")
 
     @staticmethod
@@ -1684,7 +1691,8 @@ class MacOS:
     def data_folders(identifier):
         return ()
 
-    def __init__(self, folder):
+    def __init__(self, folder, native_shell=False):
+        self.picker_title = "Ibis, citation picker" if native_shell else "Ibis"
         if not shutil.which("swiftc"):
             raise Unavailable("The macOS journey needs swiftc (Xcode Command Line Tools)", "native-driver")
         self.helper_path = folder / "journey-helper"
@@ -1726,7 +1734,7 @@ class MacOS:
 
         Keys are posted only after this, so they cannot reach another app."""
         picker = self.helper("picker", self.app.pid)
-        self.last_picker = {"onscreen": "Ibis" in picker["onscreen"], "role": picker["role"],
+        self.last_picker = {"onscreen": self.picker_title in picker["onscreen"], "role": picker["role"],
                             "search": picker["label"] == "Search references",
                             "system_focus_is_ibis": picker["system_pid"] == self.app.pid,
                             "value_matches": value is None or picker["value"] == value}
@@ -1735,8 +1743,23 @@ class MacOS:
     def ibis_strings(self):
         return self.helper("strings", self.app.pid)["strings"]
 
+    def textedit_paste_offer(self):
+        strings = self.ibis_strings()
+        if shows(strings, "Paste into TextEdit"):
+            return "paste"
+        if not shows(strings, "Copy Citation"):
+            return "unknown"
+        reasons = {
+            "Ibis needs Accessibility access to paste safely.": "accessibility-required",
+            "Ibis needs your OK to paste.": "paste-permission-required",
+            "Ibis replaces only text it showed you.": "selection-not-shown",
+            "The target app or window changed.": "target-changed",
+            "Automatic paste is unavailable in this app.": "copy-only",
+        }
+        return next((reason for message, reason in reasons.items() if message in strings), "copy")
+
     def picker_onscreen(self):
-        return "Ibis" in self.helper("picker", self.app.pid)["onscreen"]
+        return self.picker_title in self.helper("picker", self.app.pid)["onscreen"]
 
     def notice_onscreen(self):
         return "Ibis notice" in self.helper("picker", self.app.pid)["onscreen"]
@@ -1785,22 +1808,58 @@ class MacOS:
         return self.front()["bundle"] == "com.apple.TextEdit"
 
     def open_collector(self, folder, received):
-        script = folder / f"{COLLECTOR_TITLE}.command"
-        script.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -c {shlex.quote(SYNTHETIC_EDITOR_SCRIPT)} "
-                          f"{shlex.quote(str(received))}\n", encoding="utf-8")
+        title = f"{COLLECTOR_TITLE}-{folder.name}"
+        script = folder / f"{title}.command"
+        ready = folder / "collector-ready"
+        self.collector_arguments = [str(received), str(ready), title]
+        arguments = shlex.join([sys.executable, "-c", SYNTHETIC_EDITOR_SCRIPT, *self.collector_arguments])
+        script.write_text(f"#!/bin/sh\nexec {arguments}\n", encoding="utf-8")
         script.chmod(0o700)
         subprocess.run(["open", "-a", "Terminal", str(script)], check=True, timeout=30)
         self.collector = script
-        wait_for(lambda: self.front()["bundle"] == "com.apple.Terminal", "Terminal in front with the collector")
+
+        def ready_pid():
+            if not ready.is_file():
+                return None
+            record = ready.read_text(encoding="ascii")
+            if record.endswith("\n") and record.strip().isdecimal():
+                return int(record)
+
+        self.collector_pid = wait_for(ready_pid, "the Terminal collector enters raw mode")
+
+        def send_control_key():
+            self.require_live_collector()
+            front = self.front()
+            return front["bundle"] == "com.apple.Terminal" and self.helper("collector-key", front["pid"], title)["posted"]
+
+        wait_for(send_control_key, "the focused Terminal collector receives its control key")
+
+        def observed_baseline():
+            data = received.read_bytes()
+            return data if data == b"z" else None
+
+        baseline = wait_for(observed_baseline, "the Terminal collector records exactly its control key")
+        self.require_live_collector()
+        return baseline
+
+    def require_live_collector(self):
+        process = subprocess.run(["ps", "-ww", "-p", str(self.collector_pid), "-o", "state=,command="],
+                                 capture_output=True, text=True, timeout=10)
+        fields = process.stdout.strip().split(maxsplit=1)
+        # Darwin ps escapes newlines, and framework Python can replace its launcher executable.
+        code = SYNTHETIC_EDITOR_SCRIPT.replace("\n", r"\012")
+        expected = " -c " + code + " " + " ".join(self.collector_arguments)
+        assert (process.returncode == 0 and len(fields) == 2 and fields[0][0] not in "TZ"
+                and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
 
     def close(self):
         if self.collector:
-            subprocess.run(["pkill", "-f", COLLECTOR_TITLE], capture_output=True, timeout=10)
+            subprocess.run(["pkill", "-f", self.collector.stem], capture_output=True, timeout=10)
             terminal = subprocess.run(["pgrep", "-x", "Terminal"], capture_output=True, text=True, timeout=10).stdout.split()
             if self.started_terminal:
                 subprocess.run(["pkill", "-x", "Terminal"], capture_output=True, timeout=10)
             elif terminal:
-                self.helper("close", terminal[0], COLLECTOR_TITLE)
+                self.helper("close", terminal[0], self.collector.stem)
         if self.started_textedit:
             subprocess.run(["pkill", "-x", "TextEdit"], capture_output=True, timeout=10)
 
@@ -2140,25 +2199,59 @@ class MacApp:
     """An Ibis process: started directly from an executable, or on macOS
     through LaunchServices from a bundle, so a bundle is its own paste-permission owner."""
 
-    def __init__(self, path, library, log):
+    def __init__(self, path, library, log, profile=None):
         self.bundle = path if path.suffix == ".app" else None
+        self.profile = profile
         # Ibis's own fixed-stage paste diagnostics, kept beside the evidence.
         environment = {"IBIS_LIBRARY": str(library), "IBIS_MAC_PASTE_DIAGNOSTICS": "1"}
+        arguments = []
+        launch_env = f"IBIS_LIBRARY={library}"
+        if profile is not None:
+            environment["IBIS_CONFIG_DIR"] = str(profile)
+            launch_env = f"IBIS_CONFIG_DIR={profile}"
+            arguments = ["--file", str(library), "--show"]
         if self.bundle:
-            self.marker = f"{path.resolve()}/Contents/MacOS/"
-            subprocess.run(["open", "-n", "--env", f"IBIS_LIBRARY={library}", str(path)], check=True, timeout=30)
+            self.marker = str(app_executable(path).resolve())
+            launch = ["open", "-n", "--env", launch_env, str(path)]
+            if arguments:
+                launch.extend(["--args", *arguments])
+            subprocess.run(launch, check=True, timeout=30)
             self.process = None
             wait_for(lambda: self.running(), "Ibis started through LaunchServices")
             self.pid = self.running()[0]
         else:
-            self.process = subprocess.Popen([str(path.resolve())], env=dict(os.environ, **environment),
+            self.process = subprocess.Popen([str(path.resolve()), *arguments], env=dict(os.environ, **environment),
                                             stdout=log, stderr=log)
             self.pid = self.process.pid
 
     def running(self):
         ps = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True, check=True, timeout=10)
-        return [int(line.split(None, 1)[0]) for line in ps.stdout.splitlines()
-                if len(line.split(None, 1)) == 2 and line.split(None, 1)[1].startswith(self.marker)]
+        rows = (line.split(None, 1) for line in ps.stdout.splitlines())
+        return [int(parts[0]) for parts in rows if len(parts) == 2
+                and (parts[1] == self.marker or parts[1].startswith(self.marker + " "))]
+
+    def require_single_instance(self):
+        assert self.running() == [self.pid], "Bundled toggle must keep exactly the original native app process"
+
+    def toggle(self):
+        assert self.bundle is not None and self.profile is not None, "Bundled toggle requires the staged native .app"
+        bundled = self.bundle / "Contents/MacOS/ibis"
+        environment = dict(os.environ, IBIS_CONFIG_DIR=str(self.profile))
+        with subprocess.Popen([str(bundled), "toggle", "--json"], stdout=subprocess.PIPE, env=environment,
+                              stderr=subprocess.DEVNULL, text=True) as command:
+            try:
+                def answered():
+                    self.require_single_instance()
+                    return command.poll() is not None
+
+                wait_for(answered, "the installed app acknowledges bundled toggle", timeout=15, interval=.05)
+                assert command.returncode == 0, f"Bundled ibis toggle failed with exit {command.returncode}"
+                assert json.load(command.stdout) == {"ibis": 1, "ok": True, "data": {"toggled": True}}, (
+                    "Bundled ibis toggle did not report an acknowledged request"
+                )
+            finally:
+                if command.poll() is None:
+                    command.kill()
 
     def poll(self):
         if self.process:
@@ -2166,6 +2259,21 @@ class MacApp:
         return None if self.pid in self.running() else 0
 
     def stop(self):
+        if self.bundle and self.profile is not None:
+            # A failed one-process check can leave several copies of this
+            # exact staged executable. The path match excludes other installs.
+            def signal_staged(signum):
+                for pid in self.running():
+                    with suppress(ProcessLookupError):
+                        os.kill(pid, signum)
+
+            signal_staged(signal.SIGTERM)
+            try:
+                wait_for(lambda: not self.running(), "the staged native app processes stop", timeout=10)
+            except AssertionError:
+                signal_staged(signal.SIGKILL)
+                wait_for(lambda: not self.running(), "the staged native app processes exit", timeout=10)
+            return
         if self.poll() is not None:
             return
         if self.process:
@@ -2201,6 +2309,7 @@ def journey_main(args):
 def _journey_main(args):
     args.output.mkdir(parents=True, exist_ok=True)
     system = platform.system()
+    native_shell = system == "Darwin" and args.identifier == NATIVE_MAC_IDENTIFIER
     report = {"platform": system, "scenario": "native-journey", "status": "failed", "checks": []}
     native = app = owned_settings = temporary = log = None
     created = []
@@ -2222,25 +2331,29 @@ def _journey_main(args):
             raise Unavailable("The journey runs on macOS and Windows; Linux runs it inside the native smoke", "linux-x11")
         if not app_executable(args.app).is_file():
             raise Unavailable("Build or install the app before the journey", "app-build")
-        driver.preflight()
+        if native_shell:
+            driver.preflight(native_shell=True)
+        else:
+            driver.preflight()
         temporary = tempfile.TemporaryDirectory(prefix="ibis-journey-")
         folder = Path(temporary.name).resolve()
         library = folder / "journey.bib"
         library.write_text(JOURNEY_LIBRARY, encoding="utf-8")
         document = folder / "journey.txt"
         document.write_bytes(JOURNEY_DOCUMENT.encode())  # LF on every system
-        settings = driver.settings(args.identifier)
+        profile = folder / "profile" if native_shell else None
+        settings = profile / args.identifier / "settings.json" if profile else driver.settings(args.identifier)
         owned_settings = claim_settings(settings)
         # Folders this run creates are removed with all Ibis wrote in them,
         # so the next run on the same account starts clean too.
         created = [path for path in driver.data_folders(args.identifier) if not path.exists()]
-        settings.write_bytes(JOURNEY_SETTINGS)
-        native = observe_native(driver(folder))
+        settings.write_bytes(NATIVE_MAC_JOURNEY_SETTINGS if native_shell else JOURNEY_SETTINGS)
+        native = observe_native(driver(folder, native_shell=True) if native_shell else driver(folder))
         editor, terminal = native.name, native.terminal
 
         log = (args.output / "startup-journey.log").open("w", encoding="utf-8")
         with recording("action", "launch-journey"):
-            app = MacApp(args.app, library, log)
+            app = MacApp(args.app, library, log, profile)
         native.app = app
         # Ibis shows its picker once it starts; wait for the library, then hide it.
         wait_for(native.ibis_focused, "the first picker has the keyboard", timeout=60)
@@ -2261,14 +2374,30 @@ def _journey_main(args):
                 native.select(start, len(JOURNEY_QUERY))
             assert native.document().get("selection") == [start, len(JOURNEY_QUERY)], f"{editor} did not select the placeholder"
             native.key(args.shortcut)
+            selection_failure = None
             if native.reads_selection:
-                wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the shortcut opens Ibis with the selection as its search")
-            else:
+                try:
+                    wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the shortcut opens Ibis with the selection as its search")
+                except AssertionError as error:
+                    if not native_shell:
+                        raise
+                    selection_failure = error
+                    report["selection_at_timeout"] = native.last_picker
+            if not native.reads_selection or selection_failure:
                 wait_for(native.ibis_focused, f"the shortcut opens Ibis from {editor}")
                 native.key(native.select_all)
                 native.text(JOURNEY_QUERY)
                 wait_for(lambda: native.ibis_focused(JOURNEY_QUERY), "the search holds the typed query")
             wait_for(lambda: native.ibis_shows(JOURNEY_TITLE), "the invented reference is found")
+            if native_shell:
+                offer = native.textedit_paste_offer()
+                report["textedit_paste_offer"] = offer
+                if offer in {"accessibility-required", "paste-permission-required"}:
+                    raise Unavailable(f"The staged app reports {offer} for TextEdit.", "accessibility-driver")
+            if selection_failure:
+                raise selection_failure
+            if native_shell:
+                assert offer == "paste", "Ibis did not offer to paste into TextEdit"
             if report["paste_attempts"] == 1:
                 passed(f"the shortcut opens the picker from {editor} and searches the selection" if native.reads_selection
                        else f"the shortcut opens the picker from {editor} and finds the typed query")
@@ -2276,9 +2405,9 @@ def _journey_main(args):
             native.key("Return")
             seen = {"shown": False, "words": set()}
             def pasted():
-                if app.poll() is None:
+                if not native_shell and app.poll() is None:
                     native.observe_notice(seen)
-                return native.document().get("text") == native.pasted and seen["shown"]
+                return native.document().get("text") == native.pasted and (native_shell or seen["shown"])
             try:
                 wait_for(pasted, f"the citation replaces the selection in {editor}", timeout=15)
                 break
@@ -2306,7 +2435,16 @@ def _journey_main(args):
         received = folder / "received"
         received.touch()
         with recording("action", "open-terminal"):
-            native.open_collector(folder, received)
+            terminal_baseline = native.open_collector(folder, received) or b""
+        if terminal_baseline:
+            passed("the focused Terminal collector records its single control key")
+
+        def terminal_unchanged():
+            actual = received.read_bytes()
+            if terminal_baseline:
+                native.require_live_collector()
+            return actual == terminal_baseline
+
         native.key(args.shortcut)
         wait_for(native.ibis_focused, f"the shortcut opens Ibis from {terminal}")
         native.key(native.select_all)
@@ -2317,23 +2455,40 @@ def _journey_main(args):
         native.key("Return")
         seen = {"shown": False, "words": set()}
         def copied():
-            if app.poll() is None:
+            if not native_shell and app.poll() is None:
                 native.observe_notice(seen)
-            return native.clipboard() == JOURNEY_CITATION and seen["shown"]
+            return native.clipboard() == JOURNEY_CITATION and (native_shell or seen["shown"])
         try:
-            wait_for(copied, "a copy and a notice", timeout=15)
+            wait_for(copied, "the copied citation" if native_shell else "a copy and a notice", timeout=15)
         except AssertionError:
             clipboard = native.clipboard()
             report["terminal"] = {"clipboard": "expected" if clipboard == JOURNEY_CITATION else
                                   "sentinel" if clipboard == CLIPBOARD_SENTINEL else "other",
                                   "notice_shown": seen["shown"], "notice_words": sorted(seen["words"])}
-            raise AssertionError(f"{terminal} did not get exactly the citation copied and a notice") from None
+            reason = "the citation copied" if native_shell else "the citation copied and a notice"
+            raise AssertionError(f"{terminal} did not get exactly {reason}") from None
         wrong = seen["words"] - {native.terminal_notice}
         assert not wrong, "The notice did not give the terminal reason: " + "; ".join(sorted(wrong))
         report["terminal_notice_read"] = native.terminal_notice in seen["words"]
         wait_for(lambda: not native.notice_onscreen(), "the notice goes away", timeout=15)
-        assert received.read_bytes() == b"", "Ibis typed or pasted into the terminal"
-        passed("a terminal gets exactly the citation copied, a notice and no keystrokes")
+        assert terminal_unchanged(), "Ibis typed or pasted into the terminal"
+        passed("a terminal gets exactly the citation copied and no keystrokes" if native_shell
+               else "a terminal gets exactly the citation copied, a notice and no keystrokes")
+
+        if native_shell:
+            wait_for(lambda: not native.picker_onscreen(), "the picker is hidden before bundled toggle")
+            for action, visible in (("open", True), ("hide", False), ("reopen", True)):
+                app.require_single_instance()
+                with recording("action", f"bundled-toggle-{action}"):
+                    app.toggle()
+                if visible:
+                    wait_for(native.ibis_focused, f"bundled toggle can {action} and focus the picker")
+                else:
+                    wait_for(lambda: not native.picker_onscreen(), "bundled toggle can hide the picker")
+                app.require_single_instance()
+            assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
+            assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
+            passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         report["status"], exit_code = "passed", 0
     except Unavailable as error:
         unavailable(error.code)
@@ -2373,7 +2528,8 @@ def evidence_main(args, scenario, scenario_id):
                     "initial-settings": b'{"schema_version": 2, "update_checks": false}'}
         if scenario_id == "native-journey":
             fixtures = {"journey": JOURNEY_LIBRARY.encode(), "initial-document": JOURNEY_DOCUMENT.encode(),
-                        "initial-settings": JOURNEY_SETTINGS}
+                        "initial-settings": NATIVE_MAC_JOURNEY_SETTINGS
+                        if args.identifier == NATIVE_MAC_IDENTIFIER else JOURNEY_SETTINGS}
         if scenario_id == "native-smoke":
             fixtures.update(four=fixture(4).encode(), empty=b"",
                             damaged=(Path(__file__).resolve().parent.parent / "fixtures/bibtex/damaged.bib").read_bytes())
@@ -2424,7 +2580,7 @@ def main():
         if getattr(args, key) is None:
             setattr(args, key, value)
     if args.journey and args.shortcut == "ctrl+shift+y" and platform.system() == "Darwin":
-        args.shortcut = "super+shift+y"  # The macOS default.
+        args.shortcut = "alt+shift+super+y" if args.identifier == NATIVE_MAC_IDENTIFIER else "super+shift+y"
     if args.first_run_preferences:
         return first_run_preferences_main(args)
     if args.journey:

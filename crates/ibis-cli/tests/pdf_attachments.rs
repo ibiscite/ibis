@@ -248,15 +248,16 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     assert!(preview.contains("Reading list.md\t"), "{preview}");
     assert!(preview.contains("PDFs/Lee 2026 - An Invented Atlas.pdf\t"), "{preview}");
     assert!(
-        preview.contains("4 files") && preview.contains("Add --to PATH"),
+        preview.contains("5 files") && preview.contains("Add --to PATH"),
         "{preview}"
     );
     let pack = library.root.join("pack.zip");
     let written = library.json(&["share", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
     assert_eq!(written["data"]["written"], true, "{written}");
     let files = written["data"]["files"].as_array().unwrap();
-    assert_eq!(files.len(), 4, "{written}");
+    assert_eq!(files.len(), 5, "{written}");
     assert!(files.iter().any(|file| file["path"] == "Reading list.md"), "{written}");
+    assert!(files.iter().any(|file| file["path"] == "References.ris"), "{written}");
     assert!(
         !written.to_string().contains(library.root.to_str().unwrap()),
         "{written}"
@@ -266,4 +267,32 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     assert_eq!(status, 3, "{stdout}{stderr}");
     assert!(stderr.contains("already there"), "{stderr}");
     assert_eq!(std::fs::metadata(&pack).unwrap().len(), size);
+}
+
+#[test]
+fn share_names_references_omitted_only_from_ris() {
+    let library = Library::new("ris-omission");
+    let bib = library.root.join("refs.bib");
+    let mut entries = std::fs::read_to_string(&bib).unwrap();
+    entries.push_str(concat!(
+        "\n@misc{tides2026, author={Cove, Ari}, title={Tides measured in the field}, year={2026}}\n",
+        "@book{guide2026, editor={{Hall, Cove Institute}}, title={An invented field guide}, year={2026}}\n",
+    ));
+    std::fs::write(&bib, entries).unwrap();
+
+    let mut args = vec!["share", "atlas2026", "tides2026", "guide2026"];
+    let (status, stdout, stderr) = library.run(&args);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    assert!(stdout.contains("References.ris\t"), "{stdout}");
+    assert!(
+        stderr.contains("RIS") && stderr.contains("tides2026") && stderr.contains("guide2026"),
+        "{stderr}"
+    );
+
+    args.push("--json");
+    let (status, stdout, stderr) = library.run(&args);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    let answer: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(answer["data"]["not_in_ris"], serde_json::json!([1, 2]));
+    assert!(answer["data"].get("not_in_bibtex").is_none(), "{answer}");
 }

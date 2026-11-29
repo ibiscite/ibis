@@ -1932,6 +1932,7 @@ cli-share-preview =
     }
 cli-share-not-in-list = the reading list leaves out what its style cannot write: { $keys }
 cli-share-not-in-bibtex = References.bib leaves out what has no usable citation key: { $keys }
+cli-share-not-in-ris = RIS could not safely export these entries: { $keys }
 cli-share-without-pdf = no PDF inside its library could be added for: { $keys }
 cli-outline-none = This reference has no attachments.
 cli-outline-pages = text, { $count } pages

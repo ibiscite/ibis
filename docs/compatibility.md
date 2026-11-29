@@ -23,6 +23,12 @@ on another desktop.
 | macOS | Apple silicon and Intel | macOS 15 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. Open at Login uses macOS 13+ APIs. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 24.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
+The [WinUI 3 development build](../native/windows/README.md) uses an
+invented library. Its [qualification record](../native/windows/qualification/README.md)
+tracks hosted keyboard and UI Automation evidence, Windows 10 and 11 desktop
+acceptance, and NVDA speech separately. The Windows package row above refers
+to the released desktop app.
+
 On Windows 11 the same app is also built as a Microsoft Store package; it is
 not in the Store yet. That copy updates through the Store, starts at login
 through Windows' startup task and puts `ibis` on PATH itself, so About says the
@@ -75,8 +81,10 @@ available. Closing the picker hides it.
 ### Bind a system shortcut
 
 `ibis toggle` starts the desktop app if needed, shows a hidden picker or hides
-an open one, including a pinned picker. The CLI is a separate download. To
-choose a build, use `ibis toggle --app PATH`; on macOS an app name also works.
+an open one, including a pinned picker. On Mac, both the bundled and standalone
+CLI can toggle the native picker. The command succeeds when the app handles the
+request. To choose a native Mac build, pass its app bundle path to
+`ibis toggle --app PATH`. The Tauri Mac launcher also accepts an app name.
 On Linux, bind the desktop executable directly if preferred:
 
 ```sh

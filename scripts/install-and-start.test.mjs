@@ -9,12 +9,11 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(new URL("./install-and-start.sh", import.meta.url));
 const skip = process.platform === "win32";
 
-function fixture(t, platform) {
+function fixture(t, platform, desktop = platform === "macOS" ? "custom-desktop" : "ibis-desktop.exe") {
   const dir = mkdtempSync(join(tmpdir(), "ibis-install-smoke-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const folder of ["bin", "dist", "temp", "installed"]) mkdirSync(join(dir, folder));
   const stub = (name, source) => writeFileSync(join(dir, "bin", name), `#!/usr/bin/env node\n${source}`, { mode: 0o755 });
-  const desktop = platform === "macOS" ? "custom-desktop" : "ibis-desktop.exe";
   // List the command before the desktop app to prove selection uses identity.
   stub("find", String.raw`const { execFileSync } = require("node:child_process");
 const files = execFileSync("/usr/bin/find", process.argv.slice(2), { encoding: "utf8" }).trim().split("\n");
@@ -28,29 +27,61 @@ if (basename(app) !== process.env.DESKTOP) process.exit(42);`;
   stub("python3", smoke);
   return {
     dir, stub, desktop,
-    run: () => spawnSync("bash", [script], { cwd: dir, encoding: "utf8", timeout: 120_000, // a hang guard, not a budget: stub starts are slow on a loaded machine
+    run: (options = {}) => spawnSync("bash", [script], { cwd: dir, encoding: "utf8", timeout: 120_000, // a hang guard, not a budget: stub starts are slow on a loaded machine
       env: { ...process.env, PATH: `${join(dir, "bin")}:${dirname(process.execPath)}:${process.env.PATH}`, RUNNER_OS: platform,
-        RUNNER_TEMP: join(dir, "temp"), FIXTURE: dir, DESKTOP: desktop, STARTED: join(dir, "started") } }),
+        RUNNER_TEMP: join(dir, "temp"), FIXTURE: dir, DESKTOP: desktop, STARTED: join(dir, "started"),
+        IBIS_INSTALLED_JOURNEY: "0", ...options } }),
     started: () => readFileSync(join(dir, "started"), "utf8").trim().split("\n"),
   };
 }
 
-test("macOS install smoke starts CFBundleExecutable when the sidecar is listed first", { skip }, (t) => {
-  const f = fixture(t, "macOS");
-  const app = join(f.dir, "temp/ibis-dmg/Ibis.app");
+function macBundle(f, name, identifier) {
+  const app = join(f.dir, "temp/ibis-dmg", name);
   mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
-  writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>${f.desktop}</string></dict></plist>`);
-  for (const name of ["ibis", f.desktop]) writeFileSync(join(app, "Contents/MacOS", name), "invented executable", { mode: 0o755 });
+  writeFileSync(join(app, "Contents/Info.plist"), `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>${f.desktop}</string><key>CFBundleIdentifier</key><string>${identifier}</string></dict></plist>`);
+  writeFileSync(join(app, "Contents/MacOS", f.desktop), "invented executable", { mode: 0o755 });
+  writeFileSync(join(app, "Contents/MacOS/ibis"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
   f.stub("hdiutil", "");
   f.stub("codesign", "");
   f.stub("ditto", `require("node:fs").cpSync(process.argv[2], process.argv[3], { recursive: true });`);
   if (process.platform !== "darwin") f.stub("plutil", String.raw`const { readFileSync } = require("node:fs");
-const args = process.argv.slice(2);
-if (args.join(" ").startsWith("-extract CFBundleExecutable raw -o - ") === false) process.exit(2);
-console.log(readFileSync(args.at(-1), "utf8").match(/<key>CFBundleExecutable<\/key><string>([^<]+)<\/string>/)[1]);`);
+const [option, key, format, output, destination, file] = process.argv.slice(2);
+if ([option, format, output, destination].join(" ") !== "-extract raw -o -") process.exit(2);
+const match = readFileSync(file, "utf8").match(new RegExp("<key>" + key + "</key><string>([^<]+)</string>"));
+if (!match) process.exit(2);
+console.log(match[1]);`);
+}
+
+test("macOS install smoke starts CFBundleExecutable when the sidecar is listed first", { skip }, (t) => {
+  const f = fixture(t, "macOS");
+  macBundle(f, "Ibis.app", "com.ibiscite.ibis");
   const result = f.run();
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(f.started(), [f.desktop]);
+});
+
+test("the installed Mac journey takes the native identity and app bundle from the disk image", { skip }, (t) => {
+  const f = fixture(t, "macOS", "IbisNative");
+  macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.native");
+  mkdirSync(join(f.dir, "scripts"));
+  writeFileSync(join(f.dir, "scripts/ci-native-journey.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/journey-args"\n');
+  const result = f.run({ IBIS_INSTALLED_JOURNEY: "1", IDENTIFIER: "com.ibiscite.ibis.nightly" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual(readFileSync(join(f.dir, "journey-args"), "utf8").trim().split("\n"), [
+    "python3", "scripts/smoke-native.py", "--journey",
+    "--app", join(f.dir, "temp/Applications/Ibis Nightly.app"),
+    "--output", "screenshots/journey-macOS",
+    "--identifier", "com.ibiscite.ibis.native",
+  ]);
+  assert.deepEqual(f.started(), ["IbisNative"]);
+});
+
+test("the installed Mac check rejects native metadata with the Tauri bundle identifier", { skip }, (t) => {
+  const f = fixture(t, "macOS", "IbisNative");
+  macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.nightly");
+  const result = f.run({ IDENTIFIER: "com.ibiscite.ibis.native" });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout + result.stderr, /Wrong native Mac bundle identifier/);
 });
 
 test("Windows NSIS smoke starts ibis-desktop.exe with a CLI sidecar present", { skip }, (t) => {

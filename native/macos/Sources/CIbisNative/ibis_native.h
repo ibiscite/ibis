@@ -29,7 +29,17 @@ typedef enum {
 // Main thread. Capture the external target before making the panel key.
 int32_t ibis_native_command_key(uint16_t preferred, uint8_t lower_ascii);
 // A canonical site name in static UTF-8 storage, or NULL.
-IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid);
+typedef enum IbisCaptureChoice {
+    IbisCaptureUnavailable = 0,
+    IbisCaptureOff = 1,
+    IbisCaptureDefault = 2,
+    IbisCaptureCopyOnly = 3,
+    IbisCapturePaste = 4,
+} IbisCaptureChoice;
+size_t ibis_native_capture_identity(int32_t expected_pid, uint8_t *out, size_t capacity);
+uint32_t ibis_native_opening_focus(int32_t expected_pid);
+IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint32_t opening,
+                            IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
 // Main thread, once after a capture: the short selection in the app in front,
 // copied into out as UTF-8. Returns its length, or 0 when none or too long.
 size_t ibis_native_take_selection(uint8_t *out, size_t capacity);
@@ -47,6 +57,7 @@ bool ibis_native_paste_granted(void);
 void ibis_native_request_paste_access(void);
 
 // Worker thread, after the panel has been hidden. Consumes the write receipt.
-IbisDelivery ibis_native_paste(uint32_t token);
+// The nonblocking liveness callback is borrowed through the final native post.
+IbisDelivery ibis_native_paste(uint32_t token, void *peer, bool (*peer_open)(void *));
 
 #endif

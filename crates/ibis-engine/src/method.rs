@@ -374,6 +374,7 @@ macro_rules! picker_rows {
 use crate::picker::*;
 use crate::settings::native::{SettingsRequest, SettingsResult};
 picker_rows! {
+    CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => crate::grants::PasteChoice;
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
     Act "picker/act": PickerIntent => PickerState;
     ChangeFormat "picker/format": PickerChangeFormatRequest => PickerState;

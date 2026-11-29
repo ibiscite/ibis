@@ -119,7 +119,7 @@ fn tag(line: &str) -> Option<(&str, &str)> {
 enum Group {
     /// Articles: T2 is the periodical.
     Article,
-    /// Chapters and papers: T2 is the book or proceedings.
+    /// Chapters and papers: a book or proceedings contains the work.
     Part,
     /// Books: T2 is the series, SP the number of pages.
     Book,
@@ -237,10 +237,9 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         Err(_) => dropped = true,
     }
 
-    let containers = one(&["T2", "JF"])?;
     match group {
         Group::Article => {
-            text(&mut csl, "container-title", containers);
+            text(&mut csl, "container-title", one(&["T2", "JF"])?);
             // Never expanded: an abbreviation stays the short title.
             text(
                 &mut csl,
@@ -249,11 +248,18 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
             );
         }
         Group::Part => {
-            text(&mut csl, "container-title", one(&["T2", "BT"])?);
+            let container = if kind == "paper-conference" {
+                // Zotero uses T2 for the meeting even when the proceedings are absent.
+                text(&mut csl, "event-title", one(&["T2"])?);
+                one(&["C3", "BT"])?
+            } else {
+                one(&["T2", "BT"])?
+            };
+            text(&mut csl, "container-title", container);
             text(&mut csl, "collection-title", one(&["T3"])?);
         }
         Group::Book => text(&mut csl, "collection-title", one(&["T2", "T3"])?),
-        Group::Web => text(&mut csl, "container-title", containers),
+        Group::Web => text(&mut csl, "container-title", one(&["T2", "JF"])?),
         Group::Other => {}
     }
 

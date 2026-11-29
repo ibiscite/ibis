@@ -3,13 +3,13 @@
 //! it starts in and takes that run's properties.
 use super::archive::Archive;
 use super::xml::{Capture, Child, Events, Frames, Plan, Segment, attribute, escape, ordered, reference};
-use super::{Part, Refusal};
+use super::{Bibliography, Part, Refusal};
 use ibis_core::contract::{DisplayRun, Script};
 use quick_xml::Writer;
 use quick_xml::events::Event;
 use std::io::Write;
 
-const BODY: &str = "word/document.xml";
+pub(super) const BODY: &str = "word/document.xml";
 
 /// `CT_RPr`'s sequence, which Word reads strictly.
 const RUN_ORDER: &[&str] = &[
@@ -98,16 +98,7 @@ pub fn scan(archive: &mut Archive<'_>, frames: &mut Frames) -> Result<(), Refusa
     walk(&body, Part::Body, frames, None)?;
     let others: Vec<(String, Part)> = archive
         .names()
-        .filter_map(|name| {
-            let file = name.strip_prefix("word/")?.strip_suffix(".xml")?;
-            let part = match file.trim_end_matches(|c: char| c.is_ascii_digit()) {
-                "footnotes" | "endnotes" => Part::Note,
-                "comments" => Part::Comment,
-                "header" | "footer" => Part::Header,
-                _ => return None,
-            };
-            Some((name.to_owned(), part))
-        })
+        .filter_map(|name| story_part(name).map(|part| (name.to_owned(), part)))
         .collect();
     for (name, part) in others {
         if let Some(xml) = archive.text(&name)? {
@@ -115,6 +106,16 @@ pub fn scan(archive: &mut Archive<'_>, frames: &mut Frames) -> Result<(), Refusa
         }
     }
     Ok(())
+}
+
+pub(super) fn story_part(name: &str) -> Option<Part> {
+    let file = name.strip_prefix("word/")?.strip_suffix(".xml")?;
+    match file.trim_end_matches(|c: char| c.is_ascii_digit()) {
+        "footnotes" | "endnotes" => Some(Part::Note),
+        "comments" => Some(Part::Comment),
+        "header" | "footer" => Some(Part::Header),
+        _ => None,
+    }
 }
 
 pub fn write(archive: &mut Archive<'_>, plan: &Plan<'_>) -> Result<Vec<u8>, Refusal> {
@@ -417,7 +418,7 @@ fn properties(base: &[Child], run: Option<&DisplayRun>) -> String {
     format!("<w:rPr>{}</w:rPr>", ordered(children, RUN_ORDER, "w:rPrChange"))
 }
 
-fn run_xml(base: &[Child], run: &DisplayRun) -> String {
+pub(super) fn run_xml(base: &[Child], run: &DisplayRun) -> String {
     format!(
         "<w:r>{}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
         properties(base, Some(run)),
@@ -428,7 +429,13 @@ fn run_xml(base: &[Child], run: &DisplayRun) -> String {
 /// The reference list as paragraphs, in the replaced paragraph's properties
 /// (`paragraph`) and its first run's (`run`).
 fn entries(writer: &mut Writer<Vec<u8>>, plan: &Plan<'_>, paragraph: &[Child], run: &[Child]) -> Result<(), Refusal> {
-    let bibliography = &plan.edits.bibliography;
+    writer
+        .get_mut()
+        .write_all(bibliography_xml(&plan.edits.bibliography, paragraph, run).as_bytes())
+        .map_err(|_| Refusal::Damaged)
+}
+
+pub(super) fn bibliography_xml(bibliography: &Bibliography, paragraph: &[Child], run: &[Child]) -> String {
     let mut xml = String::new();
     for (index, entry) in bibliography.entries.iter().enumerate() {
         // A copied paragraph never repeats a section break, list number or revision.
@@ -471,5 +478,5 @@ fn entries(writer: &mut Writer<Vec<u8>>, plan: &Plan<'_>, paragraph: &[Child], r
     {
         xml.push_str(&format!("<w:p><w:pPr>{}</w:pPr></w:p>", section.xml));
     }
-    writer.get_mut().write_all(xml.as_bytes()).map_err(|_| Refusal::Damaged)
+    xml
 }
