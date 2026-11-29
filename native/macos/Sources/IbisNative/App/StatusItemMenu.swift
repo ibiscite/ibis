@@ -208,6 +208,16 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func activate(_ item: NSMenuItem) {
-        if let action = item.representedObject as? Action { perform(action) }
+        guard let action = item.representedObject as? Action else { return }
+        switch action {
+        case let .openLibrary(expected):
+            guard case let .source(_, selection) = snapshot().library, selection == expected else { return }
+        case let .recover(expected):
+            if case .locate = expected {
+                guard case let .unavailable(_, recovery) = snapshot().library, recovery == expected else { return }
+            }
+        default: break
+        }
+        perform(action)
     }
 }

@@ -109,6 +109,17 @@ final class StatusItemMenuTests: XCTestCase {
         menu.performActionForItem(at: menu.index(of: open))
         XCTAssertEqual(actions, [.openLibrary(selection)])
 
+        var zoteroReply = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
+        zoteroReply["library"] = ["condition": "ready", "kind": "zotero", "name": "Zotero"]
+        let zotero = try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: zoteroReply))
+        state.opened(zotero)
+        menu.performActionForItem(at: menu.index(of: open))
+        XCTAssertEqual(actions, [.openLibrary(selection)], "A previously available Open Library must also be rechecked.")
+        openMenu()
+        XCTAssertNotNil(menu.item(withTitle: "Zotero"))
+        XCTAssertNil(menu.item(withTitle: PickerWords.text(.openLibrary)))
+        state.opened(opened)
+
         let nonexistent = fixture.root.appendingPathComponent("Declined.csljson")
         do {
             _ = try await engine.chooseLibrary(nonexistent)
@@ -121,7 +132,8 @@ final class StatusItemMenuTests: XCTestCase {
             XCTAssertNotNil(menu.item(withTitle: sourceName))
         }
 
-        try FileManager.default.moveItem(at: fixture.library, to: fixture.root.appendingPathComponent("Moved.csljson"))
+        let moved = fixture.root.appendingPathComponent("Moved.csljson")
+        try FileManager.default.moveItem(at: fixture.library, to: moved)
         let missing = try await engine.settings(.readOnly)
         XCTAssertTrue(try XCTUnwrap(missing.library).missing)
         state = StatusItemMenu.State()
@@ -135,6 +147,15 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(actions.last, .recover(recovery))
         XCTAssertEqual(statusItem.button?.accessibilityLabel(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.libraryMissing, fixture.library.lastPathComponent))")
+
+        let replacement = try await engine.chooseLibrary(moved)
+        state.choseLibrary(replacement)
+        let actionsBeforeStaleFind = actions
+        menu.performActionForItem(at: menu.index(of: find))
+        XCTAssertEqual(actions, actionsBeforeStaleFind, "Locate cannot act on the library that was replaced.")
+        openMenu()
+        XCTAssertNotNil(menu.item(withTitle: moved.lastPathComponent))
+        XCTAssertNil(command(.recover(recovery)))
 
         let invalid = fixture.root.appendingPathComponent("Invalid.csljson")
         try Data("not CSL JSON".utf8).write(to: invalid)
