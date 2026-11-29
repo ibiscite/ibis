@@ -14,9 +14,11 @@ spec = importlib.util.spec_from_file_location("ibis_picker_check", Path(__file__
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-installed, entry, fixture, evidence = sys.argv[1:]
+installed, package, entry, fixture, evidence = sys.argv[1:]
 prefix = Path(installed)
-app = prefix / "usr/lib/ibis-gtk-dev/ibis-gtk"
+nightly = package == "ibis-nightly"
+title = "Ibis Nightly" if nightly else "Ibis"
+app = prefix / "usr/lib" / package / "ibis-gtk"
 engine = app.with_name("ibis")
 expected = b"(Taylor, 2026)"
 
@@ -30,7 +32,7 @@ def executable(pid):
 
 def window_for_installed_app():
     managed = check.output("xprop", "-root", "_NET_CLIENT_LIST").split()
-    for window in check.output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines():
+    for window in check.output("xdotool", "search", "--onlyvisible", "--name", f"^{title}$").splitlines():
         pid = int(check.output("xdotool", "getwindowpid", window))
         if executable(pid) == app and hex(int(window)) in managed:
             return window, pid
@@ -56,28 +58,42 @@ def prove():
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
-            subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
-            subprocess.run(["gtk-launch", entry, fixture], check=True, timeout=10)
-            window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
-            child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
-            args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-            assert args[:2] == [os.fsencode(engine), b"__picker_stdio"]
+            for launch in range(2 if nightly else 1):
+                files = [] if nightly else [fixture]
+                subprocess.run(["gtk-launch", entry, *files], check=True, timeout=10)
+                window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
+                child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
+                args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
+                assert args[:2] == [os.fsencode(engine), b"__picker_stdio"]
 
-            check.output("xdotool", "windowactivate", "--sync", window)
-            desktop = pyatspi.Registry.getDesktop(0)
-            frame = check.wait(lambda: check.named(desktop, "Ibis", pyatspi.ROLE_FRAME), "no accessible Ibis window")
-            check.wait(lambda: (search := check.named(frame, "Search references"))
-                       and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
-            check.type_text("Synthetic signals")
-            check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")
-            check.wait(lambda: check.named(frame, expected.decode()), "the engine preview was absent")
-            check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
-            check.key("Return")
-            check.wait(lambda: clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
-            check.key("Alt+F4")
-            check.wait(lambda: executable(pid) != app and executable(child) != engine,
-                       "closing the window left an installed process running")
+                check.output("xdotool", "windowactivate", "--sync", window)
+                desktop = pyatspi.Registry.getDesktop(0)
+                frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "no accessible Ibis window")
+                if nightly and launch == 0:
+                    check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
+                               and button.getState().contains(pyatspi.STATE_FOCUSED), "no focused first-run library choice")
+                    check.key("Return")
+                    check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
+                    check.key("ctrl+l")
+                    check.type_text(fixture)
+                    check.key("Return")
+                    check.wait(lambda: check.named(desktop, "Open library") is None, "the library dialog did not close")
+
+                check.wait(lambda: (search := check.named(frame, "Search references"))
+                           and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
+                check.type_text("Synthetic signals")
+                check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")
+                check.wait(lambda: check.named(frame, expected.decode()), "the engine preview was absent")
+                check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
+                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
+                check.key("Return")
+                check.wait(lambda: clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
+                check.key("Alt+F4")
+                check.wait(lambda: executable(pid) != app and executable(child) != engine,
+                           "closing the window left an installed process running")
+            if nightly:
+                print("First-run library choice was available after a fresh desktop launch.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
             print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
         finally:

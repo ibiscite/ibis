@@ -1,4 +1,4 @@
-# Linux development package
+# Native Linux Debian packages
 
 Build the native GTK picker and matching CLI from the same Ibis checkout on
 the Ubuntu system that will build the package. The development archive has a distinct
@@ -28,3 +28,24 @@ and removes the package. It saves a screenshot of the invented citation.
 ```sh
 bash native/linux/deb/check.sh /tmp/ibis-gtk-dev.deb /tmp/ibis-gtk-evidence
 ```
+
+## Local Nightly candidate
+
+Build on Ubuntu 24.04 or newer with GTK 4.10 and libadwaita 1.4 or newer. Use
+the same Nightly version and commit for the shell and the adjacent CLI. Build
+from the repository root after generating the notices above.
+
+```sh
+export IBIS_VERSION="$(node scripts/update-feed.mjs version)+$(git rev-parse --short=7 HEAD)"
+cargo build --locked -p ibis
+cargo build --locked --manifest-path native/linux/Cargo.toml --features nightly
+bash native/linux/deb/build.sh --nightly target/debug /tmp/ibis-gtk-notices /tmp/Ibis-Linux-native-Nightly.deb
+bash native/linux/deb/check.sh /tmp/Ibis-Linux-native-Nightly.deb /tmp/ibis-gtk-nightly-evidence
+```
+
+The archive uses the `ibis-nightly` Debian package name. Test installation in
+a disposable machine to keep the currently installed package available. The
+installed desktop file and GTK application use the same Nightly ID. Launch
+**Ibis Nightly**, choose **Choose Library…**, and select a BibTeX file. Ibis
+saves the choice in its native Nightly profile for the next launch. The copy
+action writes the selected citation to the desktop clipboard.
