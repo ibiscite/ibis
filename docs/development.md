@@ -140,8 +140,10 @@ and is never waited on.
 | Land: those checks, push, squash auto-merge | `bash scripts/land.sh` |
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
 
-While working, run one focused check for what you changed; before pushing,
-run `bash scripts/check.sh`.
+While working, run one focused check for what you changed. Before pushing,
+run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation
+so a completed gate leaves fewer build artifacts. Set `CARGO_INCREMENTAL=1`
+when repeated builds in the same worktree justify the extra disk use.
 Four small skills in [`.agents/skills/`](../.agents/skills/) (linked from
 `.claude/skills/` for Claude Code) find problems on demand: `verify`, `review`,
 `audit` and `diagnose`. Keep them few; a skill that a check or a structure can
