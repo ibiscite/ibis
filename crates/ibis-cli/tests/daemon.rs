@@ -815,7 +815,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) ->
 fn a_citation_being_built_survives_its_engine() {
     let home = Home::new();
     let library = home.library();
-    let open = |resume: bool| json!({"app":null,"file":library,"language":"en-US","keep_query":resume,"resume":resume});
+    let open = |resume: bool| json!({"app":null,"file":library,"language":"en-US","resume":resume});
     let added = |state: &Value| {
         state["citation"]
             .as_array()
@@ -829,19 +829,20 @@ fn a_citation_being_built_survives_its_engine() {
     first.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let state = first.call("picker/act", json!({"intent":"add"}));
     assert_eq!(added(&state), 1, "{state}");
-    // Reopening soon after, on the same engine, starts a new citation.
-    let soon = json!({"app":null,"file":library,"language":"en-US","keep_query":true});
-    let reopened = first.call("picker/open", soon);
-    assert_eq!(added(&reopened["state"]), 0, "{reopened}");
-    first.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let state = first.call("picker/act", json!({"intent":"add"}));
-    assert_eq!(added(&state), 1, "{state}");
+    first.call("picker/act", json!({"intent":"type","query":"imaginary"}));
+    first.call("picker/act", json!({"intent":"dismiss"}));
+    let reopened = first.call("picker/open", open(false));
+    assert_eq!(reopened["state"]["query"], "imaginary");
+    assert_eq!(reopened["state"]["resumed"], "Where you left off, just now");
+    assert_eq!(added(&reopened["state"]), 1, "{reopened}");
     first.close();
 
     // A reconnecting shell replays its opening, then opens again.
     let mut second = PrivateEngine::start(&home);
     let replayed = second.call("picker/open", open(true));
     assert_eq!(added(&replayed["state"]), 1, "{replayed}");
+    assert_eq!(replayed["state"]["query"], "", "the search stays in memory");
+    assert_eq!(replayed["state"]["resumed"], Value::Null);
     let reopened = second.call("picker/open", open(true));
     assert_eq!(added(&reopened["state"]), 1, "{reopened}");
     let preview = reopened["state"]["preview"].clone();

@@ -14,7 +14,7 @@ mod draft;
 mod format_scope;
 mod session;
 mod words;
-pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft};
+pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
 pub use words::shell_words;
@@ -28,11 +28,8 @@ pub struct PickerOpenRequest {
     pub language: Language,
     #[serde(default)]
     pub reload: bool,
-    /// Keep the last search, as when the picker reopens soon after closing.
-    #[serde(default)]
-    pub keep_query: bool,
-    /// The same opening continues on a new engine: take back the citation an
-    /// earlier engine saved. Any other opening starts with an empty citation.
+    /// Continue an existing opening, including recovery on a new connection.
+    /// A regular summon can resume a recently dismissed picker.
     #[serde(default)]
     pub resume: bool,
 }

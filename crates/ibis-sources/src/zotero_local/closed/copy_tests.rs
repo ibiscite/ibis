@@ -38,6 +38,12 @@ fn cache_without_a_committed_stamp_is_never_read() {
     let mut partial = ibis_os::atomic_file::create_private(&root.join("zotero.sqlite")).unwrap();
     partial.write_all(b"interrupted publication").unwrap();
     drop(partial);
+    drop(store);
+    assert_eq!(
+        Store::read_committed(cache.path(), source.path(), &control()).err(),
+        Some(ClosedError::NotFound)
+    );
+    let store = Store::open(cache.path(), &control()).unwrap();
     let mut copies = 0;
     let snapshot = store
         .read_with(
@@ -53,6 +59,67 @@ fn cache_without_a_committed_stamp_is_never_read() {
     assert_eq!(snapshot.libraries[0].items[0].data.key, "SYNTH001");
     assert_eq!(copies, 1);
     assert!(root.join("stamp").is_file());
+}
+
+#[test]
+fn committed_reads_validate_the_profile_stamp_and_private_files() {
+    let source = fixture(10);
+    let other = fixture(10);
+    let cache = scratch();
+    let store = Store::open(cache.path(), &control()).unwrap();
+    store
+        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .unwrap();
+    let stamp_path = store.root.join(STAMP);
+    let database = store.root.join(FILES[0]);
+    let bytes = std::fs::read(&stamp_path).unwrap();
+    let read_at_ms = store.stamp().unwrap().unwrap().read_at_ms;
+    drop(store);
+    let read = || Store::read_committed(cache.path(), source.path(), &control());
+    assert_eq!(
+        Store::read_committed(cache.path(), other.path(), &control()).err(),
+        Some(ClosedError::NotFound)
+    );
+    // The source directory alone identifies the choice. Its database does
+    // not even have to open for the committed copy to serve the old items.
+    std::fs::remove_file(source.path().join(FILES[0])).unwrap();
+    let committed = read().unwrap();
+    assert_eq!(committed.read_at_ms, read_at_ms);
+    assert_eq!(committed.snapshot.libraries[0].items[0].data.key, "SYNTH001");
+    assert_eq!(std::fs::read(&stamp_path).unwrap(), bytes);
+
+    std::fs::write(&stamp_path, vec![b' '; MAX_STAMP as usize + 1]).unwrap();
+    assert_eq!(read().err(), Some(ClosedError::NotFound));
+    std::fs::write(&stamp_path, bytes).unwrap();
+    let mut original = std::fs::read(&database).unwrap();
+    original[0] ^= 1;
+    std::fs::write(&database, original).unwrap();
+    assert_eq!(read().err(), Some(ClosedError::NotFound));
+}
+
+#[test]
+fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
+    let source = fixture(10);
+    for name in [FILES[0], ".lock"] {
+        let cache = scratch();
+        let store = Store::open(cache.path(), &control()).unwrap();
+        store
+            .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+            .unwrap();
+        let path = store.root.join(name);
+        drop(store);
+        std::fs::remove_file(&path).unwrap();
+        std::fs::hard_link(source.path().join(FILES[0]), path).unwrap();
+        let error = if cfg!(windows) && name == ".lock" {
+            ClosedError::LockPermissions
+        } else {
+            ClosedError::PrivateStorage
+        };
+        assert_eq!(
+            Store::read_committed(cache.path(), source.path(), &control()).err(),
+            Some(error)
+        );
+    }
 }
 
 #[cfg(unix)]
@@ -248,6 +315,16 @@ fn reads_committed_wal_only_rows_without_touching_source_database() {
         wal
     );
     assert!(!source.path().join("zotero.sqlite-shm").exists());
+    drop(store);
+    let committed = Store::read_committed(cache.path(), source.path(), &control()).unwrap();
+    assert_eq!(
+        committed.snapshot.libraries[0].items[0]
+            .data
+            .fields
+            .get("title")
+            .map(String::as_str),
+        Some("Committed Synthetic WAL Title")
+    );
 }
 
 #[cfg(unix)]

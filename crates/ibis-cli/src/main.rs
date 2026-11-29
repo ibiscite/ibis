@@ -1,4 +1,6 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
+mod stdio;
+
 use std::io::IsTerminal;
 fn main() -> std::process::ExitCode {
     let arguments: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -75,7 +77,11 @@ fn main() -> std::process::ExitCode {
         stderr: std::io::stderr().is_terminal(),
         stdin: std::io::stdin().is_terminal(),
     };
-    let status = ibis::run(arguments, std::io::stdin().lock(), output, std::io::stderr(), mode);
+    let status = if ibis::server::uses_framed_stdio(&arguments) {
+        stdio::run(arguments, output, mode)
+    } else {
+        ibis::run(arguments, std::io::stdin().lock(), output, std::io::stderr(), mode)
+    };
     #[cfg(unix)]
     termination.exit(status);
     #[cfg(not(unix))]

@@ -67,7 +67,17 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             store.type(self == .draft ? "tide" : "")
             await settle(store)
-            if self == .details, let first = store.added.first { store.edit(first.row.id) }
+            if self == .draft {
+                panel.dismiss()
+                panel.summon()
+                await settle(store)
+                guard store.resumed != nil else {
+                    FileHandle.standardError.write(Data("draft did not resume\n".utf8))
+                    return
+                }
+            } else if let first = store.added.first {
+                store.edit(first.row.id)
+            }
         case .peek:
             store.type("shore")
             await settle(store)

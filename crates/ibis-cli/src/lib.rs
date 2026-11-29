@@ -538,9 +538,9 @@ fn command() -> Command {
             Method::Share => subcommand
                 .about("Make a pack of references to send: a reading list, a .bib file and, if asked, their PDFs")
                 .after_help(
-                    "The pack is one zip file: Reading list.html, the references in your style with their links,\n\
-                     References.bib for any reference manager, and with --pdfs a PDFs folder. The reading list\n\
-                     and BibTeX omit library notes, annotations and private links. Without --to, it previews the pack.\n\n\
+                    "The pack includes Reading list.html and Reading list.md with the references and their links.\n\
+                     Import the references with References.bib. Add --pdfs to include a PDFs folder.\n\
+                     The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
@@ -2352,12 +2352,14 @@ fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
 }
 /// The canonical locator reader, applied to the whole value.
 fn locator(text: &str) -> Result<Locator, Failure> {
-    ibis_core::locator::read_given(text).ok_or_else(|| {
-        Failure::new(
-            ErrorCode::Usage,
-            cli("cli-locator-unreadable", &[("locator", &human::field(text))]),
-        )
-    })
+    ibis_core::locator::read_given(text)
+        .or_else(|| ibis_core::locator::read_time(text))
+        .ok_or_else(|| {
+            Failure::new(
+                ErrorCode::Usage,
+                cli("cli-locator-unreadable", &[("locator", &human::field(text))]),
+            )
+        })
 }
 fn method_named(name: &str) -> Result<Method, Failure> {
     Method::parse(name).map_err(|code| {

@@ -1679,6 +1679,7 @@ problem-unsupported-output = This citation output is unavailable.
     .named = There is no style { $output }.
     .cli = List the styles with: ibis styles
     .agent = The styles tool lists them.
+problem-unsupported-timestamp = This citation format cannot include a timestamp. Choose a different format.
 problem-invalid-locale = This citation language is unavailable.
     .named = That citation language is not available.
     .cli = List them with: ibis styles --locales
@@ -2132,6 +2133,13 @@ picker-native-paste-copy-mode = Ibis copies citations. Press ⌘V to paste.
 picker-native-open-library = Open Library
 picker-native-shortcut-unavailable = The Ibis shortcut is unavailable.
 picker-native-shortcut-not-saved = Ibis could not confirm that the shortcut was saved.
+picker-native-start-over = Start Over
+picker-native-resumed-now = Where you left off, just now
+picker-native-resumed-minutes =
+    { $count ->
+        [one] Where you left off, 1 minute ago
+       *[other] Where you left off, { $count } minutes ago
+    }
 picker-native-format = Format
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by title, author, year or key.

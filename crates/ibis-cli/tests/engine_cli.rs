@@ -227,6 +227,44 @@ fn native_stdio_framing_cancellation_and_transport_errors_use_the_engine() -> Re
 }
 
 #[test]
+fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(), Box<dyn std::error::Error>> {
+    use std::{
+        process::Stdio,
+        time::{Duration, Instant},
+    };
+
+    let config = tempfile::tempdir()?;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        .args(["--file", "../../fixtures/bibtex/empty.bib", "serve", "--stdio"])
+        .env("IBIS_CONFIG_DIR", config.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut input = child.stdin.take().ok_or("child stdin")?;
+    drop(child.stdout.take());
+    ibis_engine::protocol::write_frame(
+        &mut input,
+        &json!({"jsonrpc":"2.0","id":1,"method":"search","params":{"query":"synthetic"}}),
+    )?;
+
+    // Keep stdin open. Only the failed reply should make the server exit.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status.code();
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            break child.wait()?.code();
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    drop(input);
+    assert_eq!(status, Some(70), "the server should exit on a failed reply");
+    Ok(())
+}
+
+#[test]
 fn mcp_serves_agents_from_the_files_given() -> Result<(), Box<dyn std::error::Error>> {
     use std::io::Write;
     let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))

@@ -14,7 +14,7 @@
     },
     {
       "text": "Several references together",
-      "note": "Combine references, add a page, chapter or any other locator, and use narrative or author-omitted forms"
+      "note": "Combine references, add a page, chapter or timestamp, and use narrative or author-omitted forms"
     },
     {
       "text": "Prefix, suffix and Keep My Order",
@@ -54,7 +54,7 @@
     },
     {
       "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder"
+      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder. Nightly leaves a bibliography created during the first save in place."
     },
     {
       "text": "EndNote 21",

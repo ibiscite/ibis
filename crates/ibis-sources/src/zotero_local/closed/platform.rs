@@ -419,7 +419,10 @@ pub(super) fn private_lock(path: &Path, control: &Control) -> Result<FileLease, 
             Err(_) => return Err(failure),
         }
     };
-    if !file.metadata().is_ok_and(|m| m.is_file() && resident(&m)) {
+    if !file
+        .metadata()
+        .is_ok_and(|m| m.is_file() && resident(&m) && super::unlinked_file_identity(&file, &m).is_some())
+    {
         return Err(failure);
     }
     let metadata = std::fs::symlink_metadata(path).map_err(|_| failure)?;

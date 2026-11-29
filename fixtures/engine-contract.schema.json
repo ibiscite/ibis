@@ -367,6 +367,7 @@
             "conflicting-key",
             "invalid-key",
             "unsupported-output",
+            "unsupported-timestamp",
             "invalid-locale",
             "cancelled",
             "formatter-unavailable",
