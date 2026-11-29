@@ -24,6 +24,9 @@ final class SettingsSearchTests: XCTestCase {
         let hotkey = try XCTUnwrap(PickerWords.text(.settingsShortcutWords).split(whereSeparator: \.isWhitespace).last)
         search.update(String(hotkey))
         XCTAssertEqual(search.highlighted, .shortcut)
+        search.update(SettingsSearchRow.loginItem.title)
+        XCTAssertEqual(search.highlighted, .loginItem)
+        XCTAssertEqual(search.highlighted?.pane, .general)
         if PickerWords.language == .enUS {
             search.update("clipboard")
             XCTAssertEqual(search.highlighted, .paste)

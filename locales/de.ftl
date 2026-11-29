@@ -224,6 +224,7 @@ app-file-dialog-formats = { -library-formats }
 
 app-window-settings = Ibis-Einstellungen
 picker-native-settings-picker = Auswahlfenster
+picker-native-login-item-remove = Anmeldeobjekt entfernen
 picker-native-window-menu = Fenster
 picker-native-close-window = Fenster schließen
 app-window-notice = Ibis-Hinweis

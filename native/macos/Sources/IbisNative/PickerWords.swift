@@ -78,6 +78,12 @@ enum PickerWord {
     case libraryMissing
     case light
     case locatorType
+    case loginItem
+    case loginItemDescription
+    case loginItemNeedsApproval
+    case loginItemRefused
+    case loginItemRemove
+    case loginItemUnavailable
     case missingHint
     case missingShortcut
     case moveEarlier
@@ -134,6 +140,7 @@ enum PickerWord {
     case secureInputShortcut
     case settings
     case settingsAppearanceWords
+    case settingsLoginWords
     case settingsNoResults
     case settingsPasteWords
     case settingsReadFailed
@@ -262,6 +269,12 @@ enum PickerWords {
             .libraryMissing: "تعذّر العثور على {IBIS_VALUE}",
             .light: "فاتح",
             .locatorType: "نوع الموضع",
+            .loginItem: "الفتح عند تسجيل الدخول",
+            .loginItemDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
+            .loginItemNeedsApproval: "ينتظر macOS موافقتك. فعّل {IBIS_VALUE} في إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginItemRemove: "إزالة عنصر تسجيل الدخول",
+            .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "نقل إلى الأمام",
@@ -318,6 +331,7 @@ enum PickerWords {
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
+            .settingsLoginWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
             .settingsPasteWords: "لصق نسخ الحافظة Enter",
             .settingsReadFailed: "تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات للمحاولة مرة أخرى.",
@@ -433,6 +447,12 @@ enum PickerWords {
             .libraryMissing: "{IBIS_VALUE} wurde nicht gefunden",
             .light: "Hell",
             .locatorType: "Art der Fundstelle",
+            .loginItem: "Beim Anmelden öffnen",
+            .loginItemDescription: "Hält das Tastenkürzel nach einem Neustart bereit.",
+            .loginItemNeedsApproval: "macOS wartet auf Ihre Zustimmung. Aktivieren Sie {IBIS_VALUE} in Systemeinstellungen > Allgemein > Anmeldeobjekte.",
+            .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
+            .loginItemRemove: "Anmeldeobjekt entfernen",
+            .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
             .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
             .moveEarlier: "Nach vorne",
@@ -489,6 +509,7 @@ enum PickerWords {
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
+            .settingsLoginWords: "autostart start neustart anmelden anmeldung systemstart",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
             .settingsPasteWords: "einfügen kopieren zwischenablage enter",
             .settingsReadFailed: "Ibis konnte Ihre Einstellungen nicht lesen; öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen.",
@@ -604,6 +625,12 @@ enum PickerWords {
             .libraryMissing: "{IBIS_VALUE} can’t be found",
             .light: "Light",
             .locatorType: "Locator type",
+            .loginItem: "Open at login",
+            .loginItemDescription: "Keeps the shortcut ready after a restart.",
+            .loginItemNeedsApproval: "macOS is waiting for your approval. Turn on {IBIS_VALUE} in System Settings > General > Login Items.",
+            .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
+            .loginItemRemove: "Remove Login Item",
+            .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
             .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
@@ -660,6 +687,7 @@ enum PickerWords {
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsLoginWords: "startup launch restart login",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsReadFailed: "Ibis could not read your settings; reopen Settings to try again.",
