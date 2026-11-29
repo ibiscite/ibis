@@ -150,15 +150,15 @@ impl Engine {
                 output_locale: request.output_locale.clone(),
             },
             every_library,
-            pack_fields,
+            CitableFields::for_shared_file,
             cancel,
         )?;
         let source_health = listed.source_health().clone();
         let fields: Vec<CitableFields> = picks
             .iter()
             .map(|(_, pick)| match &pick.object {
-                LibraryObject::Record(record) => pack_fields(record.csl.to_map()),
-                _ => pack_fields(serde_json::Map::new()),
+                LibraryObject::Record(record) => CitableFields::for_shared_file(record.csl.to_map()),
+                _ => CitableFields::for_shared_file(serde_json::Map::new()),
             })
             .collect();
         let bibtex = match self.prepare_in_state(
@@ -173,7 +173,7 @@ impl Engine {
                 output_locale: None,
             },
             false,
-            pack_fields,
+            CitableFields::for_shared_file,
             cancel,
         ) {
             Ok(bibtex) => Some(bibtex.into_result()),
@@ -363,20 +363,6 @@ impl Engine {
         cancel.check()?;
         Ok(sized)
     }
-}
-
-fn pack_fields(fields: serde_json::Map<String, Value>) -> CitableFields {
-    CitableFields::with_path_filter(fields, |word| {
-        word.strip_prefix('~')
-            .and_then(|rest| rest.split_once('/'))
-            .is_some_and(|(user, tail)| {
-                !tail.is_empty()
-                    && user.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                    && user
-                        .chars()
-                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
-            })
-    })
 }
 
 /// The places in the request of the items a result rendered.

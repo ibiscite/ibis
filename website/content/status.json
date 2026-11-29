@@ -87,8 +87,12 @@
       "note": "The repo build keeps Search at the top and groups the citation, Page and Format in a stable delivery tray. Settings has searchable navigation."
     },
     {
+      "text": "Find and cite PDF passages in the native Mac Library",
+      "note": "In the development build, choose Actions › Library for a reference from a library file. Matches appear under their source. Read a matching page’s text or cite its printed page in APA."
+    },
+    {
       "text": "A native picker for Windows",
-      "note": "The WinUI 3 development build supports keyboard search and citation previews from a sample library."
+      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."

@@ -23,9 +23,11 @@ on another desktop.
 | macOS | Apple silicon and Intel | macOS 15 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. Open at Login uses macOS 13+ APIs. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 24.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
-The [WinUI 3 development build](../native/windows/README.md) previews citations
-from an invented library. The Windows package and qualification scope above
-refer to the released desktop app.
+The [WinUI 3 development build](../native/windows/README.md) uses an
+invented library. Its [qualification record](../native/windows/qualification/README.md)
+tracks hosted keyboard and UI Automation evidence, Windows 10 and 11 desktop
+acceptance, and NVDA speech separately. The Windows package row above refers
+to the released desktop app.
 
 On Windows 11 the same app is also built as a Microsoft Store package; it is
 not in the Store yet. That copy updates through the Store, starts at login

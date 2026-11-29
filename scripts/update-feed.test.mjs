@@ -183,18 +183,31 @@ test("key IDs match between a key and the signatures it made", () => {
   assert.throws(() => keyId("bm90IGEga2V5"));
 });
 
-test("the manifest lists every package by type and refuses a signature from another key", () => {
+test("the nightly feed updates Windows and Linux and refuses a signature from another key", () => {
   const signatures = Object.fromEntries(Object.values(PACKAGES).map((file) => [file, signature]));
   const base = "https://github.com/ibiscite/ibis/releases/download/nightly";
   const feed = manifest({ version: "9.9.9-nightly.209912312359", notes: "n", date: "2026-10-19T22:30:00Z", base, signatures, publicKey: testKey });
   assert.deepEqual(Object.keys(feed.platforms).sort(), [
-    "darwin-aarch64-app", "darwin-x86_64-app", "linux-x86_64-appimage", "windows-x86_64-nsis",
+    "linux-x86_64-appimage", "windows-x86_64-nsis",
   ]);
   assert.equal(feed.platforms["windows-x86_64-nsis"].url, `${base}/Ibis-Windows-setup.exe`);
   assert.equal(feed.platforms["linux-x86_64-appimage"].signature, signature.trim());
   assert.throws(() => manifest({ version: "9.9.9-nightly.209912312359", notes: "", date: "", base, signatures, publicKey: fixture("other-key.pub") }), /not signed/);
   const missing = { ...signatures, "Ibis-Linux.AppImage": undefined };
   assert.throws(() => manifest({ version: "9.9.9-nightly.209912312359", notes: "", date: "", base, signatures: missing, publicKey: testKey }), /no signature/);
+});
+
+test("the numbered-release feed still requires both Mac update packages", () => {
+  const sig = Buffer.from(Buffer.from(signature, "base64").toString("utf8")
+    .replace("version:9.9.9-nightly.209912312359", "version:9.9.9")).toString("base64");
+  const signatures = Object.fromEntries(Object.values(PACKAGES).map((file) => [file, sig]));
+  const options = { version: "9.9.9", notes: "", date: "", base: "https://example.invalid", signatures, publicKey: testKey };
+  const feed = manifest(options);
+  assert.deepEqual(Object.keys(feed.platforms).sort(), [
+    "darwin-aarch64-app", "darwin-x86_64-app", "linux-x86_64-appimage", "windows-x86_64-nsis",
+  ]);
+  delete signatures["Ibis-macOS-Intel.app.tar.gz"];
+  assert.throws(() => manifest(options), /no signature for Ibis-macOS-Intel.app.tar.gz/);
 });
 
 test("the shipped app carries the Ibis update key", () => {

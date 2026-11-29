@@ -27,5 +27,6 @@ Damaged, newer-format or online-only backups are refused without
 changing settings. A live settings file is not a backup. Settings changes
 after the restore preview require a fresh preview.
 
-Use `--nightly` with `ibis settings` for Nightly. Storage locations and data
-removal are in [PRIVACY.md](../PRIVACY.md#local-storage-locations).
+Use `--nightly` with `ibis settings` for Nightly. On macOS, this reads or
+restores the native Ibis Nightly settings. Storage locations and data removal
+are in [PRIVACY.md](../PRIVACY.md#local-storage-locations).

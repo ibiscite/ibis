@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Preview's "Sign the update packages" steps (preview.yml), from the repository
-# root: sign the four update packages in dist/, whose checksums and provenance
+# root: sign the channel's update packages in dist/, whose checksums and provenance
 # the step before just verified, and write feed/latest.json listing them.
 #   scripts/sign-update-packages.sh release   TAG names the release (v1.2.3)
 #   scripts/sign-update-packages.sh nightly   SHA names the commit
@@ -25,9 +25,10 @@ case "${1:-}" in
     notes="Nightly build of ${SHA:0:12} on main." ;;
   *) echo "usage: $0 release|nightly" >&2; exit 2 ;;
 esac
-for file in Ibis-macOS-Apple-silicon.app.tar.gz Ibis-macOS-Intel.app.tar.gz Ibis-Windows-setup.exe Ibis-Linux.AppImage; do
+packages=$(node scripts/update-feed.mjs update-packages "$version")
+while IFS= read -r file; do
   apps/desktop/node_modules/.bin/tauri signer sign --app-version "$version" "dist/$file" > /dev/null
-done
+done <<< "$packages"
 mkdir feed
 mv dist/*.sig feed/
 node scripts/update-feed.mjs manifest feed "$url" "$version" "$notes"

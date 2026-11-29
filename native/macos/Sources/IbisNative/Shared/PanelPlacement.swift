@@ -1,23 +1,27 @@
-import CoreGraphics
+import AppKit
 
 enum PanelPlacement {
-    static func beside(size: CGSize, anchor: CGRect, within area: CGRect, gap: CGFloat = 10) -> CGRect {
+    static func beside(size: CGSize, anchor: CGRect, within area: CGRect, gap: CGFloat = 10,
+                       direction: NSUserInterfaceLayoutDirection = .leftToRight) -> CGRect {
         let width = min(size.width, area.width)
         let height = min(size.height, area.height)
         let besideY = min(max(anchor.maxY - height, area.minY), area.maxY - height)
         let centeredX = min(max(anchor.midX - width / 2, area.minX), area.maxX - width)
-        let candidates = [
-            CGRect(x: anchor.maxX + gap, y: besideY, width: width, height: height),
-            CGRect(x: anchor.minX - gap - width, y: besideY, width: width, height: height),
+        let right = CGRect(x: anchor.maxX + gap, y: besideY, width: width, height: height)
+        let left = CGRect(x: anchor.minX - gap - width, y: besideY, width: width, height: height)
+        let prefersLeft = direction == .rightToLeft
+        let sides = prefersLeft ? [left, right] : [right, left]
+        let candidates = sides + [
             CGRect(x: centeredX, y: anchor.minY - gap - height, width: width, height: height),
             CGRect(x: centeredX, y: anchor.maxY + gap, width: width, height: height),
         ]
         if let frame = candidates.first(where: { area.contains($0) }) { return frame }
 
         // If there is room nowhere around the anchor, use the edge with more room beside it.
-        let right = area.maxX - anchor.maxX
-        let left = anchor.minX - area.minX
-        let edge = right >= left ? area.maxX - width : area.minX
+        let roomOnRight = area.maxX - anchor.maxX
+        let roomOnLeft = anchor.minX - area.minX
+        let useLeftEdge = roomOnLeft > roomOnRight || (roomOnLeft == roomOnRight && prefersLeft)
+        let edge = useLeftEdge ? area.minX : area.maxX - width
         return CGRect(x: edge, y: besideY, width: width, height: height)
     }
 

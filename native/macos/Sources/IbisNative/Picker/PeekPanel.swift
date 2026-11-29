@@ -39,7 +39,9 @@ final class PeekPanel: NSPanel {
         let center = CGPoint(x: picker.midX, y: picker.midY)
         let display = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
         let area = display?.visibleFrame ?? picker
-        setFrame(PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area), display: true)
+        let frame = PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area,
+                                         direction: NSApp.userInterfaceLayoutDirection)
+        setFrame(frame, display: true)
         orderFront(nil)
     }
 }

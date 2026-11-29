@@ -5,4 +5,6 @@
 //! [`site`] reads which website is in front in a browser, as its site name.
 
 pub mod paste;
+#[cfg(target_os = "linux")]
+pub mod shortcut_portal;
 pub mod site;

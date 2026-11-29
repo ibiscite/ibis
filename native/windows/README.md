@@ -2,7 +2,16 @@
 
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
-highlight. Rust owns search, selection and citation formatting.
+highlight. Press Return or choose **Copy citation** to copy the highlighted
+citation as plain text. A successful copy clears the search field. Rust
+checks the displayed citation before WinUI writes it to the clipboard.
+Use the format button in the citation bar to choose a format for this
+citation. The highlight stays on the same result. Use **Use default format**
+to restore the engine's usual format.
+
+The picker opens at a height that fits two results and the citation bar.
+Resize it with the standard window controls to see more rows. Search uses
+the Ibis mark and supports Windows text size and contrast settings.
 
 ## Build and open
 
@@ -18,17 +27,17 @@ Start-Process (Join-Path $bundle 'IbisPicker.exe')
 ```
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
-bundled CLI starts the same-user daemon on demand and relays picker turns
-through the authenticated named pipe. A development build has a window and a
-sample library. Installed qualification, a global shortcut, citation delivery,
-personal library setup, and an MSIX package are future work.
+bundled CLI runs the picker session on its private standard streams so search,
+preview, checked copy and acknowledgement share one turn sequence. The
+sample-library build also serves as the first step toward personal library
+setup, a global shortcut, paste delivery, and an installed MSIX package.
 
 ## Compare the two transports
 
-This console probe uses the same client as the window. It opens the sample,
-compares keyboard movement and citation text with the private engine over
-standard streams, and checks that a rejected search leaves the connection
-usable. A Unix host exercises the same daemon turns through its local socket.
+The console probe compares search, keyboard movement and preview text through
+the daemon and the private standard-stream engine. It also checks that the
+private engine refuses a superseded preview and can copy again after a refused
+write. A Unix host exercises the daemon turns through its local socket.
 
 ```powershell
 $env:IBIS_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) ("ibis-picker-" + [guid]::NewGuid())

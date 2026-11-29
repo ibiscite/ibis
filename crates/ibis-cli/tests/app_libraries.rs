@@ -2,12 +2,25 @@
 //! read-only, and stop with the reason when those settings cannot be used.
 #![cfg(test)]
 
+use serde_json::{Value, json};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 const STABLE: &str = "com.ibiscite.ibis";
-const NIGHTLY: &str = "com.ibiscite.ibis.nightly";
+const TAURI_NIGHTLY: &str = "com.ibiscite.ibis.nightly";
+const NATIVE_MAC: &str = "com.ibiscite.ibis.native";
+const NIGHTLY: &str = if cfg!(target_os = "macos") {
+    NATIVE_MAC
+} else {
+    TAURI_NIGHTLY
+};
+const OTHER_NIGHTLY: &str = if cfg!(target_os = "macos") {
+    TAURI_NIGHTLY
+} else {
+    NATIVE_MAC
+};
 
 /// A home of its own for each scenario, so no real settings are ever read.
 struct Home {
@@ -52,16 +65,20 @@ impl Home {
         self.settings(app, &value.to_string())
     }
 
-    fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
+        command
             .args(args)
             .env("HOME", &self.root)
             .env("USERPROFILE", &self.root)
             .env("APPDATA", self.root.join("AppData"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap();
+            .env_remove("IBIS_CONFIG_DIR");
+        command
+    }
+
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let output = self.command(args).stdin(Stdio::null()).output().unwrap();
         (
             output.status.code().unwrap_or(-1),
             String::from_utf8(output.stdout).unwrap(),
@@ -97,6 +114,55 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
     let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
     assert_eq!(status, 0);
     assert!(stdout.contains("kim2023") && !stdout.contains("lee2024"), "{stdout}");
+}
+
+#[test]
+fn the_platform_nightly_profile_supplies_the_mcp_library() {
+    let home = Home::new("mcp-nightly");
+    let library = home.library("native.bib");
+    home.choose(OTHER_NIGHTLY, &library);
+    let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
+    assert_eq!((status, code(&stdout).as_str()), (2, "usage"));
+
+    home.choose(NIGHTLY, &library);
+    let mut child = home
+        .command(&["mcp", "--app-libraries"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "{}",
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "search",
+                "arguments": {"query": "invented"},
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": ibis::mcp::PROTOCOL_VERSION,
+                    "io.modelcontextprotocol/clientCapabilities": {}
+                }
+            }
+        })
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(
+        reply.pointer("/result/structuredContent/hits/0/title"),
+        Some(&json!("An Invented Field Guide")),
+        "{reply}"
+    );
+
+    home.settings(NIGHTLY, "{not json");
+    let (status, stdout, stderr) = home.run(&["search", "invented", "--json"]);
+    assert_eq!((status, code(&stdout).as_str()), (3, "bad-input"));
+    assert!(stderr.contains("Open Ibis Nightly to repair"), "{stderr}");
 }
 
 #[test]

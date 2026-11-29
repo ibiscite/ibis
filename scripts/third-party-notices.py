@@ -44,7 +44,11 @@ TARGETS = [
     "x86_64-unknown-linux-musl",
 ]
 # The crates whose binaries ship; ibis-fuzz and test helpers never do.
-SHIPPED = ["apps/desktop/src-tauri/Cargo.toml", "crates/ibis-cli/Cargo.toml"]
+SHIPPED = [
+    "apps/desktop/src-tauri/Cargo.toml",
+    "crates/ibis-cli/Cargo.toml",
+    "crates/ibis-native-ffi/Cargo.toml",
+]
 # npm packages that ship no licence file, keyed by exact name@version so an
 # update is reviewed again. The text is the licence's standard SPDX text in
 # scripts/licences/, with the copyright line the package itself states
