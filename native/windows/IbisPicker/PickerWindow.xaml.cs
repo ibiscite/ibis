@@ -16,6 +16,9 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow : Window
 {
+    private const string EngineConnectionMessage = "Ibis could not connect to the engine. Close and reopen the picker to try again.";
+    private const string SettingsConnectionMessage = "Ibis is disconnected. Close and reopen the picker to edit settings.";
+
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
     private readonly UISettings appearance = new();
@@ -25,10 +28,15 @@ public sealed partial class PickerWindow : Window
     private XamlRoot? layoutRoot;
     private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
+    private SettingsWindow? settingsWindow;
+    private PickerSettings? savedSettings;
+    private string libraryName = "";
+    private string? libraryProblem;
     private PickerPreview? preview;
     private bool running;
     private bool applying;
     private bool active;
+    private bool opening = true;
     private bool formatMenuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
@@ -54,6 +62,7 @@ public sealed partial class PickerWindow : Window
             appearance.TextScaleFactorChanged -= TextScaleChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
+            settingsWindow?.Close();
             turns.Clear();
             engine?.Dispose();
         };
@@ -123,16 +132,30 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
 
+            libraryName = opened.Library?.Name ?? "";
+            ShowSearchGlyph(opened.SearchGlyph);
             if (opened.Library?.Condition != "ready")
             {
-                Status.Text = opened.Status.FirstOrDefault()?.Text ?? "The sample library could not be opened.";
-                return;
+                libraryProblem = opened.Status.FirstOrDefault()?.Text ?? "The sample library could not be opened.";
+                Status.Text = libraryProblem;
+                if (settingsWindow is null)
+                    OpenSettingsButton.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                ShowFormats(opened.Formats);
+                Show(opened.State, currentInput: true);
+                Search.IsEnabled = true;
+                if (settingsWindow is null)
+                    Search.Focus(FocusState.Programmatic);
             }
 
-            ShowFormats(opened.Formats);
-            Show(opened.State, currentInput: true);
-            Search.IsEnabled = true;
-            Search.Focus(FocusState.Programmatic);
+            opening = false;
+            if (settingsWindow is { } open)
+            {
+                open.ShowLibrary(libraryName, libraryProblem);
+                Enqueue(client => ApplySettings(client, null));
+            }
         }
         catch (Exception error) when (IsEngineError(error))
         {
@@ -153,8 +176,17 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key == VirtualKey.Enter &&
-            FormatChooser.FocusState == FocusState.Unfocused && !formatMenuOpen)
+        const VirtualKey comma = (VirtualKey)0xBC; // VK_OEM_COMMA
+        if (args.Key == comma && !formatMenuOpen &&
+            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
+        {
+            args.Handled = true;
+            OpenSettings();
+        }
+        else if (args.Key == VirtualKey.Enter &&
+            FormatChooser.FocusState == FocusState.Unfocused &&
+            OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen)
         {
             args.Handled = true;
             SubmitCopy();
@@ -171,6 +203,56 @@ public sealed partial class PickerWindow : Window
     {
         if (!applying && shownQueryRevision == queryRevision && Results.SelectedItem is PickerRow row)
             SubmitAct(new { intent = "highlight", item = row.Id });
+    }
+
+    private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings();
+
+    private void OpenSettings()
+    {
+        if (closing.IsCancellationRequested)
+            return;
+
+        if (settingsWindow is { } open)
+        {
+            open.Activate();
+            return;
+        }
+
+        var window = new SettingsWindow(glyph => Enqueue(client => ApplySettings(client, glyph)));
+        settingsWindow = window;
+        window.Closed += (_, _) => settingsWindow = null;
+        window.ShowLibrary(libraryName, libraryProblem);
+        if (savedSettings is { } known)
+            window.Show(known);
+        if (!opening && engine is null)
+            window.ShowConnectionFailure(SettingsConnectionMessage);
+        window.Activate();
+        if (!opening && engine is not null)
+            Enqueue(client => ApplySettings(client, null));
+    }
+
+    private async Task ApplySettings(PickerEngine client, string? glyph)
+    {
+        try
+        {
+            var state = await client.SettingsAsync(glyph, closing.Token);
+            if (closing.IsCancellationRequested)
+                return;
+            savedSettings = state;
+            ShowSearchGlyph(state.SearchGlyph);
+            settingsWindow?.Show(state);
+        }
+        catch (PickerRequestException error)
+        {
+            settingsWindow?.ShowFailure(error.Message);
+        }
+    }
+
+    private void ShowSearchGlyph(string glyph)
+    {
+        IbisSearchMark.Visibility = glyph == "bird" ? Visibility.Visible : Visibility.Collapsed;
+        MagnifyingGlass.Visibility = glyph == "magnifier" ? Visibility.Visible : Visibility.Collapsed;
+        Search.Padding = new Thickness(glyph == "none" ? 10 : 40, 6, 10, 6);
     }
 
     private void ShowFormats(PickerFormat[] choices)
@@ -225,6 +307,9 @@ public sealed partial class PickerWindow : Window
 
     private void SubmitCopy()
     {
+        if (!Search.IsEnabled)
+            return;
+
         long input = inputRevision;
         Enqueue(engine => Copy(engine, input));
     }
@@ -283,7 +368,7 @@ public sealed partial class PickerWindow : Window
 
     private async void Enqueue(Func<PickerEngine, Task> turn)
     {
-        if (engine is null || !Search.IsEnabled || closing.IsCancellationRequested)
+        if (engine is null || closing.IsCancellationRequested)
             return;
 
         turns.Enqueue(turn);
@@ -396,12 +481,17 @@ public sealed partial class PickerWindow : Window
 
         engine?.Dispose();
         engine = null;
+        opening = false;
         turns.Clear();
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         InvalidatePreview();
         Results.ItemsSource = null;
         Preview.Text = "";
-        Status.Text = "Ibis could not connect to the engine. Close and reopen the picker to try again.";
+        Status.Text = EngineConnectionMessage;
+        if (settingsWindow is { } open)
+            open.ShowConnectionFailure(SettingsConnectionMessage);
+        else if (active)
+            OpenSettingsButton.Focus(FocusState.Programmatic);
     }
 }

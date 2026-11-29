@@ -8,8 +8,9 @@ namespace IbisPicker;
 
 // These projections consume the existing picker method table. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, PickerState State);
-internal sealed record PickerLibrary(string Condition);
+internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, PickerState State);
+internal sealed record PickerLibrary(string Condition, string Name);
+internal sealed record PickerSettings(string SearchGlyph, string Version);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
@@ -61,6 +62,9 @@ internal sealed class PickerEngine : IDisposable
 
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
+
+    public Task<PickerSettings> SettingsAsync(string? glyph, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings", glyph is null ? new { } : new { search_glyph = glyph }, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
     {
