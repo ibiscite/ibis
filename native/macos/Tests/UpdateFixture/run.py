@@ -1,0 +1,275 @@
+#!/usr/bin/env python3
+"""Exercise Sparkle on a disposable installed bundle using only a loopback feed."""
+
+import argparse
+import functools
+import http.server
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+import uuid
+
+
+HERE = Path(__file__).resolve().parent
+APP = "Ibis Update Fixture.app"
+EXECUTABLE = "UpdateFixture"
+MAX_WAIT = 45
+
+
+def command(*args, **kwargs):
+    return subprocess.run(args, check=True, timeout=MAX_WAIT, **kwargs)
+
+
+def build_bundle(path, version, binary, engine, sparkle, identifier, feed, public_key):
+    contents = path / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    (contents / "Frameworks").mkdir()
+    shutil.copy2(binary, contents / "MacOS" / EXECUTABLE)
+    shutil.copy2(engine, contents / "MacOS" / "ibis")
+    shutil.copy2(sparkle / "LICENSE", contents / "Resources" / "Sparkle-LICENSE")
+    command("ditto", sparkle / "Sparkle.framework", contents / "Frameworks" / "Sparkle.framework")
+    with (contents / "Info.plist").open("wb") as plist:
+        plistlib.dump({
+            "CFBundleExecutable": EXECUTABLE,
+            "CFBundleIdentifier": identifier,
+            "CFBundleName": "Ibis Update Fixture",
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": f"1.{version}",
+            "CFBundleVersion": str(version),
+            "LSUIElement": True,
+            "SUFeedURL": feed,
+            "SUPublicEDKey": public_key,
+            "SUEnableAutomaticChecks": False,
+            "SUAllowsAutomaticUpdates": False,
+            "SUShowReleaseNotes": False,
+            "SURequireSignedFeed": True,
+            "SUVerifyUpdateBeforeExtraction": True,
+            "SUSignedFeedFailureExpirationInterval": 0,
+        }, plist)
+    command("codesign", "--force", "--sign", "-", path, capture_output=True)
+    command("codesign", "--verify", "--deep", "--strict", path)
+
+
+def sign(sparkle, path, key):
+    return command(sparkle / "bin/sign_update", "-f", "-", "-p", path,
+                   input=key + "\n", text=True, capture_output=True).stdout.strip()
+
+
+def publish(case, served, next_app, base_url, sparkle, key, other_key):
+    archive = served / "update.zip"
+    feed = served / "appcast.xml"
+    command("ditto", "-c", "-k", "--keepParent", next_app, archive)
+    archive_key = other_key if case == "other-archive" else key
+    signature = sign(sparkle, archive, archive_key)
+    feed.write_text(f"""<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Ibis Update Fixture</title>
+    <item>
+      <title>Fixture 1.2</title>
+      <sparkle:version>2</sparkle:version>
+      <sparkle:shortVersionString>1.2</sparkle:shortVersionString>
+      <enclosure url="{base_url}/update.zip" length="{archive.stat().st_size}"
+                 type="application/octet-stream" sparkle:edSignature="{signature}" />
+    </item>
+  </channel>
+</rss>
+""", encoding="utf-8")
+    sign(sparkle, feed, other_key if case == "other-feed" else key)
+    if case == "corrupt":
+        with archive.open("r+b") as data:
+            data.seek(100)
+            byte = data.read(1)
+            data.seek(100)
+            data.write(bytes([byte[0] ^ 1]))
+
+
+def engine_call(installed, configuration, *calls):
+    # Use the bundled CLI and the same pipe protocol as the native engine fallback.
+    frames = []
+    for index, (method, params) in enumerate(calls, 1):
+        body = json.dumps(dict(jsonrpc="2.0", id=index, method=method, params=params)).encode()
+        frames.extend((f"Content-Length: {len(body)}\r\n\r\n".encode(), body))
+    output = command(installed / "Contents/MacOS/ibis", "__picker_stdio",
+                     input=b"".join(frames), stdout=subprocess.PIPE,
+                     env={**os.environ, "IBIS_CONFIG_DIR": str(configuration)})
+    replies = io.BytesIO(output.stdout)
+    results = []
+    for index in range(1, len(calls) + 1):
+        header = replies.readline()
+        assert header.startswith(b"Content-Length: "), header
+        assert replies.readline() == b"\r\n"
+        response = json.loads(replies.read(int(header.removeprefix(b"Content-Length: "))))
+        assert response["id"] == index and "result" in response, response
+        results.append(response["result"])
+    return results
+
+
+def seed_draft(installed, configuration):
+    library = HERE.parent.parent / "Review.csljson"
+    _, _, _, selected = engine_call(
+        installed, configuration,
+        ("settings", {"library_file": str(library), "appearance": "dark", "larger_text": True}),
+        ("picker/open", {"language": "en-US"}),
+        ("picker/act", {"intent": "type", "query": "shorelines"}),
+        ("picker/act", {"intent": "add"}),
+    )
+    row = selected["citation"][0]["row"]
+    locator = {"term": "page", "value": "7"}
+    _, draft = engine_call(
+        installed, configuration,
+        ("picker/open", {"language": "en-US", "resume": True}),
+        ("picker/act", {"intent": "details", "item": row["id"], "details": {"locator": locator}}),
+    )
+    assert draft["citation"][0]["details"]["locator"] == locator, draft
+    assert draft["preview"]["text"] == "(Okafor & Lin, 2019, p. 7)", draft
+    return draft
+
+
+def verify_draft(installed, configuration, before):
+    settings, opened = engine_call(
+        installed, configuration,
+        ("settings", {}),
+        ("picker/open", {"language": "en-US", "resume": True}),
+    )
+    assert settings["appearance"] == "dark" and settings["larger_text"], settings
+    assert settings["library"]["name"] == "Review.csljson", settings
+    restored = opened["state"]
+    assert len(restored["citation"]) == 1 and restored["citation"][0]["added"], restored
+    assert restored["citation"][0]["row"]["id"] == before["citation"][0]["row"]["id"], restored
+    assert restored["citation"][0]["details"] == before["citation"][0]["details"], restored
+    assert restored["preview"]["text"] == before["preview"]["text"], restored
+    print(f"resumed draft from bundled engine: {restored['preview']['text']}", flush=True)
+
+
+def await_result(app, case, events):
+    deadline = time.monotonic() + MAX_WAIT
+    while time.monotonic() < deadline:
+        lines = events.read_text().splitlines()
+        if any(line.startswith("error ") or line == "launch 2" for line in lines):
+            return lines
+        if app.poll() not in (None, 0):
+            raise RuntimeError(f"{case} exited with status {app.returncode}")
+        time.sleep(0.1)
+    raise RuntimeError(f"{case} timed out: {events.read_text()}")
+
+
+def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, requests):
+    public_key, key = keypair
+    scenario = root / case
+    install_dir = scenario / "installed"
+    installed = install_dir / APP
+    events = install_dir / "events"
+    candidate = scenario / "build-2" / APP
+    served = root / "feeds" / case
+    served.mkdir()
+
+    base_url = f"{url}/{case}"
+    feed = f"{base_url}/appcast.xml"
+    identifier = f"com.ibiscite.update-fixture.{uuid.uuid4().hex}"
+    build_bundle(installed, 1, binary, engine, sparkle, identifier, feed, public_key)
+    build_bundle(candidate, 2, binary, engine, sparkle, identifier, feed, public_key)
+    publish(case, served, candidate, base_url, sparkle, key, other_key)
+    events.touch()
+
+    if case == "valid":
+        configuration = scenario / "profile"
+        configuration.mkdir()
+        draft = seed_draft(installed, configuration)
+        files = [configuration / "com.ibiscite.ibis.native" / name
+                 for name in ("settings.json", "picker-draft.json")]
+        before = [file.read_bytes() for file in files]
+
+    log = scenario / "app.log"
+    with log.open("w") as app_log:
+        with subprocess.Popen([installed / "Contents/MacOS" / EXECUTABLE],
+                              stdout=app_log, stderr=app_log) as app:
+            try:
+                event_log = await_result(app, case, events)
+                assert app.wait(timeout=5) == 0, log.read_text()
+            except BaseException:
+                app.terminate()
+                print(log.read_text(), flush=True)
+                raise
+            finally:
+                print(f"{case}: {' | '.join(events.read_text().splitlines())}", flush=True)
+
+    command("codesign", "--verify", "--deep", "--strict", installed)
+    info = plistlib.loads((installed / "Contents/Info.plist").read_bytes())
+    assert info["CFBundleIdentifier"] == identifier, info
+    assert info["CFBundleVersion"] == ("2" if case == "valid" else "1"), info
+    assert f"/{case}/appcast.xml" in requests, requests
+    assert (f"/{case}/update.zip" in requests) == (case != "other-feed"), requests
+
+    offered = [
+        "launch 1",
+        "offer 2",
+        "Return, marked text, and repeated Return left the offer pending",
+        "explicit install",
+    ]
+    if case == "valid":
+        assert event_log == offered + ["ready to relaunch", "launch 2"], event_log
+        assert [file.read_bytes() for file in files] == before
+        verify_draft(installed, configuration, draft)
+    elif case == "other-feed":
+        assert event_log == ["launch 1", "error SUSparkleErrorDomain:1000 SUSparkleErrorDomain:3002"], event_log
+    else:
+        assert event_log[:4] == offered and len(event_log) == 5, event_log
+        assert event_log[-1].startswith("error SUSparkleErrorDomain:4005 "), event_log
+        assert event_log[-1].endswith(" SUSparkleErrorDomain:3002"), event_log
+
+
+class FeedRequest(http.server.SimpleHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        if code == 200:
+            self.server.requests.append(self.path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("sparkle", type=lambda path: Path(path).resolve(),
+                        help="Extracted official Sparkle distribution")
+    parser.add_argument("engine", type=lambda path: Path(path).resolve(),
+                        help="Built Ibis CLI executable to embed in both fixtures")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory(prefix="ibis-update-fixture-") as directory:
+        root = Path(directory)
+        binary = root / EXECUTABLE
+        command("swiftc", "-warnings-as-errors", "-module-cache-path", root / "modules",
+                "-F", args.sparkle, "-framework", "Sparkle",
+                "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
+                HERE / "main.swift", "-o", binary)
+        key_env = {**os.environ, "DYLD_FRAMEWORK_PATH": str(args.sparkle)}
+
+        def generate_key():
+            return command(binary, "--generate-key", text=True, capture_output=True,
+                           env=key_env).stdout.splitlines()
+
+        keypair = generate_key()
+        _, other_key = generate_key()
+        feeds = root / "feeds"
+        feeds.mkdir()
+        handler = functools.partial(FeedRequest, directory=feeds)
+        with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+            server.requests = []
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}"
+                for case in ("other-feed", "corrupt", "other-archive", "valid"):
+                    exercise(case, root, binary, args.engine, args.sparkle, keypair, other_key, url, server.requests)
+            finally:
+                server.shutdown()
+                thread.join()
+
+
+if __name__ == "__main__":
+    main()
