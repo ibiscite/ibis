@@ -120,9 +120,20 @@ fn active_app() -> Option<Front> {
     active_application().as_deref().map(app_front)
 }
 
+/// The location binding to send with a policy lookup, without reading focus.
+pub fn active_app_identity(expected_pid: i32) -> Option<String> {
+    let active = active_app()?;
+    (active.pid == expected_pid).then_some(active.app_identity).flatten()
+}
+
 /// Capture only a globally verified window owned by the active target. Ibis in
 /// front keeps the old capture, so showing another Ibis window cannot replace it.
 pub fn frontmost(host: &impl Host) -> Option<Front> {
+    frontmost_for(host, None)
+}
+
+/// An asynchronous policy read must still belong to the process the shell saw.
+pub fn frontmost_for(host: &impl Host, expected: Option<i32>) -> Option<Front> {
     let own = i32::try_from(std::process::id()).ok()?;
     let main = MainThreadMarker::new()?;
     let own_window_key = NSApplication::sharedApplication(main)
@@ -132,6 +143,9 @@ pub fn frontmost(host: &impl Host) -> Option<Front> {
     // either preference I/O or AX messaging can allow PID reuse.
     let process = active_application();
     let active = process.as_deref().map(app_front);
+    if expected.is_some_and(|pid| active.as_ref().is_none_or(|front| front.pid != pid)) {
+        return None;
+    }
     let activation_allowed = !own_window_key
         && active
             .as_ref()

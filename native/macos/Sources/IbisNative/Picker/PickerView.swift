@@ -95,6 +95,7 @@ private struct SearchHeader: View {
             }
             NativeTextField(
                 text: store.query,
+                selectAllOnChange: store.selectionSeed,
                 placeholder: PickerWords.text(.search),
                 label: PickerWords.text(.search),
                 style: .plain,
