@@ -23,44 +23,61 @@ func fixture(in directory: URL) throws -> URL {
     return library
 }
 
-func resourceCoalition(_ pid: pid_t) -> UInt64? {
-    // XNU's PROC_PIDCOALITIONINFO returns two coalition IDs and three reserved
-    // words. Index 0 is the resource coalition used by macOS energy reporting.
-    var info = [UInt64](repeating: 0, count: 5)
-    return info.withUnsafeMutableBytes { buffer in
-        proc_pidinfo(pid, 20, 0, buffer.baseAddress, Int32(buffer.count)) == buffer.count
-    } ? info[0] : nil
+func executablePath(_ pid: pid_t) -> URL? {
+    var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+    guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
+    let bytes = path.prefix { $0 != 0 }.map(UInt8.init(bitPattern:))
+    return URL(fileURLWithPath: String(decoding: bytes, as: UTF8.self)).resolvingSymlinksInPath()
 }
 
-func appProcesses(_ app: pid_t) throws -> Set<pid_t> {
-    guard let coalition = resourceCoalition(app), coalition > 1 else {
-        throw Unavailable("the app's resource coalition could not be read")
+func enginePeer(in workspace: URL, bundledEngine: URL) throws -> pid_t {
+    let runtime = workspace.appendingPathComponent("ibis-\(geteuid())")
+    var directory = stat()
+    guard lstat(runtime.path, &directory) == 0, directory.st_uid == geteuid(),
+          directory.st_mode & mode_t(S_IFMT) == mode_t(S_IFDIR), directory.st_mode & 0o077 == 0 else {
+        throw Unavailable("the native app did not start an engine in its private runtime directory")
     }
-    let bytes = proc_listpids(UInt32(PROC_UID_ONLY), getuid(), nil, 0)
-    guard bytes > 0 else { throw Unavailable("the process list could not be read") }
-    var pids = [pid_t](repeating: 0, count: Int(bytes) / MemoryLayout<pid_t>.stride + 64)
-    let written = pids.withUnsafeMutableBytes { buffer in
-        proc_listpids(UInt32(PROC_UID_ONLY), getuid(), buffer.baseAddress, Int32(buffer.count))
+    let entries = try FileManager.default.contentsOfDirectory(at: runtime, includingPropertiesForKeys: nil)
+    let sockets = entries.filter { $0.pathExtension == "sock" }
+    guard let endpoint = sockets.first, sockets.count == 1 else {
+        throw Unavailable("the private profile does not have exactly one engine socket")
     }
-    guard written > 0, written < pids.count * MemoryLayout<pid_t>.stride else {
-        throw Unavailable("the process list could not be read in full")
+    var info = stat()
+    guard lstat(endpoint.path, &info) == 0, info.st_uid == geteuid(),
+          info.st_mode & mode_t(S_IFMT) == mode_t(S_IFSOCK) else {
+        throw Unavailable("the private engine endpoint is not an owned socket")
     }
-    var members: Set<pid_t> = [app]
-    var webContent = false
-    for pid in pids where pid > 0 && pid != app {
-        var name = [CChar](repeating: 0, count: 256)
-        guard proc_name(pid, &name, UInt32(name.count)) > 0 else { continue }
-        let processName = String(cString: name)
-        guard processName.hasPrefix("com.apple.WebKit.") else { continue }
-        guard let owner = resourceCoalition(pid) else {
-            throw Unavailable("a WebKit helper could not be attributed to its app")
+
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    let name = endpoint.path.utf8CString
+    guard name.count <= MemoryLayout.size(ofValue: address.sun_path) else {
+        throw Unavailable("the private engine socket path is too long")
+    }
+    withUnsafeMutableBytes(of: &address.sun_path) { bytes in
+        bytes.copyBytes(from: name.map(UInt8.init(bitPattern:)))
+    }
+    let connection = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard connection >= 0 else { throw Unavailable("the private engine socket could not be opened") }
+    defer { close(connection) }
+    let connected = withUnsafePointer(to: &address) { pointer in
+        pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+            connect(connection, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
         }
-        guard owner == coalition else { continue }
-        members.insert(pid)
-        webContent = webContent || processName.hasPrefix("com.apple.WebKit.WebContent")
     }
-    guard webContent else { throw Unavailable("no WebKit page process could be attributed to the app") }
-    return members
+    var uid: uid_t = 0, gid: gid_t = 0
+    var pid: pid_t = 0
+    var length = socklen_t(MemoryLayout<pid_t>.size)
+    guard connected == 0, getpeereid(connection, &uid, &gid) == 0, uid == geteuid(),
+          getsockopt(connection, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0,
+          length == MemoryLayout<pid_t>.size, pid > 1 else {
+        throw Unavailable("the private engine socket did not identify its peer")
+    }
+    guard executablePath(pid) == bundledEngine else {
+        throw Unavailable("the private engine peer is not the staged bundle's executable")
+    }
+    return pid
 }
 
 func usage(_ pid: pid_t) throws -> rusage_info_v2 {
@@ -74,14 +91,14 @@ func usage(_ pid: pid_t) throws -> rusage_info_v2 {
     return info
 }
 
-func tool(_ path: String, _ arguments: [String]) -> String? {
+func tool(_ path: String, _ arguments: [String], environment: [String: String] = [:]) -> String? {
     guard FileManager.default.isExecutableFile(atPath: path) else { return nil }
     let child = Process(), output = Pipe()
     child.executableURL = URL(fileURLWithPath: path)
     child.arguments = arguments
     child.standardOutput = output
     child.standardError = FileHandle.nullDevice
-    child.environment = ["LC_ALL": "C"]
+    child.environment = environment.merging(["LC_ALL": "C"]) { _, value in value }
     do { try child.run() } catch { return nil }
     let timeout = DispatchWorkItem { if child.isRunning { kill(child.processIdentifier, SIGKILL) } }
     DispatchQueue.global().asyncAfter(deadline: .now() + 5, execute: timeout)
@@ -91,84 +108,191 @@ func tool(_ path: String, _ arguments: [String]) -> String? {
     return child.terminationStatus == 0 ? String(data: data, encoding: .utf8) : nil
 }
 
-func footprint(_ pid: pid_t, _ kernelBytes: UInt64) -> (Double, String) {
-    if let line = tool("/usr/bin/footprint", ["-f", "bytes", String(pid)])?
-        .split(separator: "\n").first(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("phys_footprint:") }),
-       let bytes = line.split(whereSeparator: \.isWhitespace).dropFirst().first.flatMap({ Double($0) }) {
-        return (bytes, "footprint")
-    }
-    if let line = tool("/usr/bin/vmmap", ["--summary", String(pid)])?
-        .split(separator: "\n").first(where: { $0.hasPrefix("Physical footprint:") }),
-       let size = line.split(whereSeparator: \.isWhitespace).last,
-       let unit = size.last, let power = "BKMGT".firstIndex(of: unit),
-       let value = Double(size.dropLast()) {
-        return (value * pow(1024, Double("BKMGT".distance(from: "BKMGT".startIndex, to: power))), "vmmap")
-    }
-    // Hardened helpers can deny tool inspection. These are the same per-PID
-    // physical-footprint bytes from macOS's kernel ledger.
-    return (Double(kernelBytes), "proc_pid_rusage")
+struct PickerObservation: Decodable {
+    let onscreen: [String]
+    let label: String
+    let value: String
+    let system_pid: pid_t
+
+    var visible: Bool { onscreen.contains("Ibis, citation picker") }
 }
 
-@MainActor func measure(bundle: URL, workspace: URL) async throws -> String {
-    guard let identifier = Bundle(url: bundle)?.bundleIdentifier,
-          NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty else {
-        throw Unavailable("the nightly bundle is missing or already running")
+struct SearchObservation: Decodable {
+    let strings: [String]
+}
+
+struct InputReceipt: Decodable {
+    let posted: Bool
+}
+
+func observation<T: Decodable>(_ driver: String, _ arguments: [String]) throws -> T {
+    guard let output = tool(driver, arguments),
+          let value = try? JSONDecoder().decode(T.self, from: Data(output.utf8)) else {
+        throw Unavailable("the installed picker could not be observed")
     }
+    return value
+}
+
+@MainActor func waitFor(_ reason: String, _ ready: () throws -> Bool) async throws {
+    let clock = ContinuousClock()
+    let deadline = clock.now + .seconds(15)
+    repeat {
+        if try ready() { return }
+        try await Task.sleep(for: .milliseconds(100))
+    } while clock.now < deadline
+    throw Unavailable(reason)
+}
+
+func pickerVisible(_ pid: pid_t) throws -> Bool {
+    guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+        as? [[String: Any]] else {
+        throw Unavailable("WindowServer did not report staged picker visibility")
+    }
+    return windows.contains { window in
+        window[kCGWindowOwnerPID as String] as? Int == Int(pid) &&
+            window[kCGWindowName as String] as? String == "Ibis, citation picker"
+    }
+}
+
+@MainActor func waitWhileHidden(for duration: Duration, _ stillHidden: () throws -> Bool) async throws -> Double {
+    let clock = ContinuousClock()
+    let began = clock.now
+    let deadline = began + duration
+    repeat {
+        try await Task.sleep(until: min(clock.now + .seconds(1), deadline), clock: clock)
+        guard try stillHidden() else {
+            throw Unavailable("the staged picker became visible during the idle sample")
+        }
+    } while clock.now < deadline
+    let elapsed = (clock.now - began).components
+    return Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+}
+
+@MainActor func measure(bundle: Bundle, workspace: URL, driver: String) async throws -> String {
+    let identifier = "com.ibiscite.ibis.native"
+    guard bundle.bundleIdentifier == identifier,
+          let executable = bundle.executableURL?.resolvingSymlinksInPath(),
+          executable.lastPathComponent == "IbisNative" else {
+        throw Unavailable("the staged app is not native Mac Nightly")
+    }
+    guard NSRunningApplication.runningApplications(withBundleIdentifier: identifier).isEmpty else {
+        throw Unavailable("a native Ibis app is already running")
+    }
+    let embeddedCLI = bundle.bundleURL.appendingPathComponent("Contents/MacOS/ibis").resolvingSymlinksInPath()
     let library = try fixture(in: workspace)
-    let profile = workspace.appendingPathComponent("Library/Application Support/\(identifier)")
+    let configuration = workspace.appendingPathComponent("profile")
+    let profile = configuration.appendingPathComponent(identifier)
     try FileManager.default.createDirectory(at: profile, withIntermediateDirectories: true)
     try #"{"schema_version":2,"update_checks":false}"#.write(
         to: profile.appendingPathComponent("settings.json"), atomically: true, encoding: .utf8)
 
-    let configuration = NSWorkspace.OpenConfiguration()
-    configuration.environment = ["HOME": workspace.path, "IBIS_LIBRARY": library.path]
-    configuration.addsToRecentItems = false
-    configuration.allowsRunningApplicationSubstitution = false
-    configuration.promptsUserIfNeeded = false
-    let app = try await NSWorkspace.shared.openApplication(at: bundle, configuration: configuration)
-    defer { if !app.isTerminated { _ = app.forceTerminate() } }
-
-    // Allow the picker to start its WebKit page and the engine to load the
-    // generated library before starting the idle interval.
-    try await Task.sleep(for: .seconds(15))
+    let environment = ["IBIS_CONFIG_DIR": configuration.path, "TMPDIR": workspace.path]
+    let launch = NSWorkspace.OpenConfiguration()
+    launch.environment = environment
+    launch.arguments = ["--file", library.path, "--show"]
+    launch.addsToRecentItems = false
+    launch.allowsRunningApplicationSubstitution = false
+    launch.promptsUserIfNeeded = false
+    let app = try await NSWorkspace.shared.openApplication(at: bundle.bundleURL, configuration: launch)
     let pid = app.processIdentifier
-    guard app.isFinishedLaunching, !app.isTerminated, app.isHidden || app.hide() else {
-        throw Unavailable("the app could not be hidden after startup")
+    func engineIdentity() throws -> (pid: pid_t, started: UInt64) {
+        let engine = try enginePeer(in: workspace, bundledEngine: embeddedCLI)
+        return (engine, try usage(engine).ri_proc_start_abstime)
     }
-    try await Task.sleep(for: .seconds(1))
-    guard app.isHidden else { throw Unavailable("macOS did not confirm the app was hidden") }
-    let start = try Dictionary(uniqueKeysWithValues: appProcesses(pid).map { ($0, try usage($0)) })
-    let clock = ContinuousClock()
-    let began = clock.now
-    try await Task.sleep(for: .seconds(240))
-    guard !app.isTerminated, app.isHidden else { throw Unavailable("the app did not stay hidden and running") }
-    let end = try Dictionary(uniqueKeysWithValues: appProcesses(pid).map { ($0, try usage($0)) })
-    let elapsed = (clock.now - began).components
-    let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
-    let samples = end.sorted { $0.key < $1.key }.map { footprint($0.key, $0.value.ri_phys_footprint) }
-    let mib = samples.reduce(0) { $0 + $1.0 } / 1_048_576
-    let tools = Set(samples.map { $0.1 }).sorted().joined(separator: ", ")
-    let memory = String(format: "After 4 minutes hidden with the 10,000-reference fixture, %.1f MiB physical footprint across %d processes (%@, 200 MiB budget, %@)",
-                        mib, end.count, mib <= 200 ? "within" : "over", tools)
-    guard start.keys == end.keys, end.allSatisfy({ pid, now in
-        guard let before = start[pid] else { return false }
-        return before.ri_proc_start_abstime == now.ri_proc_start_abstime && before.ri_interrupt_wkups <= now.ri_interrupt_wkups
-    }) else { return "\(memory). Interrupt wake-ups unavailable because the process set changed." }
-    let wakeups = end.reduce(UInt64(0)) { $0 + ($1.value.ri_interrupt_wkups - start[$1.key]!.ri_interrupt_wkups) }
-    return memory + String(format: ". %.2f interrupt wake-ups/s while idle (%@, ri_interrupt_wkups; 1/s budget).", Double(wakeups) / seconds,
-                           Double(wakeups) <= seconds ? "within" : "over")
+    var ownedEngine: (pid: pid_t, started: UInt64)?
+    defer {
+        // Search or AX setup can fail after the private daemon has already started.
+        let cleanupEngine = ownedEngine ?? (try? engineIdentity())
+        if !app.isTerminated, executablePath(pid) == executable { _ = app.forceTerminate() }
+        if let engine = cleanupEngine, executablePath(engine.pid) == embeddedCLI,
+           (try? usage(engine.pid).ri_proc_start_abstime) == engine.started {
+            Darwin.kill(engine.pid, SIGTERM)
+        }
+    }
+    guard executablePath(pid) == executable else { throw Unavailable("Launch Services did not start the staged app") }
+    func picker() throws -> PickerObservation {
+        guard executablePath(pid) == executable else { throw Unavailable("the staged native app exited") }
+        return try observation(driver, ["picker", String(pid)])
+    }
+    func hasSearchFocus(_ state: PickerObservation) -> Bool {
+        state.visible && state.system_pid == pid && state.label == "Search references"
+    }
+    try await waitFor("the staged picker did not gain keyboard focus") {
+        hasSearchFocus(try picker())
+    }
+    let query = "tidal stations 1236"
+    let expected = "Mapping invented tidal stations 1236"
+    let input: InputReceipt = try observation(driver, ["picker-type", String(pid), query])
+    guard input.posted else {
+        throw Unavailable("the staged picker lost keyboard focus before the invented search")
+    }
+    try await waitFor("the invented search did not show the expected result") {
+        let pickerState = try picker()
+        guard hasSearchFocus(pickerState), pickerState.value == query else { return false }
+        let result: SearchObservation = try observation(driver, ["strings", String(pid)])
+        return result.strings.joined(separator: " ").contains(expected)
+    }
+
+    let engine = try engineIdentity()
+    ownedEngine = engine
+    guard try pickerVisible(pid) else {
+        throw Unavailable("WindowServer could not identify the visible staged picker before hiding")
+    }
+    guard let response = tool(embeddedCLI.path, ["toggle", "--app", bundle.bundleURL.path, "--json"], environment: environment),
+          let receipt = try? JSONDecoder().decode(ToggleReceipt.self, from: Data(response.utf8)),
+          receipt.ok, receipt.data.toggled else {
+        throw Unavailable("the staged picker did not acknowledge the hide toggle")
+    }
+    try await waitFor("the staged picker stayed visible after the hide toggle") { try !pickerVisible(pid) }
+
+    let measured = [pid, engine.pid]
+    let begin = try measured.map(usage)
+    let seconds = try await waitWhileHidden(for: .seconds(240)) {
+        guard !app.isTerminated else { throw Unavailable("the staged native app exited during the idle sample") }
+        return try !pickerVisible(pid)
+    }
+    let end = try measured.map(usage)
+    guard try enginePeer(in: workspace, bundledEngine: embeddedCLI) == engine.pid,
+          begin[1].ri_proc_start_abstime == engine.started,
+          zip(begin, end).allSatisfy({ before, after in
+              before.ri_proc_start_abstime == after.ri_proc_start_abstime &&
+                  before.ri_interrupt_wkups <= after.ri_interrupt_wkups
+          }) else {
+        throw Unavailable("the native shell or engine changed during the idle sample")
+    }
+
+    let mib = end.reduce(0.0) { $0 + Double($1.ri_phys_footprint) } / 1_048_576
+    let wakeups = zip(begin, end).reduce(UInt64(0)) {
+        $0 + ($1.1.ri_interrupt_wkups - $1.0.ri_interrupt_wkups)
+    }
+    return String(format: "After 4 minutes idle with the 10,000-reference fixture, %.1f MiB physical footprint across the native shell and bundled Rust engine (%@, 200 MiB budget, proc_pid_rusage). %.2f interrupt wake-ups/s (%@, ri_interrupt_wkups, 1/s budget). The picker was hidden at each one-second check.",
+                  mib, mib <= 200 ? "within" : "over", Double(wakeups) / seconds,
+                  Double(wakeups) <= seconds ? "within" : "over")
 }
 
+struct ToggleReceipt: Decodable {
+    struct Data: Decodable { let toggled: Bool }
+    let ok: Bool
+    let data: Data
+}
+
+// A stalled Launch Services request cannot consume the qualification deadline.
+DispatchQueue.global().asyncAfter(deadline: .now() + 360) { exit(1) }
+var identity = ""
 do {
-    // A stalled Launch Services request cannot consume the installed job's
-    // qualification deadline. This helper runs after the gating checks.
-    DispatchQueue.global().asyncAfter(deadline: .now() + 360) { exit(1) }
     let arguments = CommandLine.arguments
-    guard arguments.count == 3 else { throw Unavailable("expected an app bundle and a disposable workspace") }
-    let report = try await measure(bundle: URL(fileURLWithPath: arguments[1]), workspace: URL(fileURLWithPath: arguments[2]))
-    print(report)
+    guard arguments.count == 5,
+          let bundle = Bundle(url: URL(fileURLWithPath: arguments[1])),
+          let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+          version.range(of: #"^[0-9A-Za-z.+-]{1,64}$"#, options: .regularExpression) != nil,
+          arguments[4].range(of: #"^[0-9a-f]{64}$"#, options: .regularExpression) != nil else {
+        throw Unavailable("the staged package version or disk image digest is missing")
+    }
+    identity = "Native Nightly \(version), DMG SHA-256 \(arguments[4]). "
+    let workspace = URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath()
+    print(identity + (try await measure(bundle: bundle, workspace: workspace, driver: arguments[3])))
 } catch let error as Unavailable {
-    print("Unavailable (\(error.reason)).")
+    print("\(identity)Unavailable (\(error.reason)).")
 } catch {
-    print("Unavailable (could not set up or launch the measurement).")
+    print("\(identity)Unavailable (could not set up or launch the native measurement).")
 }

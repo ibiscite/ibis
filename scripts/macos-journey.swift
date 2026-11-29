@@ -158,6 +158,23 @@ case "type":
     guard arguments.count == 2 else { fail("usage") }
     for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
     out(["posted": true])
+case "picker-type":
+    // Only the staged picker receives this search, even if focus moves during the query.
+    guard arguments.count == 3, let target = pid_t(arguments[1]),
+          NSRunningApplication(processIdentifier: target)?.bundleIdentifier == "com.ibiscite.ibis.native",
+          let focused = attribute(system, kAXFocusedUIElementAttribute),
+          pid(of: focused as! AXUIElement) == target else {
+        out(["posted": false])
+        break
+    }
+    let field = focused as! AXUIElement
+    guard string(field, kAXDescriptionAttribute) == "Search references" ||
+          string(field, kAXTitleAttribute) == "Search references" else {
+        out(["posted": false])
+        break
+    }
+    for character in arguments[2] { post(0, [], unicode: Array(String(character).utf16), to: target) }
+    out(["posted": true])
 case "collector-key":
     guard arguments.count == 3, let target = pid_t(arguments[1]),
           arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }
