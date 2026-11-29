@@ -8,7 +8,8 @@ use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{
-    self, Drafts, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition, PickerOpenRequest, PickerSession,
+    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
+    PickerOpenRequest, PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::settings::native::SettingsRequest;
@@ -332,6 +333,8 @@ pub(crate) fn serve(
         let Some(id) = request.id else { continue };
         let params = request.params;
         let result = match request.method {
+            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
+                .and_then(|request| encode(request.answer(&picker.settings)?)),
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});

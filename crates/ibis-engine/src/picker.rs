@@ -21,6 +21,29 @@ pub use words::shell_words;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PickerCapturePolicyRequest {
+    pub app: String,
+    pub identity: Option<String>,
+}
+
+impl PickerCapturePolicyRequest {
+    /// Read policy before the shell takes focus. Only the bundle identifier
+    /// and a digest of the verified program location travel to the daemon.
+    pub fn answer(&self, settings: &Path) -> Result<crate::grants::PasteChoice, EngineError> {
+        if self.app.is_empty() || self.app.chars().any(char::is_control) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let app = AppId {
+            system: System::Macos,
+            id: self.app.clone(),
+        };
+        crate::grants::paste_choice(settings, &app, self.identity.as_deref())
+            .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PickerOpenRequest {
     pub file: Option<String>,
     pub app: Option<String>,

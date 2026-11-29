@@ -14,6 +14,7 @@
 
 use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, has_citation_plugins, lookup};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
@@ -63,6 +64,21 @@ fn normalized(app: &AppId) -> AppId {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grants {
     path: PathBuf,
+}
+
+/// The current user policy for one app, before an operating-system capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+pub struct PasteChoice {
+    pub enabled: bool,
+    pub preference: Option<AppPaste>,
+}
+
+/// Read the profile's saved grant and primary Paste setting together. A
+/// refused store or settings recovery supplies no consent.
+pub fn paste_choice(settings: &Path, app: &AppId, identity: Option<&str>) -> Option<PasteChoice> {
+    let preference = Grants::beside(settings).paste_for(app, identity).ok()?;
+    let enabled = crate::settings::load(settings).paste_consent()?;
+    Some(PasteChoice { enabled, preference })
 }
 
 impl Grants {

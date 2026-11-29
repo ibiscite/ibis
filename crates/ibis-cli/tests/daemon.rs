@@ -767,6 +767,12 @@ impl PrivateEngine {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Value {
+        let response = self.reply(method, params);
+        assert!(response["result"].is_object(), "{response}");
+        response["result"].clone()
+    }
+
+    fn reply(&mut self, method: &str, params: Value) -> Value {
         let id = self.next;
         self.next += 1;
         write_frame(
@@ -776,8 +782,7 @@ impl PrivateEngine {
         .unwrap();
         let response = read_response_frame(&mut self.output).unwrap().unwrap();
         assert_eq!(response["id"], id, "{response}");
-        assert!(response["result"].is_object(), "{response}");
-        response["result"].clone()
+        response
     }
 
     fn close(self) {
@@ -785,6 +790,67 @@ impl PrivateEngine {
         drop(input);
         assert!(child.wait().unwrap().success());
     }
+}
+
+#[test]
+fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+    use std::fs;
+
+    let home = Home::new();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    fs::create_dir_all(&profile).unwrap();
+    let settings = profile.join("settings.json");
+    let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
+    save(true);
+    let grants = Grants::beside(&settings);
+    let app = |id: &str| AppId {
+        system: System::Macos,
+        id: id.into(),
+    };
+    let editor = app("com.apple.TextEdit");
+    let unlisted = app("org.example.InventedEditor");
+    let identity = "1".repeat(64);
+    let other_identity = "2".repeat(64);
+    let mut engine = PrivateEngine::start(&home);
+    let mut policy = |app: &AppId, identity: Option<&str>| {
+        engine.call("picker/capture-policy", json!({"app":app.id,"identity":identity}))
+    };
+
+    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
+    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
+    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
+    grants
+        .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+        .unwrap();
+    assert_eq!(
+        policy(&unlisted, Some(&identity)),
+        json!({"enabled":true,"preference":"paste"})
+    );
+    assert_eq!(
+        policy(&unlisted, Some(&other_identity)),
+        json!({"enabled":true,"preference":null})
+    );
+    save(false);
+    assert_eq!(
+        policy(&unlisted, Some(&identity)),
+        json!({"enabled":false,"preference":"paste"})
+    );
+
+    fs::write(
+        settings.with_extension("json.bak"),
+        r#"{"schema_version":2,"paste":true}"#,
+    )
+    .unwrap();
+    fs::write(&settings, b"broken settings").unwrap();
+    let result = engine.reply("picker/capture-policy", json!({"app":unlisted.id,"identity":identity}));
+    assert!(result["error"].is_object(), "{result}");
+    save(true);
+    fs::write(profile.join("apps.json"), b"broken grants").unwrap();
+    let result = engine.reply("picker/capture-policy", json!({"app":editor.id}));
+    assert!(result["error"].is_object(), "{result}");
+    engine.close();
 }
 
 /// One picker opening in a private engine: open, type, then deliver with

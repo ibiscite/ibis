@@ -6,6 +6,12 @@ protocol PickerRPC {
     associatedtype Reply: Decodable
 }
 
+enum PickerCapturePolicyMethod: PickerRPC {
+    static let name = "picker/capture-policy"
+    typealias Parameters = PickerCapturePolicyRequest
+    typealias Reply = PasteChoice
+}
+
 enum PickerOpenMethod: PickerRPC {
     static let name = "picker/open"
     typealias Parameters = PickerOpenRequest
@@ -40,6 +46,11 @@ enum SettingsMethod: PickerRPC {
     static let name = "settings"
     typealias Parameters = SettingsRequest
     typealias Reply = SettingsResult
+}
+
+enum AppPaste: String, Codable, Hashable, Sendable {
+    case paste = "paste"
+    case copyOnly = "copy-only"
 }
 
 enum Appearance: String, Codable, Hashable, Sendable {
@@ -193,6 +204,16 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case verse = "verse"
     case version = "version"
     case volume = "volume"
+}
+
+struct PasteChoice: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let preference: AppPaste?
+}
+
+struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
+    let app: String
+    let identity: String?
 }
 
 struct PickerChangeFormatRequest: Codable, Hashable, Sendable {
