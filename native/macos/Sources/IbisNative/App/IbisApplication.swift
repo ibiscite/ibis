@@ -133,14 +133,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let receipt = filename.withCString({ ibis_native_open_toggle($0) }) else { return false }
         if launchToggleRequests != nil {
             launchToggleRequests?.append(receipt)
+            // AppKit accepts the file now. The CLI waits for the actual toggle.
             return true
         }
         return answerToggle(receipt)
     }
 
     private func answerToggle(_ receipt: OpaquePointer) -> Bool {
-        toggle()
-        return ibis_native_answer_toggle(receipt)
+        let current = ibis_native_toggle_is_current(receipt)
+        if current { toggle() }
+        return ibis_native_answer_toggle(receipt, current)
     }
 
     func menuWillOpen(_ menu: NSMenu) {

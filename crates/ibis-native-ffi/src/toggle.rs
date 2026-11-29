@@ -16,10 +16,18 @@ unsafe extern "C" fn ibis_native_open_toggle(path: *const std::ffi::c_char) -> *
 }
 
 // SAFETY: The exported symbol is unique. `receipt` is an unanswered, non-null
+// pointer returned by `ibis_native_open_toggle` and borrowed for this call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_toggle_is_current(receipt: *const PendingReceipt) -> bool {
+    // SAFETY: The caller keeps the opened request alive while checking it.
+    unsafe { &*receipt }.is_current_native()
+}
+
+// SAFETY: The exported symbol is unique. `receipt` is an unanswered, non-null
 // pointer returned by `ibis_native_open_toggle`. This call consumes it.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_answer_toggle(receipt: *mut PendingReceipt) -> bool {
+unsafe extern "C" fn ibis_native_answer_toggle(receipt: *mut PendingReceipt, handled: bool) -> bool {
     // SAFETY: The caller returns the allocation once, transferring ownership.
     let receipt = unsafe { Box::from_raw(receipt) };
-    receipt.acknowledge().is_ok()
+    handled && receipt.acknowledge().is_ok()
 }
