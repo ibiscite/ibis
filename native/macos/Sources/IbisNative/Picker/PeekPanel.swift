@@ -68,11 +68,13 @@ private struct PeekView: View {
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            HStack(spacing: 6 * grid.s) {
-                if let journal = row.journal { Text(journal).italic() }
-                Text(row.year ?? PickerWords.text(.noDate))
+            if row.journal != nil || row.year != nil {
+                HStack(spacing: 6 * grid.s) {
+                    if let journal = row.journal { Text(journal).italic() }
+                    if let year = row.year { Text(year) }
+                }
+                .foregroundStyle(.secondary)
             }
-            .foregroundStyle(.secondary)
             if let key = row.citationKey {
                 Text(key)
                     .font(grid.font(12).monospaced())

@@ -4,6 +4,34 @@ import XCTest
 
 final class PeekScaleTests: XCTestCase {
     @MainActor
+    func testPeekFitsOnlyThePublicationDetailsItHas() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("A WindowServer session is needed to lay out Peek.")
+        }
+        _ = NSApplication.shared
+        let area = try XCTUnwrap(NSScreen.main).visibleFrame
+        let anchor = CGRect(x: area.midX - 480, y: area.midY, width: 960, height: 220)
+        let grid = PickerGrid(s: 1.5)
+        let peek = PeekPanel()
+        defer { peek.hide() }
+
+        func height(venue: String? = nil, year: String? = nil) -> CGFloat {
+            let row = PickerRow(authorCount: 1, authors: ["Mira Vale"], bylines: [], citationKey: "vale-quay",
+                                cite: "fixture", firstAuthor: "Vale", fullByline: "Mira Vale",
+                                id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
+                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
+                                title: "Invented lanterns of North Quay", year: year)
+            peek.show(row, beside: anchor, grid: grid, visibleFrame: { _ in area })
+            return peek.frame.height
+        }
+
+        let fullHeight = height(venue: "Invented Journal", year: "2024")
+        XCTAssertEqual(height(venue: "Invented Journal"), fullHeight, accuracy: 1)
+        XCTAssertEqual(height(year: "2024"), fullHeight, accuracy: 1)
+        XCTAssertLessThan(height(), fullHeight - grid.rowInset)
+    }
+
+    @MainActor
     func testOpenPeekFollowsPickerSizeAndKeyboardNavigation() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to lay out the picker and Peek.")
