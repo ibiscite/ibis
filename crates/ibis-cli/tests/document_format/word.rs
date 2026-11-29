@@ -4,6 +4,11 @@ use std::io::{Cursor, Read};
 use std::process::{Command, Output};
 use zip::ZipArchive;
 
+#[path = "../../../ibis-engine/tests/support/zotero.rs"]
+mod zotero;
+
+const DATA: &str = "customXml/ibis-word.xml";
+
 const PROSE: &str = r#"<w:r><w:rPr><w:b/></w:rPr><w:t xml:space="preserve">The invented voyage </w:t></w:r>"#;
 const ZOTERO: &str = concat!(
     r#"<w:r><w:fldChar w:fldCharType="begin"/></w:r>"#,
@@ -61,17 +66,77 @@ fn tagged<'a>(xml: &'a str, tag: &str) -> &'a str {
     &xml[start..end]
 }
 
-fn run(folder: &Folder, input: &str, output: &str, edit: Value) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_ibis"))
-        .env("IBIS_CONFIG_DIR", folder.path("config"))
+fn command(folder: &Folder, config: &str, input: &str, output: &str, edit: Value) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
+    command
+        .env("IBIS_CONFIG_DIR", folder.path(config))
         .arg("__word")
         .arg(folder.path(input))
         .arg(folder.path(output))
-        .arg(edit.to_string())
+        .arg(edit.to_string());
+    command
+}
+
+fn run(folder: &Folder, input: &str, output: &str, edit: Value) -> Output {
+    command(folder, "config", input, output, edit)
         .arg("--file")
         .arg(folder.path("refs.bib"))
         .output()
         .unwrap()
+}
+
+fn coauthor(folder: &Folder, input: &str, output: &str, edit: Value) -> Output {
+    command(folder, "coauthor-config", input, output, edit)
+        .output()
+        .unwrap()
+}
+
+fn prepared_docx() -> Vec<u8> {
+    let body = format!(
+        r#"<w:p>{PROSE}{}<w:r><w:t xml:space="preserve">, then </w:t></w:r>{}{ZOTERO}</w:p><w:sdt><w:sdtPr><w:id w:val="3"/><w:tag w:val="ibis:bibliography"/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>"#,
+        citation("first", 1),
+        citation("second", 2),
+    );
+    docx(&body)
+}
+
+fn start(key: &str) -> Value {
+    json!({
+        "action":"start","style":"apa","citations":{
+            "first":{"item":{"by":"key","value":key},"locator":{"term":"page","value":"12"}},
+            "second":{"item":{"by":"key","value":key},"locator":{"term":"page","value":"29"}}
+        }
+    })
+}
+
+fn embedded(docx: &[u8]) -> ibis_sources::document::WordState {
+    ibis_sources::document::DocumentReader::new(env!("CARGO_BIN_EXE_ibis").into())
+        .scan_word(docx, &|| false)
+        .unwrap()
+        .state
+        .unwrap()
+}
+
+fn refresh_without_library(folder: &Folder, original: &[u8], title: &str, references: usize) {
+    let xml = docx_xml(original);
+    let bibliography = tagged(&xml, "ibis:bibliography");
+    let stale = bibliography.replacen(title, "Stale invented bibliography text", 1);
+    assert_ne!(stale, bibliography);
+    let stale = with_document_xml(original, &xml.replacen(bibliography, &stale, 1));
+    std::fs::write(folder.path("stale.docx"), stale).unwrap();
+
+    let refreshed = report(coauthor(
+        folder,
+        "stale.docx",
+        "refreshed.docx",
+        json!({"action":"refresh"}),
+    ));
+    assert_eq!(refreshed["changed_occurrences"], json!([]));
+    assert_eq!(refreshed["references"], references);
+    let refreshed = std::fs::read(folder.path("refreshed.docx")).unwrap();
+    assert_eq!(docx_xml(&refreshed), xml);
+    assert_eq!(part(&refreshed, DATA), part(original, DATA));
+    assert!(!folder.path("coauthor-config").exists());
 }
 
 fn report(output: Output) -> Value {
@@ -82,25 +147,15 @@ fn report(output: Output) -> Value {
 #[test]
 fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
     let folder = Folder::new();
-    std::fs::write(folder.path("refs.bib"), LIBRARY).unwrap();
-    let body = format!(
-        r#"<w:p>{PROSE}{}<w:r><w:t xml:space="preserve">, then </w:t></w:r>{}{ZOTERO}</w:p><w:sdt><w:sdtPr><w:id w:val="3"/><w:tag w:val="ibis:bibliography"/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>"#,
-        citation("first", 1),
-        citation("second", 2),
+    let library = LIBRARY.replacen(
+        "publisher = {Imaginary Press}",
+        r"publisher = {Imaginary Press}, note = {Invented private memo}, file = {/home/invented/inside.pdf}, abstract = {Invented memo \textasciitilde{}invented/confidential-source}",
+        1,
     );
-    let draft = docx(&body);
+    std::fs::write(folder.path("refs.bib"), &library).unwrap();
+    let draft = prepared_docx();
     std::fs::write(folder.path("draft.docx"), &draft).unwrap();
-    let initialized = report(run(
-        &folder,
-        "draft.docx",
-        "started.docx",
-        json!({
-            "action":"start","style":"apa","citations":{
-                "first":{"item":{"by":"key","value":"vale2024"},"locator":{"term":"page","value":"12"}},
-                "second":{"item":{"by":"key","value":"vale2024"},"locator":{"term":"page","value":"29"}}
-            }
-        }),
-    ));
+    let initialized = report(run(&folder, "draft.docx", "started.docx", start("vale2024")));
     assert_eq!(
         initialized["citations"],
         json!([
@@ -110,6 +165,22 @@ fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
     );
     assert_eq!(initialized["references"], 1);
     let before = std::fs::read(folder.path("started.docx")).unwrap();
+    let initial_state = embedded(&before);
+    assert_eq!(initial_state.references.len(), 1);
+    assert_eq!(
+        initial_state.citations["first"].reference,
+        initial_state.citations["second"].reference
+    );
+    let data = part(&before, DATA);
+    for withheld in [
+        "vale2024",
+        "Invented private memo",
+        "/home/invented/inside.pdf",
+        "invented/confidential-source",
+        "Tides of the South",
+    ] {
+        assert!(!data.contains(withheld), "{withheld}");
+    }
     let before_xml = docx_xml(&before);
     assert!(tagged(&before_xml, "ibis:cite:first").contains("(Vale, 2024, p. 12)"));
     assert!(tagged(&before_xml, "ibis:cite:second").contains("(Vale, 2024, p. 29)"));
@@ -149,6 +220,39 @@ fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
         assert_eq!(&std::fs::read(folder.path(name)).unwrap(), expected);
     }
 
+    assert_eq!(embedded(&after).references.len(), 2);
+    let replaced = report(run(
+        &folder,
+        "edited.docx",
+        "one-work.docx",
+        json!({"action":"edit","occurrence":"first","item":{"by":"key","value":"vale2024"},"locator":{"term":"page","value":"7"}}),
+    ));
+    assert_eq!(replaced["references"], 1);
+    let replaced = std::fs::read(folder.path("one-work.docx")).unwrap();
+    assert_eq!(embedded(&replaced).references.len(), 1);
+    assert!(!part(&replaced, DATA).contains("Clouds over invented hills"));
+
+    let original_id = embedded(&replaced).citations["first"].reference.clone();
+    let corrected_library = library.replacen("Lanterns of the North", "A Lantern Atlas", 1);
+    std::fs::write(folder.path("refs.bib"), corrected_library).unwrap();
+    let corrected = report(run(
+        &folder,
+        "one-work.docx",
+        "corrected.docx",
+        json!({"action":"edit","occurrence":"first","item":{"by":"key","value":"vale2024"},"locator":{"term":"page","value":"7"}}),
+    ));
+    assert_eq!(corrected["references"], 1);
+    let corrected = std::fs::read(folder.path("corrected.docx")).unwrap();
+    let corrected_state = embedded(&corrected);
+    assert_eq!(corrected_state.citations["first"].reference, original_id);
+    assert_eq!(corrected_state.citations["second"].reference, original_id);
+    let corrected_xml = docx_xml(&corrected);
+    assert!(tagged(&corrected_xml, "ibis:bibliography").contains("A Lantern Atlas"));
+    assert!(!corrected_xml.contains("Lanterns of the North"));
+
+    std::fs::remove_file(folder.path("refs.bib")).unwrap();
+    refresh_without_library(&folder, &after, "Clouds over invented hills", 2);
+
     let copied = tagged(&after_xml, "ibis:cite:second").replace(r#"w:val="2""#, r#"w:val="4""#);
     let copied_xml = after_xml.replacen("</w:p>", &format!("{copied}</w:p>"), 1);
     let changed_xml = after_xml.replacen("(Vale, 2024, p. 29)", "(Vale, 2024, p. 99)", 1);
@@ -174,7 +278,7 @@ fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
     ] {
         let input = with_document_xml(&after, &xml);
         std::fs::write(folder.path("unsafe.docx"), &input).unwrap();
-        let error = run(&folder, "unsafe.docx", "refused.docx", json!({"action":"refresh"}));
+        let error = coauthor(&folder, "unsafe.docx", "refused.docx", json!({"action":"refresh"}));
         assert!(!error.status.success());
         assert_eq!(
             serde_json::from_slice::<Value>(&error.stderr).unwrap(),
@@ -188,7 +292,7 @@ fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
     {
         std::fs::create_dir(folder.path("actual")).unwrap();
         std::os::unix::fs::symlink(folder.path("actual"), folder.path("alias")).unwrap();
-        let error = run(
+        let error = coauthor(
             &folder,
             "edited.docx",
             "alias/escaped.docx",
@@ -201,4 +305,51 @@ fn editable_word_copy_keeps_occurrence_identity_and_only_one_bibliography() {
         );
         assert!(!folder.path("actual/escaped.docx").exists());
     }
+}
+
+#[test]
+fn a_word_copy_from_zotero_refreshes_and_edits_with_no_source() {
+    let folder = Folder::new();
+    std::fs::write(folder.path("draft.docx"), prepared_docx()).unwrap();
+    let server = zotero::Server::new();
+    let started = report(
+        command(&folder, "config", "draft.docx", "started.docx", start("Synthetic2026"))
+            .arg("--zotero-port")
+            .arg(server.port.to_string())
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(started["references"], 1);
+    drop(server);
+    std::fs::remove_file(folder.path("refs.bib")).unwrap();
+
+    let original = std::fs::read(folder.path("started.docx")).unwrap();
+    let state = embedded(&original);
+    assert_eq!(state.references.len(), 1);
+    assert_eq!(state.citations["first"].reference, state.citations["second"].reference);
+    let data = part(&original, DATA);
+    for withheld in ["SYNTH234", "Synthetic2026", "ordinary raw Extra marker", "PDFA0001"] {
+        assert!(!data.contains(withheld), "{withheld}");
+    }
+    refresh_without_library(&folder, &original, "Invented atlas", 1);
+
+    let edited = report(coauthor(
+        &folder,
+        "refreshed.docx",
+        "edited.docx",
+        json!({"action":"edit","occurrence":"first","locator":{"term":"page","value":"41"}}),
+    ));
+    assert_eq!(edited["changed_occurrences"], json!(["first"]));
+    assert_eq!(edited["references"], 1);
+    assert_eq!(
+        edited["citations"],
+        json!([["first", {"term":"page","value":"41"}], ["second", {"term":"page","value":"29"}]])
+    );
+    let first = docx_xml(&original);
+    let after = docx_xml(&std::fs::read(folder.path("edited.docx")).unwrap());
+    assert_eq!(tagged(&first, "ibis:cite:second"), tagged(&after, "ibis:cite:second"));
+    assert!(tagged(&after, "ibis:cite:first").contains("p. 41"));
+    assert!(after.contains(PROSE));
+    assert!(after.contains(ZOTERO));
+    assert!(!folder.path("coauthor-config").exists());
 }

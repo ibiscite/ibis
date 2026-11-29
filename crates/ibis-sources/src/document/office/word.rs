@@ -78,6 +78,7 @@ pub(in crate::document) fn write(bytes: &[u8], updates: &WordWrite) -> Result<Ve
         }
     }
     if updates.state.citations.len() != document.citations.len()
+        || !updates.state.has_exact_references()
         || updates
             .citations
             .keys()
@@ -173,7 +174,7 @@ fn read(archive: &mut Archive<'_>) -> Result<Document, WordRefusal> {
         return Err(Refusal::Mismatch.into());
     }
     if let Some((_, state)) = &state {
-        if state.citations.len() != citations.len() {
+        if state.citations.len() != citations.len() || !state.has_exact_references() {
             return Err(Refusal::Mismatch.into());
         }
         for occurrence in &citations {

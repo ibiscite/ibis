@@ -1,12 +1,15 @@
-//! The editable document holds stable occurrence IDs and source selections.
+//! The editable document holds stable occurrence IDs and portable reference data.
 //! The formatter still sees one ordered manuscript.
 use super::super::{Cancellation, Engine, error, formatting::formatter_error, select};
 use super::{format::office_request, stop};
 use crate::request::ItemSelector;
-use ibis_core::contract::{CitationItem, EngineError, ErrorCode, Fingerprint, Locator, SnapshotObject};
+use ibis_core::contract::{
+    CitationError, CitationItem, EngineError, ErrorCode, Fingerprint, ItemRef, LibraryObject, Locator, Record,
+    Snapshot, SnapshotObject,
+};
 use ibis_sources::document::{self, Kind, Refusal, WordCitation, WordRefusal, WordState, WordWrite};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Debug, Deserialize)]
@@ -112,8 +115,6 @@ impl Engine {
             }
         }
         let scan = reader.scan_word(&document, &*stopped)?;
-        let source = self.state()?;
-        let snapshot = source.index.snapshot();
         let previous = scan.state;
         let mut state = match edit {
             WordEdit::Start { style, mut citations } => {
@@ -123,23 +124,25 @@ impl Engine {
                 if citations.len() != scan.ids.len() {
                     return Err(Refusal::Mismatch.into());
                 }
-                let mut mapped = BTreeMap::new();
+                let source = self.state()?;
+                let snapshot = source.index.snapshot();
+                let mut state = WordState::new(style)?;
                 for id in &scan.ids {
+                    cancel.check()?;
                     let selection = citations.remove(id).ok_or(Refusal::Mismatch)?;
                     let selected = select(snapshot, &source.libraries, &selection.item)?;
-                    mapped.insert(
+                    let reference = embed(&mut state, selected)?;
+                    state.citations.insert(
                         id.clone(),
                         WordCitation {
-                            item: citation_item(selected, selection.locator),
+                            reference,
+                            locator: selection.locator,
                             rendered: Fingerprint::of_bytes(b""),
                             visible: Fingerprint::of_bytes(b""),
                         },
                     );
                 }
-                WordState {
-                    style,
-                    citations: mapped,
-                }
+                state
             }
             WordEdit::Edit {
                 occurrence,
@@ -147,16 +150,30 @@ impl Engine {
                 item,
             } => {
                 let mut state = previous.clone().ok_or(WordError::NotInitialized)?;
+                if !state.citations.contains_key(&occurrence) {
+                    return Err(WordError::MissingOccurrence);
+                }
+                let reference = if let Some(item) = item {
+                    let source = self.state()?;
+                    let selected = select(source.index.snapshot(), &source.libraries, &item)?;
+                    Some(embed(&mut state, selected)?)
+                } else {
+                    None
+                };
                 let citation = state
                     .citations
                     .get_mut(&occurrence)
                     .ok_or(WordError::MissingOccurrence)?;
-                if let Some(item) = item {
-                    let selected = select(snapshot, &source.libraries, &item)?;
-                    citation.item = citation_item(selected, locator);
-                } else {
-                    citation.item.locator = locator;
+                if let Some(reference) = reference {
+                    citation.reference = reference;
                 }
+                citation.locator = locator;
+                let cited: BTreeSet<_> = state
+                    .citations
+                    .values()
+                    .map(|citation| citation.reference.as_str())
+                    .collect();
+                state.references.retain(|id, _| cited.contains(id.as_str()));
                 state
             }
             WordEdit::Refresh => previous.clone().ok_or(WordError::NotInitialized)?,
@@ -165,10 +182,15 @@ impl Engine {
             return Err(WordError::NoteStyle);
         }
         let output_style = ibis_csl::ResolvedOutput::new(&state.style, None).map_err(formatter_error)?;
-        let items = scan.ids.iter().map(|id| state.citations[id].item.clone()).collect();
+        let snapshot = embedded_snapshot(&state, cancel)?;
+        let items = scan
+            .ids
+            .iter()
+            .map(|id| citation_item(&state, &state.citations[id]))
+            .collect();
         let clusters: Vec<_> = (0..scan.ids.len()).map(|index| vec![index]).collect();
         let formatted = match self.render_office(
-            snapshot,
+            &snapshot,
             &output_style,
             office_request(&state.style, None, items),
             &clusters,
@@ -204,7 +226,7 @@ impl Engine {
                 changed_occurrences.push(id.clone());
                 citations.insert(id.clone(), runs);
             }
-            occurrences.push((id, occurrence.item.locator.clone()));
+            occurrences.push((id, occurrence.locator.clone()));
         }
         let references = formatted.entries.len();
         let update = WordWrite {
@@ -229,11 +251,53 @@ impl Engine {
     }
 }
 
-fn citation_item(selected: &SnapshotObject, locator: Option<Locator>) -> CitationItem {
+fn embed(state: &mut WordState, selected: &SnapshotObject) -> Result<Fingerprint, WordError> {
+    let LibraryObject::Record(record) = &selected.object else {
+        return Err(EngineError::citation(CitationError::NotCitable).into());
+    };
+    let fields = document::word_fields(&record.csl)?;
+    // Keep separate selections distinct even if all their printable fields
+    // agree. Only a document-scoped digest of their source identities travels.
+    let identity = serde_json::to_vec(&(&state.scope, &record.id)).map_err(|_| error(ErrorCode::Internal))?;
+    let id = Fingerprint::of_bytes(&identity);
+    state.references.insert(id.as_str().into(), fields);
+    Ok(id)
+}
+
+fn embedded_snapshot(state: &WordState, cancel: &Cancellation) -> Result<Snapshot, WordError> {
+    let mut records = Vec::with_capacity(state.references.len());
+    for (id, fields) in &state.references {
+        cancel.check()?;
+        // Treat record data from the document as untrusted. Keep using the
+        // shared egress projection and refuse an entry it would change.
+        if document::word_fields(fields)? != *fields {
+            return Err(Refusal::Damaged.into());
+        }
+        records.push(LibraryObject::Record(Record {
+            id: document_item(state, id),
+            csl: fields.clone(),
+            citation_keys: vec![],
+            aliases: vec![],
+            warnings: vec![],
+            identifiers: vec![],
+            added_at: None,
+        }));
+    }
+    Snapshot::new(records).map_err(|_| Refusal::Damaged.into())
+}
+
+fn document_item(state: &WordState, id: &str) -> ItemRef {
+    ItemRef {
+        library: state.scope.clone(),
+        key: id.into(),
+    }
+}
+
+fn citation_item(state: &WordState, citation: &WordCitation) -> CitationItem {
     CitationItem {
-        item: selected.object.id().clone(),
-        expected_cite: Some(selected.fingerprints.cite.clone()),
-        locator,
+        item: document_item(state, citation.reference.as_str()),
+        expected_cite: None,
+        locator: citation.locator.clone(),
         form: None,
         prefix: vec![],
         suffix: vec![],

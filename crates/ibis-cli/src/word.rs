@@ -19,11 +19,7 @@ pub(crate) fn run(arguments: Vec<OsString>) -> u8 {
                 .value_parser(value_parser!(u16))
                 .hide(true),
         )
-        .group(
-            ArgGroup::new("source")
-                .args(["file", "zotero", "zotero-port"])
-                .required(true),
-        )
+        .group(ArgGroup::new("source").args(["file", "zotero", "zotero-port"]))
         .get_matches_from(arguments.into_iter().skip(1));
     let Some(((input, output), edit)) = matches
         .get_one::<PathBuf>("input")
@@ -41,6 +37,7 @@ pub(crate) fn run(arguments: Vec<OsString>) -> u8 {
         output,
         edit,
         matches.get_one::<PathBuf>("file").map(PathBuf::as_path),
+        matches.get_flag("zotero"),
         matches.get_one::<u16>("zotero-port").copied(),
     );
     match result {
@@ -60,11 +57,14 @@ fn edit_document(
     output: &Path,
     edit: WordEdit,
     file: Option<&Path>,
+    zotero: bool,
     zotero_port: Option<u16>,
 ) -> Result<WordReport, WordError> {
     let unavailable = || WordError::Document(ibis_sources::document::Refusal::Unavailable);
     let program = std::env::current_exe().map_err(|_| unavailable())?;
-    ibis_engine::identity::use_saved_key(true).map_err(|_| unavailable())?;
+    if file.is_some() || zotero || zotero_port.is_some() {
+        ibis_engine::identity::use_saved_key(true).map_err(|_| unavailable())?;
+    }
     let engine = match zotero_port {
         Some(port) => Engine::with_zotero_port(port)?,
         None => Engine::new()?,
@@ -74,7 +74,7 @@ fn edit_document(
     let cancel = Cancellation::default();
     if let Some(file) = file {
         engine.open_file_observed(file, &cancel)?;
-    } else {
+    } else if zotero || zotero_port.is_some() {
         engine.dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)?;
     }
     engine.word_document(input, output, edit, &cancel)

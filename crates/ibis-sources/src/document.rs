@@ -10,7 +10,7 @@
 
 use crate::zotero_local::closed::{ClosedError, with_local_file};
 use ibis_core::contract::{
-    CitationItem, Cite, DisplayRun, DocumentEntry, Fingerprint, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript,
+    Cite, Csl, DisplayRun, DocumentEntry, Fingerprint, LibraryId, Locator, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript,
     ScanProblem, TextKind,
 };
 use schemars::JsonSchema;
@@ -175,7 +175,8 @@ pub fn word_id(id: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WordCitation {
-    pub item: CitationItem,
+    pub reference: Fingerprint,
+    pub locator: Option<Locator>,
     pub rendered: Fingerprint,
     pub visible: Fingerprint,
 }
@@ -184,7 +185,39 @@ pub struct WordCitation {
 #[serde(deny_unknown_fields)]
 pub struct WordState {
     pub style: String,
+    /// A random document scope. It is never a source library's identity.
+    pub scope: LibraryId,
     pub citations: BTreeMap<String, WordCitation>,
+    pub references: BTreeMap<String, Csl>,
+}
+
+impl WordState {
+    pub fn new(style: String) -> Result<Self, Refusal> {
+        let mut scope = [0; 16];
+        getrandom::fill(&mut scope).map_err(|_| Refusal::Unavailable)?;
+        Ok(Self {
+            style,
+            scope: LibraryId::digest(&scope),
+            citations: BTreeMap::new(),
+            references: BTreeMap::new(),
+        })
+    }
+
+    /// The reference table holds precisely the works selected by occurrences.
+    pub fn has_exact_references(&self) -> bool {
+        let used: std::collections::BTreeSet<_> = self
+            .citations
+            .values()
+            .map(|citation| citation.reference.as_str())
+            .collect();
+        used.len() == self.references.len() && used.into_iter().all(|id| self.references.contains_key(id))
+    }
+}
+
+/// The canonical CSL representation can be projected again when read.
+pub fn word_fields(csl: &Csl) -> Result<Csl, Refusal> {
+    let fields = ibis_core::citable::CitableFields::for_shared_file(csl.to_map());
+    serde_json::from_value(serde_json::to_value(fields).map_err(|_| Refusal::Damaged)?).map_err(|_| Refusal::Damaged)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -427,6 +460,7 @@ impl DocumentReader {
                     && scan.state.as_ref().is_none_or(|state| {
                         state.citations.len() == scan.ids.len()
                             && scan.ids.iter().all(|id| state.citations.contains_key(id))
+                            && state.has_exact_references()
                     }) =>
             {
                 Ok(scan)
