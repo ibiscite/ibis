@@ -13,7 +13,8 @@ umask 077
 repo=https://github.com/ibiscite/ibis
 raw=https://raw.githubusercontent.com/ibiscite/ibis/main
 identifier=com.ibiscite.ibis.native
-dir="" mount="" app_pid=""
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+dir="" mount="" app="" app_pid=""
 fail() { echo "$*" >&2; return 1; }
 
 no_links() {
@@ -38,10 +39,30 @@ cleanup() {
     kill "$app_pid" 2>/dev/null || true
     wait "$app_pid" 2>/dev/null || true
   fi
+  if [ -n "$app" ] && [ -d "$app" ] && ! unregister_staged_app; then
+    echo "Could not unregister the generated test app." >&2
+    status=1
+  fi
   if [ -n "$mount" ]; then
     hdiutil detach -quiet "$mount" || hdiutil detach -quiet -force "$mount" || status=1
   fi
   exit "$status"
+}
+
+unregister_staged_app() {
+  no_links "$app" || return 1
+  if "$lsregister" -u "$app" 2>/dev/null; then return 0; fi
+  # LaunchServices also refuses -u when an exact path is already absent.
+  "$lsregister" -dump | awk -v target="$app" '
+    /^path:/ { sub(/^path: */, ""); sub(/ \(0x[0-9a-f]+\)$/, ""); if ($0 == target) found = 1 }
+    END { exit found ? 1 : 0 }
+  '
+}
+
+arm_cleanup() {
+  trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 }
 
 choose_assets() {
@@ -75,17 +96,22 @@ stage_app() {
   app="$dir/check/Ibis Nightly.app"
   mount="$dir/mount"
   mkdir "$mount" "$dir/check"
+  touch "$dir/check/.metadata_never_index"
   hdiutil attach -quiet -nobrowse -readonly -mountpoint "$mount" "Ibis-$system.dmg"
   no_links "$mount/Ibis Nightly.app"
   ditto "$mount/Ibis Nightly.app" "$app"
   hdiutil detach -quiet "$mount"
   mount=""
-  codesign --verify --deep --strict "$app"
-  local plist="$app/Contents/Info.plist"
+  verify_staged_app "$app"
+}
+
+verify_staged_app() {
+  local staged=$1 plist="$1/Contents/Info.plist"
+  codesign --verify --deep --strict "$staged" || return 1
   [ "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = "$identifier" ] ||
-    fail "The disk image does not contain the native Ibis Nightly bundle."
+    { fail "The staged app does not have the native Ibis Nightly identifier."; return 1; }
   [ "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = IbisNative ] ||
-    fail "The native app executable is missing from the bundle metadata."
+    { fail "The native app executable is missing from the bundle metadata."; return 1; }
   version=$(plutil -extract CFBundleShortVersionString raw -o - "$plist")
 }
 
@@ -146,14 +172,48 @@ manual_check() {
   cat "$dir/results.txt"
 }
 
+reuse_staged_app() {
+  local fixture=$1 desktop=$2 staged
+  no_links "$desktop" && no_links "$fixture" || return 1
+  desktop=$(cd "$desktop" && pwd -P) || return 1
+  fixture=$(cd "$fixture" && pwd -P) || return 1
+  if [[ "${fixture%/*}" != "$desktop" || "${fixture##*/}" != ibis-test-????????-??????.?????? ]]; then
+    fail "Retry needs a generated test folder on the desktop."
+    return 1
+  fi
+  staged="$fixture/check/Ibis Nightly.app"
+  no_links "$staged" && no_links "$fixture/check/.metadata_never_index" || return 1
+  if [ ! -d "$staged" ] || [ ! -f "$fixture/check/.metadata_never_index" ]; then
+    fail "The generated test folder has no staged native app."
+    return 1
+  fi
+  verify_staged_app "$staged" || return 1
+  dir=$fixture app=$staged
+}
+
+run_journey() {
+  no_links "$dir/journey" || return 1
+  python3 "$scripts/smoke-native.py" --journey --app "$app" \
+    --identifier "$identifier" --output "$dir/journey"
+}
+
 # Main: never source or run the installer in automated tests.
 [ "$(uname -s)" = Darwin ] || fail "This check is for macOS."
 mode=${1:---package}
 case "$mode" in
-  --package|--manual|--journey) ;;
-  *) fail "Usage: hands-on-macos.sh [--package | --manual | --journey] [DIRECTORY]" ;;
+  --package|--manual|--journey|--retry) ;;
+  *) fail "Usage: hands-on-macos.sh [--package | --manual | --journey] [DIRECTORY], or --retry TEST_FOLDER" ;;
 esac
-[ "$#" -le 2 ] || fail "Supply at most one local package directory."
+[ "$#" -le 2 ] || fail "Supply at most one directory."
+if [ "$mode" = --retry ]; then
+  [ "$#" -eq 2 ] || fail "Supply the generated test folder to retry."
+  scripts=$(cd "$(dirname "$0")" && pwd)
+  reuse_staged_app "$2" "$HOME/Desktop"
+  arm_cleanup
+  run_journey
+  echo "Evidence is in $dir."
+  exit
+fi
 assets=""
 if [ "$#" -eq 2 ]; then assets=$(cd "$2" && pwd); fi
 if [ -n "$assets" ] || [ "$mode" = --journey ]; then
@@ -167,9 +227,7 @@ fi
 choose_assets
 no_links "$HOME/Desktop"
 dir=$(mktemp -d "$HOME/Desktop/ibis-test-$(date +%Y%m%d-%H%M%S).XXXXXX")
-trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
+arm_cleanup
 cd "$dir"
 for file in "Ibis-$system.dmg" "ibis-$system.tar.gz" "SHA256SUMS-$target.txt"; do
   regular_destination "$dir/$file"
@@ -193,10 +251,8 @@ case "$mode" in
   --journey)
     echo "Allow both this terminal and the staged Ibis Nightly in macOS Accessibility."
     printf 'Staged app: %s\n' "$app"
-    printf 'To retry this same app: python3 %q --journey --app %q --identifier %q --output %q\n' \
-      "$scripts/smoke-native.py" "$app" "$identifier" "$dir/journey"
-    python3 "$scripts/smoke-native.py" --journey --app "$app" \
-      --identifier "$identifier" --output "$dir/journey"
+    printf 'To retry this same app: bash %q --retry %q\n' "$scripts/hands-on-macos.sh" "$dir"
+    run_journey
     ;;
   --package) launch_fixture ;;
 esac

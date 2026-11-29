@@ -9,7 +9,6 @@ import test from "node:test";
 
 const source = readFileSync(new URL("./hands-on-macos.sh", import.meta.url), "utf8");
 const helpers = source.split("# Main:")[0];
-const traps = source.match(/^trap cleanup EXIT\ntrap 'exit 130' INT\ntrap 'exit 143' TERM$/m)[0];
 const quote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
 const skip = process.platform === "win32";
 function fixture(t) {
@@ -102,7 +101,7 @@ test("a failed copy detaches the image without publishing the staged app", { ski
     system=macOS-Apple-silicon
     hdiutil() { echo "IMAGE $*"; }
     ditto() { return 41; }
-    ${traps}
+    arm_cleanup
     stage_app`);
   assert.equal(result.status, 41, result.stderr);
   assert.match(result.stdout, /IMAGE attach .*Ibis-macOS-Apple-silicon[.]dmg\nIMAGE detach -quiet /);
@@ -123,7 +122,7 @@ test("native staging checks the bundle metadata and preserves existing user sett
       HOME="$dir" system=macOS-Apple-silicon
       hdiutil() { :; }
       ditto() {
-        [ "$2" = "$dir/check/Ibis Nightly.app" ] || return 99
+        [ "$2" = "$dir/check/Ibis Nightly.app" ] && [ -f "$dir/check/.metadata_never_index" ] || return 99
         mkdir -p "$2/Contents"
       }
       codesign() { [ "$*" = "--verify --deep --strict $dir/check/Ibis Nightly.app" ]; }
@@ -145,12 +144,81 @@ test("native staging checks the bundle metadata and preserves existing user sett
 test("interrupted package checks release their mount and terminate their own app", { skip }, (t) => {
   const { run } = fixture(t);
   const result = run(`
-    app_pid=41 mount="$dir/mounted"
+    app_pid=41 mount="$dir/mounted" app="$dir/check/Ibis Nightly.app"
+    mkdir -p "$app"
+    lsregister=unregister
+    unregister() { [ "$#" = 2 ] && [ "$1" = -u ] && [ "$2" = "$app" ] && echo UNREGISTER; }
     kill() { if [ "$1" = -TERM ]; then command kill "$@"; else echo "STOP $*"; fi; }
     wait() { echo "WAIT $*"; }
     hdiutil() { echo "IMAGE $*"; }
-    ${traps}
+    arm_cleanup
     kill -TERM "$$"`);
   assert.equal(result.status, 143, result.stderr);
-  assert.match(result.stdout, /^STOP 41\nWAIT 41\nIMAGE detach -quiet /);
+  assert.match(result.stdout, /^STOP 41\nWAIT 41\nUNREGISTER\nIMAGE detach -quiet /);
+});
+
+test("retry keeps the staged bundle and evidence while unregistering its exact path on TERM", { skip }, (t) => {
+  const { root, run } = fixture(t);
+  const desktop = join(root, "Desktop");
+  const generated = join(desktop, "ibis-test-20991231-235959.ABC123");
+  const app = join(generated, "check/Ibis Nightly.app");
+  const evidence = join(generated, "journey/proof");
+  mkdirSync(app, { recursive: true });
+  mkdirSync(join(generated, "journey"));
+  writeFileSync(join(generated, "check/.metadata_never_index"), "");
+  writeFileSync(evidence, "invented evidence");
+  const shell = `
+    codesign() { [ "$4" = ${quote(app)} ]; }
+    plutil() { case "$2" in CFBundleIdentifier) echo com.ibiscite.ibis.native;; CFBundleExecutable) echo IbisNative;;
+                CFBundleShortVersionString) echo 9.9.9-nightly.209912312359;; esac; }
+    lsregister=unregister scripts="$dir/scripts"
+    unregister() {
+      [ "$#" = 2 ] && [ "$1" = -u ] && [ "$2" = ${quote(app)} ] || return 99
+      echo UNREGISTER
+    }
+    reuse_staged_app ${quote(generated)} ${quote(desktop)}
+    arm_cleanup
+    python3() {
+      [ "$3" = --app ] && [ "$4" = ${quote(app)} ] || return 99
+      echo JOURNEY
+      kill -TERM "$$"
+    }
+    run_journey`;
+  const result = run(shell);
+  assert.equal(result.status, 143, result.stdout + result.stderr);
+  assert.equal(result.stdout, "JOURNEY\nUNREGISTER\n");
+  assert.equal(existsSync(app), true);
+  assert.equal(readFileSync(evidence, "utf8"), "invented evidence");
+  const unrelated = join(root, "unrelated");
+  mkdirSync(unrelated);
+  assert.notEqual(run(`reuse_staged_app ${quote(unrelated)} ${quote(desktop)}`).status, 0);
+  rmSync(app, { recursive: true });
+  symlinkSync(unrelated, app);
+  const refused = run(shell);
+  assert.notEqual(refused.status, 0);
+  assert.doesNotMatch(refused.stdout, /JOURNEY|UNREGISTER/);
+});
+
+test("cleanup accepts an absent staged registration and rejects a retained one", { skip }, (t) => {
+  const { run } = fixture(t);
+  const shell = `
+    app="$dir/check/Ibis Nightly.app"
+    mkdir -p "$app"
+    lsregister=registry
+    registry() {
+      case "$1" in
+        -u) [ "$2" = "$app" ] || return 99; return 1 ;;
+        -dump)
+          printf 'path: %s (0x12)\n' "$dir/unrelated/Ibis Nightly.app"
+          if [ "$retained" = yes ]; then printf 'path: %s (0x34)\n' "$app"; fi
+          ;;
+      esac
+    }
+    arm_cleanup`;
+  assert.equal(run(`retained=no
+${shell}`).status, 0);
+  const retained = run(`retained=yes
+${shell}`);
+  assert.equal(retained.status, 1);
+  assert.match(retained.stderr, /Could not unregister the generated test app/);
 });
