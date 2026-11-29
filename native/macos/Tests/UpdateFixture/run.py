@@ -27,7 +27,7 @@ def command(*args, **kwargs):
     return subprocess.run(args, check=True, timeout=MAX_WAIT, **kwargs)
 
 
-def build_bundle(path, version, binary, engine, sparkle, identifier, feed, public_key):
+def build_bundle(path, version, binary, engine, sparkle, identifier, feed, public_key, *, unguarded_quit=False):
     contents = path / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
@@ -48,7 +48,9 @@ def build_bundle(path, version, binary, engine, sparkle, identifier, feed, publi
             "SUFeedURL": feed,
             "SUPublicEDKey": public_key,
             "SUEnableAutomaticChecks": False,
-            "SUAllowsAutomaticUpdates": False,
+            "SUAllowsAutomaticUpdates": True,
+            "SUAutomaticallyUpdate": True,
+            "FixtureUnguardedQuit": unguarded_quit,
             "SUShowReleaseNotes": False,
             "SURequireSignedFeed": True,
             "SUVerifyUpdateBeforeExtraction": True,
@@ -150,16 +152,23 @@ def verify_draft(installed, configuration, before):
     print(f"resumed draft from bundled engine: {restored['preview']['text']}", flush=True)
 
 
-def await_result(app, case, events):
+def await_result(app, case, events, ready):
     deadline = time.monotonic() + MAX_WAIT
     while time.monotonic() < deadline:
         lines = events.read_text().splitlines()
-        if any(line.startswith("error ") or line == "launch 2" for line in lines):
+        if any(line.startswith("error ") for line in lines) or ready(lines):
             return lines
         if app.poll() not in (None, 0):
             raise RuntimeError(f"{case} exited with status {app.returncode}")
         time.sleep(0.1)
     raise RuntimeError(f"{case} timed out: {events.read_text()}")
+
+
+def installed_version(app):
+    try:
+        return plistlib.loads((app / "Contents/Info.plist").read_bytes())["CFBundleVersion"]
+    except FileNotFoundError:
+        return None
 
 
 def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, requests):
@@ -175,7 +184,9 @@ def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, reque
     base_url = f"{url}/{case}"
     feed = f"{base_url}/appcast.xml"
     identifier = f"com.ibiscite.update-fixture.{uuid.uuid4().hex}"
-    build_bundle(installed, 1, binary, engine, sparkle, identifier, feed, public_key)
+    unguarded_quit = case == "ordinary-quit"
+    build_bundle(installed, 1, binary, engine, sparkle, identifier, feed, public_key,
+                 unguarded_quit=unguarded_quit)
     build_bundle(candidate, 2, binary, engine, sparkle, identifier, feed, public_key)
     publish(case, served, candidate, base_url, sparkle, key, other_key)
     events.touch()
@@ -193,8 +204,19 @@ def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, reque
         with subprocess.Popen([installed / "Contents/MacOS" / EXECUTABLE],
                               stdout=app_log, stderr=app_log) as app:
             try:
-                event_log = await_result(app, case, events)
+                if case in ("valid", "ordinary-quit"):
+                    waiting = ("restart action refused while draft active" if unguarded_quit
+                               else "termination refused while draft active")
+                    stage = await_result(app, case, events, lambda lines: waiting in lines)
+                    assert waiting in stage and installed_version(installed) == "1", stage
+                    assert app.poll() is None
+                    (install_dir / "continue").touch()
+                    await_result(app, case, events, lambda lines: installed_version(installed) == "2"
+                                 if unguarded_quit else "launch 2" in lines)
+                else:
+                    await_result(app, case, events, lambda _: False)
                 assert app.wait(timeout=5) == 0, log.read_text()
+                event_log = events.read_text().splitlines()
             except BaseException:
                 app.terminate()
                 print(log.read_text(), flush=True)
@@ -205,24 +227,33 @@ def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, reque
     command("codesign", "--verify", "--deep", "--strict", installed)
     info = plistlib.loads((installed / "Contents/Info.plist").read_bytes())
     assert info["CFBundleIdentifier"] == identifier, info
-    assert info["CFBundleVersion"] == ("2" if case == "valid" else "1"), info
+    assert info["CFBundleVersion"] == ("2" if case in ("valid", "ordinary-quit") else "1"), info
     assert f"/{case}/appcast.xml" in requests, requests
     assert (f"/{case}/update.zip" in requests) == (case != "other-feed"), requests
 
-    offered = [
-        "launch 1",
-        "offer 2",
-        "Return, marked text, and repeated Return left the offer pending",
-        "explicit install",
-    ]
     if case == "valid":
-        assert event_log == offered + ["ready to relaunch", "launch 2"], event_log
+        assert event_log == [
+            "launch 1",
+            "verified and staged 2",
+            "Return, marked text, and repeated Return left restart pending",
+            "restart action refused while draft active",
+            "termination refused while draft active",
+            "explicit restart",
+            "launch 2",
+        ], event_log
         assert [file.read_bytes() for file in files] == before
         verify_draft(installed, configuration, draft)
+    elif case == "ordinary-quit":
+        # Characterize Sparkle's install-on-quit behavior without the app's guard.
+        assert event_log == [
+            "launch 1", "verified and staged 2",
+            "restart action refused while draft active", "ordinary quit while draft active",
+        ], event_log
+        print("ordinary quit installed build 2 without a restart action", flush=True)
     elif case == "other-feed":
         assert event_log == ["launch 1", "error SUSparkleErrorDomain:1000 SUSparkleErrorDomain:3002"], event_log
     else:
-        assert event_log[:4] == offered and len(event_log) == 5, event_log
+        assert event_log[0] == "launch 1" and len(event_log) == 2, event_log
         assert event_log[-1].startswith("error SUSparkleErrorDomain:4005 "), event_log
         assert event_log[-1].endswith(" SUSparkleErrorDomain:3002"), event_log
 
@@ -264,7 +295,7 @@ def main():
             thread.start()
             try:
                 url = f"http://127.0.0.1:{server.server_port}"
-                for case in ("other-feed", "corrupt", "other-archive", "valid"):
+                for case in ("other-feed", "corrupt", "other-archive", "valid", "ordinary-quit"):
                     exercise(case, root, binary, args.engine, args.sparkle, keypair, other_key, url, server.requests)
             finally:
                 server.shutdown()

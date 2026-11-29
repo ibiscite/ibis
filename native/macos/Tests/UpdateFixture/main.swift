@@ -24,11 +24,14 @@ final class DraftEditor: NSTextView {
 }
 
 @MainActor
-final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
+final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUpdaterDelegate, SPUUserDriver {
     private let bundle = Bundle.main
-    private let result = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("events")
-    private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: self, delegate: nil)
-    private var offerReply: ((SPUUserUpdateChoice) -> Void)?
+    private let directory = Bundle.main.bundleURL.deletingLastPathComponent()
+    private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: self, delegate: self)
+    private var restart: (() -> Void)?
+    private var activeDraft = true
+
+    private var unguardedQuit: Bool { bundle.object(forInfoDictionaryKey: "FixtureUnguardedQuit") as? Bool == true }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let version = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as! String
@@ -39,27 +42,56 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
         }
         do {
             try updater.start()
-            updater.checkForUpdates()
+            precondition(updater.automaticallyDownloadsUpdates)
+            updater.checkForUpdatesInBackground()
         } catch {
             fail(error)
         }
     }
 
-    func showUpdateFound(with appcastItem: SUAppcastItem, state: SPUUserUpdateState,
-                         reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        record("offer \(appcastItem.versionString)")
-        offerReply = reply
+    func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
+                 immediateInstallationBlock install: @escaping () -> Void) -> Bool {
+        restart = install
+        record("verified and staged \(item.versionString)")
+        let command = NSMenuItem(title: "Restart to Update", action: #selector(requestRestart), keyEquivalent: "")
+        command.target = self
 
+        if !unguardedQuit { exerciseInput() }
+        precondition(NSApp.sendAction(command.action!, to: command.target, from: command))
+        precondition(restart != nil)
+        if !unguardedQuit { NSApp.terminate(nil) }
+
+        Task {
+            for _ in 0..<400 {
+                if FileManager.default.fileExists(atPath: directory.appendingPathComponent("continue").path) {
+                    if unguardedQuit {
+                        record("ordinary quit while draft active")
+                        NSApp.terminate(nil)
+                    } else {
+                        activeDraft = false
+                        precondition(NSApp.sendAction(command.action!, to: command.target, from: command))
+                    }
+                    return
+                }
+                do { try await Task.sleep(for: .milliseconds(50)) } catch { return }
+            }
+            preconditionFailure("No continuation received")
+        }
+        return true
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !unguardedQuit, activeDraft, restart != nil else { return .terminateNow }
+        record("termination refused while draft active")
+        return .terminateCancel
+    }
+
+    private func exerciseInput() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 140),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let editor = DraftEditor(frame: NSRect(x: 20, y: 60, width: 360, height: 60))
         editor.string = "Invented citation in progress"
-        let install = NSButton(title: "Install", target: self, action: #selector(installUpdate))
-        install.frame = NSRect(x: 290, y: 14, width: 90, height: 32)
-        install.keyEquivalent = ""
         window.contentView?.addSubview(editor)
-        window.contentView?.addSubview(install)
-        window.defaultButtonCell = nil
         precondition(window.makeFirstResponder(editor))
 
         func pressReturn(repeated: Bool) {
@@ -68,7 +100,7 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
                                          windowNumber: window.windowNumber, context: nil, characters: "\r",
                                          charactersIgnoringModifiers: "\r", isARepeat: repeated, keyCode: 36)!
             window.sendEvent(event)
-            precondition(offerReply != nil, "Return accepted the update")
+            precondition(restart != nil, "Return accepted the update")
         }
 
         editor.insertText(" with a page", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
@@ -82,22 +114,34 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
         let events = editor.returnEvents
         precondition(events.count == 3 && !events[0].marked && events[1].marked && events[2].repeated)
         precondition(editor.string.hasPrefix("Invented citation in progress with a page"))
-        record("Return, marked text, and repeated Return left the offer pending")
-        install.performClick(nil)
-        precondition(offerReply == nil)
+        record("Return, marked text, and repeated Return left restart pending")
     }
 
-    @objc private func installUpdate() {
-        guard let reply = offerReply else { return }
-        offerReply = nil
-        record("explicit install")
-        reply(.install)
+    @objc private func requestRestart() {
+        guard !activeDraft else {
+            record("restart action refused while draft active")
+            return
+        }
+        guard let install = restart else { return }
+        restart = nil
+        record("explicit restart")
+        install()
+    }
+
+    func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        if let error { fail(error) }
+    }
+
+    func showUpdateFound(with item: SUAppcastItem, state: SPUUserUpdateState,
+                         reply: @escaping (SPUUserUpdateChoice) -> Void) {
+        record("unexpected update offer")
+        reply(.skip)
+        NSApp.terminate(nil)
     }
 
     func showUpdateNotFoundWithError(_ error: any Error, acknowledgement: @escaping () -> Void) {
-        record("no-update \((error as NSError).code)")
         acknowledgement()
-        NSApp.terminate(nil)
+        fail(error)
     }
 
     func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) {
@@ -105,10 +149,7 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
         fail(error)
     }
 
-    func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        record("ready to relaunch")
-        reply(.install)
-    }
+    func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) { reply(.skip) }
 
     func show(_ request: SPUUpdatePermissionRequest,
               reply: @escaping (SUUpdatePermissionResponse) -> Void) {
@@ -127,7 +168,7 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
     func showUpdateInstalledAndRelaunched(_ relaunched: Bool, acknowledgement: @escaping () -> Void) {
         acknowledgement()
     }
-    func dismissUpdateInstallation() { offerReply = nil }
+    func dismissUpdateInstallation() {}
 
     private func fail(_ error: any Error) {
         var cause: NSError? = error as NSError
@@ -141,7 +182,7 @@ final class UpdateFixture: NSObject, NSApplicationDelegate, SPUUserDriver {
     }
 
     private func record(_ line: String) {
-        let file = try! FileHandle(forWritingTo: result)
+        let file = try! FileHandle(forWritingTo: directory.appendingPathComponent("events"))
         defer { try! file.close() }
         try! file.seekToEnd()
         try! file.write(contentsOf: Data((line + "\n").utf8))
