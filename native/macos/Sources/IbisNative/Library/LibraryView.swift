@@ -30,23 +30,31 @@ struct LibraryView: View {
         } content: {
             Group {
                 if let results, !results.matches.isEmpty {
-                    List(selection: $selection) {
-                        Section {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(source.title)
+                            .font(.headline)
+                            .accessibilityAddTraits(.isHeader)
+                            .padding()
+                        List(selection: $selection) {
                             ForEach(results.matches.indices, id: \.self) { index in
                                 let passage = results.matches[index].passage
-                                VStack(alignment: .leading) {
-                                    Text(passage.text).lineLimit(3)
-                                    Text(pageLabel(passage)).font(.caption).foregroundStyle(.secondary)
+                                Button { selection = index } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(passage.text).lineLimit(3)
+                                        Text(pageLabel(passage)).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
+                                .buttonStyle(.plain)
                                 .tag(index)
                             }
-                        } header: {
-                            Text(source.title)
                         }
-                    }
-                    if !results.complete {
-                        Text("Refine your search to see other matches.")
-                            .font(.callout).foregroundStyle(.secondary).padding(.bottom)
+                        .listStyle(.inset)
+                        if !results.complete {
+                            Text("Refine your search to see other matches.")
+                                .font(.callout).foregroundStyle(.secondary).padding()
+                        }
                     }
                 } else if results != nil {
                     ContentUnavailableView.search(text: search?.query ?? "")
