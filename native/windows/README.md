@@ -5,6 +5,20 @@ use Down and Up to move between the two matches. The preview follows the
 highlight. Press Return or choose **Copy citation** to copy the highlighted
 citation as plain text. A successful copy clears the search field. Rust
 checks the displayed citation before WinUI writes it to the clipboard.
+Use the format button in the citation bar to choose a format for this
+citation. The highlight stays on the same result. Use **Use default format**
+to restore the engine's usual format.
+
+The picker opens at a height that fits two results and the citation bar.
+Resize it with the standard window controls to see more rows. Search uses
+the Ibis mark and supports Windows text size and contrast settings.
+
+Open **Settings** beside Search or press Ctrl+, when the picker is active.
+Settings groups General, Appearance and Library. Under Appearance,
+**Search field symbol** changes the leading icon and saves the choice.
+General reads the version from the bundled engine. Library shows the
+bundled source and lets you reload it or reconnect if the engine is
+unavailable. Press Escape in Settings to return to the control that opened it.
 
 ## Build and open
 

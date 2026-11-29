@@ -1,4 +1,4 @@
-# Linux development package
+# Native Linux Debian packages
 
 Build the native GTK picker and matching CLI from the same Ibis checkout on
 the Ubuntu system that will build the package. The development archive has a distinct
@@ -28,3 +28,33 @@ and removes the package. It saves a screenshot of the invented citation.
 ```sh
 bash native/linux/deb/check.sh /tmp/ibis-gtk-dev.deb /tmp/ibis-gtk-evidence
 ```
+
+## Local Nightly candidate
+
+Build on Ubuntu 24.04 or newer with GTK 4.10 and libadwaita 1.4 or newer. Use
+the same Nightly version and commit for the shell and the adjacent CLI. Build
+from the repository root after generating the notices above.
+
+```sh
+export IBIS_VERSION="$(node scripts/update-feed.mjs version)+$(git rev-parse --short=7 HEAD)"
+cargo build --locked -p ibis
+cargo build --locked --manifest-path native/linux/Cargo.toml --features nightly
+bash native/linux/deb/build.sh --nightly target/debug /tmp/ibis-gtk-notices /tmp/Ibis-Linux-native-Nightly.deb
+bash native/linux/deb/check.sh /tmp/Ibis-Linux-native-Nightly.deb /tmp/ibis-gtk-nightly-evidence
+```
+
+The archive uses the `ibis-nightly` Debian package name. Test installation in
+a disposable machine to keep the currently installed package available. The
+installed desktop file and GTK application use the same Nightly ID. **Ibis
+Nightly** opens the BibTeX library and default citation format already saved for
+Linux Nightly. On a new profile or when a library file is missing, use
+**Choose Library…** to select a BibTeX file. Choosing a replacement saves it in
+the same Nightly settings. The copy action writes the selected citation to the
+desktop clipboard.
+
+To qualify an upgrade, install the published Linux Nightly Debian package in
+the disposable environment and save an invented library and a non-default
+format. Install the candidate over it, then verify that opening Ibis Nightly
+uses both choices on the first launch. Compare the displayed and copied
+citation and verify that the settings file is unchanged. Open at Login and
+CLI toggle support are separate requirements for the public Nightly switch.

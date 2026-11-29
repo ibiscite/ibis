@@ -132,6 +132,22 @@ pub struct PickerFormat {
     pub can_keep_order: bool,
 }
 
+/// Load the same source for a picker opening or a proposed settings choice.
+pub fn open_library(
+    engine: &Engine,
+    source: &settings::LibrarySetting,
+    reload: bool,
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
+    use settings::LibrarySetting;
+    match source {
+        LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
+        LibrarySetting::Zotero(libraries) => engine
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .and_then(|prepared| engine.accept_zotero_reload(prepared)),
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct PickerForm {
     pub form: CitationForm,
@@ -840,12 +856,13 @@ pub fn deliver<T>(
     let checked = engine
         .citations()
         .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
+    let items = checked.citation().items();
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
         let lease = target
@@ -881,7 +898,7 @@ pub fn deliver<T>(
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
-        Ok((result, checked.citation().items()))
+        Ok((result, items))
     })
     .map_err(|_| SessionError::from(ErrorCode::SourceUnavailable))?
 }

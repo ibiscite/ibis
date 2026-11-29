@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+nightly=false
+if [ "${1:-}" = --nightly ]; then
+  nightly=true
+  shift
+fi
 if [ "$#" -ne 3 ]; then
-  echo 'Usage: bash native/linux/deb/build.sh BUILD_DIR NOTICES_DIR OUTPUT.deb' >&2
+  echo 'Usage: bash native/linux/deb/build.sh [--nightly] BUILD_DIR NOTICES_DIR OUTPUT.deb' >&2
   exit 2
 fi
 
@@ -12,7 +17,23 @@ binaries=$(realpath "$1")
 notices=$(realpath "$2")
 output=$(realpath -m "$3")
 package=ibis-gtk-dev
-id=org.ibiscite.Ibis.Development
+launcher=ibis-gtk
+description='Ibis GTK development citation picker'
+id=$("$binaries/ibis-gtk" --application-id)
+version=$("$binaries/ibis" --version)
+version=${version#ibis }
+test "$("$binaries/ibis-gtk" --version)" = "$version"
+if $nightly; then
+  package=ibis-nightly
+  launcher=ibis-nightly
+  description='Ibis Nightly citation picker'
+  test "$id" = "$(cat "$here/nightly-id")"
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{14}\+[0-9a-f]{7}$ ]]
+  version=${version%%+*}
+else
+  test -f "$here/$id.desktop"
+fi
+dpkg --validate-version "$version"
 
 umask 022
 mkdir -p "$(dirname "$output")"
@@ -25,8 +46,14 @@ mkdir -p "$stage/DEBIAN" "$stage/usr/bin" "$work/debian"
 
 install -D -m 755 "$binaries/ibis-gtk" "$libexec/ibis-gtk"
 install -D -m 755 "$binaries/ibis" "$libexec/ibis"
-ln -s "../lib/$package/ibis-gtk" "$stage/usr/bin/ibis-gtk"
-install -D -m 644 "$here/$id.desktop" "$stage/usr/share/applications/$id.desktop"
+ln -s "../lib/$package/ibis-gtk" "$stage/usr/bin/$launcher"
+desktop="$stage/usr/share/applications/$id.desktop"
+if $nightly; then
+  mkdir -p "$(dirname "$desktop")"
+  sed "s/@APP_ID@/$id/g" "$here/nightly.desktop.in" > "$desktop"
+else
+  install -D -m 644 "$here/$id.desktop" "$desktop"
+fi
 install -D -m 644 "$root/brand/exports/png/ibis-mark-512.png" "$stage/usr/share/icons/hicolor/512x512/apps/$id.png"
 for crate in gtk4 libadwaita; do
   if ! grep -q "^  $crate " "$notices/THIRD-PARTY-NOTICES.txt"; then
@@ -44,16 +71,13 @@ Source: https://github.com/ibiscite/ibis
 The LICENSE, NOTICE.md and THIRD-PARTY-NOTICES.txt files carry the licence texts and attributions.
 COPYRIGHT
 
-version=$("$libexec/ibis" --version)
-version=${version#ibis }
-dpkg --validate-version "$version"
 architecture=$(dpkg --print-architecture)
 cat > "$work/debian/control" <<CONTROL
 Source: $package
 
 Package: $package
 Architecture: any
-Description: Ibis GTK development citation picker
+Description: $description
 CONTROL
 depends=$(cd "$work" && dpkg-shlibdeps -O "$libexec/ibis-gtk" "$libexec/ibis")
 depends=${depends#shlibs:Depends=}
@@ -68,7 +92,7 @@ Section: text
 Priority: optional
 Depends: libgtk-4-1 (>= 4.10), libadwaita-1-0 (>= 1.4), $depends
 Homepage: https://ibiscite.org
-Description: Ibis GTK development citation picker
+Description: $description
  Search a BibTeX library and copy the selected citation.
 CONTROL
 

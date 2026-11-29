@@ -322,22 +322,14 @@ pub(crate) async fn preview_file_citation(
     let engine = file.engine.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut preview = task.run()?;
-        preview.warnings.extend(crate::project::preview_warnings(
+        let project = crate::project::preview_project(
             &file.engine,
             &preview.ticket,
             &preview.content_hash,
             current_project.as_ref(),
-        )?);
-        // Only a key known to name a different work is refused; the rest of
-        // the check joined the warnings above.
-        preview.project_refusal = crate::project::preview_evidence(
-            &file.engine,
-            &preview.ticket,
-            &preview.content_hash,
-            current_project.as_ref(),
-        )?
-        .filter(|assessment| !assessment.can_copy())
-        .and_then(|assessment| assessment.message);
+        )?;
+        preview.warnings.extend(project.warnings);
+        preview.project_refusal = project.conflict.and_then(|assessment| assessment.message);
         Ok::<_, CommandError>(preview)
     })
     .await
@@ -406,16 +398,10 @@ pub(crate) fn commit_shown(
             return Err(CommandError::SnapshotChanged);
         }
         let current = request.bibliography();
-        if let Some(refused) =
-            crate::project::preview_evidence(&file.engine, recited.ticket(), recited.content_hash(), current.as_ref())?
-                .filter(|assessment| !assessment.can_copy())
-        {
-            return Err(CommandError::ProjectConflict {
-                keys: refused.conflicts,
-            });
-        }
         let warnings =
-            crate::project::preview_warnings(&file.engine, recited.ticket(), recited.content_hash(), current.as_ref())?;
+            crate::project::preview_project(&file.engine, recited.ticket(), recited.content_hash(), current.as_ref())?
+                .delivery_warnings()
+                .map_err(|keys| CommandError::ProjectConflict { keys })?;
         // The text leaves the commit barrier first; the editor is answered with no
         // lock held, because ending a request takes these locks the other way round.
         let mut text = None;
@@ -517,14 +503,9 @@ pub(crate) fn commit_copy(
 ) -> Result<Copied, CommandError> {
     let (ticket, content_hash) = (recited.ticket(), recited.content_hash());
     context.project.commit(ticket, |current| {
-        let refused = crate::project::preview_evidence(&file.engine, ticket, content_hash, current.as_ref())?
-            .filter(|assessment| !assessment.can_copy());
-        if let Some(assessment) = refused {
-            return Err(CommandError::ProjectConflict {
-                keys: assessment.conflicts,
-            });
-        }
-        let warnings = crate::project::preview_warnings(&file.engine, ticket, content_hash, current.as_ref())?;
+        let warnings = crate::project::preview_project(&file.engine, ticket, content_hash, current.as_ref())?
+            .delivery_warnings()
+            .map_err(|keys| CommandError::ProjectConflict { keys })?;
         let mut delivery = None;
         let mut copied = copy_checked(&file.engine, recited, |content| {
             delivery = write(content)?;

@@ -853,6 +853,76 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     engine.close();
 }
 
+#[test]
+fn a_private_picker_refuses_a_citation_from_an_edited_file() {
+    let home = Home::new();
+    for (filename, before, after, atomic) in [
+        (
+            "invented.bib",
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}",
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2027}}",
+            false,
+        ),
+        (
+            "invented.csljson",
+            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2026]]}}]"#,
+            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2027]]}}]"#,
+            true,
+        ),
+    ] {
+        let library = home.0.path().join(filename);
+        std::fs::write(&library, before).unwrap();
+        let mut engine = PrivateEngine::start(&home);
+        let open = |reload| {
+            json!({
+                "app":"com.apple.TextEdit","file":library,"language":"en-US","reload":reload,
+            })
+        };
+        let search = || json!({"intent":"type","query":"lantern"});
+        let delivery = |preview: &Value| {
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+                "delivery":"0123456789abcdef0123456789abcdef",
+            })
+        };
+
+        engine.call("picker/open", open(false));
+        let clean = engine.call("picker/act", search());
+        let result = engine.call("picker/deliver", delivery(&clean["preview"]));
+        assert_eq!(result["text"], "(Vale, 2026)");
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+
+        engine.call("picker/open", open(false));
+        let old = engine.call("picker/act", search());
+        assert_eq!(old["preview"]["text"], "(Vale, 2026)");
+        if atomic {
+            let replacement = library.with_extension("new");
+            std::fs::write(&replacement, after).unwrap();
+            std::fs::rename(replacement, &library).unwrap();
+        } else {
+            std::fs::write(&library, after).unwrap();
+        }
+        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        assert!(
+            denied["error"].is_object(),
+            "{filename} granted a stale citation: {denied}"
+        );
+
+        engine.call("picker/open", open(true));
+        let fresh = engine.call("picker/act", search());
+        assert_eq!(fresh["preview"]["text"], "(Vale, 2027)");
+        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        assert!(
+            denied["error"].is_object(),
+            "{filename} reauthorized the old ticket: {denied}"
+        );
+        let result = engine.call("picker/deliver", delivery(&fresh["preview"]));
+        assert_eq!(result["text"], "(Vale, 2027)");
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+        engine.close();
+    }
+}
+
 /// One picker opening in a private engine: open, type, then deliver with
 /// `delivery` and report the write as done.
 fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, before_return: impl FnOnce()) -> Value {

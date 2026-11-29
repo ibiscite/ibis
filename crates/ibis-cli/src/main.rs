@@ -1,5 +1,6 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
 mod stdio;
+mod word;
 
 use std::io::IsTerminal;
 fn main() -> std::process::ExitCode {
@@ -57,12 +58,15 @@ fn main() -> std::process::ExitCode {
         };
         termination.exit(status);
     }
-    if arguments.len() == 2 && (arguments[1] == "__picker_stdio" || arguments[1] == "__picker_daemon") {
-        let result = if arguments[1] == "__picker_daemon" {
-            ibis::daemon::picker_daemon()
-        } else {
-            ibis::daemon::picker_stdio()
-        };
+    let picker = match arguments.as_slice() {
+        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio(false)),
+        [_, mode, profile] if cfg!(target_os = "linux") && mode == "__picker_stdio" && profile == "--nightly" => {
+            Some(ibis::daemon::picker_stdio(true))
+        }
+        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
+        _ => None,
+    };
+    if let Some(result) = picker {
         let status = if result.is_ok() { 0 } else { 5 };
         #[cfg(unix)]
         termination.exit(status);
@@ -71,6 +75,13 @@ fn main() -> std::process::ExitCode {
     }
     if arguments.len() == 2 && arguments[1] == "daemon" {
         let status = ibis::run_daemon();
+        #[cfg(unix)]
+        termination.exit(status);
+        #[cfg(not(unix))]
+        return std::process::ExitCode::from(status);
+    }
+    if arguments.get(1).is_some_and(|argument| argument == "__word") {
+        let status = word::run(arguments);
         #[cfg(unix)]
         termination.exit(status);
         #[cfg(not(unix))]
