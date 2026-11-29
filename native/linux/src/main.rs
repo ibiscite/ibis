@@ -44,7 +44,7 @@ fn main() -> ExitCode {
     ));
     let file = match arguments.as_slice() {
         [] => None,
-        [path] => match engine::absolute_filename(path) {
+        [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
                 eprintln!("The library path must be valid UTF-8.");
@@ -672,9 +672,7 @@ impl Picker {
                         picker.choose_library.grab_focus();
                     }
                     picker.stream.set(Some(stream));
-                    if picker.search.text() != submitted_query {
-                        picker.next();
-                    } else {
+                    if picker.search.text() == submitted_query {
                         let id = if copying {
                             "picker-copy-error"
                         } else {
@@ -683,6 +681,7 @@ impl Picker {
                         picker.status.set_text(&word(id));
                         picker.status.set_visible(true);
                     }
+                    picker.next();
                 }
                 Err(_) => picker.disconnected(),
             }

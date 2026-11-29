@@ -55,4 +55,5 @@ To qualify an upgrade, install the published Linux Nightly Debian package in
 the disposable environment, then install the candidate over it. The upgrade
 preserves the previous Nightly settings file. Choose the library on the first
 native launch, copy a reference, then quit and relaunch to verify the choice
-was saved.
+was saved. Reusing the web package’s existing library, format and login
+setting is a separate requirement for the public Nightly switch.

@@ -51,7 +51,8 @@ def clipboard():
 
 def choose_library(frame, desktop, path):
     check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
-               and button.getState().contains(pyatspi.STATE_FOCUSED), "no focused library choice")
+               and button.getState().contains(pyatspi.STATE_FOCUSED)
+               and button.getState().contains(pyatspi.STATE_SENSITIVE), "no focused library choice")
     check.key("Return")
     dialog = check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
     dialog_window = check.wait(lambda: check.output(
@@ -83,12 +84,18 @@ def prove():
     desktop = Gio.DesktopAppInfo.new(entry)
     assert desktop and Path(desktop.get_filename()) == prefix / "usr/share/applications" / entry
 
+    if nightly:
+        old_login = subprocess.run([app, "--at-login"], capture_output=True, timeout=5)
+        assert old_login.returncode != 0 and b"Usage:" in old_login.stderr, "the old login flag opened GTK"
+
     pid = None
     with (tempfile.TemporaryDirectory(prefix="ibis-nightly-library-") as library,
           subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm):
         selection = Path(library) / "nightly-selection.bib"
+        invalid = Path(library) / "invalid-library.bib"
         if nightly:
             shutil.copyfile(fixture, selection)
+            invalid.write_bytes(b"\xff")
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
@@ -108,6 +115,8 @@ def prove():
                 if nightly and launch == 2:
                     check.wait(lambda: missing_library(frame), "the missing saved library was not reported")
                 if nightly and launch in (0, 2):
+                    if launch == 0:
+                        choose_library(frame, desktop, invalid)
                     choose_library(frame, desktop, selection if launch == 0 else fixture)
                     if launch == 2:
                         check.wait(lambda: not missing_library(frame), "the old library warning stayed visible")
@@ -138,7 +147,8 @@ def prove():
                 check.wait(lambda: executable(pid) != app and executable(child) != engine,
                            "closing the window left an installed process running")
             if nightly:
-                print("First-run library choice survived a fresh desktop launch. A missing library recovered without a stale warning.")
+                print("An invalid first choice could be retried. The valid choice survived a fresh desktop launch.")
+                print("A missing library recovered without a stale warning. The former login flag exited before GTK startup.")
                 print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
             print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
