@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [features]
+reader-preview = []
 # Only the CLI serves this adapter, in its own process.
 endnote = ["dep:quick-xml"]
 # Only the CLI parses documents, in its own `ibis __document` child (decision 0060).

@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; }
+body { margin: 0; font: 15px system-ui; background: Canvas; color: CanvasText; }
+main {
+  --padding: clamp(12px, 4vw, 28px);
+  display: grid;
+  justify-items: center;
+  padding: var(--padding);
+}
+figure {
+  margin: 0;
+  position: relative;
+  width: min(100%, var(--paper-width), calc((100dvh - 2 * var(--padding)) * var(--ratio)));
+  container-type: inline-size;
+  box-shadow: 0 0 0 1px color-mix(in srgb, CanvasText 14%, transparent), 0 3px 16px #0002;
+}
+.fit-width figure { width: min(100%, var(--paper-width)); }
+canvas { background: white; display: block; width: 100%; height: auto; }
+.textLayer { position: absolute; inset: 0; overflow: hidden; transform-origin: 0 0; }
+.textLayer :is(span, br) { position: absolute; color: transparent; white-space: pre; transform-origin: 0 0; }
+.textLayer span {
+  font-size: calc(100cqw / var(--page-width) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x));
+}
+.textLayer ::selection { background: Highlight; color: HighlightText; }
+@media (prefers-contrast: more) { figure { outline: 1px solid CanvasText; } }
