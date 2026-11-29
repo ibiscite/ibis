@@ -3,7 +3,7 @@ import Foundation
 
 enum PickerWord {
     case about
-    case accessDrag
+    case accessAdd
     case accessTitle
     case accessWait
     case actionWordsChoose
@@ -147,6 +147,7 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case showInFinder
     case startOver
     case system
     case textLarger
@@ -173,7 +174,7 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
-            .accessDrag: "إن لم يكن في القائمة، اسحب هذه الأيقونة إليها.",
+            .accessAdd: "إذا لم يظهر في القائمة، اضغط على + في تسهيلات الاستخدام، وحدّد هذه النسخة من {IBIS_VALUE}، ثم اضغط على «فتح».",
             .accessTitle: "شغّل {IBIS_VALUE}",
             .accessWait: "إذا كانت الصلاحية مفعّلة، أغلق {IBIS_VALUE} وافتحه مجددًا. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
             .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
@@ -317,6 +318,7 @@ enum PickerWords {
             .shortcutReserved: "هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.",
             .shortcuts: "الاختصارات",
             .showAs: "طريقة العرض",
+            .showInFinder: "إظهار في Finder",
             .startOver: "البدء من جديد",
             .system: "النظام",
             .textLarger: "تكبير النص",
@@ -330,7 +332,7 @@ enum PickerWords {
         ],
         .de: [
             .about: "Über Ibis",
-            .accessDrag: "Falls es nicht in der Liste steht, ziehen Sie dieses Symbol hinein.",
+            .accessAdd: "Falls die App fehlt, klicken Sie in „Bedienungshilfen“ auf +, wählen Sie diese Kopie von {IBIS_VALUE} aus und klicken Sie auf „Öffnen“.",
             .accessTitle: "{IBIS_VALUE} einschalten",
             .accessWait: "Wenn der Schalter schon an ist, beenden Sie {IBIS_VALUE} und öffnen Sie es erneut. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
             .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
@@ -474,6 +476,7 @@ enum PickerWords {
             .shortcutReserved: "Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.",
             .shortcuts: "Tastenkürzel",
             .showAs: "Anzeigen als",
+            .showInFinder: "Im Finder zeigen",
             .startOver: "Neu beginnen",
             .system: "System",
             .textLarger: "Größere Schrift",
@@ -487,7 +490,7 @@ enum PickerWords {
         ],
         .enUS: [
             .about: "About Ibis",
-            .accessDrag: "If it’s not in the list, drag this icon in.",
+            .accessAdd: "If it’s missing, click + in Accessibility, select this copy of {IBIS_VALUE}, and click Open.",
             .accessTitle: "Switch on {IBIS_VALUE}",
             .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
             .actionWordsChoose: "library file bib zotero open switch change",
@@ -631,6 +634,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
             .textLarger: "Larger Text",

@@ -51,8 +51,11 @@ Operating-system signing and updater signatures are separate; see
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
   & Security › Open Anyway if Gatekeeper blocks it.
-  If Ibis still asks for Accessibility after you switch it on, quit and reopen
-  Ibis. Until the grant is visible, Ibis copies citations for Command-V.
+  If Ibis is missing from **Accessibility**, use **Show in Finder** on the
+  permission card to locate the running copy. Click **+** in the Accessibility
+  list, select that copy, and click **Open**. If Ibis still asks after you switch
+  it on, quit and reopen Ibis. Until the grant is visible, Ibis copies citations
+  for Command-V.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.

@@ -3,7 +3,7 @@ import CIbisNative
 import SwiftUI
 
 /// macOS lets no app switch on its own Accessibility access, so Ibis opens the
-/// list and waits beside it with its icon to drag in. The card follows the
+/// list and waits beside it with instructions. The card follows the
 /// System Settings window, watches the grant and closes once it is on.
 @MainActor
 final class PermissionHelper {
@@ -109,6 +109,7 @@ struct PermissionCard: View {
         ?? PickerWords.text(.app)
     let close: () -> Void
 
+    var addText: Text { Text(PickerWords.text(.accessAdd, Self.appName)) }
     var recoveryText: Text { Text(PickerWords.text(.accessWait, Self.appName)) }
 
     var body: some View {
@@ -116,13 +117,16 @@ struct PermissionCard: View {
             Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                 .resizable()
                 .frame(width: 64, height: 64)
-                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                .help(PickerWords.text(.accessDrag))
+                .accessibilityHidden(true)
             Text(PickerWords.text(.accessTitle, Self.appName))
                 .font(.headline)
-            Text(PickerWords.text(.accessDrag))
+            addText
                 .font(.callout)
                 .foregroundStyle(.secondary)
+            Button(PickerWords.text(.showInFinder)) {
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            }
+            .controlSize(.small)
             recoveryText
                 .font(.caption)
                 .foregroundStyle(.secondary)
