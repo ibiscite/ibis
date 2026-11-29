@@ -6,3 +6,5 @@ pub use clipboard::{macos_html, publish_macos};
 
 #[allow(unsafe_code)]
 mod bridge;
+#[allow(unsafe_code)]
+mod toggle;
