@@ -37,7 +37,22 @@ jobs:
       workspace: ${{ steps.plan.outputs.workspace }}
       pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
+      macos_runner: ${{ steps.runner.outputs.macos_runner }}
     steps:
+      - name: Choose the macOS runner
+        id: runner
+        env:
+          RUNNERS: ${{ vars.RUNNERS || '{}' }}
+        run: |
+          # GitHub expressions ignore case. Match the full Git ref here.
+          runner='"macos-15"'
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
+              runner=$(jq -cn --argjson runners "$RUNNERS" '$runners["macos-15"] // "macos-15"')
+              ;;
+          esac
+          printf 'macos_runner=%s\n' "$runner" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -218,9 +233,8 @@ jobs:
     name: Rust and desktop (${{ matrix.os }})
     # Only reviewed main runs may use the optional Mac runner.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.ref == 'refs/heads/main'
-      && contains(fromJSON('["push","schedule","workflow_dispatch"]'), github.event_name)
-      && fromJSON(vars.RUNNERS || '{}')['macos-15'] || matrix.os }}
+      ${{ matrix.os == 'macos-15' && github.event_name != 'pull_request'
+      && fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
