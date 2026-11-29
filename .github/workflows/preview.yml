@@ -41,6 +41,10 @@ on:
         description: Publish verified packages (at a v tag, or refresh nightly on main)
         type: boolean
         default: false
+      macos_installed_journey:
+        description: Run the native installed Mac journey on a branch with publication disabled
+        type: boolean
+        default: false
       zotero_capture_version:
         description: "Exact Zotero release for an opt-in synthetic capture (empty keeps the ordinary smoke test)"
         required: false
@@ -65,13 +69,22 @@ jobs:
   # A manual run that would silently do nothing fails here instead.
   inputs:
     name: Check the run options
-    if: github.event_name == 'workflow_dispatch' && inputs.update_test && (github.ref != 'refs/heads/main' || inputs.publish)
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      ((inputs.update_test && (github.ref != 'refs/heads/main' || inputs.publish)) ||
+      (inputs.macos_installed_journey && (github.ref_type != 'branch' || github.ref_name == 'main' || inputs.publish || inputs.update_test)))
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Refuse conflicting options
+        env:
+          MACOS_INSTALLED_JOURNEY: ${{ inputs.macos_installed_journey }}
         run: |
-          echo "::error::\"Only rerun the update test\" runs only on main and cannot be combined with publishing. Run it on main with publishing unchecked."
+          if [ "$MACOS_INSTALLED_JOURNEY" = true ]; then
+            echo "::error::The native installed Mac journey requires a branch with publication and update testing disabled."
+          else
+            echo "::error::\"Only rerun the update test\" runs only on main and cannot be combined with publishing. Run it on main with publishing unchecked."
+          fi
           exit 1
 
   zotero:
@@ -229,8 +242,8 @@ jobs:
     name: Build (${{ matrix.name }})
     # The update test alone builds and publishes nothing; every later
     # publishing job needs this one, so it is skipped with it.
-    needs: [nightly-commit, notices]
-    if: ${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
+    needs: [inputs, nightly-commit, notices]
+    if: ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions:
@@ -912,6 +925,8 @@ jobs:
           "$bin" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
 
       - name: Install, start and remove
+        env:
+          IBIS_INSTALLED_JOURNEY: ${{ matrix.target == 'aarch64-apple-darwin' && inputs.macos_installed_journey && '1' || '0' }}
         run: bash scripts/install-and-start.sh
 
       - name: Keep install screenshots and logs

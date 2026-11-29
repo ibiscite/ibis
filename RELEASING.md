@@ -95,7 +95,9 @@ to open the native picker on an invented library or `--journey` to run the
 TextEdit and Terminal checks. Allow Accessibility for the terminal and the
 staged native app before running the paste journey. The command prints the
 staged app path and how to retry that same copy. Pass a local package
-directory after the mode to check workflow artifacts.
+directory after the mode to check workflow artifacts. Enable
+`macos_installed_journey` in a publication-disabled branch Preview to drive
+the installed Apple silicon app on the hosted Mac runner.
 
 The daily installed-update check uses the previous Windows and Linux Nightly.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
