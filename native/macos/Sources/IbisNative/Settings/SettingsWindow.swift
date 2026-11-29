@@ -83,6 +83,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         loginItem.refresh()
     }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
+    func windowDidEndSheet(_ notification: Notification) {
+        guard window?.isVisible == true, preferences.pane == .library else { return }
+        preferences.revealed = .library
+    }
     func windowWillClose(_ notification: Notification) {
         clearSearch(endInteraction: true)
         preferences.revealed = nil
@@ -374,6 +378,7 @@ private struct NativeSettingsForm: View {
                 .id(preferences.pane)
                 .task(id: revealWhenAvailable) {
                     guard let target = revealWhenAvailable else { return }
+                    if target == .library { focused = nil }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     scroll.scrollTo(target, anchor: .center)
@@ -474,14 +479,7 @@ private struct NativeSettingsForm: View {
         let inUse = saved.library == nil ? preferences.inUse : nil
         return Section {
             destination(.library) {
-                LabeledContent {
-                    control(.library) {
-                        Button(PickerWords.text(saved.library?.missing == true ? .findSource : .choose)) {
-                            let missing = saved.library?.missing == true ? saved.library?.file.map(URL.init(fileURLWithPath:)) : nil
-                            chooseLibrary(missing)
-                        }
-                    }
-                } label: {
+                VStack(alignment: .leading, spacing: 8) {
                     Label {
                         Text(saved.library?.name ?? inUse?.lastPathComponent ?? PickerWords.text(.noLibrarySelected))
                         if let problem = preferences.libraryProblem {
@@ -497,6 +495,18 @@ private struct NativeSettingsForm: View {
                     } icon: {
                         Image(systemName: saved.library?.missing == true ? "questionmark.folder" : "books.vertical")
                             .foregroundStyle(.secondary)
+                    }
+                    control(.library) {
+                        let missing = saved.library?.missing == true ? saved.library?.file.map(URL.init(fileURLWithPath:)) : nil
+                        let open = { chooseLibrary(missing) }
+                        Button(PickerWords.text(saved.library?.missing == true ? .findSource : .choose), action: open)
+                            .buttonStyle(.bordered)
+                            // Settings search can focus this action with Keyboard navigation off.
+                            .focusable()
+                            .onKeyPress(.space) {
+                                open()
+                                return .handled
+                            }
                     }
                 }
             }
