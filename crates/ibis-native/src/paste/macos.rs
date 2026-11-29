@@ -34,6 +34,10 @@ pub trait Host: Clone + Send + Sync + 'static {
     fn open_paste_guide(&self);
     /// The key that types V with ⌘ on the active layout, read on the main thread.
     fn paste_key(&self) -> Option<u16>;
+    /// A native effect backed by a live service grant must still have its peer.
+    fn delivery_active(&self) -> bool {
+        true
+    }
     /// The person's paste choice for `id` and whether paste is on, or `None`
     /// when either cannot be read.
     fn paste_choice(
@@ -120,9 +124,28 @@ fn active_app() -> Option<Front> {
     active_application().as_deref().map(app_front)
 }
 
+/// The location binding to send with a policy lookup, without reading focus.
+pub fn active_app_identity(expected_pid: i32) -> Option<String> {
+    let active = active_app()?;
+    (active.pid == expected_pid).then_some(active.app_identity).flatten()
+}
+
+/// Prove the original document and input surface without reading text.
+pub fn opening_focus(expected_pid: i32) -> Option<u32> {
+    if !CGPreflightPostEventAccess() || active_application()?.processIdentifier() != expected_pid {
+        return None;
+    }
+    focus::capture(expected_pid, None, None).ok().map(|(token, _, _)| token)
+}
+
 /// Capture only a globally verified window owned by the active target. Ibis in
 /// front keeps the old capture, so showing another Ibis window cannot replace it.
 pub fn frontmost(host: &impl Host) -> Option<Front> {
+    frontmost_for(host, None)
+}
+
+/// An asynchronous policy read must still belong to the process the shell saw.
+pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<Front> {
     let own = i32::try_from(std::process::id()).ok()?;
     let main = MainThreadMarker::new()?;
     let own_window_key = NSApplication::sharedApplication(main)
@@ -132,6 +155,9 @@ pub fn frontmost(host: &impl Host) -> Option<Front> {
     // either preference I/O or AX messaging can allow PID reuse.
     let process = active_application();
     let active = process.as_deref().map(app_front);
+    if expected.is_some_and(|(pid, _)| active.as_ref().is_none_or(|front| front.pid != pid)) {
+        return None;
+    }
     let activation_allowed = !own_window_key
         && active
             .as_ref()
@@ -146,7 +172,11 @@ pub fn frontmost(host: &impl Host) -> Option<Front> {
             if !CGPreflightPostEventAccess() {
                 return Err(CopyReason::NoPermission);
             }
-            focus::capture(pid, process.filter(|_| activation_allowed))
+            focus::capture(
+                pid,
+                process.filter(|_| activation_allowed),
+                expected.map(|(_, token)| token),
+            )
         });
         trace.remember_capture();
         result
@@ -586,6 +616,9 @@ impl<H: Host> PostDesk for Ready<'_, H> {
     }
 
     fn post(&self, pid: i32) -> bool {
+        if !self.host.delivery_active() || Instant::now() >= self.request.deadline {
+            return false;
+        }
         for event in [self.down, self.up] {
             CGEvent::post_to_pid(pid, Some(event));
         }

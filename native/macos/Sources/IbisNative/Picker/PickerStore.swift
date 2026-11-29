@@ -91,6 +91,8 @@ final class PickerStore: ObservableObject {
     private var targetPID: Int32?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
+    @Published private(set) var selectionSeed = false
+    private var editedDuringOpen = false
     private var copyPreservingSelection = false
     private var hasTemporaryTextSize = false
     private var announcement: Task<Void, Never>?
@@ -242,9 +244,13 @@ final class PickerStore: ObservableObject {
 
     // MARK: Opening and closing
 
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
+        try? await engine.capturePolicy(request)
+    }
+
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
-    func present(app: String?, name: String? = nil, pid: Int32? = nil,
+    func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
@@ -257,13 +263,13 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
                                reload: nil, resume: nil, site: site))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
                                reload: true, resume: true, site: opening.site))
     }
 
@@ -273,7 +279,7 @@ final class PickerStore: ObservableObject {
         catalog = nil
         state = nil
         notice = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
@@ -285,7 +291,7 @@ final class PickerStore: ObservableObject {
         let dismissal = dismissal
         isOpening = true
         // Text typed while the library opens is the person's and must survive the reply.
-        let queryAtOpen = query
+        editedDuringOpen = false
         openingTask = Task {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
@@ -305,16 +311,18 @@ final class PickerStore: ObservableObject {
                 if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
                 let selection = selectionSearch.take()
                 let resumed = opened.state.resumed != nil
-                // A resumed draft has not shown the app's selection. Copy preserves that text.
-                if resumed, selection != nil { copyPreservingSelection = true }
+                let typed = editedDuringOpen ? query : nil
+                // A draft or early keystroke can hide the original selection.
+                if resumed || typed != nil, selection != nil { copyPreservingSelection = true }
                 isOpening = false
                 refreshPasteDecision()
-                let typed = query != queryAtOpen ? query : nil
                 query = opened.state.query
                 apply(opened.state)
                 if resumed { revealed += 1 }
-                if let text = typed ?? (resumed ? nil : selection) {
+                if let text = typed {
                     type(text)
+                } else if let selection, !resumed {
+                    type(selection, selectionSeed: true)
                 } else {
                     consumePendingReturn()
                 }
@@ -329,6 +337,9 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         let wasOpen = opening != nil
+        let discardSeed = selectionSeed
+        selectionSeed = false
+        selectionSearch = nil
         opening = nil
         openingTask?.cancel()
         if wasOpen && !forDelivery {
@@ -339,6 +350,7 @@ final class PickerStore: ObservableObject {
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
+                if discardSeed { _ = try? await engine.act(.type(query: "")) }
                 _ = try? await engine.act(.dismiss)
             }
         }
@@ -374,8 +386,10 @@ final class PickerStore: ObservableObject {
 
     // MARK: Intents
 
-    func type(_ text: String) {
+    func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
+        if isOpening { editedDuringOpen = true }
+        self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
         notice = nil
@@ -418,7 +432,7 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file,
+                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                            language: opening.language, reload: nil, resume: true, site: opening.site))
                     return
                 }
@@ -792,7 +806,7 @@ func pickerError(_ error: Error) -> String {
 }
 
 /// Rust borrows this buffer only while body runs.
-private func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
+func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
     guard let text else { return body(IbisUtf8(data: nil, len: 0)) }
     return Array(text.utf8).withUnsafeBufferPointer { bytes in
         body(IbisUtf8(data: bytes.baseAddress, len: bytes.count))

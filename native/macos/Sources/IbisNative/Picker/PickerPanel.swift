@@ -18,6 +18,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let opener: (URL) -> Void
     private var display: NSScreen?
     private var shown = false
+    private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
@@ -25,7 +26,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     /// Review shots open on one display for an invented app, never the one in front.
     var pinned: (app: String, name: String, screen: NSScreen?)?
 
-    var pickerIsOpen: Bool { shown }
+    var pickerIsOpen: Bool { shown || opening != nil }
     var searchField: NSTextField? { store.searchField }
     var choosingLibrary: Bool {
         get { store.choosingLibrary }
@@ -108,6 +109,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     override var canBecomeMain: Bool { false }
 
     func summon() {
+        guard opening == nil else { return }
         if let pinned {
             display = pinned.screen ?? NSScreen.main
             if let display { place(on: display) }
@@ -116,16 +118,52 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
-        display = focusedDisplay(for: target)
-            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-            ?? NSScreen.main
-        if let display { place(on: display) }
         let app = target.flatMap { app in
             app.processIdentifier == ProcessInfo.processInfo.processIdentifier || app.bundleIdentifier == "com.apple.loginwindow"
                 ? nil : app
         }
-        store.present(app: app?.bundleIdentifier, name: app?.localizedName, pid: app?.processIdentifier) {
-            let site = ibis_native_capture(windowNumber, app?.processIdentifier ?? 0)
+        guard let app, let id = app.bundleIdentifier else {
+            present(app, focus: 0, identity: nil, choice: nil)
+            return
+        }
+        let pid = app.processIdentifier
+        let focus = ibis_native_opening_focus(pid)
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
+        let identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
+        let request = PickerCapturePolicyRequest(app: id, identity: identity)
+        opening = Task { [weak self] in
+            guard let self else { return }
+            let choice = await store.capturePolicy(request)
+            guard !Task.isCancelled else { return }
+            opening = nil
+            let current = NSWorkspace.shared.frontmostApplication
+            let sameApp = !app.isTerminated && current?.processIdentifier == pid
+            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
+        }
+    }
+
+    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
+        display = focusedDisplay(for: app)
+            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
+        if let display { place(on: display) }
+        let appID = app?.bundleIdentifier
+        let policy: IbisCaptureChoice = switch choice {
+        case .none: IbisCaptureUnavailable
+        case .some(let value) where !value.enabled: IbisCaptureOff
+        case .some(let value): switch value.preference {
+            case .copyOnly: IbisCaptureCopyOnly
+            case .paste: IbisCapturePaste
+            case .none: IbisCaptureDefault
+        }
+        }
+        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier, identity: identity) {
+            let site = withUtf8(appID) { id in
+                withUtf8(identity) { identity in
+                    ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
+                }
+            }
             var bytes = [UInt8](repeating: 0, count: 1024)
             let length = ibis_native_take_selection(&bytes, bytes.count)
             let selection = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
@@ -154,6 +192,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        opening?.cancel()
+        opening = nil
         guard shown else { return }
         shown = false
         commandHold?.cancel()

@@ -3,7 +3,7 @@ use crate::catalogue::{self, Audience, Language};
 use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, System};
+use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
 use ibis_core::summary::Author;
 use ibis_sources::LibraryKind;
 use schemars::JsonSchema;
@@ -21,9 +21,34 @@ pub use words::shell_words;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PickerCapturePolicyRequest {
+    pub app: String,
+    pub identity: Option<String>,
+}
+
+impl PickerCapturePolicyRequest {
+    /// Read policy before the shell takes focus. Only the bundle identifier
+    /// and a digest of the verified program location travel to the daemon.
+    pub fn answer(&self, settings: &Path) -> Result<crate::grants::PasteChoice, EngineError> {
+        if self.app.is_empty() || self.app.chars().any(char::is_control) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let app = AppId {
+            system: System::Macos,
+            id: self.app.clone(),
+        };
+        crate::grants::paste_choice(settings, &app, self.identity.as_deref())
+            .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PickerOpenRequest {
     pub file: Option<String>,
     pub app: Option<String>,
+    /// A digest of the program proved by the native capture.
+    pub identity: Option<String>,
     pub site: Option<String>,
     pub language: Language,
     #[serde(default)]
@@ -807,6 +832,7 @@ pub fn deliver<T>(
     settings_path: &Path,
     request: PickerDeliverRequest,
     paste_at_opening: bool,
+    target: Option<(&AppId, Option<&str>)>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> T,
 ) -> Result<(T, Vec<ItemRef>), SessionError> {
@@ -817,16 +843,35 @@ pub fn deliver<T>(
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
         }
-        let paste = saved.is_some_and(|settings| settings.portable.paste());
+        let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
-        let paste = request.paste
-            && paste_at_opening
-            && paste
-            && crate::delivered::Deliveries::beside(settings_path)
-                .claim(&request.delivery)
-                .unwrap_or(false);
+        let lease = target
+            .filter(|_| request.paste && paste_at_opening && enabled)
+            .and_then(|(app, identity)| {
+                crate::grants::Grants::beside(settings_path)
+                    .paste_lease(app, identity)
+                    .ok()
+                    .map(|lease| (app, lease))
+            });
+        let paste = lease.as_ref().is_some_and(|(app, lease)| {
+            decide(
+                &Target {
+                    system: System::Macos,
+                    app: Some((*app).clone()),
+                    secure_field: false,
+                    elevated: false,
+                },
+                PastePermission {
+                    enabled: true,
+                    granted: true,
+                    app: lease.preference,
+                },
+            ) == Decision::Paste
+        }) && crate::delivered::Deliveries::beside(settings_path)
+            .claim(&request.delivery)
+            .unwrap_or(false);
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),

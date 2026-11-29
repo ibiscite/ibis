@@ -351,6 +351,46 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectionSeedIsReplaceableAndAnEarlyQueryPreservesUnshownText() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
+            preserving ? IbisSelectionNotShown : IbisPasted
+        }
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        let seed = "North Quay"
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        let search = try XCTUnwrap(panel.searchField)
+        try await eventually {
+            store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
+        }
+        try send("b", key: 11, to: panel)
+        try await eventually { store.settled && store.query == "b" && !store.selectionSeed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query == "b" }
+        store.startOver()
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        try await eventually { store.settled && store.query == seed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.type("bridges")
+        try await eventually { store.settled && store.query == "bridges" && store.canDeliver }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+    }
+
+    @MainActor
     func testNonactivatingPanelTakesSearchAndArrowKeys() async throws {
         guard CGMainDisplayID() != 0, CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to host an AppKit panel.")
@@ -373,6 +413,7 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
+        try await eventually { panel.isVisible && panel.searchField?.hasFocus == true }
         store.type("invented")
         try await eventually { store.settled && store.canDeliver && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
