@@ -168,7 +168,7 @@ mod linux {
             let executable = std::env::current_exe().ok();
             let binary = toggle_binary(executable.as_deref(), nightly);
             let result = async {
-                let portal = Portal::connect().await?;
+                let portal = Portal::connect(None).await?;
                 let configure = portal.configure();
                 let configurable = configure.supported();
                 let guidance = if configurable {

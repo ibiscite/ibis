@@ -103,7 +103,7 @@ impl PickerApplication {
         if !shortcut::is_wayland() {
             return;
         }
-        let Ok(mut updates) = shortcut::start() else {
+        let Ok(mut updates) = shortcut::start(app.application_id().map(String::from)) else {
             self.update_shortcut(app, false, word("shortcuts-refusal-unavailable"));
             return;
         };

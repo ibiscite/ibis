@@ -18,8 +18,9 @@ cargo build --locked --manifest-path native/linux/Cargo.toml
 IBIS_CONFIG_DIR="$(mktemp -d)" target/debug/ibis-gtk fixtures/formatted/citation-review.bib
 ```
 
-On a Wayland desktop with the GlobalShortcuts portal, approve **Open Ibis** in
-the desktop prompt. Ibis shows the binding the desktop reports. Once a binding
+Install the GTK development desktop entry to use the Wayland GlobalShortcuts
+portal. Approve **Open Ibis** in the desktop prompt. Ibis shows the binding
+the desktop reports. Once a binding
 is assigned, Escape or the window close button hides the picker, and the
 assigned shortcut opens it again with focus in Search. Choose **Quit Ibis** in
 the header menu or press Ctrl+Q to end the shortcut session. If the portal is

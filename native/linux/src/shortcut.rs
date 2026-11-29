@@ -10,7 +10,7 @@ pub fn is_wayland() -> bool {
 
 type Updates = mpsc::UnboundedReceiver<Result<Event, Failure>>;
 
-pub fn start() -> io::Result<Updates> {
+pub fn start(app_id: Option<String>) -> io::Result<Updates> {
     let (send, receive) = mpsc::unbounded_channel();
     thread::Builder::new()
         .name("ibis-shortcut-portal".into())
@@ -21,7 +21,7 @@ pub fn start() -> io::Result<Updates> {
                 .map_err(|_| Failure::Unavailable)
                 .and_then(|runtime| {
                     runtime.block_on(async {
-                        Portal::connect()
+                        Portal::connect(app_id.as_deref())
                             .await?
                             .run(|event| {
                                 let _ = send.send(Ok(event));
