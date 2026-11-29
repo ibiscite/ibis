@@ -15,6 +15,7 @@ function fixture(t) {
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "checkout/scripts/pr-lint.mjs"));
   writeFileSync(join(root, "supplied-body"), "Caller supplied body.\n");
   writeFileSync(join(root, "checkout/scripts/check.sh"), `printf 'check %s\\n' "$*" >> "$CALLS"
+printf 'incremental %s\\n' "$CARGO_INCREMENTAL" >> "$CALLS"
 if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
 [ "$FAIL_CHECK" != check ]
 `);
@@ -73,6 +74,15 @@ test("CI's local checks precede push and a new PR requests hosted auto-merge", p
   assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
   assert.equal(result.mergeBody.match(/Signed-off-by:/g).length, 1);
   assert.match(result.stdout, /Auto-merge requested/);
+});
+
+test("local landing disables incremental output unless explicitly enabled", posix, (t) => {
+  const run = fixture(t);
+  for (const [requested, expected] of [["", 0], ["0", 0], ["1", 1]]) {
+    const result = run({ CARGO_INCREMENTAL: requested });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.calls, new RegExp(`^incremental ${expected}$`, "m"));
+  }
 });
 
 test("invalid titles fail before checks or push start", posix, (t) => {
