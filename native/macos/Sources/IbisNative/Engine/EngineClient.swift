@@ -6,14 +6,14 @@ extension SettingsRequest {
 
     static func patch(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil,
                       libraryFile: String? = nil, paste: Bool? = nil, searchGlyph: SearchGlyph? = nil,
-                      shortcut: ShortcutSetting? = nil) -> Self {
+                      shortcut: ShortcutSetting? = nil, zotero: ZoteroSetup? = nil) -> Self {
         SettingsRequest(appearance: appearance, density: density, largerText: largerText, libraryFile: libraryFile,
-                        paste: paste, searchGlyph: searchGlyph, shortcut: shortcut)
+                        paste: paste, searchGlyph: searchGlyph, shortcut: shortcut, zotero: zotero)
     }
 
     var isReadOnly: Bool {
         appearance == nil && density == nil && largerText == nil && paste == nil && searchGlyph == nil
-            && shortcut == nil && libraryFile == nil
+            && shortcut == nil && libraryFile == nil && (zotero == nil || zotero == .discover)
     }
 }
 
@@ -112,6 +112,10 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    func discoverZotero() async throws -> SettingsResult {
+        try await settings(.patch(zotero: .discover))
+    }
+
     func chooseLibrary(_ file: URL) async throws -> SettingsResult {
         do {
             return try await settings(.patch(libraryFile: file.path))
@@ -122,6 +126,10 @@ final class EngineClient: @unchecked Sendable {
             if let saved = try? await settings(.readOnly), saved.library?.file == file.path { return saved }
             throw error
         }
+    }
+
+    func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {
+        try await settings(.patch(zotero: restoreNightly ? .restoreNightly : .choose))
     }
 
     /// A nonzero write receipt is reported to the daemon even when paste is
@@ -236,10 +244,27 @@ final class EngineClient: @unchecked Sendable {
         let error: Rejected?
     }
 
-    private struct Rejected: Decodable, LocalizedError {
+    struct Rejected: Decodable, LocalizedError {
+        struct Details: Decodable {
+            let reason: String?
+        }
+
         let code: Int
         let message: String
+        let data: Details?
         var errorDescription: String? { message }
+
+        var zoteroDescription: String? {
+            switch data?.reason {
+            case "zotero-sharing-off": PickerWords.text(.zoteroSharingOff)
+            case "zotero-profile-needed": PickerWords.text(.zoteroProfileNeeded)
+            case "zotero-needs-opening": PickerWords.text(.zoteroNeedsOpening)
+            case "zotero-not-found": PickerWords.text(.zoteroNotFound)
+            case "zotero-no-space": PickerWords.text(.zoteroNoSpace)
+            case "source-library-not-found": PickerWords.text(.previousZoteroGroupUnavailable)
+            default: nil
+            }
+        }
     }
 
     private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink) throws -> M.Reply {

@@ -73,6 +73,7 @@ final class PickerStore: ObservableObject {
 
     private let engine: EngineClient
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
+    private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
     private var openingTask: Task<Void, Never>?
     private var dismissal: Task<Void, Never>?
@@ -336,6 +337,7 @@ final class PickerStore: ObservableObject {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        openingGeneration &+= 1
         let wasOpen = opening != nil
         let discardSeed = selectionSeed
         selectionSeed = false
@@ -808,7 +810,9 @@ extension PickerDetails {
 }
 
 func pickerError(_ error: Error) -> String {
-    (error as? DaemonError)?.errorDescription ?? PickerWords.text(.requestFailed)
+    (error as? DaemonError)?.errorDescription
+        ?? (error as? EngineClient.Rejected)?.zoteroDescription
+        ?? PickerWords.text(.requestFailed)
 }
 
 /// Rust borrows this buffer only while body runs.
