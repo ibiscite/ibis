@@ -7,6 +7,9 @@ inheritance parent, because Ibis cannot know which one was meant. Repeated
 CSL `id` values likewise refuse every affected record. A CSL `id` is not a
 citation key. File libraries are parsed fresh.
 
+A document export may create a file at a free destination the person chooses.
+The export claims that name exclusively when the staged file is ready.
+
 Library IDs are opaque tokens keyed by a private local secret. They reveal
 neither the source kind nor a guessed path. The command line may create that
 identity key and save explicitly requested Ibis settings, never source data.
