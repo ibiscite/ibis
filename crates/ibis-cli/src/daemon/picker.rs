@@ -307,16 +307,19 @@ pub(crate) enum Access<'a> {
     Full(Option<Fence<'a>>),
 }
 
+pub(super) const PRIVATE_PROFILE: &str = "com.ibiscite.ibis.native";
+
 pub(crate) fn serve(
     wire: &mut impl Wire,
     host: &crate::headless::Host,
     draining: &AtomicBool,
     access: Access<'_>,
+    profile: &str,
 ) -> io::Result<()> {
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let mut picker = Picker {
         host,
-        settings: config.join("com.ibiscite.ibis.native/settings.json"),
+        settings: config.join(profile).join("settings.json"),
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
