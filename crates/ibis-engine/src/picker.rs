@@ -8,6 +8,7 @@ use ibis_core::summary::Author;
 use ibis_sources::LibraryKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 mod draft;
@@ -436,8 +437,8 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             choices.push(join(&format!("{}…", author.short[..end].trim_end()), None, None));
         }
     }
-    choices.retain(|choice| !choice.is_empty());
-    choices.dedup();
+    let mut seen = HashSet::new();
+    choices.retain(|choice| !choice.is_empty() && seen.insert(choice.clone()));
     (full, choices)
 }
 
