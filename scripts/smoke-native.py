@@ -36,7 +36,7 @@ accessibility exposes it. These journeys do not establish every editor,
 keyboard layout, screen reader, cloud provider or Wayland compositor.
 """
 import argparse
-from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout, suppress
 from contextvars import ContextVar
 import json
 import math
@@ -2145,6 +2145,7 @@ class MacApp:
 
     def __init__(self, path, library, log, profile=None):
         self.bundle = path if path.suffix == ".app" else None
+        self.profile = profile
         # Ibis's own fixed-stage paste diagnostics, kept beside the evidence.
         environment = {"IBIS_LIBRARY": str(library), "IBIS_MAC_PASTE_DIAGNOSTICS": "1"}
         arguments = []
@@ -2177,9 +2178,10 @@ class MacApp:
         assert self.running() == [self.pid], "Bundled toggle must keep exactly the original native app process"
 
     def toggle(self):
-        assert self.bundle is not None, "Bundled toggle requires the staged .app"
+        assert self.bundle is not None and self.profile is not None, "Bundled toggle requires the staged native .app"
         bundled = self.bundle / "Contents/MacOS/ibis"
-        with subprocess.Popen([str(bundled), "toggle", "--json"], stdout=subprocess.PIPE,
+        environment = dict(os.environ, IBIS_CONFIG_DIR=str(self.profile))
+        with subprocess.Popen([str(bundled), "toggle", "--json"], stdout=subprocess.PIPE, env=environment,
                               stderr=subprocess.DEVNULL, text=True) as command:
             try:
                 def answered():
@@ -2201,6 +2203,21 @@ class MacApp:
         return None if self.pid in self.running() else 0
 
     def stop(self):
+        if self.bundle and self.profile is not None:
+            # A failed one-process check can leave several copies of this
+            # exact staged executable. The path match excludes other installs.
+            def signal_staged(signum):
+                for pid in self.running():
+                    with suppress(ProcessLookupError):
+                        os.kill(pid, signum)
+
+            signal_staged(signal.SIGTERM)
+            try:
+                wait_for(lambda: not self.running(), "the staged native app processes stop", timeout=10)
+            except AssertionError:
+                signal_staged(signal.SIGKILL)
+                wait_for(lambda: not self.running(), "the staged native app processes exit", timeout=10)
+            return
         if self.poll() is not None:
             return
         if self.process:
