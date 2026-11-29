@@ -389,7 +389,10 @@ class Check:
         if kind is None:
             root, where = "", "at the archive's top"
         else:
-            anchors = [rel[: -len(ANCHOR)] for rel, _ in tree if rel == ANCHOR or rel.endswith("/" + ANCHOR)]
+            anchor = ANCHOR
+            if kind == "macOS app" and self.options.identifier == "com.ibiscite.ibis.native":
+                anchor = "ibis-menu-bar.png"
+            anchors = [rel[:-len(anchor)] for rel, _ in tree if rel == anchor or rel.endswith("/" + anchor)]
             roots = [root for root in anchors if resource_root(kind, self.options.product).fullmatch(root)]
             if len(roots) != 1:
                 self.problems.append(f"{len(roots)} {kind}s with resources where {self.options.product} installs them, not one")
@@ -465,7 +468,10 @@ class Check:
         if options.identifier:
             self.require(info.get("CFBundleIdentifier") == options.identifier,
                          f"Info.plist names {info.get('CFBundleIdentifier')!r}, not {options.identifier}")
-        self.executable([app / "Contents/MacOS" / str(info.get("CFBundleExecutable", "?"))], "app")
+        executable = info.get("CFBundleExecutable", "?")
+        if options.identifier == "com.ibiscite.ibis.native":
+            self.require(executable == "IbisNative", f"Info.plist names the executable {executable!r}, not 'IbisNative'")
+        self.executable([app / "Contents/MacOS" / str(executable)], "app")
         # Beside the app's executable, where Settings installs it from.
         self.bundled_command_line(root, (app / "Contents/MacOS/ibis").relative_to(root).as_posix())
         if shutil.which("codesign") is None:

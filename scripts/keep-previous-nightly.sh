@@ -9,7 +9,7 @@ echo "Files of the nightly this run replaces, if it had an update feed." > previ
 # The update packages the update test installs: one per system it runs on.
 previous_sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha) || previous_sha=""
 gh release download nightly --repo "$REPO" --pattern latest.json --pattern Ibis-Linux.AppImage \
-  --pattern Ibis-Windows-setup.exe --pattern Ibis-macOS-Apple-silicon.app.tar.gz --dir previous ||
+  --pattern Ibis-Windows-setup.exe --dir previous ||
   echo "No previous nightly with an update feed; the update test will be skipped."
 if [ -f previous/latest.json ]; then
   # Historical evidence is optional; it must never block publishing
