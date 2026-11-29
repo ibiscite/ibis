@@ -20,6 +20,14 @@ fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
 }
 
+fn application_id() -> &'static str {
+    if cfg!(feature = "nightly") {
+        include_str!("../deb/nightly-id").trim_end()
+    } else {
+        "org.ibiscite.Ibis.Development"
+    }
+}
+
 fn main() -> ExitCode {
     let preferred = glib::language_names();
     catalogue::use_language(catalogue::Language::negotiate(
@@ -41,7 +49,7 @@ fn main() -> ExitCode {
         }
     };
     let app = adw::Application::builder()
-        .application_id("org.ibiscite.Ibis.Development")
+        .application_id(application_id())
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     let picker = Rc::new(PickerApplication::default());
@@ -341,7 +349,11 @@ impl Picker {
         toast.set_child(Some(&toolbar));
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Ibis")
+            .title(if cfg!(feature = "nightly") {
+                "Ibis Nightly"
+            } else {
+                "Ibis"
+            })
             .default_width(560)
             .default_height(420)
             .content(&toast)

@@ -12,14 +12,21 @@ pub struct Process(Child);
 impl Process {
     pub fn start() -> io::Result<(Self, Stream)> {
         let binary = std::env::current_exe()?.with_file_name("ibis");
-        let mut child = Process(
-            Command::new(binary)
-                .arg("__picker_stdio")
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()?,
-        );
+        let mut command = Command::new(binary);
+        command
+            .arg("__picker_stdio")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if cfg!(feature = "nightly") {
+            let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
+            // This first-run profile lives beside the existing Nightly app's settings.
+            command.env(
+                "IBIS_CONFIG_DIR",
+                config.join(crate::application_id()).join("native-picker"),
+            );
+        }
+        let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
         Ok((child, Stream { input, output, id: 0 }))

@@ -8,6 +8,9 @@ publish = false
 # GTK 4 and the Tauri app's GTK 3 use different versions of the GLib bindings.
 [workspace]
 
+[features]
+nightly = []
+
 [dependencies]
 adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
 gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
