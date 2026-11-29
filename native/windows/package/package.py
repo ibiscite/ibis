@@ -27,7 +27,12 @@ def check(folder):
             stream.seek(offset)
             if stream.read(6) != b"PE\0\0\x64\x86":
                 raise ValueError(f"Expected a Windows x64 binary: {name}")
-    for name in ("IbisPicker.dll", "System.Private.CoreLib.dll", "resources.pri", "IbisPicker.deps.json", *NOTICE_FILES):
+    # Unpackaged WinUI uses the project-named MRT index. SDK controls also
+    # ship PRI files, so looking for any *.pri would accept the wrong index.
+    with (folder / "IbisPicker.pri").open("rb") as stream:
+        if stream.read(8) not in (b"mrm_pri2", b"mrm_pri3"):
+            raise ValueError("Invalid Windows resource index: IbisPicker.pri")
+    for name in ("IbisPicker.dll", "System.Private.CoreLib.dll", "IbisPicker.deps.json", *NOTICE_FILES):
         if not (folder / name).stat().st_size:
             raise ValueError(f"Empty packaged file: {name}")
     if (folder / "sample.bib").read_bytes() != (ROOT / "fixtures/website/sample.bib").read_bytes():
@@ -74,9 +79,13 @@ def build(engine, notices, output):
     with tempfile.TemporaryDirectory(prefix="ibis-winui-", dir=output.parent) as scratch:
         scratch = Path(scratch)
         stage = scratch / "publish"
+        output_dir = scratch / "build"
         subprocess.run(["dotnet", "publish", str(PROJECT / "IbisPicker.csproj"), "-c", "Release", "-r", "win-x64",
                         "--self-contained", "true", "-p:Platform=x64", "-p:DebugType=None", "-p:DebugSymbols=false",
-                        "-o", str(stage)], check=True)
+                        f"-p:OutDir={output_dir.as_posix()}/", "-o", str(stage)], check=True)
+        # The unpackaged MRT target generates this in TargetDir. It does not
+        # always add the app index to dotnet publish's file list.
+        shutil.copyfile(output_dir / "IbisPicker.pri", stage / "IbisPicker.pri")
         shutil.copyfile(engine, stage / "ibis.exe")
         for name in NOTICE_FILES:
             shutil.copyfile(notices / name, stage / name)
