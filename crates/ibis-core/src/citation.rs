@@ -66,11 +66,11 @@ pub fn check<'a>(
             };
             validate_annotation(now, shown, pick)?;
             let support = form_support(pick);
-            if pick
-                .locator
-                .as_ref()
-                .is_some_and(|locator| locator.value.trim().is_empty() || locator.value.chars().any(char::is_control))
-                || !support.locator
+            if pick.locator.as_ref().is_some_and(|locator| {
+                locator.value.trim().is_empty()
+                    || locator.value.chars().any(char::is_control)
+                    || locator.term == LocatorTerm::Timestamp && !crate::locator::valid_timestamp(&locator.value)
+            }) || !support.locator
             {
                 return Err(CitationError::InvalidLocator);
             }

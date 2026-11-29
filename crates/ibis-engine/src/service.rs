@@ -576,8 +576,12 @@ impl Engine {
             .ok_or_else(|| error(ErrorCode::Cancelled))?;
         // Exact lists win before reading what is typed around the search
         // (`see vale 417`) or closest-match search.
-        let read = (request.interpret_locator && pasted.is_none())
+        let interpret = request.interpret_locator && pasted.is_none();
+        let read = interpret
             .then(|| ibis_core::shorthand::read_with_labels(&request.query, locator_labels))
+            .flatten();
+        let media = (interpret && read.as_ref().is_none_or(|read| read.locator.is_none()))
+            .then(|| ibis_core::shorthand::read_media(&request.query))
             .flatten();
         // The words win when, as typed, they match the library whole: a title's
         // number never silently becomes a page, nor its opening "See" a signal.
@@ -591,7 +595,7 @@ impl Engine {
                     .strip_suffix(locator.typed.as_str())
                     .is_some_and(|before| before.trim_end().ends_with(','))
             });
-        let kept_words = read.is_some()
+        let literal_match = (read.is_some() || media.is_some())
             && !asked_for_page
             && state
                 .index
@@ -601,16 +605,34 @@ impl Engine {
                 .ok_or_else(|| error(ErrorCode::Cancelled))?
                 .iter()
                 .any(|hit| !hit.partial && !hit.typo);
-        let shorthand = read.filter(|_| !kept_words);
+        let kept_words = literal_match && read.is_some();
+        let mut shorthand = read.filter(|_| !literal_match);
+        let mut media_hits = None;
+        if let Some(media) = media.filter(|_| !literal_match) {
+            let (hits, total) = state
+                .index
+                .search_media(
+                    &media.search,
+                    request.limit.max(1),
+                    request.libraries.as_deref(),
+                    &|| cancel.is_cancelled(),
+                )
+                .ok_or_else(|| error(ErrorCode::Cancelled))?;
+            if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
+                shorthand = Some(media);
+                media_hits = Some((hits, total));
+            }
+        }
         let query = shorthand
             .as_ref()
             .map_or(request.query.as_str(), |read| read.search.as_str());
-        let (mut hits, total, list) = match pasted {
-            Some(list) => {
+        let (mut hits, total, list) = match (pasted, media_hits) {
+            (Some(list), _) => {
                 let total = list.hits.len();
                 (list.hits, total, Some(PastedList { missing: list.missing }))
             }
-            None => {
+            (None, Some((hits, total))) => (hits, total, None),
+            (None, None) => {
                 let (hits, total) = state
                     .index
                     .search_with_total(query, request.limit.max(1), request.libraries.as_deref(), &|| {
@@ -906,6 +928,22 @@ impl Engine {
         crate::wire::serialized_size(request, crate::protocol::MAX_REQUEST_BYTES)
             .map_err(|_| error(ErrorCode::ResourceLimit))?;
         let key_error = EngineError::citation;
+        let is_timestamp = |item: &CitationItem| {
+            item.locator
+                .as_ref()
+                .is_some_and(|locator| locator.term == LocatorTerm::Timestamp)
+        };
+        // Both marker formats accept only their own fixed locator vocabulary.
+        if matches!(
+            request.output,
+            OutputSpec::Key {
+                syntax: KeySyntax::AsciiDoc | KeySyntax::ScannableCite,
+                ..
+            }
+        ) && request.items.iter().any(is_timestamp)
+        {
+            return Err(key_error(CitationError::UnsupportedTimestamp));
+        }
         let mut result = match &request.output {
             OutputSpec::Key {
                 syntax: KeySyntax::ScannableCite,
@@ -929,6 +967,17 @@ impl Engine {
             OutputSpec::Preset { .. } => return Err(error(ErrorCode::Internal)),
         };
         cancel.check()?;
+        // A locator loss normally leaves the rest of the citation available.
+        // A playback position is required to cite the requested moment.
+        if result.losses.iter().any(|loss| {
+            loss.field == LossField::Locator
+                && loss
+                    .item
+                    .and_then(|index| request.items.get(index))
+                    .is_some_and(is_timestamp)
+        }) {
+            return Err(key_error(CitationError::UnsupportedTimestamp));
+        }
         receipt::attach(&mut result, request, context)?;
         ensure_budget(&result)?;
         Ok(result)

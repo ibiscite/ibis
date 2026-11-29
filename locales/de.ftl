@@ -1661,6 +1661,7 @@ problem-unsupported-output = Diese Zitationsausgabe ist nicht verfügbar.
     .named = Es gibt keinen Stil { $output }.
     .cli = Stile auflisten mit: ibis styles
     .agent = Das Tool styles listet sie auf.
+problem-unsupported-timestamp = Dieses Zitationsformat kann keine Zeitmarke ausgeben. Wähle ein anderes Format.
 problem-invalid-locale = Diese Zitiersprache ist nicht verfügbar.
     .named = Diese Zitiersprache ist nicht verfügbar.
     .cli = Auflisten mit: ibis styles --locales

@@ -161,6 +161,15 @@ pub struct Record {
 }
 
 impl Record {
+    /// Records with a playback position. CSL uses these types for audio,
+    /// films, videos, podcasts and radio or television broadcasts.
+    pub fn has_playback_time(&self) -> bool {
+        matches!(
+            self.csl.get("type").and_then(serde_json::Value::as_str),
+            Some("broadcast" | "motion_picture" | "song")
+        )
+    }
+
     /// Whether citing `key` can mean this record.
     pub fn answers_to(&self, key: &str) -> bool {
         self.citation_keys.iter().any(|candidate| candidate.value == key)
