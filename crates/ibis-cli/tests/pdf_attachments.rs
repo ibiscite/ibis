@@ -245,15 +245,18 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
     let library = Library::new("share");
     let (status, preview, stderr) = library.run(&["share", "atlas2026", "--pdfs"]);
     assert_eq!(status, 0, "{preview}{stderr}");
+    assert!(preview.contains("Reading list.md\t"), "{preview}");
     assert!(preview.contains("PDFs/Lee 2026 - An Invented Atlas.pdf\t"), "{preview}");
     assert!(
-        preview.contains("3 files") && preview.contains("Add --to PATH"),
+        preview.contains("4 files") && preview.contains("Add --to PATH"),
         "{preview}"
     );
     let pack = library.root.join("pack.zip");
     let written = library.json(&["share", "atlas2026", "--pdfs", "--to", pack.to_str().unwrap()]);
     assert_eq!(written["data"]["written"], true, "{written}");
-    assert_eq!(written["data"]["files"].as_array().unwrap().len(), 3);
+    let files = written["data"]["files"].as_array().unwrap();
+    assert_eq!(files.len(), 4, "{written}");
+    assert!(files.iter().any(|file| file["path"] == "Reading list.md"), "{written}");
     assert!(
         !written.to_string().contains(library.root.to_str().unwrap()),
         "{written}"
