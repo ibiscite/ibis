@@ -8,15 +8,18 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     private let shortcuts: OpeningShortcuts
     private let loginItem = LoginItem()
     let searchField = NSSearchField()
+    private let libraryButton = SettingsLibraryButton()
     private weak var searchOpener: NSResponder?
     private var searchAnnouncement: Task<Void, Never>?
 
     private let libraryInUse: () -> URL?
+    private let openLibrary: (NSWindow, URL?) -> Void
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          libraryInUse: @escaping () -> URL? = { nil }, applied: @escaping (SettingsResult, Bool) -> Void) {
         self.shortcuts = shortcuts
         self.libraryInUse = libraryInUse
+        self.openLibrary = chooseLibrary
         let preferences = NativePreferences(engine: engine) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
             applied(saved, resetText)
@@ -32,10 +35,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             reveal: { [weak self] row in self?.reveal(row) }
         ).modifier(SettingsScale(preferences: preferences)))
         let detail = NSHostingController(rootView: NativeSettingsForm(
-            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem,
-            chooseLibrary: { [weak window] file in
-                if let window { chooseLibrary(window, file) }
-            }
+            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem, libraryButton: libraryButton
         ).modifier(SettingsScale(preferences: preferences)))
         sidebar.sizingOptions = []
         detail.sizingOptions = []
@@ -58,6 +58,11 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         searchField.delegate = self
         searchField.target = self
         searchField.action = #selector(searchChanged)
+        libraryButton.bezelStyle = .rounded
+        libraryButton.target = self
+        libraryButton.action = #selector(requestLibraryChoice)
+        libraryButton.setAccessibilityIdentifier("ibis.settings.library")
+        libraryButton.focusIfRequested = { [weak self] in self?.focusRevealedLibraryAction() }
         window.find = { [weak self] in self?.beginSearch() }
         select(.general)
     }
@@ -81,6 +86,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func windowDidBecomeKey(_ notification: Notification) {
         preferences.refreshPasteAccess()
         loginItem.refresh()
+        libraryButton.requestPendingFocus()
     }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     func windowDidEndSheet(_ notification: Notification) {
@@ -102,6 +108,20 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func setLibraryBusy(_ busy: Bool) { preferences.libraryBusy = busy }
     func didSelectLibrary(_ saved: SettingsResult) { preferences.useSaved(saved, resetText: false) }
     func didRejectLibrary(_ error: Error) { preferences.libraryProblem = pickerError(error) }
+
+    private func focusRevealedLibraryAction() {
+        guard preferences.pane == .library, preferences.revealed == .library,
+              let window, libraryButton.window === window, libraryButton.isEnabled else { return }
+        window.makeFirstResponder(libraryButton)
+        if window.firstResponder === libraryButton { preferences.revealed = nil }
+    }
+
+    @objc private func requestLibraryChoice() {
+        guard let window else { return }
+        let library = preferences.saved?.library
+        let missing = library?.missing == true ? library?.file.map(URL.init(fileURLWithPath:)) : nil
+        openLibrary(window, missing)
+    }
 
     private func select(_ pane: SettingsPane, revealing row: SettingsSearchRow? = nil) {
         shortcuts.cancelRecording()
@@ -315,6 +335,49 @@ private struct SettingsSearchHost: NSViewRepresentable {
     func updateNSView(_ field: NSSearchField, context: Context) {}
 }
 
+private struct SettingsLibraryButtonHost: NSViewRepresentable {
+    @Environment(\.isEnabled) private var enabled
+    let button: SettingsLibraryButton
+    let title: String
+
+    func makeNSView(context: Context) -> SettingsLibraryButton { button }
+    func updateNSView(_ button: SettingsLibraryButton, context: Context) {
+        if button.title != title { button.title = title }
+        if button.isEnabled != enabled { button.isEnabled = enabled }
+    }
+}
+
+private final class SettingsLibraryButton: NSButton {
+    var focusIfRequested: (() -> Void)?
+
+    override var isEnabled: Bool {
+        didSet { if isEnabled { requestPendingFocus() } }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        requestPendingFocus()
+    }
+
+    // The representable can be created before the window can accept its responder.
+    func requestPendingFocus() {
+        guard isEnabled, window != nil else { return }
+        Task { @MainActor [weak self] in self?.focusIfRequested?() }
+    }
+
+    // A Settings search can focus this action with Keyboard navigation off.
+    override var acceptsFirstResponder: Bool { isEnabled }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.charactersIgnoringModifiers == " ", modifiers.isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        if !event.isARepeat { performClick(nil) }
+    }
+}
+
 /// The panes, or while searching the settings that match, under the search field.
 private struct SettingsSidebar: View {
     @ObservedObject var preferences: NativePreferences
@@ -368,7 +431,7 @@ private struct NativeSettingsForm: View {
     @ObservedObject var loginItem: LoginItem
     @FocusState private var focused: SettingsSearchRow?
     @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
-    let chooseLibrary: (URL?) -> Void
+    let libraryButton: SettingsLibraryButton
 
     var body: some View { detail }
 
@@ -378,11 +441,14 @@ private struct NativeSettingsForm: View {
                 .id(preferences.pane)
                 .task(id: revealWhenAvailable) {
                     guard let target = revealWhenAvailable else { return }
-                    if target == .library { focused = nil }
                     await Task.yield()
                     guard !Task.isCancelled else { return }
                     scroll.scrollTo(target, anchor: .center)
                     preferences.flashed = target
+                    if target == .library {
+                        libraryButton.requestPendingFocus()
+                        return
+                    }
                     focused = target
                     spoken = target
                     preferences.revealed = nil
@@ -496,18 +562,10 @@ private struct NativeSettingsForm: View {
                         Image(systemName: saved.library?.missing == true ? "questionmark.folder" : "books.vertical")
                             .foregroundStyle(.secondary)
                     }
-                    control(.library) {
-                        let missing = saved.library?.missing == true ? saved.library?.file.map(URL.init(fileURLWithPath:)) : nil
-                        let open = { chooseLibrary(missing) }
-                        Button(PickerWords.text(saved.library?.missing == true ? .findSource : .choose), action: open)
-                            .buttonStyle(.bordered)
-                            // Settings search can focus this action with Keyboard navigation off.
-                            .focusable()
-                            .onKeyPress(.space) {
-                                open()
-                                return .handled
-                            }
-                    }
+                    SettingsLibraryButtonHost(
+                        button: libraryButton, title: PickerWords.text(saved.library?.missing == true ? .findSource : .choose)
+                    )
+                    .fixedSize()
                 }
             }
             if preferences.libraryBusy { ProgressView().controlSize(.small) }

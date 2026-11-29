@@ -78,7 +78,7 @@ final class SettingsSearchTests: XCTestCase {
     }
 
     @MainActor
-    func testLibrarySearchLetsSpaceActivateTheActionWithoutDroppingFocusWhenNoSheetOpens() async throws {
+    func testLibrarySearchAndSheetDismissalFocusTheNativeAction() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed.")
         }
@@ -88,15 +88,21 @@ final class SettingsSearchTests: XCTestCase {
         let engine = fixture.client()
         let saved = try await engine.chooseLibrary(fixture.library)
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 80),
+                             styleMask: [.titled], backing: .buffered, defer: false)
         var requested = 0
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, chooseLibrary: { _, missing in
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, chooseLibrary: { window, missing in
             XCTAssertNil(missing)
             requested += 1
+            if requested == 2 { window.beginSheet(sheet) }
         }) { _, _ in }
         let window = try XCTUnwrap(settings.window)
         settings.didSelectLibrary(saved)
         settings.show(.general)
-        defer { window.orderOut(nil) }
+        defer {
+            if window.attachedSheet === sheet { window.endSheet(sheet, returnCode: .cancel) }
+            window.orderOut(nil)
+        }
 
         let field = settings.searchField
         await Task.yield()
@@ -105,8 +111,11 @@ final class SettingsSearchTests: XCTestCase {
         field.stringValue = SettingsSearchRow.library.title
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        try await eventually(details: "Settings search should move focus from its editor to the Library action.") {
-            window.firstResponder is NSView && window.firstResponder !== editor && window.firstResponder !== field
+        func libraryActionHasFocus() -> Bool {
+            (window.firstResponder as? NSButton)?.title == PickerWords.text(.choose)
+        }
+        try await eventually(details: "Settings search should focus the native Library button.") {
+            libraryActionHasFocus()
         }
 
         let space = try [NSEvent.EventType.keyDown, .keyUp].map { type in
@@ -119,5 +128,17 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(requested, 1)
         space.forEach(window.sendEvent)
         XCTAssertEqual(requested, 2)
+        XCTAssertTrue(window.attachedSheet === sheet)
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        XCTAssertFalse(libraryActionHasFocus())
+        window.endSheet(sheet, returnCode: .cancel)
+
+        try await eventually(details: "The sheet should restore the native Library button.") {
+            window.attachedSheet == nil && libraryActionHasFocus()
+        }
+        space.forEach(window.sendEvent)
+        XCTAssertEqual(requested, 3)
+        let readback = try await engine.settings(.readOnly)
+        XCTAssertEqual(readback.library, saved.library)
     }
 }
