@@ -19,6 +19,32 @@ fn folder_identity_follows_the_directory_and_detects_its_replacement() {
     assert!(!path.join(LIBRARY_FILE).exists());
 }
 
+#[test]
+fn first_keep_preserves_a_bibliography_created_after_its_final_check() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join(LIBRARY_FILE);
+    let store = Proposals::new(root.path().join("proposals"));
+    let _lock = store.lock().unwrap();
+    let competing = "@book{mine, title={An Invented Existing Book}}";
+    let ours = "@book{kept, title={An Invented Kept Book}}";
+    let result = publish_library(&store, &path, None, ours, || {
+        assert!(!path.exists());
+        std::fs::write(&path, competing).unwrap();
+        Ok(())
+    });
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), competing);
+    assert_eq!(result, Err(WriteProblem::FolderChanged.into()));
+
+    // The next keep can append, with the newly present bibliography as its backup.
+    let appended = format!("{competing}\n{ours}");
+    publish_library(&store, &path, Some(competing), &appended, || Ok(())).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), appended);
+    let backups = root.path().join("library-backups");
+    let library = std::fs::read_dir(backups).unwrap().next().unwrap().unwrap();
+    let backup = std::fs::read_dir(library.path()).unwrap().next().unwrap().unwrap();
+    assert_eq!(std::fs::read_to_string(backup.path()).unwrap(), competing);
+}
+
 fn details() -> PdfDetails {
     PdfDetails {
         revision: Fingerprint::of_bytes(b"invented"),
