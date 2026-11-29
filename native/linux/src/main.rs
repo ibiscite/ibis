@@ -656,9 +656,13 @@ impl Picker {
                             picker.search.grab_focus();
                         }
                     }
-                    if let Some(status) = opened.status.into_iter().next() {
-                        picker.library_status.replace(status.text);
-                    }
+                    picker.library_status.replace(
+                        opened
+                            .status
+                            .into_iter()
+                            .next()
+                            .map_or_else(String::new, |status| status.text),
+                    );
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),

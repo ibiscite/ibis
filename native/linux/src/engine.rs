@@ -162,8 +162,11 @@ impl Stream {
     }
 
     fn open(&mut self, file: Option<String>) -> io::Result<Reply> {
-        self.request("picker/open", json!({ "file": file, "language": catalogue::language() }))
-            .map(Reply::Opened)
+        self.request(
+            "picker/open",
+            json!({ "file": file, "language": catalogue::language() }),
+        )
+        .map(Reply::Opened)
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {

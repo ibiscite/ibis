@@ -6,6 +6,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 
 import pyatspi
 from gi.repository import Gio
@@ -48,17 +49,52 @@ def clipboard():
     return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=5)
 
 
+def choose_library(frame, desktop, path):
+    check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
+               and button.getState().contains(pyatspi.STATE_FOCUSED), "no focused library choice")
+    check.key("Return")
+    dialog = check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
+    dialog_window = check.wait(lambda: check.output(
+        "xdotool", "search", "--onlyvisible", "--name", "^Open library$"),
+        "the native library dialog did not map")
+    check.output("xdotool", "windowactivate", "--sync", dialog_window.splitlines()[0])
+    check.key("ctrl+l")
+    check.wait(lambda: next(
+        (entry for entry in check.walk(dialog) if
+         entry.getState().contains(pyatspi.STATE_EDITABLE) and
+         entry.getState().contains(pyatspi.STATE_FOCUSED)), None),
+        "the library location field did not receive focus")
+    check.type_text(path)
+    open_file = check.wait(lambda: (button := check.named(dialog, "Open", pyatspi.ROLE_PUSH_BUTTON))
+                           and button.getState().contains(pyatspi.STATE_SENSITIVE) and button,
+                           "the chooser did not offer to open the fixture")
+    assert open_file.queryAction().doAction(0)
+    check.wait(lambda: not dialog.getState().contains(pyatspi.STATE_SHOWING),
+               "the library dialog did not close")
+
+
+def missing_library(frame):
+    return any(node.name and node.name.endswith(" can’t be found")
+               and node.getState().contains(pyatspi.STATE_SHOWING) for node in check.walk(frame))
+
+
 def prove():
     assert shutil.which("ibis") is None, "a CLI is available on PATH"
     desktop = Gio.DesktopAppInfo.new(entry)
     assert desktop and Path(desktop.get_filename()) == prefix / "usr/share/applications" / entry
 
     pid = None
-    with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
+    with (tempfile.TemporaryDirectory(prefix="ibis-nightly-library-") as library,
+          subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm):
+        selection = Path(library) / "nightly-selection.bib"
+        if nightly:
+            shutil.copyfile(fixture, selection)
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
-            for launch in range(2 if nightly else 1):
+            for launch in range(3 if nightly else 1):
+                if nightly and launch == 2:
+                    selection.unlink()
                 files = [] if nightly else [fixture]
                 subprocess.run(["gtk-launch", entry, *files], check=True, timeout=10)
                 window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
@@ -69,44 +105,41 @@ def prove():
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
                 frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "no accessible Ibis window")
-                if nightly and launch == 0:
-                    check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
-                               and button.getState().contains(pyatspi.STATE_FOCUSED), "no focused first-run library choice")
-                    check.key("Return")
-                    dialog = check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
-                    dialog_window = check.wait(lambda: check.output(
-                        "xdotool", "search", "--onlyvisible", "--name", "^Open library$"),
-                        "the native library dialog did not map")
-                    check.output("xdotool", "windowactivate", "--sync", dialog_window.splitlines()[0])
-                    check.key("ctrl+l")
-                    check.wait(lambda: next(
-                        (entry for entry in check.walk(dialog) if
-                         entry.getState().contains(pyatspi.STATE_EDITABLE) and
-                         entry.getState().contains(pyatspi.STATE_FOCUSED)), None),
-                        "the library location field did not receive focus")
-                    check.type_text(fixture)
-                    open_file = check.wait(lambda: (button := check.named(dialog, "Open", pyatspi.ROLE_PUSH_BUTTON))
-                                           and button.getState().contains(pyatspi.STATE_SENSITIVE) and button,
-                                           "the chooser did not offer to open the fixture")
-                    assert open_file.queryAction().doAction(0)
-                    check.wait(lambda: not dialog.getState().contains(pyatspi.STATE_SHOWING),
-                               "the library dialog did not close")
+                if nightly and launch == 2:
+                    check.wait(lambda: missing_library(frame), "the missing saved library was not reported")
+                if nightly and launch in (0, 2):
+                    choose_library(frame, desktop, selection if launch == 0 else fixture)
+                    if launch == 2:
+                        check.wait(lambda: not missing_library(frame), "the old library warning stayed visible")
 
                 check.wait(lambda: (search := check.named(frame, "Search references"))
                            and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
                 check.type_text("Synthetic signals")
                 check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")
                 check.wait(lambda: check.named(frame, expected.decode()), "the engine preview was absent")
+                copy_text = expected
+                if nightly and launch == 2:
+                    format_control = check.wait(lambda: check.named(frame, "Format, APA"), "Format was not ready after recovery")
+                    check.open_format_control(format_control)
+                    pandoc = check.wait(
+                        lambda: next((item for item in check.walk(frame) if item.name == "Pandoc"
+                                      and item.getState().contains(pyatspi.STATE_FOCUSABLE)), None),
+                        "Pandoc was absent",
+                    )
+                    check.open_format_control(pandoc)
+                    copy_text = b"[@Example2026]"
+                    check.wait(lambda: check.named(frame, copy_text.decode()), "Pandoc preview is missing after recovery")
                 check.output("import", "-window", window, str(Path(evidence) / "installed-picker.png"))
                 subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"installed clipboard sentinel",
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=5)
                 check.key("Return")
-                check.wait(lambda: clipboard() == expected, "clipboard did not match the expected UTF-8 bytes")
+                check.wait(lambda: clipboard() == copy_text, "clipboard did not match the expected UTF-8 bytes")
                 check.key("Alt+F4")
                 check.wait(lambda: executable(pid) != app and executable(child) != engine,
                            "closing the window left an installed process running")
             if nightly:
-                print("First-run library choice survived a fresh desktop launch.")
+                print("First-run library choice survived a fresh desktop launch. A missing library recovered without a stale warning.")
+                print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
             print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
         finally:
