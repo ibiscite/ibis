@@ -17,18 +17,32 @@ final class LibraryEvidenceTests: XCTestCase {
         """.write(to: library, atomically: true, encoding: .utf8)
 
         try fixture.identifyDaemon()
-        let picker = fixture.client()
-        _ = try await picker.open(.init(app: nil, file: library.path, language: .enUS, reload: nil,
-                                       resume: nil, site: nil))
-        let state = try await picker.typed("Invented Atlas")
-        let row = try XCTUnwrap(state.sections.flatMap(\.rows).first { $0.title == "An Invented Atlas" })
-        let source = LibrarySource(item: row.id, title: try XCTUnwrap(row.title), citeFingerprint: row.cite)
-        let engine = LibraryEngine(binary: fixture.binary, file: library, configuration: fixture.configuration)
+        let picker = PickerStore(engine: fixture.client(), file: library)
+        picker.present(app: nil)
+        try await eventually { picker.libraryReady }
+        picker.type("Invented Atlas")
+        try await eventually {
+            picker.settled && picker.librarySelection?.source.title == "An Invented Atlas"
+        }
+        let selected = try XCTUnwrap(picker.librarySelection)
+        XCTAssertEqual(selected.file, library)
+        let source = selected.source
+        let engine = LibraryEngine(binary: fixture.binary, file: selected.file, configuration: fixture.configuration)
 
         let attachments = try await engine.attachments(of: source)
         let attachment = try XCTUnwrap(attachments.first)
         XCTAssertEqual(attachment.title, "Invented atlas")
-        let search = LibraryPassageSearch(attachment: attachment, query: "brass LANTERN")
+        let grouped = try await engine.find(.init(attachment: attachment, query: "brass LANTERN"))
+        XCTAssertEqual(grouped.matches.map(\.passage.pdfPage), [2, 3])
+        XCTAssertEqual(grouped.matches.map(\.passage.citePage), ["1", "2"])
+        let first = try XCTUnwrap(grouped.matches.first)
+        let firstPreview = try await engine.preview(first)
+        XCTAssertEqual(firstPreview.pdfPage, 2)
+        XCTAssertEqual(firstPreview.text, "Invented chapter opening with a brass lantern.")
+        let firstCitation = try await engine.cite(first)
+        XCTAssertEqual(firstCitation, "(Lee, 2026, p. 1)")
+
+        let search = LibraryPassageSearch(attachment: attachment, query: "holds a brass LANTERN")
         let found = try await engine.find(search)
         XCTAssertEqual(found.matches.count, 1)
         let match = try XCTUnwrap(found.matches.first)
@@ -36,15 +50,26 @@ final class LibraryEvidenceTests: XCTestCase {
         XCTAssertEqual(passage.text, "Invented page that holds a brass lantern.")
         XCTAssertEqual(passage.pdfPage, 3)
         XCTAssertEqual(passage.citePage, "2")
-        let page = try await engine.page(for: match)
-        XCTAssertEqual(page, LibraryPDFPage(item: row.id, attachment: attachment.id, page: 3))
+        let page = try await engine.preview(match)
+        XCTAssertEqual(page.pdfPage, 3)
+        XCTAssertEqual(page.citePage, "2")
+        XCTAssertEqual(page.text, passage.text)
         let citation = try await engine.cite(match)
         XCTAssertEqual(citation, "(Lee, 2026, p. 2)")
 
+        let oldSource = LibrarySource(item: source.item, title: source.title, citeFingerprint: String(repeating: "0", count: 64))
+        let oldAttachments = try await engine.attachments(of: oldSource)
+        let oldAttachment = try XCTUnwrap(oldAttachments.first)
+        let oldMatch = try await engine.find(.init(attachment: oldAttachment, query: search.query))
+        do {
+            _ = try await engine.cite(XCTUnwrap(oldMatch.matches.first))
+            XCTFail("An obsolete picker fingerprint must require opening the reference again.")
+        } catch LibraryEvidenceError.referenceChanged { }
+
         try atlasPDF(printedPages: false).write(to: pdf, options: .atomic)
         do {
-            _ = try await engine.page(for: match)
-            XCTFail("A replaced PDF must invalidate the earlier open request.")
+            _ = try await engine.preview(match)
+            XCTFail("A replaced PDF must invalidate the earlier page preview.")
         } catch LibraryEvidenceError.changed { }
         do {
             _ = try await engine.cite(match)
@@ -57,12 +82,20 @@ final class LibraryEvidenceTests: XCTestCase {
         let newResult = try await engine.find(newSearch)
         let newMatch = try XCTUnwrap(newResult.matches.first)
         XCTAssertNil(newMatch.passage.citePage)
-        let unlabelledPage = try await engine.page(for: newMatch)
-        XCTAssertEqual(unlabelledPage.page, 3)
+        let unlabelledPage = try await engine.preview(newMatch)
+        XCTAssertEqual(unlabelledPage.pdfPage, 3)
         do {
             _ = try await engine.cite(newMatch)
             XCTFail("The file page must never substitute for an unknown printed page.")
         } catch LibraryEvidenceError.noPrintedPage { }
+
+        try FileManager.default.removeItem(at: pdf)
+        do {
+            _ = try await engine.preview(newMatch)
+            XCTFail("Removing the PDF must invalidate its displayed evidence.")
+        } catch LibraryEvidenceError.changed { }
+        let afterRemoval = try await engine.attachments(of: source)
+        XCTAssertTrue(afterRemoval.isEmpty)
     }
 }
 
@@ -74,7 +107,7 @@ private func atlasPDF(printedPages: Bool) -> Data {
         "<< /Type /Pages /Count 3 /Kids [4 0 R 6 0 R 8 0 R] /MediaBox [0 0 612 792] >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     ]
-    for text in ["Invented preface.", "Invented chapter opening.", "Invented page that holds a brass lantern."] {
+    for text in ["Invented preface.", "Invented chapter opening with a brass lantern.", "Invented page that holds a brass lantern."] {
         let content = objects.count + 2
         let stream = "BT /F1 12 Tf 72 720 Td (\(text)) Tj ET\n"
         objects.append("<< /Type /Page /Parent 2 0 R /Contents \(content) 0 R /Resources << /Font << /F1 3 0 R >> >> >>")

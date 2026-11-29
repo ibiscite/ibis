@@ -228,12 +228,12 @@ from any library or a folder of PDFs.
   whole-library read; Obsidian reference notes as the second adapter; EndNote
   in the app; collections, tags, saved searches, filters and Zotero's selection;
   Chinese, Japanese and Korean names by romanized reading.
-- **Passages:** quotes stay distinct from notes, and physical and printed pages
-  stay distinct, and whether passages unfold under references or have their own
-  view is decided after a walkthrough with reference-manager and file users; a
-  dropped PDF finds its reference; the evidence brief is a pack
-  of anchors; add a note instead of a citation; `ibid` recall; opt-in agent
-  access to passages per library.
+- **Passages:** the Library groups matches under one row per source, with
+  matching passages shown beneath it by default. Each passage keeps its own
+  anchor for opening and citing. Quotes stay distinct from notes, and physical
+  and printed pages stay distinct. A dropped PDF finds its reference; the
+  evidence brief is a pack of anchors; add a note instead of a citation;
+  `ibid` recall; opt-in agent access to passages per library.
 - **Opening:** open at an anchor in the person's chosen viewer or editor, with
   a menu when a reference has several PDFs. Open actions are named by their
   target, a failed open offers alternatives, and

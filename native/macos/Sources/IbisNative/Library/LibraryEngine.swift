@@ -40,19 +40,26 @@ struct LibraryPassages: Sendable {
     let complete: Bool
 }
 
-struct LibraryPDFPage: Equatable, Sendable {
-    let item: ItemRef
-    let attachment: String
-    /// One-based page in the file.
-    let page: UInt32
+struct LibraryPagePreview: Decodable, Sendable {
+    let pdfPage: UInt32?
+    let citePage: String?
+    let text: String
+    let cut: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case pdfPage = "pdf_page"
+        case citePage = "cite_page"
+        case text, cut
+    }
 }
 
 enum LibraryEvidenceError: LocalizedError {
-    case changed, noPrintedPage, noPhysicalPage
+    case changed, referenceChanged, noPrintedPage, noPhysicalPage
 
     var errorDescription: String? {
         switch self {
         case .changed: "This PDF or passage has changed. Search again to find it."
+        case .referenceChanged: "This reference has changed. Find it in the picker and open Library again."
         case .noPrintedPage: "Ibis couldn’t verify a printed page for this passage."
         case .noPhysicalPage: "Ibis couldn’t determine where this passage is in the PDF."
         }
@@ -115,16 +122,38 @@ final class LibraryEngine: @unchecked Sendable {
             guard result.attachment == id else { throw DaemonError.invalidFrame }
             return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, search: search) },
                                    complete: result.complete)
-        } catch let rejection as Rejected where rejection.data?.code == "not-found" {
+        } catch let rejection as Rejected where rejection.attachmentChanged {
             throw LibraryEvidenceError.changed
         }
     }
 
-    func page(for match: LibraryMatch) async throws -> LibraryPDFPage {
+    func preview(_ match: LibraryMatch) async throws -> LibraryPagePreview {
+        struct Read: Encodable {
+            let attachment: String
+            let firstPage: UInt32
+            let lastPage: UInt32
+
+            enum CodingKeys: String, CodingKey {
+                case attachment
+                case firstPage = "first_page"
+                case lastPage = "last_page"
+            }
+        }
+        struct ReadResult: Decodable {
+            let attachment: String
+            let pages: [LibraryPagePreview]
+        }
+
         guard let page = match.passage.pdfPage, page > 0 else { throw LibraryEvidenceError.noPhysicalPage }
-        try await confirm(match)
-        let attachment = match.search.attachment
-        return LibraryPDFPage(item: attachment.source.item, attachment: attachment.id, page: page)
+        let id = match.search.attachment.id
+        do {
+            let result: ReadResult = try await call("read", Read(attachment: id, firstPage: page, lastPage: page))
+            guard result.attachment == id, let preview = result.pages.first, preview.pdfPage == page,
+                  preview.citePage == match.passage.citePage else { throw LibraryEvidenceError.changed }
+            return preview
+        } catch let rejection as Rejected where rejection.attachmentChanged {
+            throw LibraryEvidenceError.changed
+        }
     }
 
     func cite(_ match: LibraryMatch) async throws -> String {
@@ -158,8 +187,12 @@ final class LibraryEngine: @unchecked Sendable {
         let source = match.search.attachment.source
         let item = Cite.Item(item: source.item, expectedCite: source.citeFingerprint,
                              locator: Locator(term: .page, value: printedPage))
-        let citation: Citation = try await call("cite", Cite(items: [item]))
-        return citation.text
+        do {
+            let citation: Citation = try await call("cite", Cite(items: [item]))
+            return citation.text
+        } catch let rejection as Rejected where rejection.data?.strictCause?.error == "changed-item" {
+            throw LibraryEvidenceError.referenceChanged
+        }
     }
 
     private func confirm(_ match: LibraryMatch) async throws {
@@ -187,11 +220,25 @@ final class LibraryEngine: @unchecked Sendable {
 
     private struct Rejected: Decodable, LocalizedError {
         struct Details: Decodable {
+            struct StrictCause: Decodable {
+                let error: String?
+            }
+
             let code: String
+            let reason: String?
+            let strictCause: StrictCause?
+
+            enum CodingKeys: String, CodingKey {
+                case code, reason
+                case strictCause = "strict_cause"
+            }
         }
         let data: Details?
         let message: String
         var errorDescription: String? { message }
+        var attachmentChanged: Bool {
+            data?.code == "not-found" || data?.reason == "no-attachment-text"
+        }
     }
 
     private func call<Params: Encodable & Sendable, Body: Decodable & Sendable>(

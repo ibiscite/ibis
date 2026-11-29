@@ -1,24 +1,9 @@
 import SwiftUI
 
-/// The host supplies the selected reference and a qualified PDF opener when
-/// one is available. The Library does not resolve opaque attachment IDs.
 @MainActor
 struct LibraryView: View {
     let source: LibrarySource
     let engine: LibraryEngine
-    var openPDF: ((LibraryPDFPage) async throws -> Void)?
-
-    var body: some View {
-        LibrarySearchView(source: source, engine: engine, openPDF: openPDF)
-            .id(source)
-    }
-}
-
-@MainActor
-private struct LibrarySearchView: View {
-    let source: LibrarySource
-    let engine: LibraryEngine
-    let openPDF: ((LibraryPDFPage) async throws -> Void)?
 
     @State private var attachments: [LibraryAttachment]?
     @State private var attachment: String?
@@ -29,10 +14,11 @@ private struct LibrarySearchView: View {
     @State private var selection: Int?
     @State private var action: Action?
     @State private var citation: String?
+    @State private var preview: LibraryPagePreview?
     @State private var problem: String?
 
     private enum Action: Equatable {
-        case open, cite
+        case preview, cite
     }
 
     var body: some View {
@@ -41,23 +27,21 @@ private struct LibrarySearchView: View {
                 Label(file.title ?? String(localized: "PDF"), systemImage: "doc")
                     .tag(file.id)
             }
-            .navigationTitle("Library")
-            .overlay {
-                if let attachments, attachments.isEmpty {
-                    ContentUnavailableView("No Searchable PDFs", systemImage: "doc")
-                }
-            }
         } content: {
             Group {
                 if let results, !results.matches.isEmpty {
                     List(selection: $selection) {
-                        ForEach(results.matches.indices, id: \.self) { index in
-                            let passage = results.matches[index].passage
-                            VStack(alignment: .leading) {
-                                Text(passage.text).lineLimit(3)
-                                Text(pageLabel(passage)).font(.caption).foregroundStyle(.secondary)
+                        Section {
+                            ForEach(results.matches.indices, id: \.self) { index in
+                                let passage = results.matches[index].passage
+                                VStack(alignment: .leading) {
+                                    Text(passage.text).lineLimit(3)
+                                    Text(pageLabel(passage)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                .tag(index)
                             }
-                            .tag(index)
+                        } header: {
+                            Text(source.title)
                         }
                     }
                     if !results.complete {
@@ -70,6 +54,8 @@ private struct LibrarySearchView: View {
                     ContentUnavailableView("Passages Unavailable", systemImage: "doc.text.magnifyingglass")
                 } else if attachments == nil || search != nil {
                     ProgressView()
+                } else if attachments?.isEmpty == true {
+                    ContentUnavailableView("No Searchable PDFs", systemImage: "doc")
                 } else if attachment == nil {
                     ContentUnavailableView("Choose a PDF", systemImage: "doc",
                                            description: Text("Select a PDF in the sidebar to search its text."))
@@ -78,7 +64,7 @@ private struct LibrarySearchView: View {
                                            description: Text("Search the selected PDF for words or a phrase."))
                 }
             }
-            .navigationTitle(source.title)
+            .navigationTitle(PickerWords.text(.library))
             .searchable(text: $query, placement: .toolbar, prompt: "Search PDF Text")
             .onSubmit(of: .search, submit)
         } detail: {
@@ -90,15 +76,22 @@ private struct LibrarySearchView: View {
                         Text(pageLabel(passage)).foregroundStyle(.secondary)
                         Text(passage.text).textSelection(.enabled)
                         HStack {
-                            if openPDF != nil, let page = passage.pdfPage, page > 0 {
-                                Button("Open PDF at Page") { action = .open }
-                            }
+                            Button("Read Page Text") { action = .preview }
+                                .disabled(passage.pdfPage == nil)
                             Button("Cite Passage") { action = .cite }
                                 .disabled(passage.citePage == nil)
                         }
                         .disabled(action != nil)
                         if action != nil { ProgressView().controlSize(.small) }
                         if let citation { Text(citation).textSelection(.enabled) }
+                        if let preview, let page = preview.pdfPage {
+                            Divider()
+                            Text("PDF page \(page)").font(.headline)
+                            Text(preview.text).textSelection(.enabled)
+                            if preview.cut == true {
+                                Text("Page preview shortened.").foregroundStyle(.secondary)
+                            }
+                        }
                         if let problem { Text(problem).foregroundStyle(.secondary) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,6 +107,11 @@ private struct LibrarySearchView: View {
         .task { await loadAttachments() }
         .task(id: searchAttempt) { await findPassages() }
         .task(id: action) { await performAction() }
+        .onChange(of: query) {
+            if search != nil && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                submit()
+            }
+        }
         .onChange(of: attachment) {
             search = nil
             searchAttempt += 1
@@ -163,6 +161,7 @@ private struct LibrarySearchView: View {
             let found = try await engine.find(search)
             guard self.search == search, attachment == search.attachment.id else { return }
             results = found
+            selection = found.matches.isEmpty ? nil : 0
         } catch where !Task.isCancelled && self.search == search {
             problem = error.localizedDescription
             if case LibraryEvidenceError.changed = error {
@@ -183,6 +182,7 @@ private struct LibrarySearchView: View {
     private func clearAction() {
         action = nil
         citation = nil
+        preview = nil
     }
 
     private func performAction() async {
@@ -195,11 +195,11 @@ private struct LibrarySearchView: View {
         }
         do {
             switch action {
-            case .open:
-                let page = try await engine.page(for: match)
-                guard !Task.isCancelled, self.search == search, attachment == page.attachment,
+            case .preview:
+                let page = try await engine.preview(match)
+                guard !Task.isCancelled, self.search == search, attachment == search.attachment.id,
                       self.selection == selection else { return }
-                try await openPDF?(page)
+                preview = page
             case .cite:
                 let text = try await engine.cite(match)
                 guard !Task.isCancelled, self.search == search, attachment == search.attachment.id,
@@ -210,7 +210,11 @@ private struct LibrarySearchView: View {
             problem = error.localizedDescription
             if case LibraryEvidenceError.changed = error {
                 self.results = nil
+                citation = nil
+                preview = nil
                 await refreshAttachments(for: search)
+            } else if case LibraryEvidenceError.referenceChanged = error {
+                citation = nil
             }
         } catch {}
     }
