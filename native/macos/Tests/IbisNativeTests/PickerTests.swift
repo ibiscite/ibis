@@ -378,7 +378,18 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
         XCTAssertEqual(search.accessibilityLabel(), "Search references")
-        try await eventually { abs(panel.frame.height - store.height(PickerGrid(s: store.scale))) < 1 }
+        func expectedHeight() -> CGFloat {
+            let content = store.height(PickerGrid(s: store.scale))
+            let limit = panel.screen.map { $0.visibleFrame.height * 0.8 } ?? content
+            return min(content, limit)
+        }
+        func checkHeight() async throws {
+            try await eventually(details: "Frame \(panel.frame.height) pt, expected \(expectedHeight()) pt, "
+                                 + "visible screen \(panel.screen?.visibleFrame.height ?? 0) pt.") {
+                abs(panel.frame.height - expectedHeight()) < 1
+            }
+        }
+        try await checkHeight()
 
         // Down moves the highlight; Tab adds it and clears the field for the next search.
         let first = store.highlight
@@ -411,6 +422,7 @@ final class PickerTests: XCTestCase {
 
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 16 }
+        try await checkHeight()
         store.showNumbers(true)
         try await eventually { !store.visibleRows.isEmpty }
         let target = store.visibleRows[0]
