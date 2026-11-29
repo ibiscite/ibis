@@ -234,6 +234,7 @@ pub(super) fn share_report(
     let notes = [
         ("cli-share-not-in-list", &share.not_in_list),
         ("cli-share-not-in-bibtex", &share.not_in_bibtex),
+        ("cli-share-not-in-ris", &share.not_in_ris),
         ("cli-share-without-pdf", &share.without_pdf),
     ]
     .into_iter()
