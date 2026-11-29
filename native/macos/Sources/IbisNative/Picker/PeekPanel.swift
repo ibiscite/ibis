@@ -39,35 +39,10 @@ final class PeekPanel: NSPanel {
         let center = CGPoint(x: picker.midX, y: picker.midY)
         let display = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
         let area = display?.visibleFrame ?? picker
-        let frame = Self.placement(size: host.fittingSize, beside: picker, within: area,
-                                   direction: NSApp.userInterfaceLayoutDirection)
+        let frame = PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area,
+                                         direction: NSApp.userInterfaceLayoutDirection)
         setFrame(frame, display: true)
         orderFront(nil)
-    }
-
-    nonisolated static func placement(size: CGSize, beside picker: CGRect, within area: CGRect,
-                                     direction: NSUserInterfaceLayoutDirection) -> CGRect {
-        let gap: CGFloat = 10
-        let width = min(size.width, area.width)
-        let height = min(size.height, area.height)
-        let besideY = min(max(picker.maxY - height, area.minY), area.maxY - height)
-        let centeredX = min(max(picker.midX - width / 2, area.minX), area.maxX - width)
-        let right = CGRect(x: picker.maxX + gap, y: besideY, width: width, height: height)
-        let left = CGRect(x: picker.minX - gap - width, y: besideY, width: width, height: height)
-        let prefersLeft = direction == .rightToLeft
-        let sides = prefersLeft ? [left, right] : [right, left]
-        let candidates = sides + [
-            CGRect(x: centeredX, y: picker.minY - gap - height, width: width, height: height),
-            CGRect(x: centeredX, y: picker.maxY + gap, width: width, height: height),
-        ]
-        if let frame = candidates.first(where: { area.contains($0) }) { return frame }
-
-        // If there is room nowhere around the picker, use the edge with more room beside it.
-        let roomOnRight = area.maxX - picker.maxX
-        let roomOnLeft = picker.minX - area.minX
-        let useLeftEdge = roomOnLeft > roomOnRight || (roomOnLeft == roomOnRight && prefersLeft)
-        let edge = useLeftEdge ? area.minX : area.maxX - width
-        return CGRect(x: edge, y: besideY, width: width, height: height)
     }
 }
 

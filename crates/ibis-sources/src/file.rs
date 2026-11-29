@@ -672,6 +672,10 @@ pub(crate) fn attachment_path(
     }
     let base = base.to_path_buf();
     io::bounded(move || {
+        // Darwin can materialize intermediate directories during realpath.
+        // Keep the containment check under the same policy as the file read.
+        #[cfg(target_os = "macos")]
+        crate::dataless::disable().map_err(|_| SourceError::Unavailable)?;
         let resolved = match canonical_path_sync(&path) {
             Ok(resolved) => resolved,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
