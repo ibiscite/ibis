@@ -15,13 +15,16 @@ its limits.
    asking the person to change how they work. Each adapter declares what its
    manager can do, and the app offers only that. Ibis is still not a reference
    manager or a sync service (ROADMAP › Do not build).
-2. **Word citations as close to Zotero's and as robust as possible.** Most of
-   Ibis's first writers use Word or LaTeX, on Windows and Mac. The method is ours
-   to choose by evidence: formatted paste and `ibis format` today, Zotero's own
-   fields where the trial ([#1378](https://github.com/ibiscite/ibis/issues/1378))
-   proves them robust, and fields or an add-in of Ibis's own only if they beat
-   both on the coauthor round trip. The ROADMAP's line against Ibis's own Word
-   fields stands until that evidence exists.
+2. **Editable Word citations for every library** (the maintainer, 2026-11-29).
+   Word 1.0 supports editing citations and refreshing the bibliography with a
+   Zotero or BibTeX library. Qualify an Ibis Word client over the shared
+   citation engine using Word's supported document controls. Keep each
+   citation occurrence, its locator and the reference fields needed by a
+   coauthor in the document, and preserve existing Zotero fields. Verify the
+   same edit and refresh round trip with Zotero and with only a BibTeX file.
+   This replaces the earlier Word delivery limit in the roadmap. The direct
+   Google Docs path qualifies independently.
+   [Editable Word citations](https://github.com/ibiscite/ibis/issues/2213).
 3. **AI is optional, with full freedom for those who want it.** Everything the
    app does is available through the CLI and MCP for agents and power users
    ([0055](0055-agent-layers-full-text-writes-remote.md)). Someone who wants no
@@ -33,8 +36,8 @@ its limits.
    (a `.bib` beside a LaTeX file, the data inside a Word or ODT file), so
    whoever opens it can keep citing. A team can also point Ibis at one shared
    reference file in a folder it already syncs (Dropbox, iCloud Drive, Git).
-   The 1.0 coauthor round trip through Zotero's document transfer is the first
-   case tested.
+   The Word round trip checks that a coauthor can reopen a document, change
+   one locator, and update a single bibliography on another machine.
 6. **Plugins are small programs over the CLI and MCP**, not an in-app plugin
    API or store ([0039](0039-extending-ibis-from-outside.md)).
 7. **Settings are simple by default, with full depth for those who want it.**

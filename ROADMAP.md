@@ -283,10 +283,12 @@ is complete. From 1.0, an update keeps settings.
 1.0 serves both kinds of writer equally (the maintainer, 2026-11-26): people
 in Word and Google Docs, whose coauthors must be able to keep editing a
 manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
-The editable manuscript handoff is tested first: a coauthor round trip in Word
-and Google Docs through Zotero's own document transfer and refresh, run on the
-maintainer's Mac. The release also requires verified direct insertion of an
-editable citation into an open Google Doc.
+Word qualifies direct editable citation insertion and bibliography refresh
+with both Zotero and BibTeX. Test reopening, locator edits and refresh across
+coauthors without a shared library. Google Docs qualifies direct editable
+insertion independently, with Word-to-Docs transfer as an interoperability
+check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
+[Google Docs](https://github.com/ibiscite/ibis/issues/2196).
 
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
@@ -340,9 +342,6 @@ exact release.
 
 ## Do not build
 
-- **Live Word or Google Docs fields of our own, or an Office.js add-in.** At
-  1.0, Word and Google Docs get static citations plus `ibis format`; Zotero keeps
-  its managed copies live.
 - **An Ibis Zotero plugin before 1.0.** Exact selection comes from Better
   BibTeX where present.
 - **Reference storage, import or sync,** or a replacement reference manager.
