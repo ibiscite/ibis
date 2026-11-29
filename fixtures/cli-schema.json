@@ -1488,7 +1488,8 @@
           "limit": {
             "default": 10,
             "format": "uint",
-            "minimum": 0,
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           },
           "query": {
