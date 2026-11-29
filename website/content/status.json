@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Dates line up in the native Mac picker",
+      "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
+    },
+    {
       "text": "Obsidian cites the reference you selected",
       "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
     },
