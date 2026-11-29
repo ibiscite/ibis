@@ -452,14 +452,14 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
 
     let items = json!([
         id("Keyless clouds"),
-        id("Tides measured in the field"),
-        id("Keyless clouds")
+        id("Keyless clouds"),
+        id("Tides measured in the field")
     ]);
     let preview = share(&engine, json!({"items": items})).unwrap();
     let (with_omission, listed) = page("omission", items);
     assert_eq!(paths(&preview), paths(&with_omission));
-    assert_eq!(preview.not_in_ris, [1]);
-    assert_eq!(with_omission.not_in_ris, [1]);
+    assert_eq!(preview.not_in_ris, [2]);
+    assert_eq!(with_omission.not_in_ris, [2]);
     assert!(!with_omission.complete());
     let markdown = std::fs::read_to_string(directory.path().join("omission/Reading list.md")).unwrap();
     for reading_list in [&listed, &markdown] {
@@ -479,4 +479,10 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     let ris = std::fs::read_to_string(directory.path().join("omission/References.ris")).unwrap();
     assert_eq!(ris.matches("TY  - ").count(), 1, "{ris}");
     assert!(!ris.contains("Tides measured in the field"), "{ris}");
+
+    let (unsupported, listed) = page("unsupported", json!([id("Tides measured in the field")]));
+    assert_eq!(unsupported.not_in_ris, [0]);
+    assert!(unsupported.files.iter().all(|file| file.path != "References.ris"));
+    assert!(listed.contains("Not included in RIS"), "{listed}");
+    assert!(!listed.contains("Import References.ris"), "{listed}");
 }
