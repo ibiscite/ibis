@@ -3,6 +3,9 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.Windows.Storage.Pickers;
+using System.Runtime.InteropServices;
+using Windows.Graphics;
 using Windows.System;
 
 namespace IbisPicker;
@@ -10,28 +13,44 @@ namespace IbisPicker;
 public sealed partial class SettingsWindow : Window
 {
     private readonly Action<string> saveGlyph;
+    private readonly Action<SettingsWindow, string> saveLibrary;
     private readonly Action reloadLibrary;
     private ComboBoxItem? savedGlyph;
+    private PickerLibrary? library;
+    private string[] libraryExtensions = [];
+    private string? sourceProblem;
+    private string? choiceProblem;
+    private string? settingsProblem;
     private bool applying;
+    private bool canEdit;
+    private bool connected;
+    private bool opening;
+    private bool choosing;
+    private bool closed;
 
-    internal SettingsWindow(Action<string> saveGlyph, Action reloadLibrary)
+    internal SettingsWindow(Action<string> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary)
     {
         this.saveGlyph = saveGlyph;
+        this.saveLibrary = saveLibrary;
         this.reloadLibrary = reloadLibrary;
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
-        Sections.SelectedItem = General;
+        Activated += (_, args) =>
+        {
+            if (args.WindowActivationState != WindowActivationState.Deactivated)
+                FocusScrollWhenReadOnly();
+        };
+        Closed += (_, _) => closed = true;
     }
 
-    private void SectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    private void SizeOnOpen(object sender, RoutedEventArgs args)
     {
-        sender.Header = (args.SelectedItem as NavigationViewItem)?.Content;
-        GeneralPage.Visibility = args.SelectedItem == General ? Visibility.Visible : Visibility.Collapsed;
-        AppearancePage.Visibility = args.SelectedItem == Appearance ? Visibility.Visible : Visibility.Collapsed;
-        LibraryPage.Visibility = args.SelectedItem == Library ? Visibility.Visible : Visibility.Collapsed;
-        UpdateStatus();
+        Layout.Loaded -= SizeOnOpen;
+        double scale = Layout.XamlRoot?.RasterizationScale ?? 1.0;
+        AppWindow.ResizeClient(new SizeInt32((int)Math.Ceiling(480 * scale), (int)Math.Ceiling(402 * scale)));
+        FocusScrollWhenReadOnly();
     }
 
     private void GlyphChanged(object sender, SelectionChangedEventArgs args)
@@ -51,21 +70,103 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private void LibraryActionClicked(object sender, RoutedEventArgs args) => reloadLibrary();
-
-    internal void ShowLibrary(string library, string? problem, bool opening, bool connected)
+    private async void LibraryActionClicked(object sender, RoutedEventArgs args)
     {
-        LibrarySourceLabel.Text = !connected && library.Length > 0 ? "Last opened library" : "Current library";
-        CurrentLibrary.Text = library.Length == 0 ? "No library open" : library;
-        LibraryMessage.Text = opening ? "Opening the sample library…" :
-            !connected ? "The engine is disconnected. Reconnect to use the sample library." :
-            problem ?? "This development build only opens the bundled sample.";
-        LibraryAction.Content = !connected ? "Reconnect engine" : problem is null ? "Reload sample" : "Retry library";
-        LibraryAction.IsEnabled = !opening;
+        if (!connected)
+        {
+            reloadLibrary();
+            return;
+        }
+
+        choosing = true;
+        UpdateLibraryView();
+        bool submitted = false;
+        try
+        {
+            var picker = new FileOpenPicker(AppWindow.Id)
+            {
+                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
+            };
+            foreach (string extension in libraryExtensions)
+                picker.FileTypeFilter.Add($".{extension}");
+
+            var result = await picker.PickSingleFileAsync();
+            if (result is not null && connected && canEdit && !closed)
+            {
+                submitted = true;
+                saveLibrary(this, result.Path);
+            }
+        }
+        catch (Exception error) when (error is COMException or UnauthorizedAccessException)
+        {
+            ShowLibraryProblem("The library chooser could not open. Try again.");
+        }
+        finally
+        {
+            if (!submitted)
+                FinishLibraryChoice(restoreFocus: true);
+        }
+    }
+
+    internal void FinishLibraryChoice(bool restoreFocus)
+    {
+        if (closed)
+            return;
+
+        choosing = false;
+        UpdateLibraryView();
+        if (restoreFocus)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!closed && LibraryAction.IsEnabled)
+                    LibraryAction.Focus(FocusState.Programmatic);
+            });
+        }
+    }
+
+    internal void ShowLibrary(PickerLibrary? source, string? problem, bool isOpening, bool isConnected)
+    {
+        library = source;
+        sourceProblem = problem;
+        opening = isOpening;
+        connected = isConnected;
+        UpdateLibraryView();
+    }
+
+    internal void ShowLibraryProblem(string? problem)
+    {
+        choiceProblem = problem;
+        if (!closed)
+            UpdateLibraryView();
+    }
+
+    private void UpdateLibraryView()
+    {
+        bool lastSource = library is not null && (!connected || opening ||
+            (sourceProblem is not null && library.Condition == "ready"));
+        LibrarySourceLabel.Text = lastSource ? "Last opened library" : "Current library";
+        CurrentLibrary.Text = library?.Name ?? "No library chosen";
+        LibraryMessage.Text = opening ? "Opening library…" :
+            !connected ? "The engine is disconnected. Reconnect to use your library." :
+            choiceProblem ?? sourceProblem ?? settingsProblem ?? "";
+        LibraryMessage.Visibility = LibraryMessage.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LibraryAction.Content = !connected ? "Reconnect engine" :
+            library?.Condition == "missing" ? "Find…" : "Choose Library…";
+        LibraryAction.IsEnabled = !opening && !choosing && (!connected || (canEdit && libraryExtensions.Length > 0));
+        FocusScrollWhenReadOnly();
+    }
+
+    private void FocusScrollWhenReadOnly()
+    {
+        if (!LibraryAction.IsEnabled && !Glyph.IsEnabled)
+            Layout.Focus(FocusState.Programmatic);
     }
 
     internal void Show(PickerSettings state)
     {
+        settingsProblem = null;
+        libraryExtensions = state.LibraryExtensions;
         Version.Text = state.Version;
         VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
         savedGlyph = state.SearchGlyph switch
@@ -74,26 +175,33 @@ public sealed partial class SettingsWindow : Window
             "none" => None,
             _ => Bird,
         };
-        ShowSelection("");
+        ShowSelection("", editable: true);
     }
 
-    internal void ShowOpening() => ShowSelection("Opening settings…", connected: false);
+    internal void ShowOpening() => ShowSelection("", editable: false);
 
-    internal void ShowFailure(string message) => ShowSelection(message);
-
-    internal void ShowConnectionFailure(string message) => ShowSelection(message, connected: false);
-
-    private void ShowSelection(string message, bool connected = true)
+    internal void ShowFailure(string message)
     {
+        if (canEdit)
+            ShowSelection(message, editable: true);
+        else
+        {
+            settingsProblem = message;
+            UpdateLibraryView();
+        }
+    }
+
+    internal void ShowConnectionFailure() => ShowSelection("", editable: false);
+
+    private void ShowSelection(string message, bool editable)
+    {
+        canEdit = editable;
         applying = true;
         Glyph.SelectedItem = savedGlyph;
-        Glyph.IsEnabled = connected && savedGlyph is not null;
+        Glyph.IsEnabled = editable && savedGlyph is not null;
         Status.Text = message;
-        UpdateStatus();
+        Status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         applying = false;
+        UpdateLibraryView();
     }
-
-    private void UpdateStatus() =>
-        Status.Visibility = Sections.SelectedItem == Library || Status.Text.Length == 0
-            ? Visibility.Collapsed : Visibility.Visible;
 }

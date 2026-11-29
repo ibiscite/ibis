@@ -6,7 +6,7 @@ Settings is a resizable native window reached from the Ibis menu, the menu bar i
 
 An open Peek follows the picker’s text size as it changes through Larger text or the keyboard shortcuts.
 
-Library shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, Find opens the chooser for a replacement. The picker shows the source it is actually searching, including temporary overrides. Press ⌘F to search Settings by name or task. Return reveals the actual control on its page.
+Library shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, Find opens the chooser for a replacement. The picker shows the source it is actually searching, including temporary overrides. Press ⌘F to search Settings by name or task. Return reveals the actual control on its page. In Library, Return focuses Choose Library or Find. Space opens the chooser and Escape returns focus to the same action. The source name and status are readable separately from the button.
 
 Shortcuts shows the working key for Open Ibis. Activate the button and type a new shortcut in the Settings window. Escape, Tab and leaving the recorder cancel. Ibis keeps the working shortcut until macOS has registered the replacement and the daemon has confirmed the saved choice. Use Default restores ⌥⇧⌘Y. The menu-bar item follows the active registration.
 

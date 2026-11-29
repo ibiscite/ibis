@@ -8,6 +8,8 @@ final class OpeningShortcuts: ObservableObject {
     @Published private(set) var recording = false
     @Published private(set) var saving = false
     @Published private(set) var issue: PickerWord?
+    // The menu reports the saved binding. Settings also reports rejected proposals.
+    private(set) var registrationIssue: PickerWord?
 
     private let hotKey: HotKey
     private let engine: EngineClient
@@ -22,10 +24,12 @@ final class OpeningShortcuts: ObservableObject {
         self.updateMenu = updateMenu
     }
 
-    func start() {
+    func start(didReadSettings: @escaping (SettingsResult) -> Void) {
         registerSavedShortcut()
         Task {
-            if let saved = try? await engine.settings(.readOnly) { restore(saved.shortcut) }
+            guard let saved = try? await engine.settings(.readOnly) else { return }
+            if !didLoad { restore(saved.shortcut) }
+            didReadSettings(saved)
         }
     }
 
@@ -43,20 +47,18 @@ final class OpeningShortcuts: ObservableObject {
     }
 
     private func registerSavedShortcut() {
-        let wanted: OpeningShortcut
+        let failure: PickerWord?
         do {
-            wanted = try savedBinding.map(OpeningShortcut.parse) ?? .repoDefault
-            issue = nil
+            let wanted = try savedBinding.map(OpeningShortcut.parse) ?? .repoDefault
+            failure = hotKey.register(wanted) ? nil : .shortcutInUse
         } catch {
-            issue = .shortcutInvalid
-            if hotKey.registered == nil, !hotKey.register(.repoDefault) { issue = .missingShortcut }
-            publish()
-            return
+            failure = .shortcutInvalid
         }
-        if !hotKey.register(wanted) {
-            issue = .shortcutInUse
-            if hotKey.registered == nil, !hotKey.register(.repoDefault) { issue = .missingShortcut }
+        registrationIssue = failure
+        if failure != nil, hotKey.registered == nil, !hotKey.register(.repoDefault) {
+            registrationIssue = .missingShortcut
         }
+        issue = registrationIssue
         publish()
     }
 
@@ -112,6 +114,7 @@ final class OpeningShortcuts: ObservableObject {
                 didLoad = true
                 savedBinding = binding
                 hasCustomShortcut = binding != nil
+                registrationIssue = nil
             } else {
                 hotKey.discardReservation()
             }
