@@ -534,12 +534,27 @@ final class PickerTests: XCTestCase {
         panel.setContentSize(NSSize(width: grid.width, height: numberedHeight))
         store.showNumbers(true)
         let eighth = store.rows[7].id
-        try await eventually { store.number(for: eighth) == 8 }
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
+        let eighthBottom = 6 * grid.s + grid.heading + 8 * grid.row(store.density)
+        try await eventually(details: "the results viewport must fit the eighth row before showing status") {
+            (store.anchors[.results]?.height ?? 0) > eighthBottom && store.number(for: eighth) == 8
+        }
+        let numberedViewport = try XCTUnwrap(store.anchors[.results])
         store.setOptionHeld(false)
-        try await eventually { store.anchors[.status] != nil }
-        try await eventually(details: "a clipped result must lose its shortcut") { store.number(for: eighth) == nil }
+        try await eventually(details: "the status must shrink the actual clip below row eight") {
+            guard let clip = store.anchors[.results], store.anchors[.status] != nil else { return false }
+            return abs(numberedViewport.height - clip.height - grid.status) < 0.5 && clip.height < eighthBottom - 0.5
+        }
+        try await eventually(details: "row bottom \(eighthBottom), viewport \(String(describing: store.anchors[.results])), numbered rows \(store.visibleRows)") {
+            store.number(for: eighth) == nil
+        }
+        XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
         store.setOptionHeld(true)
-        try await eventually(details: "a fully visible result must regain its shortcut") { store.number(for: eighth) == 8 }
+        try await eventually(details: "a fully visible result must regain its shortcut") {
+            store.anchors[.status] == nil
+                && store.anchors[.results] == numberedViewport
+                && store.number(for: eighth) == 8
+        }
         store.showNumbers(false)
 
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))

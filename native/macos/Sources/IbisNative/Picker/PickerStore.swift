@@ -42,6 +42,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
+    @Published private(set) var visibleRows: [ItemRef] = []
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -56,7 +57,6 @@ final class PickerStore: ObservableObject {
     @Published var textPercent = 100
 
     var anchors: [Anchor: CGRect] = [:]
-    var visibleRows: [ItemRef] = []
     var choosingLibrary = false
     var file: URL?
     weak var panel: PickerPanel?
@@ -709,6 +709,10 @@ final class PickerStore: ObservableObject {
     func focusSearch() { searchField?.focus(caretAtEnd: true) }
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
+
+    func updateVisibleRows(_ rows: [ItemRef]) {
+        if visibleRows != rows { visibleRows = rows }
+    }
 
     func selectNumber(_ number: Int) -> Bool {
         guard visibleRows.indices.contains(number - 1) else { return false }

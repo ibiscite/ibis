@@ -79,6 +79,7 @@ struct PickerView: View {
             if !store.showsList { Spacer(minLength: 0) }
         }
         .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
+        .onPreferenceChange(ResultsGeometry.self) { store.updateVisibleRows($0.fullyVisibleRows) }
     }
 }
 
@@ -163,10 +164,25 @@ enum PickerArt {
 
 // MARK: Results
 
-private struct RowFrames: PreferenceKey {
-    static let defaultValue: [ItemRef: CGRect] = [:]
-    static func reduce(value: inout [ItemRef: CGRect], nextValue: () -> [ItemRef: CGRect]) {
-        value.merge(nextValue()) { $1 }
+/// The clip and rows travel together: resizing the clip can hide a row
+/// without changing its frame or which views the lazy stack has realized.
+private struct ResultsGeometry: PreferenceKey, Equatable {
+    var viewport: CGRect?
+    var rows: [ItemRef: CGRect] = [:]
+
+    static let defaultValue = Self()
+    static func reduce(value: inout Self, nextValue: () -> Self) {
+        let next = nextValue()
+        if let viewport = next.viewport { value.viewport = viewport }
+        value.rows.merge(next.rows) { $1 }
+    }
+
+    var fullyVisibleRows: [ItemRef] {
+        guard let viewport, viewport.height > 0 else { return [] }
+        return rows
+            .filter { $0.value.minY >= viewport.minY - 0.5 && $0.value.maxY <= viewport.maxY + 0.5 }
+            .sorted { $0.value.minY < $1.value.minY }
+            .map(\.key)
     }
 }
 
@@ -175,30 +191,26 @@ private struct ResultsList: View {
     let grid: PickerGrid
 
     var body: some View {
-        GeometryReader { viewport in
-            ScrollViewReader { scroll in
-                ScrollView(.vertical) {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(store.sections.enumerated()), id: \.offset) { _, section in
-                            SectionHeading(title: section.kind.label, grid: grid)
-                            ForEach(section.rows, id: \.id) { row in
-                                resultRow(row)
-                            }
+        ScrollViewReader { scroll in
+            ScrollView(.vertical) {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(store.sections.enumerated()), id: \.offset) { _, section in
+                        SectionHeading(title: section.kind.label, grid: grid)
+                        ForEach(section.rows, id: \.id) { row in
+                            resultRow(row)
                         }
                     }
-                    .padding(.vertical, 6 * grid.s)
                 }
-                .scrollIndicators(.automatic)
-                .coordinateSpace(name: "results")
-                .onPreferenceChange(RowFrames.self) { frames in
-                    store.visibleRows = frames
-                        .filter { $0.value.minY >= -0.5 && $0.value.maxY <= viewport.size.height + 0.5 }
-                        .sorted { $0.value.minY < $1.value.minY }
-                        .map(\.key)
-                }
-                .onChange(of: store.revealed, initial: true) {
-                    if let highlight = store.highlight { scroll.scrollTo(highlight) }
-                }
+                .padding(.vertical, 6 * grid.s)
+            }
+            .scrollIndicators(.automatic)
+            .background(GeometryReader { geometry in
+                Color.clear.preference(key: ResultsGeometry.self,
+                                       value: .init(viewport: geometry.frame(in: .named("results"))))
+            })
+            .coordinateSpace(name: "results")
+            .onChange(of: store.revealed, initial: true) {
+                if let highlight = store.highlight { scroll.scrollTo(highlight) }
             }
         }
         .accessibilityLabel(PickerWords.text(.references))
@@ -212,7 +224,7 @@ private struct ResultsList: View {
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
                          actions: RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
             .background(GeometryReader { geometry in
-                Color.clear.preference(key: RowFrames.self, value: [row.id: geometry.frame(in: .named("results"))])
+                Color.clear.preference(key: ResultsGeometry.self, value: .init(rows: [row.id: geometry.frame(in: .named("results"))]))
             })
             .onTapGesture { click(row) }
             .contextMenu { rowMenu(row, added: added) }
