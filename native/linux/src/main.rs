@@ -1,4 +1,5 @@
 mod engine;
+mod format;
 mod shortcut;
 
 use adw::prelude::*;
@@ -20,6 +21,10 @@ fn word(id: &str) -> String {
 }
 
 fn main() -> ExitCode {
+    let preferred = glib::language_names();
+    catalogue::use_language(catalogue::Language::negotiate(
+        preferred.iter().map(|name| name.as_str()),
+    ));
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let file = match arguments.as_slice() {
         [] => None,
@@ -91,7 +96,17 @@ impl PickerApplication {
         dismiss.connect_activate(glib::clone!(
             #[weak]
             app,
+            #[weak(rename_to = state)]
+            self,
             move |_, _| {
+                if state
+                    .window
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|window| window.picker.format.dismiss())
+                {
+                    return;
+                }
                 if let Some(window) = app.active_window() {
                     window.close();
                 }
@@ -219,6 +234,7 @@ enum Input {
     Search(String),
     Move(i32),
     Highlight(ItemRef),
+    UseFormat(String),
     Copy,
 }
 
@@ -228,11 +244,13 @@ struct Picker {
     preview: gtk::Label,
     status: gtk::Label,
     copy: gtk::Button,
+    format: format::Selector,
     toast: adw::ToastOverlay,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     rows: RefCell<Vec<Row>>,
     pending: RefCell<VecDeque<Input>>,
+    search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
     library_status: RefCell<String>,
     accept_row_input: Cell<bool>,
@@ -262,6 +280,7 @@ impl Picker {
         ));
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
+            .focusable(false)
             .selection_mode(gtk::SelectionMode::Browse)
             .css_classes(["boxed-list"])
             .build();
@@ -280,8 +299,10 @@ impl Picker {
             .sensitive(false)
             .css_classes(["suggested-action"])
             .build();
+        let format = format::Selector::new();
         let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         delivery.append(&preview);
+        delivery.append(&format.button);
         delivery.append(&copy);
 
         let content = gtk::Box::builder()
@@ -331,11 +352,13 @@ impl Picker {
             preview,
             status,
             copy,
+            format,
             toast,
             process: RefCell::new(None),
             stream: Cell::new(None),
             rows: RefCell::new(Vec::new()),
             pending: RefCell::new(VecDeque::new()),
+            search_revision: Cell::new(0),
             ticket: RefCell::new(None),
             library_status: RefCell::new(String::new()),
             accept_row_input: Cell::new(false),
@@ -362,6 +385,12 @@ impl Picker {
     }
 
     fn bind(self: &Rc<Self>) {
+        let picker = Rc::downgrade(self);
+        self.format.connect_select(move |id| {
+            if let Some(picker) = picker.upgrade() {
+                picker.enqueue(Input::UseFormat(id));
+            }
+        });
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -435,6 +464,7 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.format.dismiss();
         self.presentation.set(self.presentation.get().wrapping_add(1));
         self.pending.borrow_mut().retain(|input| !matches!(input, Input::Copy));
     }
@@ -447,11 +477,14 @@ impl Picker {
     }
 
     fn search_changed(self: &Rc<Self>) {
+        self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.accept_row_input.set(false);
         self.ticket.take();
         self.preview.set_text("");
         self.copy.set_sensitive(false);
-        self.pending.borrow_mut().clear();
+        self.pending
+            .borrow_mut()
+            .retain(|input| matches!(input, Input::UseFormat(_)));
         self.enqueue(Input::Search(self.search.text().to_string()));
     }
 
@@ -471,6 +504,7 @@ impl Picker {
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
+                Input::UseFormat(id) => Turn::UseFormat(id),
                 Input::Copy => {
                     let Some(ticket) = self.ticket.take() else { continue };
                     Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""))
@@ -483,6 +517,7 @@ impl Picker {
 
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.search.text();
+        let submitted_revision = self.search_revision.get();
         let copying = matches!(turn, Turn::Copy(..));
         let presentation = self.presentation.get();
         self.ticket.take();
@@ -506,7 +541,7 @@ impl Picker {
                 Ok(Reply::Copy(text)) => {
                     // The engine holds its checked delivery only through the ack deadline.
                     let copied = picker.presentation.get() == presentation
-                        && picker.search.text() == submitted_query
+                        && picker.search_revision.get() == submitted_revision
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS)
                         && !text.contains('\0')
                         && picker
@@ -527,7 +562,7 @@ impl Picker {
                         };
                         picker.toast.add_toast(adw::Toast::new(&word(message)));
                     }
-                    if picker.search.text() == submitted_query {
+                    if picker.search_revision.get() == submitted_revision {
                         if copied && !submitted_query.is_empty() {
                             picker.search.set_text("");
                         } else {
@@ -545,6 +580,7 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Opened(opened)) => {
+                    picker.format.load(opened.formats, &picker.search);
                     if let Some(status) = opened.status.into_iter().next() {
                         picker.library_status.replace(status.text);
                     }
@@ -577,6 +613,7 @@ impl Picker {
             return;
         }
 
+        self.format.confirm(state.format.as_deref());
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -585,7 +622,11 @@ impl Picker {
                 self.results.remove(&child);
             }
             for row in &rows {
-                self.results.append(&make_row(row));
+                let row = gtk::ListBoxRow::builder()
+                    .focusable(false)
+                    .child(&make_row(row))
+                    .build();
+                self.results.append(&row);
             }
             self.rows.replace(rows);
         }
@@ -625,6 +666,7 @@ impl Picker {
 
     fn disconnected(&self) {
         self.search.set_sensitive(false);
+        self.format.button.set_sensitive(false);
         self.status.set_text(&word("picker-native-engine-disconnected"));
         self.status.set_visible(true);
     }

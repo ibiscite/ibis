@@ -1,6 +1,6 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_engine::{catalogue::Language, protocol};
+use ibis_engine::{catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -59,6 +59,7 @@ pub enum Turn {
     Search(String),
     Move(i32),
     Highlight(ItemRef),
+    UseFormat(String),
     Copy(Preview, String),
 }
 
@@ -70,17 +71,26 @@ pub enum Reply {
 
 #[derive(Deserialize)]
 pub struct Opened {
+    pub formats: Vec<Format>,
     pub status: Vec<Status>,
     pub state: State,
 }
 
 #[derive(Deserialize)]
 pub struct State {
+    pub format: Option<String>,
     pub query: String,
     pub sections: Vec<Section>,
     pub highlight: Option<ItemRef>,
     pub preview: Option<Preview>,
     pub status: Vec<Status>,
+}
+
+#[derive(Deserialize)]
+pub struct Format {
+    pub id: String,
+    pub name: String,
+    pub can_keep_order: bool,
 }
 
 #[derive(Deserialize)]
@@ -111,11 +121,15 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open(file) => self
-                .request("picker/open", json!({ "file": file, "language": Language::English }))
+                .request(
+                    "picker/open",
+                    json!({ "file": file, "language": catalogue::language() }),
+                )
                 .map(Reply::Opened),
             Turn::Search(query) => self.act(json!({ "intent": "type", "query": query })),
             Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
             Turn::Highlight(item) => self.act(json!({ "intent": "highlight", "item": item })),
+            Turn::UseFormat(id) => self.act(json!({ "intent": "use-format", "id": id })),
             Turn::Copy(preview, delivery) => {
                 #[derive(Deserialize)]
                 struct Grant {

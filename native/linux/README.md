@@ -4,7 +4,9 @@ The GTK 4/libadwaita development build opens a BibTeX library from the command
 line. Type a title or author, use Up and Down to change the selected result,
 and press Enter or choose **Copy Citation**. Ibis shows the engine's preview
 before copying plain text. After copying, the window stays open for the next
-search.
+search. Use **Format** beside the preview to choose an output for the current
+citation. Escape closes the format menu and returns focus to Search. After a
+successful copy, the next citation uses the usual format.
 
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs
@@ -37,7 +39,8 @@ xclip and the distribution's `python3-pyatspi` installed:
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
-The X11 check covers search, selection and copy. For the Wayland shortcut,
+The X11 check covers search, selection, copy, and changing one citation from
+APA to Pandoc with English and German interface labels. For the Wayland shortcut,
 use an active Wayland desktop session, allow the shortcut, and activate it with
 another native Wayland app focused. Type in Search immediately and compare the
 copied citation with the adjacent CLI's output from the same invented library.

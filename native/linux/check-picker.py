@@ -63,7 +63,7 @@ def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
 
-def exercise(binary, fixture, drive, close_key):
+def exercise(binary, fixture, drive, close_key, *, language="en", search_label="Search references"):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         runtime = Path(profile) / "run"
         runtime.mkdir(mode=0o700)
@@ -73,6 +73,7 @@ def exercise(binary, fixture, drive, close_key):
             XDG_RUNTIME_DIR=str(runtime),
             GDK_BACKEND="x11",
             GSK_RENDERER="cairo",
+            LANGUAGE=language,
             PATH="/usr/bin:/bin",
         )
         fixture = ROOT / "fixtures" / fixture
@@ -86,7 +87,7 @@ def exercise(binary, fixture, drive, close_key):
                 desktop = pyatspi.Registry.getDesktop(0)
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Ibis was absent from AT-SPI")
                 wait(
-                    lambda: (entry := named(frame, "Search references"))
+                    lambda: (entry := named(frame, search_label))
                     and entry.getState().contains(pyatspi.STATE_FOCUSED),
                     "the search field did not receive initial keyboard focus",
                 )
@@ -96,8 +97,9 @@ def exercise(binary, fixture, drive, close_key):
                 assert windows == [window], "a second launch opened another Ibis window"
                 assert engine_child(app) == [child], "a second launch started another picker engine"
 
-                def citation(citekey):
-                    return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture), "--style", "apa", env=environment)
+                def citation(citekey, *format_args):
+                    return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture),
+                                  *(format_args or ("--style", "apa")), env=environment)
 
                 drive(frame, citation)
                 key(close_key)
@@ -147,6 +149,69 @@ def move_then_copy(frame, citation):
     print(f"Down then Return copied the next result: {expected}")
 
 
+def open_format_control(control):
+    for _ in range(12):
+        if any(node.getState().contains(pyatspi.STATE_FOCUSED) for node in walk(control)):
+            key("space")
+            return
+        key("Tab")
+        time.sleep(0.05)
+    raise AssertionError("Tab did not reach the format control")
+
+
+def select_maps(frame):
+    title = "Maps of islands that drift"
+    alternatives = (title, "Lantern gardens and the rhythm of imaginary cities")
+    def ranked_selection():
+        order = list(dict.fromkeys(node.name for node in walk(frame) if node.name in alternatives))
+        return order if len(order) == 2 and any(selected(frame, label) for label in order) else None
+
+    order = wait(ranked_selection, "the Vale results were not shown")
+    if not selected(frame, title):
+        key("Down" if order[-1] == title else "Up")
+    wait(lambda: selected(frame, title), "keyboard did not select Maps")
+
+
+def format_once(frame, citation, search_label, key_formats, unbracketed):
+    title = "Maps of islands that drift"
+    apa = citation("reed2025maps")
+    pandoc = citation("reed2025maps", "--format", "pandoc")
+    assert (apa, pandoc) == ("(Reed & Vale, 2025)", "[@reed2025maps]")
+    search = named(frame, search_label)
+    focused = lambda: search.getState().contains(pyatspi.STATE_FOCUSED)
+
+    type_text("vale")
+    select_maps(frame)
+    wait(lambda: selected(frame, title) and named(frame, apa), "Maps was not selected with its APA preview")
+    format_button = wait(lambda: named(frame, "Format, APA"), "the native format button is absent")
+    open_format_control(format_button)
+    wait(lambda: named(frame, key_formats) and named(frame, unbracketed), "format menu labels are missing")
+    key("Escape")
+    wait(focused, "Escape did not return focus to Search")
+    assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
+
+    open_format_control(format_button)
+    choice = wait(
+        lambda: next(
+            (node for node in walk(frame)
+             if node.name == "Pandoc" and node.getState().contains(pyatspi.STATE_FOCUSABLE)),
+            None,
+        ),
+        "Pandoc is absent from the engine's format menu",
+    )
+    open_format_control(choice)
+    wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
+         "the picker did not confirm the Pandoc preview and return focus to Search")
+    assert selected(frame, title), "the format choice changed the reference"
+    key("Return")
+    wait(lambda: clipboard() == pandoc.encode(), "Return did not copy exact Pandoc bytes")
+    wait(lambda: search.queryText().getText(0, -1) == "" and focused(), "delivery did not clear and refocus Search")
+    type_text("maps of islands")
+    wait(lambda: selected(frame, title) and named(frame, "Format, APA") and named(frame, apa),
+         "the next citation did not return to APA")
+    print(f"{key_formats} / {unbracketed}: Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
+
+
 if __name__ == "__main__":
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise SystemExit("Run under xvfb-run and dbus-run-session.")
@@ -160,6 +225,16 @@ if __name__ == "__main__":
             )
             exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4")
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+            exercise(
+                build, "website/sample.bib",
+                lambda frame, citation: format_once(frame, citation, "Search references", "Key formats", "Pandoc without brackets"),
+                "Escape",
+            )
+            exercise(
+                build, "website/sample.bib",
+                lambda frame, citation: format_once(frame, citation, "Referenzen suchen", "Schlüsselformate", "Pandoc ohne Klammern"),
+                "ctrl+q", language="de", search_label="Referenzen suchen",
+            )
             print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
         finally:
             wm.terminate()
