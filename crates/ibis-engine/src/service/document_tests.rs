@@ -50,6 +50,7 @@ impl Fixture {
                 &ExportRequest {
                     document: document.to_owned(),
                     output: OutputSpec::Key { syntax, command: None },
+                    destination: None,
                 },
                 &Cancellation::default(),
             )
@@ -213,10 +214,23 @@ fn a_cancelled_format_stops_before_file_identity_preflight() {
 fn an_exported_set_locks_the_cited_records() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file("draft.typ", "As @vale2024 says, #cite(<fen2023>) and @ghost.\n");
+    let set = draft.with_file_name("references.json");
     let ExportResult::Exported {
         read,
         records: Some(records),
-    } = fixture.export(&draft, KeySyntax::CslJson)
+        written: true,
+    } = fixture
+        .engine
+        .export_document(
+            &ExportRequest {
+                document: draft.clone(),
+                output: CSL_JSON,
+                destination: Some(set.clone()),
+            },
+            &Cancellation::default(),
+        )
+        .unwrap()
+        .value
     else {
         panic!()
     };
@@ -227,7 +241,7 @@ fn an_exported_set_locks_the_cited_records() {
         .map(|record| record["citation-key"].as_str().unwrap())
         .collect();
     assert_eq!(keys, ["vale2024", "fen2023"]);
-    let set = fixture.file("references.json", &records.text);
+    assert_eq!(std::fs::read_to_string(&set).unwrap(), records.text);
 
     // The set reads back as the same records: nothing has drifted.
     let read = super::tests::read(fixture.check(&draft, Some(&set)));
@@ -291,11 +305,174 @@ fn export_writes_bibtex_and_refuses_citation_outputs() {
             &ExportRequest {
                 document: draft,
                 output: OutputSpec::Csl { style: "apa".into() },
+                destination: None,
             },
             &Cancellation::default(),
         )
         .unwrap_err();
     assert_eq!(failure, EngineError::citation(CitationError::UnsupportedOutput));
+}
+
+#[test]
+fn an_export_keeps_alias_selections_and_reports_duplicate_output_keys() {
+    use ibis_core::contract::{LibraryId, Snapshot};
+
+    let library = format!("{LIBRARY}\n@book{{aster2025, title = {{Invented tidal stations}}, year = {{2025}}}}\n");
+    for duplicate in [false, true] {
+        let mut fixture = Fixture::new(&library);
+        let snapshot = fixture.engine.snapshot().unwrap();
+        let mut objects: Vec<_> = snapshot.objects().iter().map(|item| item.object.clone()).collect();
+        for object in &mut objects {
+            let LibraryObject::Record(record) = object else {
+                continue;
+            };
+            match record.citation_key().unwrap() {
+                Some("vale2024") => record.aliases = vec!["oldvale".into(), "oldervale".into()],
+                Some("fen2023") => {
+                    record.id.library = LibraryId::digest(b"invented group");
+                    record.aliases = vec!["oldfen".into()];
+                    if duplicate {
+                        record.citation_keys[0].value = "vale2024".into();
+                    } else {
+                        record.aliases.push("vale2024".into());
+                    }
+                }
+                _ => {}
+            }
+        }
+        fixture.engine = Engine::from_snapshot(Arc::new(Snapshot::new(objects).unwrap())).with_documents_in_process();
+        let draft = fixture.file("draft.md", "[@oldvale; @oldfen; @oldervale; @aster2025].\n");
+        let destination = draft.with_file_name("references.json");
+        let ExportResult::Exported {
+            read,
+            records: Some(records),
+            written: true,
+        } = fixture
+            .engine
+            .export_document(
+                &ExportRequest {
+                    document: draft,
+                    output: CSL_JSON,
+                    destination: Some(destination.clone()),
+                },
+                &Cancellation::default(),
+            )
+            .unwrap()
+            .value
+        else {
+            panic!("expected a reference set");
+        };
+        assert_eq!(read.findings.len(), 3);
+        assert!(read.findings.iter().all(|finding| finding.problem == Problem::Renamed));
+        let exported = std::fs::read_to_string(destination).unwrap();
+        let rows: Vec<Value> = serde_json::from_str(&exported).unwrap();
+        let keys: Vec<_> = rows.iter().map(|row| row["citation-key"].as_str().unwrap()).collect();
+        if duplicate {
+            assert_eq!(keys, ["aster2025"]);
+            assert_eq!(
+                records.outcomes,
+                [
+                    ItemOutcome::Refused {
+                        item: 0,
+                        error: CitationError::AmbiguousKey,
+                    },
+                    ItemOutcome::Refused {
+                        item: 1,
+                        error: CitationError::AmbiguousKey,
+                    },
+                    ItemOutcome::Rendered { item: 2 },
+                ]
+            );
+        } else {
+            assert_eq!(keys, ["vale2024", "fen2023", "aster2025"]);
+            assert!(records.is_complete());
+        }
+    }
+}
+
+#[test]
+fn export_creates_only_a_new_file_with_records() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.md", "Read [@vale2024].\n");
+    let output = OutputSpec::Key {
+        syntax: KeySyntax::Bibtex,
+        command: None,
+    };
+    let source = draft.with_file_name("refs.bib");
+    let request = ExportRequest {
+        document: draft.clone(),
+        output,
+        destination: Some(source.clone()),
+    };
+    let failure = fixture
+        .engine
+        .export_document(&request, &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(
+        failure,
+        EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists)
+    );
+    assert_eq!(std::fs::read_to_string(source).unwrap(), LIBRARY);
+    assert_eq!(std::fs::read_to_string(&draft).unwrap(), "Read [@vale2024].\n");
+
+    let destination = draft.with_file_name("exported.bib");
+    let request = ExportRequest {
+        destination: Some(destination.clone()),
+        ..request
+    };
+    let cancelled = Cancellation::default();
+    cancelled.cancel();
+    let failure = fixture.engine.export_document(&request, &cancelled).unwrap_err();
+    assert_eq!(failure.code, ErrorCode::Cancelled);
+    assert!(!destination.exists());
+
+    let empty = ExportRequest {
+        document: fixture.file("empty.md", "Text without a citation.\n"),
+        ..request.clone()
+    };
+    let result = fixture
+        .engine
+        .export_document(&empty, &Cancellation::default())
+        .unwrap()
+        .value;
+    assert!(matches!(
+        result,
+        ExportResult::Exported {
+            written: false,
+            records: None,
+            ..
+        }
+    ));
+    assert!(!destination.exists());
+
+    let start = std::sync::Barrier::new(2);
+    let (written, refused) = std::thread::scope(|scope| {
+        let export = || {
+            start.wait();
+            fixture.engine.export_document(&request, &Cancellation::default())
+        };
+        let first = scope.spawn(export);
+        let second = export();
+        match (first.join().unwrap(), second) {
+            (Ok(written), Err(refused)) | (Err(refused), Ok(written)) => (written, refused),
+            outcomes => panic!("expected one writer for the destination: {outcomes:?}"),
+        }
+    });
+    assert_eq!(
+        refused,
+        EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationExists)
+    );
+    let ExportResult::Exported {
+        records: Some(records),
+        written: true,
+        ..
+    } = written.value
+    else {
+        panic!("expected a new BibTeX file");
+    };
+    let text = std::fs::read_to_string(destination).unwrap();
+    assert_eq!(text, records.text);
+    assert!(text.starts_with("@book{vale2024,"));
 }
 
 #[test]
@@ -310,6 +487,7 @@ fn a_large_set_reads_back_and_a_wildcard_is_named_on_export() {
     let ExportResult::Exported {
         read,
         records: Some(records),
+        written: false,
     } = fixture.export(&draft, KeySyntax::CslJson)
     else {
         panic!()
