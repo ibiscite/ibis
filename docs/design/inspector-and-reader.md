@@ -22,6 +22,14 @@ The citation's page, text before, text after and Show as open in one popover fro
 - **Keys**: focus starts in the locator value. Tab moves through the type, Show as, Text before and Text after. Enter in a field does what the bar's action says. Esc closes an open menu, then the details, and focus returns to the token. Pressing another token moves them; pressing the same one closes them.
 - Closing or replacing the details stops their examples immediately, keeping the citation available to copy. Abandoned examples must not delay the next citation.
 
+## Native Mac Library
+
+In the native picker, highlight a reference in a file-backed library and
+choose **Actions › Library**. Search a PDF attachment. Matches appear beneath
+their source. Select any passage and choose **Read Page Text** to see its PDF
+page's text or **Cite Passage** to render a selectable APA citation using its
+verified printed page.
+
 ## Inspector
 
 [C19] In the web picker, the Reader and a citation's warnings open in a panel beside the list, as Preview's sidebar does.

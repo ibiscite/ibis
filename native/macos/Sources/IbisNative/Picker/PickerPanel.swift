@@ -23,6 +23,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
     var openSettings: (() -> Void)?
+    var openLibrary: (() -> Void)?
     /// Review shots open on one display for an invented app, never the one in front.
     var pinned: (app: String, name: String, screen: NSScreen?)?
 

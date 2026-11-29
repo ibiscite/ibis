@@ -37,7 +37,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private let launch = Launch()
-    private let engine = EngineClient(binary: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis"))
+    private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
+    private lazy var engine = EngineClient(binary: engineBinary)
     private lazy var store = PickerStore(engine: engine, file: launch.file)
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
@@ -47,6 +48,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.useLibrary(file, fromSettings: false)
         })
         panel.openSettings = { [weak self] in self?.showSettings() }
+        panel.openLibrary = { [weak self] in self?.showLibrary() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
         store.didCopy = { NoticeHUD.shared.show($0) }
@@ -59,6 +61,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }, applied: { [weak self] saved, resetText in
         self?.store.applySettings(saved, resetTextSize: resetText)
     })
+    private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let openItem = NSMenuItem(title: PickerWords.text(.open), action: #selector(toggle), keyEquivalent: "")
@@ -187,12 +190,28 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func restoreAccessoryWhenPossible() {
-        guard NSApp.activationPolicy() == .regular,
+        guard NSApp.activationPolicy() == .regular, libraryWindow == nil,
               !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
         let front = NSApp.isActive
         NSApp.setActivationPolicy(.accessory)
         if front { previousApp?.activate(options: []) }
         previousApp = nil
+    }
+
+    private func showLibrary() {
+        guard let selection = store.librarySelection else { return }
+        activateAppWindow()
+        if let libraryWindow, libraryWindow.selection == selection {
+            libraryWindow.showWindow(nil)
+            return
+        }
+
+        libraryWindow?.close()
+        let window = LibraryWindow(selection: selection, binary: engineBinary) { [weak self] in
+            self?.libraryWindow = nil
+        }
+        libraryWindow = window
+        window.showWindow(nil)
     }
 
     @objc private func showSettings() {
