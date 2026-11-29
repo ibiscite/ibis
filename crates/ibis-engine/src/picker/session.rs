@@ -2,14 +2,15 @@
 //! would otherwise keep a copy of (decision 0066). A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
 use super::{
-    PickerFix, PickerFormatScope, PickerPreviewResult, PickerRow, PickerSearchResult, PickerSection, PickerStatus,
-    PickerStatusKind, preview, search, word,
+    DRAFT_KEPT_FOR, PickerFix, PickerFormatScope, PickerPreviewResult, PickerResume, PickerRow, PickerSearchResult,
+    PickerSection, PickerStatus, PickerStatusKind, preview, search, word,
 };
 use crate::catalogue::{self, Language};
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::time::SystemTime;
 
 /// What the person may change about one reference in the citation.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -83,6 +84,10 @@ pub enum PickerIntent {
     Undo,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
+    /// The window hid without delivering. The warm session can resume it.
+    Dismiss,
+    /// Discard the whole citation and return to a fresh search.
+    StartOver,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -90,6 +95,7 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    pub resumed: Option<String>,
     pub sections: Vec<PickerSection>,
     pub count_label: Option<String>,
     pub highlight: Option<ItemRef>,
@@ -126,11 +132,12 @@ pub struct PickerSession {
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     problem: Option<PickerStatus>,
     revision: u64,
+    dismissed_at: Option<SystemTime>,
+    resumed: Option<String>,
 }
 
 impl PickerSession {
-    /// A new opening over a library: the citation starts empty, and the typed
-    /// text stays only when the shell asks, as when it reopens soon after.
+    /// Open over the current library and target, with any citation to take back.
     pub fn open(
         &mut self,
         engine: &Engine,
@@ -138,13 +145,18 @@ impl PickerSession {
         scope: PickerFormatScope,
         recent: Vec<ItemRef>,
         language: Language,
-        keep_query: bool,
+        resume: Option<PickerResume>,
     ) -> PickerState {
-        let query = if keep_query {
-            std::mem::take(&mut self.query)
-        } else {
-            String::new()
-        };
+        let PickerResume {
+            citation,
+            query,
+            highlight,
+            dismissed_for,
+        } = resume.unwrap_or_default();
+        let resumed = dismissed_for.and_then(|age| match age.as_secs() / 60 {
+            0 => Some(word(language, "picker-native-resumed-now", &[])),
+            minutes => catalogue::count_in(language, "picker-native-resumed-minutes", minutes as usize),
+        });
         let revision = self.revision;
         *self = Self {
             language,
@@ -152,10 +164,46 @@ impl PickerSession {
             recent,
             scope: Some(scope),
             query,
+            highlight,
+            resumed,
             revision,
             ..Self::default()
         };
+        if ready {
+            self.restore_citation(engine, citation);
+        }
         self.refresh(engine)
+    }
+
+    /// Resume a warm dismissal once, or refresh the current opening.
+    pub fn take_resume(&mut self, continuing: bool) -> Option<PickerResume> {
+        self.take_resume_at(continuing, SystemTime::now())
+    }
+
+    pub(super) fn take_resume_at(&mut self, continuing: bool, now: SystemTime) -> Option<PickerResume> {
+        let dismissed_for = if let Some(at) = self.dismissed_at.take() {
+            Some(now.duration_since(at).ok().filter(|age| *age < DRAFT_KEPT_FOR)?)
+        } else if continuing {
+            None
+        } else {
+            return None;
+        };
+        Some(PickerResume {
+            citation: self.draft(),
+            query: self.query.clone(),
+            highlight: self.highlight.clone(),
+            dismissed_for,
+        })
+    }
+
+    pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        let moved_highlight = self
+            .highlight
+            .as_ref()
+            .is_some_and(|highlight| self.rows().next().is_some_and(|first| &first.id != highlight));
+        if !self.query.is_empty() || !self.added.is_empty() || self.held.is_some() || moved_highlight {
+            self.dismissed_at.get_or_insert(now);
+        }
     }
 
     pub(super) fn added(&self) -> impl Iterator<Item = &(PickerRow, PickerDetails)> {
@@ -190,12 +238,17 @@ impl PickerSession {
         self.rendered = None;
     }
 
-    /// After a delivery: nothing is kept for the next opening but the query.
+    /// After a delivery or Start Over, there is no citation left to resume.
     pub fn delivered(&mut self) {
         self.added.clear();
         self.undo = None;
         self.rendered = None;
         self.query.clear();
+        self.highlight = None;
+        self.keep_order = false;
+        self.held = None;
+        self.dismissed_at = None;
+        self.resumed = None;
     }
 
     /// A delivery spent its ticket but its write failed: the next state renders a new one.
@@ -311,6 +364,11 @@ impl PickerSession {
             }
             ClearSearch => {
                 self.query.clear();
+                self.search(engine)?;
+            }
+            Dismiss => self.dismiss_at(SystemTime::now()),
+            StartOver => {
+                self.delivered();
                 self.search(engine)?;
             }
         }
@@ -564,6 +622,7 @@ impl PickerSession {
         PickerState {
             revision: self.revision,
             query: self.query.clone(),
+            resumed: self.resumed.clone(),
             sections: self
                 .found
                 .as_ref()

@@ -6,6 +6,12 @@ protocol PickerRPC {
     associatedtype Reply: Decodable
 }
 
+enum PickerCapturePolicyMethod: PickerRPC {
+    static let name = "picker/capture-policy"
+    typealias Parameters = PickerCapturePolicyRequest
+    typealias Reply = PasteChoice
+}
+
 enum PickerOpenMethod: PickerRPC {
     static let name = "picker/open"
     typealias Parameters = PickerOpenRequest
@@ -40,6 +46,11 @@ enum SettingsMethod: PickerRPC {
     static let name = "settings"
     typealias Parameters = SettingsRequest
     typealias Reply = SettingsResult
+}
+
+enum AppPaste: String, Codable, Hashable, Sendable {
+    case paste = "paste"
+    case copyOnly = "copy-only"
 }
 
 enum Appearance: String, Codable, Hashable, Sendable {
@@ -195,6 +206,16 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case volume = "volume"
 }
 
+struct PasteChoice: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let preference: AppPaste?
+}
+
+struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
+    let app: String
+    let identity: String?
+}
+
 struct PickerChangeFormatRequest: Codable, Hashable, Sendable {
     let expected: PickerFormatScope?
     let forget: Bool?
@@ -310,6 +331,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
+    case dismiss
+    case startOver
 
     private enum CodingKeys: String, CodingKey {
         case intent = "intent"
@@ -359,6 +382,10 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case .dismiss:
+            try container.encode("dismiss", forKey: .intent)
+        case .startOver:
+            try container.encode("start-over", forKey: .intent)
         }
     }
 }
@@ -391,21 +418,11 @@ struct PickerLocator: Codable, Hashable, Sendable {
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let file: String?
-    let keepQuery: Bool?
+    let identity: String?
     let language: Language
     let reload: Bool?
     let resume: Bool?
     let site: String?
-
-    enum CodingKeys: String, CodingKey {
-        case app = "app"
-        case file = "file"
-        case keepQuery = "keep_query"
-        case language = "language"
-        case reload = "reload"
-        case resume = "resume"
-        case site = "site"
-    }
 }
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
@@ -531,6 +548,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
+    let resumed: String?
     let revision: UInt64
     let sections: [PickerSection]
     let status: [PickerStatus]
@@ -549,6 +567,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
+        case resumed = "resumed"
         case revision = "revision"
         case sections = "sections"
         case status = "status"

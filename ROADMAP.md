@@ -1,31 +1,23 @@
 # Roadmap
 
-Ibis aims to be the best base for everything people do with references, not a
-collection of features. One shortcut finds a reference in any app and cites it
-where they are writing: Word, LibreOffice, Markdown, LaTeX and the rest, as far
-as each app allows. Around that it finds the exact passage and page and cites
-it without leaving Ibis, looks up references, shares them with someone, acts as
-a quick command prompt beside Zotero and works well with AI agents. Once these
-core jobs are in one place, people can stop juggling workflows, apps and
-systems. It serves academics, journalists and researchers, stays open source,
-fast and reliable, and is simple for a first-time user and deep for an expert.
+Ibis is a local companion for papers, manuals, PDFs, saved links and other
+reference material. One shortcut finds the source someone half remembers,
+opens it in their preferred app, and lets them check a passage, cite it or
+share it. Their folders, bibliography files and connected reference managers
+hold the records. Ibis serves academics, journalists and other researchers
+through the same fast, keyboard-first workflow.
 
 Like FFmpeg, Ibis is a hard-core engine that handles all of this, and every
 front end is a client of it: the command line, MCP server, editor endpoint and
 desktop app ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
-The aim is not an early 1.0. It is every feature that makes sense, built on a
-back end and front end that stay stable, fit any use and get cheaper to extend
-and maintain.
 
 The [README](README.md), [architecture](docs/architecture.md) and
-[compatibility guide](docs/compatibility.md) describe what works now. This page
-holds direction and unfinished work. Versions are working steps, with scope
-rather than promised dates. Until the features are built out and the native
-Mac app is packaged, nothing is released as a numbered version: every change
-ships in Nightly, and the next numbered release is the first with the native
-Mac app (the maintainer, 2026-11-28). Nightly carries daily testing. 1.0 adds no features: it qualifies everything in
-milestones A to E on real systems and apps, and the maintainer promotes it.
-Nothing is labelled Preview to escape that gate.
+[compatibility guide](docs/compatibility.md) describe what works now.
+The milestones below order the work. Nightly is the public beta while Ibis
+is being built. The native Mac app comes first, followed by native Windows
+and Linux with the same workflows. The full public stable release is 1.0,
+after the product in milestones A through E is complete and qualified on real
+systems and apps (the maintainer, 2026-11-28).
 
 ## How we build
 
@@ -243,6 +235,10 @@ from any library or a folder of PDFs.
   a menu when a reference has several PDFs. Open actions are named by their
   target, a failed open offers alternatives, and
   an unknown printed page asks.
+- **File organization trial:** start with a portable project folder whose
+  PDFs have readable names and whose bibliography links still work after the
+  folder is moved. Test whether people also need in-place renaming in folders
+  they own, with a preview and a verified way to undo it.
 - **The reader** comes last, through
   [the reader boundary](docs/decisions/0036-reader-trust-boundary.md): PDF.js
   only paints in its own window, and the engine is the only source of text,
@@ -251,6 +247,10 @@ from any library or a folder of PDFs.
 ### E. 0.7 Every system, every client
 
 **Payoff:** the same Ibis on every desktop and in every agent.
+
+macOS is the first native app. Native Windows and Linux apps match its
+user-facing features and workflows. Each uses its system's controls and proves
+the same journeys on that system.
 
 - **Windows:** tailored windows, focus and setup text; Windows 10 and 11
   qualified with NVDA.

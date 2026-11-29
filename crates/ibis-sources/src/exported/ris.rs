@@ -218,7 +218,8 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         put_names(&mut csl, "translator", &["A4"]);
     }
 
-    match date(&all(&["PY", "Y1"]), &all(&["DA"]))? {
+    let publication_dates = all(&["PY", "Y1"]).into_iter().chain(all(&["DA"]));
+    match date(publication_dates, DateKind::Publication)? {
         (Some(issued), lost) => {
             csl.insert("issued".into(), issued);
             dropped |= lost;
@@ -226,17 +227,14 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         (None, lost) => dropped |= lost,
     }
 
-    if group == Group::Web {
-        let dates: Vec<_> = all(&["Y2"]).into_iter().map(without_access_time).collect();
-        match date(&[], &dates) {
-            Ok((accessed, lost)) => {
-                if let Some(accessed) = accessed {
-                    csl.insert("accessed".into(), accessed);
-                }
-                dropped |= lost;
+    match date(all(&["Y2"]).into_iter().map(without_access_time), DateKind::Access) {
+        Ok((accessed, lost)) => {
+            if let Some(accessed) = accessed {
+                csl.insert("accessed".into(), accessed);
             }
-            Err(_) => dropped = true,
+            dropped |= lost;
         }
+        Err(_) => dropped = true,
     }
 
     let containers = one(&["T2", "JF"])?;
@@ -359,12 +357,29 @@ fn without_access_time(value: &str) -> &str {
     }
 }
 
-/// Publication or access date, and whether a value was dropped. Every
-/// value must give the same year, and fuller dates must extend shorter ones;
-/// otherwise the caller refuses the record, or for an access date keeps it
-/// without the date. Exact parts win over text kept as written unless they
-/// give only the year.
-fn date(years: &[&str], dates: &[&str]) -> Result<(Option<Value>, bool), RecordProblem> {
+fn valid_access_day(year: &str, month: Option<&str>, day: Option<&str>) -> bool {
+    let Some(day) = day else {
+        return true;
+    };
+    match (
+        year.parse(),
+        month.and_then(|month| month.parse().ok()),
+        day.parse::<u8>(),
+    ) {
+        (Ok(year), Some(month), Ok(day)) => day <= crate::days_in_month(year, month),
+        _ => false,
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DateKind {
+    Publication,
+    Access,
+}
+
+/// Read agreeing dates. Fuller dates must extend shorter ones. Publication
+/// dates may be literal text. Access dates must give readable date parts.
+fn date<'a>(values: impl IntoIterator<Item = &'a str>, kind: DateKind) -> Result<(Option<Value>, bool), RecordProblem> {
     const INVALID_DATE: RecordProblem = (WarningCause::Date, None);
     let mut dropped = false;
     let mut year = None;
@@ -372,11 +387,19 @@ fn date(years: &[&str], dates: &[&str]) -> Result<(Option<Value>, bool), RecordP
     // The parts each value states, a text date's known month and day included.
     let mut stated: Vec<Vec<Value>> = vec![];
     let mut literal: Option<&str> = None;
-    for &text in years.iter().chain(dates) {
+    for text in values {
         let mut pieces = text.split('/');
         let written_year = pieces.next().unwrap_or_default();
         if written_year.len() != 4 || !written_year.bytes().all(|b| b.is_ascii_digit()) {
             // `DA  - MAY` and the like name no year: nothing to cite by.
+            dropped = true;
+            continue;
+        }
+        let month = pieces.next().filter(|month| !month.is_empty());
+        let day = pieces.next().filter(|day| !day.is_empty());
+        let other = pieces.collect::<Vec<_>>().join("/");
+        let exact = date_parts(written_year, month, day).filter(|_| other.trim().is_empty());
+        if kind == DateKind::Access && (exact.is_none() || !valid_access_day(written_year, month, day)) {
             dropped = true;
             continue;
         }
@@ -386,21 +409,20 @@ fn date(years: &[&str], dates: &[&str]) -> Result<(Option<Value>, bool), RecordP
         {
             return Err(CONFLICTING);
         }
-        let month = pieces.next().filter(|month| !month.is_empty());
-        let day = pieces.next().filter(|day| !day.is_empty());
-        let other = pieces.collect::<Vec<_>>().join("/");
-        let known = [(month, day), (month, None), (None, None)]
-            .into_iter()
-            .find_map(|(month, day)| date_parts(written_year, month, day))
-            .ok_or(INVALID_DATE)?;
-        stated.push(known["date-parts"][0].as_array().ok_or(INVALID_DATE)?.clone());
-        match date_parts(written_year, month, day) {
-            Some(value) if other.trim().is_empty() => {
-                parts.push(value["date-parts"][0].as_array().ok_or(INVALID_DATE)?.clone());
+        if let Some(value) = exact {
+            let exact = value["date-parts"][0].as_array().ok_or(INVALID_DATE)?.clone();
+            stated.push(exact.clone());
+            parts.push(exact);
+        } else {
+            let known = [(month, day), (month, None), (None, None)]
+                .into_iter()
+                .find_map(|(month, day)| date_parts(written_year, month, day))
+                .ok_or(INVALID_DATE)?;
+            stated.push(known["date-parts"][0].as_array().ok_or(INVALID_DATE)?.clone());
+            if literal.is_some_and(|earlier| earlier != text) {
+                return Err(CONFLICTING);
             }
-            // Text Ibis cannot split is kept as written, never guessed.
-            _ if literal.is_some_and(|earlier| earlier != text) => return Err(CONFLICTING),
-            _ => literal = Some(text),
+            literal = Some(text);
         }
     }
     stated.sort_by_key(Vec::len);

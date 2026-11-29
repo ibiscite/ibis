@@ -1,4 +1,5 @@
 import AppKit
+import CIbisNative
 
 /// Puts the app into one named state for a screenshot, then prints where to
 /// capture it, so `scripts/native-macos.sh shots` can: `ready WINDOW` for one
@@ -6,6 +7,7 @@ import AppKit
 @MainActor
 enum ReviewState: String, CaseIterable {
     case results, search, draft, details, peek
+    case copyReason = "copy-reason"
     case noMatches = "no-matches"
     case larger, choose
     case settingsGeneral = "settings-general"
@@ -43,9 +45,12 @@ enum ReviewState: String, CaseIterable {
         let store = panel.store
         trace("start")
         // An invented app to paste into, never the one in front.
-        let textEdit = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.TextEdit")
-        store.pinnedDestination = ("TextEdit", textEdit.map { NSWorkspace.shared.icon(forFile: $0.path) })
-        panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
+        let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
+        let name = self == .copyReason ? "Preview" : "TextEdit"
+        let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+        store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) },
+                                   self == .copyReason ? IbisCopyOnly : IbisPasted)
+        panel.pinned = (id, name, screen)
         panel.summon()
         backdrop(behind: panel)
         await settle(store)
@@ -53,7 +58,7 @@ enum ReviewState: String, CaseIterable {
         if self != .choose { store.useFormatOnce("apa") }
         switch self {
         case .results: store.type("invented")
-        case .search: store.type("shore")
+        case .search, .copyReason: store.type("shore")
         case .noMatches: store.type("zzqxv")
         case .larger: store.changeSize(50); store.type("shore")
         case .draft, .details:
@@ -67,7 +72,17 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             store.type(self == .draft ? "tide" : "")
             await settle(store)
-            if self == .details, let first = store.added.first { store.edit(first.row.id) }
+            if self == .draft {
+                panel.dismiss()
+                panel.summon()
+                await settle(store)
+                guard store.resumed != nil else {
+                    FileHandle.standardError.write(Data("draft did not resume\n".utf8))
+                    return
+                }
+            } else if let first = store.added.first {
+                store.edit(first.row.id)
+            }
         case .peek:
             store.type("shore")
             await settle(store)

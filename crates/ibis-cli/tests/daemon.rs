@@ -767,6 +767,12 @@ impl PrivateEngine {
     }
 
     fn call(&mut self, method: &str, params: Value) -> Value {
+        let response = self.reply(method, params);
+        assert!(response["result"].is_object(), "{response}");
+        response["result"].clone()
+    }
+
+    fn reply(&mut self, method: &str, params: Value) -> Value {
         let id = self.next;
         self.next += 1;
         write_frame(
@@ -776,8 +782,7 @@ impl PrivateEngine {
         .unwrap();
         let response = read_response_frame(&mut self.output).unwrap().unwrap();
         assert_eq!(response["id"], id, "{response}");
-        assert!(response["result"].is_object(), "{response}");
-        response["result"].clone()
+        response
     }
 
     fn close(self) {
@@ -787,14 +792,79 @@ impl PrivateEngine {
     }
 }
 
+#[test]
+fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+    use std::fs;
+
+    let home = Home::new();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    fs::create_dir_all(&profile).unwrap();
+    let settings = profile.join("settings.json");
+    let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
+    save(true);
+    let grants = Grants::beside(&settings);
+    let app = |id: &str| AppId {
+        system: System::Macos,
+        id: id.into(),
+    };
+    let editor = app("com.apple.TextEdit");
+    let unlisted = app("org.example.InventedEditor");
+    let identity = "1".repeat(64);
+    let other_identity = "2".repeat(64);
+    let mut engine = PrivateEngine::start(&home);
+    let mut policy = |app: &AppId, identity: Option<&str>| {
+        engine.call("picker/capture-policy", json!({"app":app.id,"identity":identity}))
+    };
+
+    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
+    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
+    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
+    grants
+        .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
+        .unwrap();
+    assert_eq!(
+        policy(&unlisted, Some(&identity)),
+        json!({"enabled":true,"preference":"paste"})
+    );
+    assert_eq!(
+        policy(&unlisted, Some(&other_identity)),
+        json!({"enabled":true,"preference":null})
+    );
+    save(false);
+    assert_eq!(
+        policy(&unlisted, Some(&identity)),
+        json!({"enabled":false,"preference":"paste"})
+    );
+
+    fs::write(
+        settings.with_extension("json.bak"),
+        r#"{"schema_version":2,"paste":true}"#,
+    )
+    .unwrap();
+    fs::write(&settings, b"broken settings").unwrap();
+    let result = engine.reply("picker/capture-policy", json!({"app":unlisted.id,"identity":identity}));
+    assert!(result["error"].is_object(), "{result}");
+    save(true);
+    fs::write(profile.join("apps.json"), b"broken grants").unwrap();
+    let result = engine.reply("picker/capture-policy", json!({"app":editor.id}));
+    assert!(result["error"].is_object(), "{result}");
+    engine.close();
+}
+
 /// One picker opening in a private engine: open, type, then deliver with
 /// `delivery` and report the write as done.
-fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) -> Value {
+fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str, before_return: impl FnOnce()) -> Value {
     let mut engine = PrivateEngine::start(home);
-    engine.call("picker/open", json!({"app":null,"file":library,"language":"en-US"}));
+    engine.call(
+        "picker/open",
+        json!({"app":"com.apple.TextEdit","file":library,"language":"en-US"}),
+    );
     let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
     assert!(preview["ticket"].is_string(), "{state}");
+    before_return();
     let grant = engine.call(
         "picker/deliver",
         json!({
@@ -815,7 +885,7 @@ fn deliver_from_a_private_engine(home: &Home, library: &Path, delivery: &str) ->
 fn a_citation_being_built_survives_its_engine() {
     let home = Home::new();
     let library = home.library();
-    let open = |resume: bool| json!({"app":null,"file":library,"language":"en-US","keep_query":resume,"resume":resume});
+    let open = |resume: bool| json!({"app":null,"file":library,"language":"en-US","resume":resume});
     let added = |state: &Value| {
         state["citation"]
             .as_array()
@@ -829,19 +899,20 @@ fn a_citation_being_built_survives_its_engine() {
     first.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let state = first.call("picker/act", json!({"intent":"add"}));
     assert_eq!(added(&state), 1, "{state}");
-    // Reopening soon after, on the same engine, starts a new citation.
-    let soon = json!({"app":null,"file":library,"language":"en-US","keep_query":true});
-    let reopened = first.call("picker/open", soon);
-    assert_eq!(added(&reopened["state"]), 0, "{reopened}");
-    first.call("picker/act", json!({"intent":"type","query":"lantern"}));
-    let state = first.call("picker/act", json!({"intent":"add"}));
-    assert_eq!(added(&state), 1, "{state}");
+    first.call("picker/act", json!({"intent":"type","query":"imaginary"}));
+    first.call("picker/act", json!({"intent":"dismiss"}));
+    let reopened = first.call("picker/open", open(false));
+    assert_eq!(reopened["state"]["query"], "imaginary");
+    assert_eq!(reopened["state"]["resumed"], "Where you left off, just now");
+    assert_eq!(added(&reopened["state"]), 1, "{reopened}");
     first.close();
 
     // A reconnecting shell replays its opening, then opens again.
     let mut second = PrivateEngine::start(&home);
     let replayed = second.call("picker/open", open(true));
     assert_eq!(added(&replayed["state"]), 1, "{replayed}");
+    assert_eq!(replayed["state"]["query"], "", "the search stays in memory");
+    assert_eq!(replayed["state"]["resumed"], Value::Null);
     let reopened = second.call("picker/open", open(true));
     assert_eq!(added(&reopened["state"]), 1, "{reopened}");
     let preview = reopened["state"]["preview"].clone();
@@ -870,10 +941,98 @@ fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
     let home = Home::new();
     let library = home.library();
     let once = "0123456789abcdef0123456789abcdef";
-    assert_eq!(deliver_from_a_private_engine(&home, &library, once)["paste"], true);
-    assert_eq!(deliver_from_a_private_engine(&home, &library, once)["paste"], false);
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
+        true
+    );
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
+        false
+    );
     let next = "fedcba9876543210fedcba9876543210";
-    assert_eq!(deliver_from_a_private_engine(&home, &library, next)["paste"], true);
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, next, || {})["paste"],
+        true
+    );
+}
+
+#[test]
+fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+
+    let home = Home::new();
+    let library = home.library();
+    let delivery = "0123456789abcdef0123456789abcdef";
+    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let app = AppId {
+        system: System::Macos,
+        id: "com.apple.TextEdit".into(),
+    };
+    let grants = Grants::beside(&settings);
+    let answer = deliver_from_a_private_engine(&home, &library, delivery, || {
+        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+    });
+    assert_eq!(answer["paste"], false);
+    assert!(!answer["text"].as_str().unwrap().is_empty());
+    grants.set_choice(&app, AppPaste::Paste, None).unwrap();
+    assert_eq!(
+        deliver_from_a_private_engine(&home, &library, delivery, || {})["paste"],
+        true
+    );
+}
+
+#[test]
+fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+
+    let home = Home::new();
+    let library = home.library();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    let settings = profile.join("settings.json");
+    let app = AppId {
+        system: System::Macos,
+        id: "com.apple.TextEdit".into(),
+    };
+    let grants = Grants::beside(&settings);
+    let mut engine = PrivateEngine::start(&home);
+    engine.call("picker/open", json!({"app":app.id,"file":library,"language":"en-US"}));
+    let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let preview = &state["preview"];
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+            "delivery":"00000000000000000000000000000001"
+        }),
+    );
+    assert_eq!(grant["paste"], true);
+    assert_eq!(grants.paste_for(&app, None), Ok(None));
+    assert!(
+        !profile.join("apps.json.lock").exists(),
+        "an unopened grants store is still fresh"
+    );
+    let competing = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(profile.join("apps.json.delivery.lock"))
+        .unwrap();
+    assert!(matches!(competing.try_lock(), Err(std::fs::TryLockError::WouldBlock)));
+
+    let (started, running) = std::sync::mpsc::channel();
+    let writer = std::thread::spawn(move || {
+        started.send(()).unwrap();
+        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+    });
+    running.recv_timeout(Duration::from_secs(1)).unwrap();
+    assert!(
+        !writer.is_finished(),
+        "the writer cannot commit ahead of the native effect"
+    );
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    writer.join().unwrap();
+    engine.close();
 }
 
 #[test]

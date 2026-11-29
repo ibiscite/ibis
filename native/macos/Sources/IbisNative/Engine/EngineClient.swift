@@ -32,14 +32,17 @@ final class EngineClient: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private var socket: (any EngineLink)?
     private var lastOpening: PickerOpenRequest?
-    /// A reconnect replays the opening into a new, empty picker session. Until
-    /// the shell opens again, its citation describes a session that is gone.
+    /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
     private var nextID: UInt64 = 0
 
     init(binary: URL, configuration: URL? = nil) {
         self.binary = binary
         self.configuration = configuration
+    }
+
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
+        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
@@ -195,7 +198,7 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, keepQuery: true,
+            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)

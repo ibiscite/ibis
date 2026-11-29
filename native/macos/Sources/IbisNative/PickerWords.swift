@@ -37,6 +37,8 @@ enum PickerWord {
     case comfortable
     case compact
     case copied
+    case copiedClipboardChanged
+    case copiedWithReason
     case copyCitation
     case copyFailed
     case copyMode
@@ -91,10 +93,20 @@ enum PickerWord {
     case page
     case panel
     case paste
+    case pasteAccessibilityRequired
+    case pasteCopyOnly
     case pasteNeedsAccess
+    case pasteNoPermission
+    case pasteNoTarget
+    case pasteOff
+    case pasteSecureField
+    case pasteSecureInput
+    case pasteSelectionNotShown
     case pasteSettings
     case pasteShort
+    case pasteTargetChanged
     case pasteTryAgain
+    case pasteUnavailable
     case pasted
     case peek
     case pickerPreferences
@@ -115,6 +127,7 @@ enum PickerWord {
     case searchGlyphBird
     case searchGlyphMagnifier
     case searchGlyphNone
+    case secureInputShortcut
     case settings
     case settingsAppearanceWords
     case settingsNoResults
@@ -134,6 +147,7 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case startOver
     case system
     case textLarger
     case textSmaller
@@ -193,6 +207,8 @@ enum PickerWords {
             .comfortable: "مريحة",
             .compact: "مضغوطة",
             .copied: "تم النسخ. اضغط ⌘V للصق.",
+            .copiedClipboardChanged: "تم النسخ. تغيّرت الحافظة منذ ذلك الحين. انسخ الاستشهاد مجددًا.",
+            .copiedWithReason: "نُسخ الاستشهاد. {IBIS_VALUE} اضغط ⌘V للصق.",
             .copyCitation: "نسخ الاستشهاد",
             .copyFailed: "تغيّرت الحافظة أو تعذّرت الكتابة فيها.",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
@@ -247,10 +263,20 @@ enum PickerWords {
             .page: "صفحة",
             .panel: "Ibis، منتقي الاستشهادات",
             .paste: "لصق في {IBIS_VALUE}",
+            .pasteAccessibilityRequired: "يحتاج Ibis إلى إذن تسهيلات الاستخدام للصق بأمان.",
+            .pasteCopyOnly: "اللصق التلقائي غير متاح في هذا التطبيق.",
             .pasteNeedsAccess: "ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.",
+            .pasteNoPermission: "يحتاج Ibis إلى إذنك للصق.",
+            .pasteNoTarget: "لا يوجد تطبيق للصق فيه.",
+            .pasteOff: "اللصق متوقف في الإعدادات.",
+            .pasteSecureField: "يخفي هذا الحقل ما تكتبه.",
+            .pasteSecureInput: "الإدخال الآمن بلوحة المفاتيح مفعّل.",
+            .pasteSelectionNotShown: "لا يستبدل Ibis سوى النص الذي عرضه لك.",
             .pasteSettings: "اللصق",
             .pasteShort: "لصق",
+            .pasteTargetChanged: "تغيّر التطبيق أو النافذة المستهدفة.",
             .pasteTryAgain: "عُد إلى مستندك وافتح Ibis مجددًا. اضغط Enter للمحاولة مرة أخرى.",
+            .pasteUnavailable: "تعذّر على Ibis التحقق من وجهة النص.",
             .pasted: "القائمة الملصقة",
             .peek: "لمحة عن المرجع",
             .pickerPreferences: "منتقي الاستشهادات",
@@ -271,6 +297,7 @@ enum PickerWords {
             .searchGlyphBird: "طائر Ibis",
             .searchGlyphMagnifier: "عدسة مكبّرة",
             .searchGlyphNone: "بلا",
+            .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
@@ -290,6 +317,7 @@ enum PickerWords {
             .shortcutReserved: "هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.",
             .shortcuts: "الاختصارات",
             .showAs: "طريقة العرض",
+            .startOver: "البدء من جديد",
             .system: "النظام",
             .textLarger: "تكبير النص",
             .textSmaller: "تصغير النص",
@@ -336,6 +364,8 @@ enum PickerWords {
             .comfortable: "Komfortabel",
             .compact: "Kompakt",
             .copied: "Kopiert. Drücken Sie ⌘V zum Einfügen.",
+            .copiedClipboardChanged: "Kopiert. Die Zwischenablage hat sich inzwischen geändert. Kopieren Sie die Zitation erneut.",
+            .copiedWithReason: "Kopiert. {IBIS_VALUE} Drücke ⌘V zum Einfügen.",
             .copyCitation: "Zitat kopieren",
             .copyFailed: "Die Zwischenablage hat sich geändert oder konnte nicht beschrieben werden.",
             .copyMode: "Ibis kopiert Zitate. Drücken Sie ⌘V zum Einfügen.",
@@ -390,10 +420,20 @@ enum PickerWords {
             .page: "Seite",
             .panel: "Ibis, Zitationsauswahl",
             .paste: "In {IBIS_VALUE} einfügen",
+            .pasteAccessibilityRequired: "Ibis braucht Zugriff auf Bedienungshilfen, um sicher einzufügen.",
+            .pasteCopyOnly: "Automatisches Einfügen ist in dieser App nicht verfügbar.",
             .pasteNeedsAccess: "Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.",
+            .pasteNoPermission: "Ibis braucht deine Erlaubnis zum Einfügen.",
+            .pasteNoTarget: "Es ist keine App zum Einfügen verfügbar.",
+            .pasteOff: "Einfügen ist in den Einstellungen ausgeschaltet.",
+            .pasteSecureField: "Dieses Feld verbirgt deine Eingabe.",
+            .pasteSecureInput: "Die sichere Tastatureingabe ist eingeschaltet.",
+            .pasteSelectionNotShown: "Ibis ersetzt nur Text, den es dir gezeigt hat.",
             .pasteSettings: "Einfügen",
             .pasteShort: "Einfügen",
+            .pasteTargetChanged: "Die Ziel-App oder das Zielfenster hat sich geändert.",
             .pasteTryAgain: "Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.",
+            .pasteUnavailable: "Ibis konnte das Ziel für den Text nicht bestätigen.",
             .pasted: "Eingefügte Liste",
             .peek: "Kurzansicht der Referenz",
             .pickerPreferences: "Auswahlfenster",
@@ -414,6 +454,7 @@ enum PickerWords {
             .searchGlyphBird: "Ibis-Vogel",
             .searchGlyphMagnifier: "Lupe",
             .searchGlyphNone: "Keins",
+            .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
@@ -433,6 +474,7 @@ enum PickerWords {
             .shortcutReserved: "Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.",
             .shortcuts: "Tastenkürzel",
             .showAs: "Anzeigen als",
+            .startOver: "Neu beginnen",
             .system: "System",
             .textLarger: "Größere Schrift",
             .textSmaller: "Kleinere Schrift",
@@ -479,6 +521,8 @@ enum PickerWords {
             .comfortable: "Comfortable",
             .compact: "Compact",
             .copied: "Copied. Press ⌘V to paste.",
+            .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
+            .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
@@ -533,10 +577,20 @@ enum PickerWords {
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
+            .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
+            .pasteCopyOnly: "Automatic paste is unavailable in this app.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
+            .pasteNoPermission: "Ibis needs your OK to paste.",
+            .pasteNoTarget: "There’s no app to paste into.",
+            .pasteOff: "Pasting is off in Settings.",
+            .pasteSecureField: "This field hides what you type.",
+            .pasteSecureInput: "Secure Keyboard Entry is on.",
+            .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
             .pasteSettings: "Pasting",
             .pasteShort: "Paste",
+            .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
+            .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .pickerPreferences: "Picker",
@@ -557,6 +611,7 @@ enum PickerWords {
             .searchGlyphBird: "Ibis bird",
             .searchGlyphMagnifier: "Magnifying glass",
             .searchGlyphNone: "None",
+            .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
@@ -576,6 +631,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .startOver: "Start Over",
             .system: "System",
             .textLarger: "Larger Text",
             .textSmaller: "Smaller Text",

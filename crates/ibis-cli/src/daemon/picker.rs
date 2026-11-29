@@ -8,7 +8,8 @@ use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{
-    self, Drafts, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition, PickerOpenRequest, PickerSession,
+    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
+    PickerOpenRequest, PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::settings::native::SettingsRequest;
@@ -188,6 +189,7 @@ struct Picker<'a> {
     engine: Engine,
     source: Option<settings::LibrarySetting>,
     target: Option<AppId>,
+    target_identity: Option<String>,
     site: Option<AppId>,
     session: PickerSession,
     paste_at_opening: bool,
@@ -203,7 +205,16 @@ impl Picker<'_> {
         self.paste_at_opening = false;
         self.site = request.site();
         self.target = request.destination();
+        self.target_identity = request.identity.clone();
         let source = request.library(&self.settings)?;
+        let drafts = Drafts::beside(&self.settings);
+        let resume = if self.session.scope().is_some() {
+            self.session.take_resume(request.resume)
+        } else if request.resume && self.history().enabled(&self.settings) {
+            drafts.load().map(Into::into)
+        } else {
+            None
+        };
         let mut error = None;
         if request.reload || source != self.source {
             // Each picker connection has its own library selection; file reads
@@ -225,15 +236,9 @@ impl Picker<'_> {
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
-        // An opening that continues after the engine changed takes back the
-        // citation an earlier engine saved; any other opening starts afresh.
-        let drafts = Drafts::beside(&self.settings);
-        let draft = request.resume.then(|| drafts.load()).flatten();
-        if draft.is_none() {
-            // Nothing saved to take back, or a new moment of writing.
+        if resume.is_none() {
             let _ = drafts.save(&PickerDraft::default());
         }
-        let draft = draft.filter(|_| self.history().enabled(&self.settings));
         let (session, engine) = (&mut self.session, &self.engine);
         let result = picker::open_result(
             &self.settings,
@@ -243,18 +248,14 @@ impl Picker<'_> {
             error,
             request.language,
             |scope, ready| {
-                let state = session.open(
+                session.open(
                     engine,
                     ready,
                     scope.clone(),
                     recent,
                     request.language,
-                    request.keep_query,
-                );
-                match draft.filter(|_| ready) {
-                    Some(draft) => session.restore(engine, draft),
-                    None => state,
-                }
+                    resume.filter(|_| ready),
+                )
             },
         );
         let ready = result
@@ -314,6 +315,7 @@ pub(crate) fn serve(
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
+        target_identity: None,
         site: None,
         session: PickerSession::default(),
         paste_at_opening: false,
@@ -334,6 +336,8 @@ pub(crate) fn serve(
         let Some(id) = request.id else { continue };
         let params = request.params;
         let result = match request.method {
+            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
+                .and_then(|request| encode(request.answer(&picker.settings)?)),
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -392,6 +396,10 @@ pub(crate) fn serve(
                         &picker.settings,
                         params,
                         picker.paste_at_opening,
+                        picker
+                            .target
+                            .as_ref()
+                            .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
                             picker.session.scope().is_some_and(|scope| {
                                 scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())

@@ -63,6 +63,9 @@ desktop also provides the [editor endpoint](parity.md#better-bibtex-cite-as-you-
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
 
+The [Python stdio client](testing.md#python-stdio-client) is a reference consumer
+of `ibis serve --stdio`. It frames requests and reads replies through the CLI process.
+
 ## Warm local engine
 
 The command line, MCP and native Mac picker share a background `ibis daemon` process under
@@ -123,13 +126,13 @@ The daemon is meant to be a speed-up, never a requirement.
 on its standard streams. The Mac shell starts one when no daemon can be
 started (`PrivateEngine` in `Engine/DaemonSocket.swift`). It never stands in
 for a newer engine, or for a runtime directory or socket that is not the
-person's own: those are reported instead. Nothing the picker
-needs lives only in one engine's memory. The citation being built is saved to
-`picker-draft.json` whenever it changes. A shell whose opening continues on
-a new engine opens with `resume` and gets it back, with each reference read
-afresh; the Mac shell does this when it reconnects after the engine changed.
-Any other opening, even one soon after that keeps the search, starts with an
-empty citation. Every Return carries a new
+person's own: those are reported instead. The engine keeps the search and
+highlight in the picker's connection. A summon less than ten minutes after
+the window hides can resume the session. With Recent citations on, the
+engine also saves added references and their details to `picker-draft.json`
+as they change. The Mac shell continues with `resume` after a reconnect, and
+the replacement engine reads each saved reference afresh.
+Every Return carries a new
 `DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again
 with the same ID, of the same or another engine, can copy but never paste a

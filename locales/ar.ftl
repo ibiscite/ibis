@@ -1749,6 +1749,7 @@ problem-unsupported-output = إخراج الاستشهاد هذا غير متا�
     .named = لا يوجد نمط باسم { $output }.
     .cli = اعرض الأنماط باستخدام: ibis styles
     .agent = تعرضها أداة styles.
+problem-unsupported-timestamp = لا يمكن لتنسيق الاستشهاد هذا تضمين طابع زمني. اختر تنسيقًا آخر.
 problem-invalid-locale = لغة الاستشهاد هذه غير متاحة.
     .named = لغة الاستشهاد هذه غير متاحة.
     .cli = اعرضها باستخدام: ibis styles --locales
@@ -2217,6 +2218,17 @@ picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط �
 picker-native-open-library = فتح المكتبة
 picker-native-shortcut-unavailable = اختصار Ibis غير متاح.
 picker-native-shortcut-not-saved = تعذّر على Ibis تأكيد حفظ الاختصار.
+picker-native-start-over = البدء من جديد
+picker-native-resumed-now = حيث توقفت للتوّ
+picker-native-resumed-minutes =
+    { $count ->
+        [zero] حيث توقفت للتوّ
+        [one] حيث توقفت قبل دقيقة
+        [two] حيث توقفت قبل دقيقتين
+        [few] حيث توقفت قبل { $count } دقائق
+        [many] حيث توقفت قبل { $count } دقيقة
+       *[other] حيث توقفت قبل { $count } دقيقة
+    }
 picker-native-format = التنسيق
 picker-native-format-value = التنسيق، { $format }
 picker-native-search-hint = ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.
@@ -2241,6 +2253,18 @@ picker-native-text-larger = تكبير النص
 picker-native-text-smaller = تصغير النص
 picker-native-density = الصفوف
 picker-native-copied = تم النسخ. اضغط ⌘V للصق.
+picker-native-paste-off = اللصق متوقف في الإعدادات.
+picker-native-paste-no-target = لا يوجد تطبيق للصق فيه.
+picker-native-paste-copy-only = اللصق التلقائي غير متاح في هذا التطبيق.
+picker-native-paste-target-changed = تغيّر التطبيق أو النافذة المستهدفة.
+picker-native-paste-secure-field = يخفي هذا الحقل ما تكتبه.
+picker-native-paste-secure-input = الإدخال الآمن بلوحة المفاتيح مفعّل.
+picker-native-paste-unavailable = تعذّر على Ibis التحقق من وجهة النص.
+picker-native-paste-no-permission = يحتاج Ibis إلى إذنك للصق.
+picker-native-paste-accessibility-required = يحتاج Ibis إلى إذن تسهيلات الاستخدام للصق بأمان.
+picker-native-paste-selection-not-shown = لا يستبدل Ibis سوى النص الذي عرضه لك.
+picker-native-secure-input-shortcut = الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.
+picker-native-copied-with-reason = نُسخ الاستشهاد. { $reason } اضغط ⌘V للصق.
 picker-native-access-title = شغّل { $app }
 picker-native-access-drag = إن لم يكن في القائمة، اسحب هذه الأيقونة إليها.
 picker-native-access-wait = تُغلق هذه النافذة وحدها عند التشغيل. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.

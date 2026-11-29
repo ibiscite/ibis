@@ -1661,6 +1661,7 @@ problem-unsupported-output = Diese Zitationsausgabe ist nicht verfügbar.
     .named = Es gibt keinen Stil { $output }.
     .cli = Stile auflisten mit: ibis styles
     .agent = Das Tool styles listet sie auf.
+problem-unsupported-timestamp = Dieses Zitationsformat kann keine Zeitmarke ausgeben. Wähle ein anderes Format.
 problem-invalid-locale = Diese Zitiersprache ist nicht verfügbar.
     .named = Diese Zitiersprache ist nicht verfügbar.
     .cli = Auflisten mit: ibis styles --locales
@@ -2113,6 +2114,13 @@ picker-native-paste-copy-mode = Ibis kopiert Zitate. Drücken Sie ⌘V zum Einf�
 picker-native-open-library = Bibliothek öffnen
 picker-native-shortcut-unavailable = Das Tastenkürzel von Ibis ist nicht verfügbar.
 picker-native-shortcut-not-saved = Ibis konnte nicht bestätigen, dass das Tastenkürzel gespeichert wurde.
+picker-native-start-over = Neu beginnen
+picker-native-resumed-now = Wo du gerade aufgehört hast
+picker-native-resumed-minutes =
+    { $count ->
+        [one] Wo du vor 1 Minute aufgehört hast
+       *[other] Wo du vor { $count } Minuten aufgehört hast
+    }
 picker-native-format = Format
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.
@@ -2137,6 +2145,18 @@ picker-native-text-larger = Größere Schrift
 picker-native-text-smaller = Kleinere Schrift
 picker-native-density = Zeilen
 picker-native-copied = Kopiert. Drücken Sie ⌘V zum Einfügen.
+picker-native-paste-off = Einfügen ist in den Einstellungen ausgeschaltet.
+picker-native-paste-no-target = Es ist keine App zum Einfügen verfügbar.
+picker-native-paste-copy-only = Automatisches Einfügen ist in dieser App nicht verfügbar.
+picker-native-paste-target-changed = Die Ziel-App oder das Zielfenster hat sich geändert.
+picker-native-paste-secure-field = Dieses Feld verbirgt deine Eingabe.
+picker-native-paste-secure-input = Die sichere Tastatureingabe ist eingeschaltet.
+picker-native-paste-unavailable = Ibis konnte das Ziel für den Text nicht bestätigen.
+picker-native-paste-no-permission = Ibis braucht deine Erlaubnis zum Einfügen.
+picker-native-paste-accessibility-required = Ibis braucht Zugriff auf Bedienungshilfen, um sicher einzufügen.
+picker-native-paste-selection-not-shown = Ibis ersetzt nur Text, den es dir gezeigt hat.
+picker-native-secure-input-shortcut = Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.
+picker-native-copied-with-reason = Kopiert. { $reason } Drücke ⌘V zum Einfügen.
 picker-native-access-title = { $app } einschalten
 picker-native-access-drag = Falls es nicht in der Liste steht, ziehen Sie dieses Symbol hinein.
 picker-native-access-wait = Dies schließt sich, sobald es eingeschaltet ist. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.

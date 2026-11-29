@@ -13,13 +13,32 @@ typedef struct {
 typedef enum {
     IbisPasted = 0,
     IbisCopied = 1,
-    IbisPermissionRequired = 2,
+    IbisPasteOff = 2,
+    IbisNoTarget = 3,
+    IbisCopyOnly = 4,
+    IbisTargetChanged = 5,
+    IbisSecureField = 6,
+    IbisSecureInput = 7,
+    IbisPasteUnavailable = 8,
+    IbisNoPermission = 9,
+    IbisAccessibilityRequired = 10,
+    IbisSelectionNotShown = 11,
+    IbisClipboardChanged = 12,
 } IbisDelivery;
 
 // Main thread. Capture the external target before making the panel key.
 int32_t ibis_native_command_key(uint16_t preferred, uint8_t lower_ascii);
 // A canonical site name in static UTF-8 storage, or NULL.
-IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid);
+typedef enum IbisCaptureChoice {
+    IbisCaptureUnavailable = 0,
+    IbisCaptureOff = 1,
+    IbisCaptureDefault = 2,
+    IbisCaptureCopyOnly = 3,
+    IbisCapturePaste = 4,
+} IbisCaptureChoice;
+size_t ibis_native_capture_identity(int32_t expected_pid, uint8_t *out, size_t capacity);
+IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid,
+                            IbisUtf8 app_id, IbisUtf8 identity, IbisCaptureChoice choice);
 // Main thread, once after a capture: the short selection in the app in front,
 // copied into out as UTF-8. Returns its length, or 0 when none or too long.
 size_t ibis_native_take_selection(uint8_t *out, size_t capacity);
@@ -28,9 +47,10 @@ uint32_t ibis_native_begin(void);
 // Borrow UTF-8 for this call only. NULL with length 0 means absent.
 // A return value of 0 means no delivery receipt.
 uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste);
-// The captured target to offer a paste to, including a target waiting for permission.
-// Zero means copy. The offer does not grant permission to post a key event.
-int32_t ibis_native_paste_destination(bool enabled);
+// IbisPasted means a paste can be offered. Other values explain Copy.
+// This passive decision does not grant permission to post a key event.
+IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled, bool preserving_selection);
+bool ibis_native_secure_input_enabled(void);
 // Main thread, passive. Both Accessibility and PostEvent must be granted.
 bool ibis_native_paste_granted(void);
 void ibis_native_request_paste_access(void);

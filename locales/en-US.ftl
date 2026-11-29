@@ -1679,6 +1679,7 @@ problem-unsupported-output = This citation output is unavailable.
     .named = There is no style { $output }.
     .cli = List the styles with: ibis styles
     .agent = The styles tool lists them.
+problem-unsupported-timestamp = This citation format cannot include a timestamp. Choose a different format.
 problem-invalid-locale = This citation language is unavailable.
     .named = That citation language is not available.
     .cli = List them with: ibis styles --locales
@@ -2132,6 +2133,13 @@ picker-native-paste-copy-mode = Ibis copies citations. Press ⌘V to paste.
 picker-native-open-library = Open Library
 picker-native-shortcut-unavailable = The Ibis shortcut is unavailable.
 picker-native-shortcut-not-saved = Ibis could not confirm that the shortcut was saved.
+picker-native-start-over = Start Over
+picker-native-resumed-now = Where you left off, just now
+picker-native-resumed-minutes =
+    { $count ->
+        [one] Where you left off, 1 minute ago
+       *[other] Where you left off, { $count } minutes ago
+    }
 picker-native-format = Format
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by title, author, year or key.
@@ -2156,6 +2164,18 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-density = Rows
 picker-native-copied = Copied. Press ⌘V to paste.
+picker-native-paste-off = Pasting is off in Settings.
+picker-native-paste-no-target = There’s no app to paste into.
+picker-native-paste-copy-only = Automatic paste is unavailable in this app.
+picker-native-paste-target-changed = The target app or window changed.
+picker-native-paste-secure-field = This field hides what you type.
+picker-native-paste-secure-input = Secure Keyboard Entry is on.
+picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
+picker-native-paste-no-permission = Ibis needs your OK to paste.
+picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
+picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
+picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
+picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
 picker-native-access-title = Switch on { $app }
 picker-native-access-drag = If it’s not in the list, drag this icon in.
 picker-native-access-wait = This closes by itself once it’s on. Until then, citations are copied for ⌘V.
