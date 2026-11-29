@@ -73,11 +73,24 @@ def prove():
                     check.wait(lambda: (button := check.named(frame, "Choose Library…", pyatspi.ROLE_PUSH_BUTTON))
                                and button.getState().contains(pyatspi.STATE_FOCUSED), "no focused first-run library choice")
                     check.key("Return")
-                    check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
+                    dialog = check.wait(lambda: check.named(desktop, "Open library"), "the library dialog did not open")
+                    dialog_window = check.wait(lambda: check.output(
+                        "xdotool", "search", "--onlyvisible", "--name", "^Open library$"),
+                        "the native library dialog did not map")
+                    check.output("xdotool", "windowactivate", "--sync", dialog_window.splitlines()[0])
                     check.key("ctrl+l")
+                    check.wait(lambda: next(
+                        (entry for entry in check.walk(dialog) if
+                         entry.getState().contains(pyatspi.STATE_EDITABLE) and
+                         entry.getState().contains(pyatspi.STATE_FOCUSED)), None),
+                        "the library location field did not receive focus")
                     check.type_text(fixture)
-                    check.key("Return")
-                    check.wait(lambda: check.named(desktop, "Open library") is None, "the library dialog did not close")
+                    open_file = check.wait(lambda: (button := check.named(dialog, "Open", pyatspi.ROLE_PUSH_BUTTON))
+                                           and button.getState().contains(pyatspi.STATE_SENSITIVE) and button,
+                                           "the chooser did not offer to open the fixture")
+                    assert open_file.queryAction().doAction(0)
+                    check.wait(lambda: not dialog.getState().contains(pyatspi.STATE_SHOWING),
+                               "the library dialog did not close")
 
                 check.wait(lambda: (search := check.named(frame, "Search references"))
                            and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
@@ -93,7 +106,7 @@ def prove():
                 check.wait(lambda: executable(pid) != app and executable(child) != engine,
                            "closing the window left an installed process running")
             if nightly:
-                print("First-run library choice was available after a fresh desktop launch.")
+                print("First-run library choice survived a fresh desktop launch.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
             print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
         finally:
