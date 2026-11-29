@@ -12,7 +12,7 @@ import test from "node:test";
 const script = fileURLToPath(new URL("./macos-sign.sh", import.meta.url));
 const leaf = "0123456789abcdef0123456789abcdef01234567";
 
-function check({ bundle, designated, status = 0, displayStatus = 0 }, identifier = "com.ibiscite.ibis.nightly") {
+function check({ bundle, designated, status = 0, displayStatus = 0 }, identifier = "com.ibiscite.ibis.native") {
   const dir = mkdtempSync(join(tmpdir(), "ibis-sign-"));
   try {
     writeFileSync(join(dir, "plutil"), `#!/bin/sh\necho '${bundle}'\n`);
@@ -28,18 +28,18 @@ function check({ bundle, designated, status = 0, displayStatus = 0 }, identifier
   }
 }
 
-const pinned = `designated => identifier "com.ibiscite.ibis.nightly" and certificate leaf = H"${leaf}"`;
+const pinned = `designated => identifier "com.ibiscite.ibis.native" and certificate leaf = H"${leaf}"`;
 
 test("the pinned certificate and identifier pass", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.nightly", designated: pinned });
+  const result = check({ bundle: "com.ibiscite.ibis.native", designated: pinned });
   assert.equal(result.status, 0, result.stderr);
 });
 
 test("another certificate, an ad-hoc hash or another app is refused", { skip: process.platform === "win32" }, () => {
   for (const [what, app] of [
-    ["another certificate", { bundle: "com.ibiscite.ibis.nightly", designated: pinned.replace(leaf, "f".repeat(40)) }],
-    ["an ad-hoc build", { bundle: "com.ibiscite.ibis.nightly", designated: 'designated => cdhash H"8d967bc8"' }],
-    ["an unsigned build", { bundle: "com.ibiscite.ibis.nightly", designated: "code object is not signed at all" }],
+    ["another certificate", { bundle: "com.ibiscite.ibis.native", designated: pinned.replace(leaf, "f".repeat(40)) }],
+    ["an ad-hoc build", { bundle: "com.ibiscite.ibis.native", designated: 'designated => cdhash H"8d967bc8"' }],
+    ["an unsigned build", { bundle: "com.ibiscite.ibis.native", designated: "code object is not signed at all" }],
     ["stable signed as nightly", { bundle: "com.ibiscite.ibis", designated: pinned }],
   ]) {
     const result = check(app);
@@ -49,13 +49,13 @@ test("another certificate, an ad-hoc hash or another app is refused", { skip: pr
 });
 
 test("a matching requirement cannot hide an invalid signature", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.nightly", designated: pinned, status: 1 });
+  const result = check({ bundle: "com.ibiscite.ibis.native", designated: pinned, status: 1 });
   assert.notEqual(result.status, 0, result.stderr);
   assert.match(result.stderr, /codesign verify.*failed/);
 });
 
 test("a failed codesign display reports its step despite captured stderr", { skip: process.platform === "win32" }, () => {
-  const result = check({ bundle: "com.ibiscite.ibis.nightly", designated: "display error", displayStatus: 42 });
+  const result = check({ bundle: "com.ibiscite.ibis.native", designated: "display error", displayStatus: 42 });
   assert.equal(result.status, 42, result.stderr);
   assert.match(result.stderr, /codesign display.*failed/);
   assert.match(result.stderr, /display error/);
@@ -97,7 +97,7 @@ with tarfile.open(sys.argv[1], 'w:gz') as archive:
         archive.addfile(info)
 `, join(dir, "Ibis-macOS-Apple-silicon.app.tar.gz"), kind], { encoding: "utf8" });
       assert.equal(generated.status, 0, generated.stderr);
-      const result = spawnSync("bash", [script, "sign", dir, "macOS-Apple-silicon", "com.ibiscite.ibis.nightly"], {
+      const result = spawnSync("bash", [script, "sign", dir, "macOS-Apple-silicon", "com.ibiscite.ibis.native"], {
         encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, CALLED: join(dir, "called"), MACOS_SIGNING_P12: "unused", MACOS_SIGNING_P12_PASSWORD: "unused", MACOS_SIGNING_LEAF: leaf },
       });
       assert.notEqual(result.status, 0, kind);
@@ -175,7 +175,7 @@ case "$1" in
 esac
 echo "$step" >> "$CALLS"
 fail "$step"`,
-      plutil: "echo com.ibiscite.ibis.nightly",
+      plutil: "echo com.ibiscite.ibis.native",
       codesign: `${failure}
 case "$1" in
   --force)
@@ -202,7 +202,7 @@ fail "$step"`,
     }
     const before = readFileSync(archive);
     writeFileSync(join(dist, "Ibis-macOS-Apple-silicon.dmg"), "original disk image");
-    const result = spawnSync("bash", [script, "sign", dist, "macOS-Apple-silicon", "com.ibiscite.ibis.nightly"], {
+    const result = spawnSync("bash", [script, "sign", dist, "macOS-Apple-silicon", "com.ibiscite.ibis.native"], {
       encoding: "utf8", timeout: 15000,
       env: {
         ...process.env, PATH: `${tools}:${process.env.PATH}`, IMAGE_LOG: join(dir, "images"), CALLS: join(dir, "calls"),

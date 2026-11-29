@@ -12,7 +12,7 @@ internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status,
 internal sealed record PickerLibrary(string Condition);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Text);
+internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
 internal sealed record PickerState(
     string Query, PickerSection[] Sections, JsonElement Highlight, PickerPreview? Preview, PickerStatus[] Status, string? CountLabel)
 {
@@ -32,6 +32,9 @@ internal sealed class PickerRequestException(string message) : IOException(messa
 internal sealed class PickerEngine : IDisposable
 {
     private static readonly JsonSerializerOptions Wire = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    // Allow less time for the local clipboard than the engine waits for an acknowledgement.
+    private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
+    private sealed record CopyGrant(string Text, bool Paste);
     private readonly Process process;
     private readonly Stream input;
     private readonly BufferedStream output;
@@ -58,6 +61,30 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
 
+    public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
+    {
+        long started = Stopwatch.GetTimestamp();
+        var grant = await CallAsync<CopyGrant>("picker/deliver", new
+        {
+            preview.Ticket,
+            preview.ContentHash,
+            paste = false,
+            delivery = Guid.NewGuid().ToString("N"),
+        }, cancellation);
+
+        bool copied = false;
+        try
+        {
+            copied = !cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
+                !grant.Paste && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0') && write(grant.Text);
+            return copied;
+        }
+        finally
+        {
+            await WriteFrameAsync(copied, cancellation);
+        }
+    }
+
     private async Task<T> CallAsync<T>(string method, object parameters, CancellationToken cancellation) where T : class
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -66,11 +93,7 @@ internal sealed class PickerEngine : IDisposable
         using var abort = deadline.Token.Register(Stop);
 
         int id = ++nextId;
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(new { jsonrpc = "2.0", id, method, @params = parameters }, Wire);
-        byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
-        await input.WriteAsync(header, deadline.Token);
-        await input.WriteAsync(body, deadline.Token);
-        await input.FlushAsync(deadline.Token);
+        await WriteFrameAsync(new { jsonrpc = "2.0", id, method, @params = parameters }, deadline.Token);
 
         using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
         if (!response.RootElement.TryGetProperty("id", out var replyId) ||
@@ -82,6 +105,15 @@ internal sealed class PickerEngine : IDisposable
             throw new IOException("Ibis engine did not return a picker result.");
 
         return result.Deserialize<T>(Wire) ?? throw new IOException("Ibis engine returned an empty picker result.");
+    }
+
+    private async Task WriteFrameAsync<T>(T message, CancellationToken cancellation)
+    {
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, Wire);
+        byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
+        await input.WriteAsync(header, cancellation);
+        await input.WriteAsync(body, cancellation);
+        await input.FlushAsync(cancellation);
     }
 
     private async Task<byte[]> ReadFrameAsync(CancellationToken cancellation)

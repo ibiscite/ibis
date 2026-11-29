@@ -141,12 +141,14 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
             "Reading list.html",
             "Reading list.md",
             "References.bib",
+            "References.ris",
             "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
             // The same name to a system that ignores case, numbered in order.
             "PDFs/Aster 2026 - Brass lanterns at dusk (2).pdf",
         ]
     );
-    assert_eq!(files[3].1, ORIGINAL_PDF);
+    assert_eq!(written.not_in_ris, [2]);
+    assert_eq!(files[4].1, ORIGINAL_PDF);
     let private = [
         "SECRETNOTETEXT",
         "SECRETANNOTATIONTEXT",
@@ -239,6 +241,7 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
             "Reading list.html",
             "Reading list.md",
             "References.bib",
+            "References.ris",
             "PDFs/Aster 2026.pdf",
         ]
     );
@@ -257,9 +260,15 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
     let without = share(&fixture.engine, json!({})).unwrap();
     assert_eq!(
         without.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "Reading list.md", "References.bib"]
+        [
+            "Reading list.html",
+            "Reading list.md",
+            "References.bib",
+            "References.ris"
+        ]
     );
-    assert!(without.complete(), "{without:?}");
+    assert_eq!(without.not_in_ris, [2]);
+    assert!(!without.complete(), "{without:?}");
     let destination = fixture.root.join("pack");
     let written = share(
         &fixture.engine,
@@ -385,6 +394,8 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
              "author": [{"family": "Vale", "given": "Ada"}], "issued": {"date-parts": [[2024]]}},
             {"id": "two", "type": "book", "title": "Keyless clouds",
              "author": [{"family": "Fen", "given": "Ola"}], "issued": {"date-parts": [[2025]]}},
+            {"id": "data", "type": "dataset", "title": "Tides measured in the field",
+             "author": [{"family": "Cove", "given": "Ari"}], "issued": {"date-parts": [[2026]]}},
         ])
         .to_string(),
     )
@@ -429,11 +440,49 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     assert_eq!(keyless.not_in_bibtex, [0]);
     assert_eq!(
         keyless.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "Reading list.md"]
+        ["Reading list.html", "Reading list.md", "References.ris"]
     );
+    let ris = std::fs::read_to_string(directory.path().join("keyless/References.ris")).unwrap();
+    assert!(ris.contains("TI  - Keyless clouds"), "{ris}");
     // The page names no file the pack does not hold.
     assert!(
         listed.contains("Keyless clouds") && !listed.contains("References.bib"),
         "{listed}"
     );
+
+    let items = json!([
+        id("Keyless clouds"),
+        id("Keyless clouds"),
+        id("Tides measured in the field")
+    ]);
+    let preview = share(&engine, json!({"items": items})).unwrap();
+    let (with_omission, listed) = page("omission", items);
+    assert_eq!(paths(&preview), paths(&with_omission));
+    assert_eq!(preview.not_in_ris, [2]);
+    assert_eq!(with_omission.not_in_ris, [2]);
+    assert!(!with_omission.complete());
+    let markdown = std::fs::read_to_string(directory.path().join("omission/Reading list.md")).unwrap();
+    for reading_list in [&listed, &markdown] {
+        assert!(
+            reading_list
+                .lines()
+                .any(|line| { line.contains("Tides measured in the field") && line.contains("Not included in RIS") }),
+            "{reading_list}"
+        );
+        assert!(
+            reading_list
+                .lines()
+                .any(|line| { line.contains("Keyless clouds") && !line.contains("Not included in RIS") }),
+            "{reading_list}"
+        );
+    }
+    let ris = std::fs::read_to_string(directory.path().join("omission/References.ris")).unwrap();
+    assert_eq!(ris.matches("TY  - ").count(), 1, "{ris}");
+    assert!(!ris.contains("Tides measured in the field"), "{ris}");
+
+    let (unsupported, listed) = page("unsupported", json!([id("Tides measured in the field")]));
+    assert_eq!(unsupported.not_in_ris, [0]);
+    assert!(unsupported.files.iter().all(|file| file.path != "References.ris"));
+    assert!(listed.contains("Not included in RIS"), "{listed}");
+    assert!(!listed.contains("Import References.ris"), "{listed}");
 }

@@ -2,7 +2,7 @@
 """Write the CycloneDX SBOMs for one target's packages (#50).
 
     python3 scripts/sbom.py npm OUT.json
-    python3 scripts/sbom.py OUT TARGET CLI_TARGET VERSION NPM.json
+    python3 scripts/sbom.py OUT TARGET CLI_TARGET VERSION NPM.json|--native-macos
     python3 scripts/sbom.py --check VERSION FILE...
 
 The notices job lists the interface's npm packages once (`npm`, from pnpm's
@@ -12,7 +12,7 @@ building system:
 
 - `Ibis-SYSTEM.cdx.json`, for every app package (disk image, app archive,
   setup executable, deb, rpm, AppImage): the Rust crates of the app for
-  TARGET and of the command line it bundles for CLI_TARGET, and the npm list;
+  TARGET and of the command line it bundles for CLI_TARGET, plus the npm list for Tauri;
 - `ibis-SYSTEM-cli.cdx.json`, for the command-line archive: its crates alone.
   (Names differing only in case would collide on macOS and Windows.)
 
@@ -221,16 +221,17 @@ def main():
     if len(args) != 5:
         print(__doc__.strip(), file=sys.stderr)
         sys.exit(2)
-    out, target, cli_target, version, npm_file = Path(args[0]), args[1], args[2], args[3], Path(args[4])
+    out, target, cli_target, version, components = Path(args[0]), *args[1:]
     platform = PLATFORMS.get(target, (None,))[0] or fail(f"no packages are known for {target}")
-    npm = json.loads(npm_file.read_text(encoding="utf-8"))
-    if not npm:
+    native = components == "--native-macos"
+    npm = [] if native else json.loads(Path(components).read_text(encoding="utf-8"))
+    if not native and not npm:
         fail("the npm list is empty")
     WORKSPACE.update(workspace_crates())
     out.mkdir(parents=True, exist_ok=True)
     cli = crates("ibis", cli_target) + vendored()
     # The app bundles this same command line (scripts/build-cli.sh).
-    app = crates("ibis-desktop", target) + cli + npm
+    app = crates("ibis-native-ffi" if native else "ibis-desktop", target) + cli + npm
     files = {
         f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app),
         f"ibis-{platform}-cli.cdx.json": bom("ibis", version, f"The ibis command line for {platform}", cli),

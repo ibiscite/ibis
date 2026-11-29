@@ -258,6 +258,13 @@ fn a_format_used_once_drops_forms_it_cannot_write() {
 }
 
 #[test]
+fn a_book_without_a_venue_offers_each_byline_once() {
+    let (_dir, engine) = two_books();
+    let found = find(&engine, "bridges", &[], Language::English);
+    assert_eq!(found.sections[0].rows[0].bylines, ["Tavi Fen", "Fen"]);
+}
+
+#[test]
 fn a_name_of_many_words_offers_a_few_short_bylines() {
     let name = "a ".repeat(20_000);
     let (_dir, engine) = library(vec![

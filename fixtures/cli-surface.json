@@ -8372,7 +8372,7 @@
           }
         },
         "argumentsRequiredElseHelp": false,
-        "description": "Make a pack of references to send: a reading list, a .bib file and, if asked, their PDFs",
+        "description": "Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs",
         "groups": {},
         "hidden": false,
         "longFlag": null,
