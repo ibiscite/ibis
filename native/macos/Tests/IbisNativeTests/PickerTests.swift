@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CIbisNative
 import CoreGraphics
 import XCTest
 @testable import IbisNative
@@ -71,6 +72,60 @@ final class PickerTests: XCTestCase {
         let saved = try await fixture.client().settings(.readOnly)
         XCTAssertEqual(saved.shortcut, "Control+Alt+Shift+Command+F19")
         XCTAssertEqual(shortcuts.active?.savedValue, saved.shortcut)
+    }
+
+    @MainActor
+    func testPickerShowsWhatReturnWillDoForTheCapturedTarget() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let partial = fixture.root.appendingPathComponent("PartlyReadable.csv")
+        try Data("""
+        type,title,author,issued
+        book,A good invented row,"Doe, Jane",2026
+        book,One cell too many,"Doe, Jane",2026,extra
+        """.utf8).write(to: partial)
+        for (decision, reason) in [
+            (IbisCopyOnly, PickerWord.pasteCopyOnly),
+            (IbisSecureField, .pasteSecureField),
+            (IbisAccessibilityRequired, .pasteAccessibilityRequired),
+        ] {
+            let library = decision == IbisCopyOnly ? partial : fixture.library
+            let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
+                XCTAssertEqual(pid, 42)
+                return decision
+            }
+            store.present(app: "com.apple.Preview", name: "Preview", pid: 42)
+            try await eventually { store.libraryReady && store.settled }
+            store.useFormatOnce("apa")
+            store.type("invented")
+            try await eventually { store.canDeliver && store.settled }
+            XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+            if decision == IbisCopyOnly {
+                XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
+            }
+            XCTAssertEqual(store.problem?.text, PickerWords.text(reason))
+            store.dismiss()
+        }
+
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("north")
+        store.add()
+        store.type("bridges")
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 && store.canDeliver }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
+        let settledCitation = store.state?.preview?.text
+        store.pasteTargetActivated(43)
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(store.problem?.text, PickerWords.text(.pasteTargetChanged))
+        XCTAssertEqual(store.state?.preview?.text, settledCitation)
+        XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisTargetChanged), IbisTargetChanged)
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisPasted), IbisPasted)
     }
 
     @MainActor
@@ -296,6 +351,46 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testSelectionSeedIsReplaceableAndAnEarlyQueryPreservesUnshownText() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
+            preserving ? IbisSelectionNotShown : IbisPasted
+        }
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        let seed = "North Quay"
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        let search = try XCTUnwrap(panel.searchField)
+        try await eventually {
+            store.settled && store.query == seed && search.currentEditor()?.selectedRange.length == seed.utf16.count
+        }
+        try send("b", key: 11, to: panel)
+        try await eventually { store.settled && store.query == "b" && !store.selectionSeed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query == "b" }
+        store.startOver()
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        try await eventually { store.settled && store.query == seed }
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.dismiss()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
+        store.type("bridges")
+        try await eventually { store.settled && store.query == "bridges" && store.canDeliver }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+    }
+
+    @MainActor
     func testNonactivatingPanelTakesSearchAndArrowKeys() async throws {
         guard CGMainDisplayID() != 0, CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to host an AppKit panel.")
@@ -318,12 +413,24 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
+        try await eventually { panel.isVisible && panel.searchField?.hasFocus == true }
         store.type("invented")
         try await eventually { store.settled && store.canDeliver && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
         XCTAssertEqual(search.accessibilityLabel(), "Search references")
-        try await eventually { abs(panel.frame.height - store.height(PickerGrid(s: store.scale))) < 1 }
+        func expectedHeight() -> CGFloat {
+            let content = store.height(PickerGrid(s: store.scale))
+            let limit = panel.screen.map { $0.visibleFrame.height * 0.8 } ?? content
+            return min(content, limit)
+        }
+        func checkHeight() async throws {
+            try await eventually(details: "Frame \(panel.frame.height) pt, expected \(expectedHeight()) pt, "
+                                 + "visible screen \(panel.screen?.visibleFrame.height ?? 0) pt.") {
+                abs(panel.frame.height - expectedHeight()) < 1
+            }
+        }
+        try await checkHeight()
 
         // Down moves the highlight; Tab adds it and clears the field for the next search.
         let first = store.highlight
@@ -356,6 +463,7 @@ final class PickerTests: XCTestCase {
 
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 16 }
+        try await checkHeight()
         store.showNumbers(true)
         try await eventually { !store.visibleRows.isEmpty }
         let target = store.visibleRows[0]

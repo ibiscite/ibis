@@ -409,38 +409,49 @@ pub(super) fn request_trust() {
 pub(super) fn capture(
     pid: i32,
     eligible: Option<Retained<NSRunningApplication>>,
+    opening: Option<u32>,
 ) -> Result<(u32, Selection, Option<SelectedText>), CopyReason> {
     if !NSThread::isMainThread_class() {
         return Err(CopyReason::PasteUnavailable);
     }
     // Reserve identity before IPC. Reentrant/newer capture cannot be
     // overwritten by this query when it eventually completes.
-    let token = SAVED.with(|saved| {
+    let (token, original) = SAVED.with(|saved| {
         let mut saved = saved.borrow_mut();
-        saved.window = None;
+        let original = saved
+            .window
+            .take()
+            .filter(|(token, _)| Some(*token) == opening)
+            .map(|(_, identity)| identity);
         saved.next = saved.next.checked_add(1).ok_or(CopyReason::PasteUnavailable)?;
-        Ok(saved.next)
+        Ok((saved.next, original))
     })?;
     let may_activate = eligible.is_some();
     let provider = Native {
         activation_process: eligible,
         ..Native::default()
     };
-    let window = capture_reason(&provider, pid, may_activate);
+    let window = capture_reason(&provider, pid, may_activate)?;
+    if opening.is_some() {
+        let original = original.as_ref().ok_or(CopyReason::PasteUnavailable)?;
+        if original.window != window.window || original.surface != window.surface {
+            return Err(CopyReason::TargetChanged);
+        }
+    }
     // The same paste policy as the activation write, on a focus just proved.
     // A refusal or failure opens an empty search and stays unread for Enter.
     let (selection, search) = opening_selection(
         &provider,
         pid,
-        may_activate && window.is_ok(),
+        may_activate,
         Instant::now() + SELECTION_LIMIT,
-    );
+        original.as_ref(),
+    )?;
     SAVED.with(|saved| {
         let mut saved = saved.borrow_mut();
         if saved.next != token {
             return Err(CopyReason::PasteUnavailable);
         }
-        let window = window?;
         saved.window = Some((token, window));
         Ok((token, selection, search))
     })

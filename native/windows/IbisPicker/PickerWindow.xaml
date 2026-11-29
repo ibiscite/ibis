@@ -1,0 +1,47 @@
+<Window
+    x:Class="IbisPicker.PickerWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:IbisPicker"
+    Title="Ibis Picker">
+    <Grid x:Name="Layout" Padding="20" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBox x:Name="Search"
+                 PlaceholderText="Search sample library"
+                 AutomationProperties.Name="Search sample library"
+                 IsEnabled="False"
+                 TextChanged="QueryChanged"
+                 PreviewKeyDown="SearchKeyDown" />
+        <ListView x:Name="Results"
+                  Grid.Row="1"
+                  AutomationProperties.Name="Search results"
+                  SelectionMode="Single"
+                  SelectionChanged="ResultSelected">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:PickerRow">
+                    <StackPanel>
+                        <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind FullByline}" TextTrimming="CharacterEllipsis"
+                                   Style="{ThemeResource CaptionTextBlockStyle}" />
+                    </StackPanel>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <TextBlock x:Name="Preview"
+                   Grid.Row="2"
+                   AutomationProperties.Name="Citation preview"
+                   IsTextSelectionEnabled="True"
+                   TextWrapping="Wrap" />
+        <TextBlock x:Name="Status"
+                   Grid.Row="3"
+                   AutomationProperties.LiveSetting="Polite"
+                   Text="Opening sample library…"
+                   TextWrapping="Wrap"
+                   Style="{ThemeResource CaptionTextBlockStyle}" />
+    </Grid>
+</Window>

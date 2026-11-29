@@ -45,6 +45,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
+    @Published private(set) var pasteDecision: IbisDelivery?
     /// "Removed Vale · Undo ⌘Z", for a few seconds after a removal.
     @Published private(set) var removal: String?
     /// Changes when the keyboard moves the highlight, so only then the list scrolls.
@@ -68,9 +69,10 @@ final class PickerStore: ObservableObject {
     /// The citation was copied rather than pasted; the text says what to do next.
     var didCopy: ((String) -> Void)?
     /// Review shots name an invented app instead of the one in front.
-    var pinnedDestination: (name: String, icon: NSImage?)?
+    var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
     private let engine: EngineClient
+    private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private var opening: PickerOpenRequest?
     private var openingTask: Task<Void, Never>?
     private var dismissal: Task<Void, Never>?
@@ -78,7 +80,7 @@ final class PickerStore: ObservableObject {
     private var pump: Task<Void, Never>?
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on. It runs once, when that query settles; any new input drops it.
-    private var pendingReturn: (copyOnly: Bool, query: String)?
+    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -87,17 +89,21 @@ final class PickerStore: ObservableObject {
     private var delivery: UUID?
     private var targetName: String?
     private var targetPID: Int32?
-    private var pasteDestination: String?
+    private var pasteTargetChanged = false
     private var selectionSearch: String?
+    @Published private(set) var selectionSeed = false
+    private var editedDuringOpen = false
     private var copyPreservingSelection = false
     private var hasTemporaryTextSize = false
     private var announcement: Task<Void, Never>?
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
-    init(engine: EngineClient, file: URL? = nil) {
+    init(engine: EngineClient, file: URL? = nil,
+         nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.file = file
+        self.nativePasteDecision = nativePasteDecision
     }
 
     // MARK: What the views read
@@ -121,7 +127,13 @@ final class PickerStore: ObservableObject {
         return preview.problem == nil && !preview.ticket.isEmpty && !preview.text.isEmpty
     }
 
-    private var destination: String? { optionHeld ? nil : pinnedDestination?.name ?? pasteDestination }
+    private var pasteDestination: String? { pasteDecision == IbisPasted ? targetName : nil }
+
+    private var destination: String? {
+        guard !optionHeld else { return nil }
+        if let pinnedDestination { return pinnedDestination.decision == IbisPasted ? pinnedDestination.name : nil }
+        return pasteDestination
+    }
 
     /// One citation, however many references it holds; the footer counts those.
     var deliveryTitle: String {
@@ -195,9 +207,14 @@ final class PickerStore: ObservableObject {
         if formatScope?.requiresBibliography == true { return Problem(text: formatContext, status: nil) }
         if let notice { return Problem(text: notice, status: nil) }
         if let removal { return Problem(text: removal, status: nil, symbol: "arrow.uturn.backward") }
-        guard libraryReady, emptyState == nil else { return nil }
-        let status = state?.preview?.problem ?? state?.status.first ?? catalog?.status.first
-        return status.map { Problem(text: $0.text, status: $0) }
+        guard libraryReady else { return nil }
+        if canDeliver, !optionHeld,
+           let reason = PickerPasteFeedback.reason(pinnedDestination?.decision ?? pasteDecision) {
+            return Problem(text: reason, status: nil, symbol: "doc.on.clipboard")
+        }
+        guard emptyState == nil,
+              let status = state?.preview?.problem ?? state?.status.first ?? catalog?.status.first else { return nil }
+        return Problem(text: status.text, status: status)
     }
 
     /// The library being searched, by name, for "No matches in …".
@@ -227,9 +244,13 @@ final class PickerStore: ObservableObject {
 
     // MARK: Opening and closing
 
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
+        try? await engine.capturePolicy(request)
+    }
+
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
-    func present(app: String?, name: String? = nil, pid: Int32? = nil,
+    func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
@@ -240,14 +261,15 @@ final class PickerStore: ObservableObject {
         notice = nil
         targetName = name
         targetPID = pid
-        pasteDestination = nil
-        open(PickerOpenRequest(app: app, file: file?.path, language: PickerWords.language,
+        pasteTargetChanged = false
+        pasteDecision = nil
+        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
                                reload: nil, resume: nil, site: site))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
                                reload: true, resume: true, site: opening.site))
     }
 
@@ -257,7 +279,7 @@ final class PickerStore: ObservableObject {
         catalog = nil
         state = nil
         notice = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
@@ -269,7 +291,7 @@ final class PickerStore: ObservableObject {
         let dismissal = dismissal
         isOpening = true
         // Text typed while the library opens is the person's and must survive the reply.
-        let queryAtOpen = query
+        editedDuringOpen = false
         openingTask = Task {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
@@ -289,17 +311,18 @@ final class PickerStore: ObservableObject {
                 if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
                 let selection = selectionSearch.take()
                 let resumed = opened.state.resumed != nil
-                // A resumed draft has not shown the app's selection. Copy preserves that text.
-                if resumed, selection != nil { copyPreservingSelection = true }
-                let destination = ibis_native_paste_destination(opened.pasteEnabled && !copyPreservingSelection)
-                pasteDestination = destination > 0 && destination == targetPID ? targetName : nil
+                let typed = editedDuringOpen ? query : nil
+                // A draft or early keystroke can hide the original selection.
+                if resumed || typed != nil, selection != nil { copyPreservingSelection = true }
                 isOpening = false
-                let typed = query != queryAtOpen ? query : nil
+                refreshPasteDecision()
                 query = opened.state.query
                 apply(opened.state)
                 if resumed { revealed += 1 }
-                if let text = typed ?? (resumed ? nil : selection) {
+                if let text = typed {
                     type(text)
+                } else if let selection, !resumed {
+                    type(selection, selectionSeed: true)
                 } else {
                     consumePendingReturn()
                 }
@@ -314,6 +337,9 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         let wasOpen = opening != nil
+        let discardSeed = selectionSeed
+        selectionSeed = false
+        selectionSearch = nil
         opening = nil
         openingTask?.cancel()
         if wasOpen && !forDelivery {
@@ -324,6 +350,7 @@ final class PickerStore: ObservableObject {
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
+                if discardSeed { _ = try? await engine.act(.type(query: "")) }
                 _ = try? await engine.act(.dismiss)
             }
         }
@@ -359,8 +386,10 @@ final class PickerStore: ObservableObject {
 
     // MARK: Intents
 
-    func type(_ text: String) {
+    func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
+        if isOpening { editedDuringOpen = true }
+        self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
         notice = nil
@@ -403,7 +432,7 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file,
+                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                            language: opening.language, reload: nil, resume: true, site: opening.site))
                     return
                 }
@@ -417,7 +446,7 @@ final class PickerStore: ObservableObject {
     private func consumePendingReturn() {
         guard let pending = pendingReturn, settled else { return }
         pendingReturn = nil
-        if pending.query == query { deliver(copyOnly: pending.copyOnly) }
+        if pending.query == query { deliver(copyOnly: pending.copyOnly, shown: pending.shown) }
     }
 
     private func apply(_ next: PickerState) {
@@ -551,18 +580,39 @@ final class PickerStore: ObservableObject {
         focusSearch()
     }
 
+    /// An activation while the panel stays open cannot retarget this citation.
+    func pasteTargetActivated(_ pid: Int32) {
+        guard opening != nil, let targetPID, pid != targetPID, !pasteTargetChanged else { return }
+        pasteTargetChanged = true
+        refreshPasteDecision()
+    }
+
+    private func refreshPasteDecision() {
+        guard let catalog else { return }
+        pasteDecision = pasteTargetChanged
+            ? IbisTargetChanged
+            : nativePasteDecision(targetPID ?? 0, catalog.pasteEnabled, copyPreservingSelection)
+    }
+
     // MARK: Delivery
 
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false) {
+        deliver(copyOnly: copyOnly, shown: pasteDecision)
+    }
+
+    private func deliver(copyOnly: Bool, shown: IbisDelivery?) {
         guard opening != nil, !isDelivering else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
-            pendingReturn = (copyOnly, query)
+            pendingReturn = (copyOnly, query, shown)
             return
         }
         guard canDeliver, let preview = state?.preview else { return }
+        refreshPasteDecision()
+        let current = pasteDecision
+        let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
         let token = ibis_native_begin()
         guard token != 0 else { return }
         let attempt = UUID()
@@ -571,7 +621,7 @@ final class PickerStore: ObservableObject {
         // The engine pastes only on the first claim of this id, in any process.
         let request = PickerDeliverRequest(contentHash: preview.contentHash,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
-                                           paste: !copyOnly && pasteDestination != nil, ticket: preview.ticket)
+                                           paste: !copyOnly && decision == IbisPasted && targetName != nil, ticket: preview.ticket)
         Task { [self] in
             do {
                 let result = try await engine.deliver(request) { [weak self] grant in
@@ -588,17 +638,19 @@ final class PickerStore: ObservableObject {
                 guard delivery == attempt else { return }
                 switch result {
                 case IbisPasted: didDeliver?()
-                case IbisPermissionRequired:
-                    didCopy?(PickerWords.text(.copied))
-                    needsPasteAccess?()
                 case nil:
                     notice = PickerWords.text(.copyFailed)
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
-                default:
-                    // 8B: say so only when the citation was copied, not pasted.
-                    didCopy?(PickerWords.text(.copied))
-                    didDeliver?()
+                case let result?:
+                    let reason = result == IbisCopied && !copyOnly && current != IbisPasted
+                        ? current ?? result : result
+                    didCopy?(PickerPasteFeedback.copied(reason))
+                    if !copyOnly, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                        needsPasteAccess?()
+                    } else {
+                        didDeliver?()
+                    }
                 }
                 if result != nil { query = "" }
             } catch {
@@ -754,7 +806,7 @@ func pickerError(_ error: Error) -> String {
 }
 
 /// Rust borrows this buffer only while body runs.
-private func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
+func withUtf8<T>(_ text: String?, _ body: (IbisUtf8) -> T) -> T {
     guard let text else { return body(IbisUtf8(data: nil, len: 0)) }
     return Array(text.utf8).withUnsafeBufferPointer { bytes in
         body(IbisUtf8(data: bytes.baseAddress, len: bytes.count))

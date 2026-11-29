@@ -87,6 +87,9 @@ order; this page stays the design they follow.
   leaves the clipboard alone if you copied something in between.
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
+- **Selected words start the search:** in a Mac app that can receive Paste,
+  a short selection fills the picker's search when it opens. Type to replace
+  that query. If you leave it untouched, it clears when the picker closes.
 - **Shortcuts on from the start; Spotlight asked once per library**
   (the maintainer, 2026-11-28, after Sol and Astra noted that Spotlight makes
   unpublished titles findable outside Ibis): when a library is first added,

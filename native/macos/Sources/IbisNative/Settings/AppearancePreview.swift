@@ -5,11 +5,10 @@ import SwiftUI
 struct AppearancePreview: View {
     let appearance: Appearance
     let density: Density
-    let largerText: Bool
     let searchGlyph: SearchGlyph
 
     var body: some View {
-        let grid = PickerGrid(s: largerText ? 1.25 : 0.9)
+        let grid = PickerGrid(s: 0.9)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
                 if searchGlyph != .none {

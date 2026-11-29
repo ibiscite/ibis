@@ -41,6 +41,10 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
+        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
+    }
+
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
         try await onQueue {
             self.lastOpening = request
@@ -132,7 +136,7 @@ final class EngineClient: @unchecked Sendable {
                 return try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result = receipt == 0 ? nil : (grant.paste ? ibis_native_paste(receipt) : IbisCopied)
+                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
                     do {
                         try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
                     } catch {
@@ -146,6 +150,20 @@ final class EngineClient: @unchecked Sendable {
             } catch {
                 self.socket = nil
                 throw error
+            }
+        }
+    }
+
+    private static func paste(_ receipt: UInt32, on socket: any EngineLink) -> IbisDelivery {
+        guard socket.peerIsOpen else { return IbisCopied }
+        let peer = socket as AnyObject
+        return withExtendedLifetime(peer) {
+            ibis_native_paste(receipt, Unmanaged.passUnretained(peer).toOpaque()) { context in
+                guard let context,
+                      let active = Unmanaged<AnyObject>.fromOpaque(context).takeUnretainedValue() as? any EngineLink else {
+                    return false
+                }
+                return active.peerIsOpen
             }
         }
     }
@@ -194,7 +212,7 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file,
+            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
