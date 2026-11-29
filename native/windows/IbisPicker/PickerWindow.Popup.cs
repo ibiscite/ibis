@@ -1,0 +1,208 @@
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using System.Runtime.InteropServices;
+using Windows.Graphics;
+using Windows.System;
+
+namespace IbisPicker;
+
+public sealed partial class PickerWindow
+{
+    private const int OpenPickerHotKey = 1;
+    private const uint HotKeyMessage = 0x0312;
+    private const uint ControlShiftNoRepeat = 0x4006;
+    private const uint NearestMonitor = 2;
+    private const uint WindowCornerPreference = 33;
+    private const uint RoundedCorners = 2;
+
+    private WindowSubclass? popupSubclass;
+    private bool shortcutRegistered;
+
+    private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
+
+    private void ConfigurePopup()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter presenter)
+        {
+            presenter.IsMaximizable = false;
+            presenter.IsMinimizable = false;
+            presenter.SetBorderAndTitleBar(false, false);
+        }
+
+        SystemBackdrop = new DesktopAcrylicBackdrop();
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            uint preference = RoundedCorners;
+            DwmSetWindowAttribute(Handle, WindowCornerPreference, in preference, sizeof(uint));
+        }
+
+        // Match the existing Windows default opening shortcut, Ctrl+Shift+Y.
+        WindowSubclass subclass = PopupWindowMessage;
+        if (SetWindowSubclass(Handle, subclass, OpenPickerHotKey, 0))
+        {
+            popupSubclass = subclass;
+            shortcutRegistered = RegisterHotKey(Handle, OpenPickerHotKey, ControlShiftNoRepeat, (uint)VirtualKey.Y);
+        }
+    }
+
+    internal void ShowPopup()
+    {
+        if (closing.IsCancellationRequested)
+            return;
+        if (settingsWindow is { } settings)
+        {
+            settings.Activate();
+            return;
+        }
+
+        if (!AppWindow.IsVisible)
+        {
+            PlacePopup(GetForegroundWindow());
+            AppWindow.IsShownInSwitchers = true;
+            AppWindow.Show();
+        }
+        else
+            Activate();
+
+        if (Search.IsEnabled)
+            Search.Focus(FocusState.Programmatic);
+    }
+
+    private void PlacePopup(nint foreground)
+    {
+        var monitor = MonitorFromWindow(foreground != 0 ? foreground : Handle, NearestMonitor);
+        var info = new MonitorInfo { Size = (uint)Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info))
+            return;
+
+        var work = info.Work;
+        int width = work.Right - work.Left;
+        int height = work.Bottom - work.Top;
+        var popup = AppWindow.Size;
+        AppWindow.Move(new PointInt32(
+            work.Left + Math.Max(0, (width - popup.Width) / 2),
+            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 3 - popup.Height / 2))));
+    }
+
+    private void HideIfInactive()
+    {
+        if (active || formatMenuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+            return;
+
+        if (settingsWindow is not null)
+        {
+            // Settings and its file picker are separate windows in this process.
+            GetWindowThreadProcessId(GetForegroundWindow(), out uint owner);
+            if (owner != 0 && owner != (uint)Environment.ProcessId)
+                HidePopup();
+            return;
+        }
+
+        DismissPopup();
+    }
+
+    private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
+    {
+        if (args.Key != VirtualKey.Escape || formatMenuOpen)
+            return;
+
+        args.Handled = true;
+        if (Search.Text.Length != 0)
+        {
+            Search.Text = "";
+            Search.Focus(FocusState.Programmatic);
+        }
+        else
+            DismissPopup();
+    }
+
+    private void DismissPopup()
+    {
+        if (shortcutRegistered)
+            HidePopup();
+        else
+        {
+            // A conflicting shortcut must not leave an unreachable window running.
+            Close();
+        }
+    }
+
+    private void HidePopup()
+    {
+        AppWindow.IsShownInSwitchers = false;
+        AppWindow.Hide();
+    }
+
+    private void ReleasePopupShortcut()
+    {
+        if (shortcutRegistered)
+            UnregisterHotKey(Handle, OpenPickerHotKey);
+        if (popupSubclass is { } subclass)
+            RemoveWindowSubclass(Handle, subclass, OpenPickerHotKey);
+    }
+
+    private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
+    {
+        if (message == HotKeyMessage && key == OpenPickerHotKey)
+        {
+            dispatcher.TryEnqueue(ShowPopup);
+            return 0;
+        }
+
+        return DefSubclassProc(hwnd, message, key, data);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public uint Size;
+        public MonitorRect Bounds;
+        public MonitorRect Work;
+        public uint Flags;
+    }
+
+    private delegate nint WindowSubclass(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmSetWindowAttribute(nint hwnd, uint attribute, in uint value, uint size);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UnregisterHotKey(nint hwnd, int id);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowSubclass(nint hwnd, WindowSubclass callback, nuint id, nuint reference);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool RemoveWindowSubclass(nint hwnd, WindowSubclass callback, nuint id);
+
+    [DllImport("comctl32.dll", ExactSpelling = true)]
+    private static extern nint DefSubclassProc(nint hwnd, uint message, nuint key, nint data);
+}
