@@ -1,3 +1,4 @@
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -6,7 +7,9 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Graphics;
 using Windows.System;
+using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
 
@@ -14,6 +17,10 @@ public sealed partial class PickerWindow : Window
 {
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
+    private readonly UISettings appearance = new();
+    private readonly Microsoft.UI.Dispatching.DispatcherQueue dispatcher;
+    private XamlRoot? layoutRoot;
+    private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
     private PickerPreview? preview;
     private bool running;
@@ -27,20 +34,81 @@ public sealed partial class PickerWindow : Window
     public PickerWindow()
     {
         InitializeComponent();
+        dispatcher = DispatcherQueue;
         SystemBackdrop = new MicaBackdrop();
+        if (AppWindowTitleBar.IsCustomizationSupported())
+            AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        SetInitialSize();
         Layout.Loaded += Open;
+        appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) => active = args.WindowActivationState != WindowActivationState.Deactivated;
         Closed += (_, _) =>
         {
             closing.Cancel();
+            appearance.TextScaleFactorChanged -= TextScaleChanged;
+            if (layoutRoot is not null)
+                layoutRoot.Changed -= ViewportChanged;
             turns.Clear();
             engine?.Dispose();
         };
     }
 
+    private void SetInitialSize()
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        double scale = Math.Max(1, GetDpiForWindow(handle) / 96.0);
+        double text = appearance.TextScaleFactor;
+        ApplySizeLimits(scale, text);
+        AppWindow.ResizeClient(new SizeInt32(Pixels(560, scale), Pixels(ClientHeight(text), scale)));
+    }
+
+    private static double ClientHeight(double text) => 232 + 128 * (text - 1);
+
+    private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
+
+    private void ViewportChanged(XamlRoot sender, XamlRootChangedEventArgs args) => RefreshSizeLimits();
+
+    private void TextScaleChanged(UISettings sender, object args) => dispatcher.TryEnqueue(RefreshSizeLimits);
+
+    private void RefreshSizeLimits()
+    {
+        if (!closing.IsCancellationRequested && layoutRoot is not null)
+            ApplySizeLimits(layoutRoot.RasterizationScale, appearance.TextScaleFactor);
+    }
+
+    private void ApplySizeLimits(double scale, double text)
+    {
+        if (limitsScale == (scale, text))
+            return;
+        limitsScale = (scale, text);
+
+        var window = AppWindow;
+        if (window.Presenter is not OverlappedPresenter presenter)
+            return;
+
+        // The presenter limits include the native title bar and frame.
+        var client = window.ClientSize;
+        var frame = window.Size;
+        int width = Pixels(360 + 40 * (text - 1), scale);
+        int height = Pixels(ClientHeight(text) - 4, scale);
+        presenter.PreferredMinimumWidth = width + frame.Width - client.Width;
+        presenter.PreferredMinimumHeight = height + frame.Height - client.Height;
+
+        if (window.IsVisible && presenter.State == OverlappedPresenterState.Restored &&
+            (client.Width < width || client.Height < height))
+            window.ResizeClient(new SizeInt32(Math.Max(width, client.Width), Math.Max(height, client.Height)));
+    }
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(nint hwnd);
+
     private async void Open(object sender, RoutedEventArgs args)
     {
         Layout.Loaded -= Open;
+        layoutRoot = Layout.XamlRoot;
+        if (layoutRoot is not null)
+            layoutRoot.Changed += ViewportChanged;
+        RefreshSizeLimits();
         try
         {
             string folder = AppContext.BaseDirectory;
