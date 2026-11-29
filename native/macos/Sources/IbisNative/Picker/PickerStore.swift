@@ -75,7 +75,9 @@ final class PickerStore: ObservableObject {
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private var opening: PickerOpenRequest?
     private var openingTask: Task<Void, Never>?
-    private var dismissal: Task<Void, Never>?
+    private(set) var dismissal: Task<Void, Never>?
+    private var pendingDismissals = 0
+    private var dismissedEmpty = true
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
     /// Return pressed before the engine caught up, bound to the query it was
@@ -118,6 +120,11 @@ final class PickerStore: ObservableObject {
     var libraryReady: Bool { catalog?.library?.condition == .ready }
     var settled: Bool { pump == nil && outbox.isEmpty && state?.query == query && !isOpening }
     var returnPending: Bool { pendingReturn != nil }
+
+    // A hidden picker may still hold work that exists only in the warm engine.
+    var canRestartForUpdate: Bool {
+        opening == nil && !isDelivering && !choosingLibrary && pendingDismissals == 0 && dismissedEmpty
+    }
 
     func entry(_ item: ItemRef) -> PickerEntry? { citation.first { $0.row.id == item } }
     func isAdded(_ item: ItemRef) -> Bool { added.contains { $0.row.id == item } }
@@ -342,16 +349,33 @@ final class PickerStore: ObservableObject {
         selectionSearch = nil
         opening = nil
         openingTask?.cancel()
+        if wasOpen {
+            dismissedEmpty = false
+        }
         if wasOpen && !forDelivery {
             let previousDismissal = dismissal
             let openingTask = openingTask
             let pendingIntents = pump
-            dismissal = Task { [engine] in
+            let hasQuery = !discardSeed && !query.isEmpty
+            let composing = [searchField, locatorField].contains {
+                ($0?.currentEditor() as? NSTextView)?.hasMarkedText() == true
+            }
+            pendingDismissals += 1
+            dismissal = Task { [weak self, engine] in
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
                 if discardSeed { _ = try? await engine.act(.type(query: "")) }
-                _ = try? await engine.act(.dismiss)
+                let final = try? await engine.act(.dismiss)
+                guard let self else { return }
+                self.pendingDismissals -= 1
+                self.dismissedEmpty = !hasQuery && !composing && final.map { state in
+                    // A deliberate selection from Recents is also warm-only.
+                    let first = state.sections.lazy.compactMap { $0.rows.first?.id }.first
+                    let hasSelection = state.highlight != nil && state.highlight != first
+                    return state.query.isEmpty && !state.formatHeld && !hasSelection
+                        && !state.citation.contains(where: \.added)
+                } == true
             }
         }
         pendingReturn = nil
@@ -654,7 +678,10 @@ final class PickerStore: ObservableObject {
                         didDeliver?()
                     }
                 }
-                if result != nil { query = "" }
+                if result != nil {
+                    query = ""
+                    dismissedEmpty = true
+                }
             } catch {
                 guard delivery == attempt else { return }
                 notice = pickerError(error)

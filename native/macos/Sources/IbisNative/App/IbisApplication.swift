@@ -61,6 +61,21 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }, applied: { [weak self] saved, resetText in
         self?.store.applySettings(saved, resetTextSize: resetText)
     })
+    #if canImport(Sparkle)
+    private lazy var updater = NightlyUpdater.make { [weak self] in
+        guard let self else { return false }
+        return !panel.pickerIsOpen && store.canRestartForUpdate
+    }
+    #endif
+
+    private var installingUpdate: Bool {
+        #if canImport(Sparkle)
+        updater?.installing == true
+        #else
+        false
+        #endif
+    }
+
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -106,6 +121,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.settings), action: #selector(showSettings), key: ","))
         menu.addItem(item(PickerWords.text(.about), action: #selector(showAbout)))
+        #if canImport(Sparkle)
+        if let updater { menu.addItem(updater.command) }
+        #endif
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.quit), action: #selector(quit), key: "q"))
         status.menu = menu
@@ -144,12 +162,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func answerToggle(_ receipt: OpaquePointer) -> Bool {
         let current = ibis_native_toggle_is_current(receipt)
-        if current { toggle() }
-        return ibis_native_answer_toggle(receipt, current)
+        let toggled = current && !installingUpdate
+        if toggled { toggle() }
+        return ibis_native_answer_toggle(receipt, toggled)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         secureInputItem.isHidden = !ibis_native_secure_input_enabled()
+        #if canImport(Sparkle)
+        updater?.refreshCommand()
+        #endif
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -241,13 +263,14 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func toggle() {
+        guard !installingUpdate else { return }
         if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
     }
 
     @objc private func chooseLibraryItem() { chooseLibrary(missing: nil) }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil) {
-        guard !panel.choosingLibrary, !store.isDelivering else { return }
+        guard !installingUpdate, !panel.choosingLibrary, !store.isDelivering else { return }
         let chooser = NSOpenPanel()
         chooser.prompt = PickerWords.text(.openLibrary)
         chooser.canChooseDirectories = false
