@@ -37,10 +37,13 @@ app's shortcut so both can run side by side.
 Quit this build before running a rebuilt bundle or supplying a new
 `--file` argument to a fresh launch.
 
-Choose a library in the picker or in Settings › Library. The engine checks
-the file before remembering it for future launches. The chooser accepts
-BibTeX, BibLaTeX, CSL JSON, RIS and CSV. The command-line `--file` argument
-sets a temporary library.
+Choose a library in the picker or in Settings › Library. When Ibis detects
+Zotero, choose **Use Zotero** to search your library while Zotero is open or
+closed. If the previous Nightly had a Zotero library and the native app still
+needs a library, choose **Use Zotero from Previous Nightly** to keep the
+libraries you selected there. Ibis reads the selected library before
+remembering it for future launches. The file chooser accepts BibTeX, BibLaTeX, CSL JSON,
+RIS and CSV. The command-line `--file` argument sets a temporary library.
 
 What the app does, and the keys, are specified in
 [Picker › Native macOS app](../../docs/design/picker.md#native-macos-app) and

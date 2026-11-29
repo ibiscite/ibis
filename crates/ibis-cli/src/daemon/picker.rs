@@ -222,14 +222,9 @@ impl Picker<'_> {
             self.engine = self.host.cli_engine()?;
             self.source = None;
             let cancel = Cancellation::default();
-            let opened = match &source {
-                Some(settings::LibrarySetting::Bibtex(path)) => self.engine.open_file_id(path, &cancel).map(|_| ()),
-                Some(settings::LibrarySetting::Zotero(libraries)) => self
-                    .engine
-                    .prepare_zotero_reload(request.reload, Some(libraries.libraries()), None, &cancel)
-                    .and_then(|prepared| self.engine.accept_zotero_reload(prepared)),
-                None => Ok(()),
-            };
+            let opened = source.as_ref().map_or(Ok(()), |source| {
+                picker::open_library(&self.engine, source, request.reload, &cancel)
+            });
             match opened {
                 Ok(()) => self.source = source.clone(),
                 Err(failure) => error = Some(failure),
@@ -368,11 +363,9 @@ pub(crate) fn serve(
             }),
             PickerMethod::Settings => decode::<Option<SettingsRequest>>(params).and_then(|params| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = params.unwrap_or_default().answer(&owner, |path| {
+                let saved = params.unwrap_or_default().answer(&owner, |library| {
                     // Validate a replacement off to the side so the current picker ticket stays usable.
-                    host.cli_engine()?
-                        .open_file_id(path, &Cancellation::default())
-                        .map(|_| ())
+                    picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;
                 encode(saved)
             }),

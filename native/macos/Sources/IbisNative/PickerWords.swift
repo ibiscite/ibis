@@ -24,10 +24,12 @@ enum PickerWord {
     case beforeExample
     case best
     case busy
+    case cancel
     case changeFormat
     case changed
     case choose
     case chooseHint
+    case chooseLibraryFile
     case chooseTitle
     case cited
     case citedHere
@@ -110,6 +112,8 @@ enum PickerWord {
     case pasted
     case peek
     case pickerPreferences
+    case previousZoteroGroupUnavailable
+    case previousZoteroUnreadable
     case quit
     case recentlyAdded
     case recordShortcut
@@ -156,8 +160,17 @@ enum PickerWord {
     case tryAgain
     case undo
     case untitled
+    case usePreviousZotero
+    case useZotero
     case windowMenu
     case wrongPeer
+    case zoteroLibraryHint
+    case zoteroNeedsOpening
+    case zoteroNoSpace
+    case zoteroNotFound
+    case zoteroPresenceUnknown
+    case zoteroProfileNeeded
+    case zoteroSharingOff
 }
 
 enum PickerWords {
@@ -195,10 +208,12 @@ enum PickerWords {
             .beforeExample: "انظر",
             .best: "أفضل التطابقات",
             .busy: "هناك عملية تسليم أخرى في Ibis.",
+            .cancel: "إلغاء",
             .changeFormat: "تغيير التنسيق…",
             .changed: "تغيّر الاستشهاد. راجعه قبل المحاولة مجددًا.",
             .choose: "اختيار المكتبة…",
-            .chooseHint: "اختر ملف BibTeX أو CSL JSON أو RIS أو CSV للبحث فيه.",
+            .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
+            .chooseLibraryFile: "اختيار ملف مكتبة…",
             .chooseTitle: "اختر مكتبة",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد بها هنا مؤخرًا",
@@ -281,6 +296,8 @@ enum PickerWords {
             .pasted: "القائمة الملصقة",
             .peek: "لمحة عن المرجع",
             .pickerPreferences: "منتقي الاستشهادات",
+            .previousZoteroGroupUnavailable: "إحدى مجموعات Zotero من إصدار Nightly السابق غير متاحة. اختر مكتبة أخرى.",
+            .previousZoteroUnreadable: "تعذّر على Ibis قراءة إعدادات المكتبة من إصدار Nightly السابق. اختر مكتبة للبحث فيها.",
             .quit: "إنهاء Ibis",
             .recentlyAdded: "أُضيفت مؤخرًا",
             .recordShortcut: "اكتب اختصارًا…",
@@ -327,8 +344,17 @@ enum PickerWords {
             .tryAgain: "إعادة المحاولة",
             .undo: "تراجع",
             .untitled: "بلا عنوان",
+            .usePreviousZotero: "استخدام Zotero من إصدار Nightly السابق",
+            .useZotero: "استخدام Zotero",
             .windowMenu: "نافذة",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
+            .zoteroLibraryHint: "مكتبة Zotero لديك، سواء كان Zotero مفتوحًا أم مغلقًا",
+            .zoteroNeedsOpening: "لا يمكن قراءة مكتبة Zotero الخاصة بك وZotero مغلق.",
+            .zoteroNoSpace: "لا توجد مساحة فارغة كافية لقراءة Zotero وهو مغلق.",
+            .zoteroNotFound: "لم يُعثر على مكتبة Zotero على هذا الكمبيوتر.",
+            .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
+            .zoteroProfileNeeded: "Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملف تعريف من ملفاته يقرأ.",
+            .zoteroSharingOff: "Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.",
         ],
         .de: [
             .about: "Über Ibis",
@@ -353,10 +379,12 @@ enum PickerWords {
             .beforeExample: "siehe",
             .best: "Beste Treffer",
             .busy: "Ibis fügt gerade ein anderes Zitat ein.",
+            .cancel: "Abbrechen",
             .changeFormat: "Format ändern…",
             .changed: "Das Zitat hat sich geändert. Prüfen Sie es vor dem nächsten Versuch.",
             .choose: "Bibliothek wählen…",
-            .chooseHint: "Wählen Sie eine BibTeX-, CSL-JSON-, RIS- oder CSV-Datei zum Durchsuchen.",
+            .chooseHint: "Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.",
+            .chooseLibraryFile: "Bibliotheksdatei wählen…",
             .chooseTitle: "Bibliothek auswählen",
             .cited: "Im Zitat",
             .citedHere: "Hier zuletzt zitiert",
@@ -439,6 +467,8 @@ enum PickerWords {
             .pasted: "Eingefügte Liste",
             .peek: "Kurzansicht der Referenz",
             .pickerPreferences: "Auswahlfenster",
+            .previousZoteroGroupUnavailable: "Eine Zotero-Gruppe aus der vorherigen Nightly ist nicht verfügbar. Wählen Sie eine andere Bibliothek.",
+            .previousZoteroUnreadable: "Ibis konnte die Bibliothekseinstellungen der vorherigen Nightly nicht lesen. Wählen Sie eine Bibliothek zum Durchsuchen.",
             .quit: "Ibis beenden",
             .recentlyAdded: "Zuletzt hinzugefügt",
             .recordShortcut: "Tastenkürzel eingeben…",
@@ -485,8 +515,17 @@ enum PickerWords {
             .tryAgain: "Erneut versuchen",
             .undo: "Rückgängig",
             .untitled: "Ohne Titel",
+            .usePreviousZotero: "Zotero aus der vorherigen Nightly verwenden",
+            .useZotero: "Zotero verwenden",
             .windowMenu: "Fenster",
             .wrongPeer: "Ibis konnte seine lokale Engine nicht überprüfen.",
+            .zoteroLibraryHint: "Ihre Zotero-Bibliothek, ob Zotero offen ist oder nicht",
+            .zoteroNeedsOpening: "Ihre Zotero-Bibliothek kann nicht gelesen werden, solange Zotero geschlossen ist.",
+            .zoteroNoSpace: "Es ist nicht genug Speicherplatz frei, um Zotero bei geschlossener App zu lesen.",
+            .zoteroNotFound: "Auf diesem Computer wurde keine Zotero-Bibliothek gefunden.",
+            .zoteroPresenceUnknown: "Zotero konnte nicht geprüft werden.",
+            .zoteroProfileNeeded: "Zotero ist geschlossen, und Ibis muss wissen, welches seiner Profile es lesen soll.",
+            .zoteroSharingOff: "Zotero ist geöffnet, gibt Ihre Bibliothek aber nicht für andere Apps frei.",
         ],
         .enUS: [
             .about: "About Ibis",
@@ -511,10 +550,12 @@ enum PickerWords {
             .beforeExample: "see",
             .best: "Best matches",
             .busy: "Another Ibis delivery is in progress.",
+            .cancel: "Cancel",
             .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
-            .chooseHint: "Choose a BibTeX, CSL JSON, RIS or CSV file to search.",
+            .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -597,6 +638,8 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .pickerPreferences: "Picker",
+            .previousZoteroGroupUnavailable: "A Zotero group from the previous Nightly is unavailable. Choose another library.",
+            .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -643,8 +686,17 @@ enum PickerWords {
             .tryAgain: "Try Again",
             .undo: "Undo",
             .untitled: "Untitled",
+            .usePreviousZotero: "Use Zotero from Previous Nightly",
+            .useZotero: "Use Zotero",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
+            .zoteroLibraryHint: "Your Zotero library, open or closed",
+            .zoteroNeedsOpening: "Your Zotero library cannot be read while Zotero is closed.",
+            .zoteroNoSpace: "There is not enough free space to read Zotero while it is closed.",
+            .zoteroNotFound: "No Zotero library was found on this computer.",
+            .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
+            .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
         ],
     ]
 }

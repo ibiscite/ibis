@@ -3,7 +3,7 @@ use crate::diagnostics::{NativeIssue, report};
 use crate::library::commands::RecentIdentity;
 use crate::library::engine_library::FileLibrary;
 use crate::picker::ChooserOpen;
-pub(crate) use ibis_engine::app_context::project::{Current, ProjectBibliography, preview_evidence, preview_warnings};
+pub(crate) use ibis_engine::app_context::project::{Current, ProjectBibliography, preview_project};
 use ibis_engine::library::Owner;
 use ibis_engine::{EntryRefusal, EntryResult};
 use serde::Serialize;
@@ -209,8 +209,9 @@ mod tests {
             .unwrap_or_default();
         let preview = crate::test_citations::preview(&file.engine, file.sample(), selections, "pandoc").unwrap();
         let mut warnings = crate::test_citations::said(
-            &crate::project::preview_warnings(&file.engine, &preview.ticket, &preview.content_hash, Some(&current))
-                .unwrap(),
+            &crate::project::preview_project(&file.engine, &preview.ticket, &preview.content_hash, Some(&current))
+                .unwrap()
+                .warnings,
         );
         warnings.sort();
         assert_eq!(

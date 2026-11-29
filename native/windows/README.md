@@ -13,6 +13,13 @@ The picker opens at a height that fits two results and the citation bar.
 Resize it with the standard window controls to see more rows. Search uses
 the Ibis mark and supports Windows text size and contrast settings.
 
+Open **Settings** beside Search or press Ctrl+, when the picker is active.
+Settings groups General, Appearance and Library. Under Appearance,
+**Search field symbol** changes the leading icon and saves the choice.
+General reads the version from the bundled engine. Library shows the
+bundled source and lets you reload it or reconnect if the engine is
+unavailable. Press Escape in Settings to return to the control that opened it.
+
 ## Build and open
 
 Use a Windows x64 development machine with the .NET 8 SDK, Rust, and the
