@@ -14,6 +14,7 @@ if (daemon != stdio)
     throw new InvalidOperationException("The daemon and private engine displayed different results.");
 
 Console.WriteLine($"Both transports displayed: {daemon}");
+Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
 return 0;
 
 async Task<(string First, string FirstCitation, string Second, string SecondCitation)> ReadPicker(bool useDaemon)
@@ -42,6 +43,36 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         [("Maps of islands that drift", "(Reed & Vale, 2025)"),
          ("Lantern gardens and the rhythm of imaginary cities", "(Vale, 2024)")]))
         throw new InvalidOperationException($"Unexpected picker results: {visible[0]} / {visible[1]}");
+
+    if (!useDaemon)
+    {
+        try
+        {
+            await engine.CopyAsync(found.Preview!, _ => throw new InvalidOperationException("The stale ticket reached the writer."),
+                CancellationToken.None);
+            throw new InvalidOperationException("The engine accepted the previous selection's ticket.");
+        }
+        catch (PickerRequestException)
+        {
+            // Delivery rejected the superseded preview before any clipboard writer could run.
+        }
+
+        bool writerCalled = false;
+        bool refused = await engine.CopyAsync(moved.Preview!, text =>
+        {
+            if (text != moved.Preview!.Text)
+                throw new InvalidOperationException("The checked copy differed from the displayed citation.");
+            writerCalled = true;
+            return false;
+        }, CancellationToken.None);
+        if (!writerCalled || refused)
+            throw new InvalidOperationException("The client did not acknowledge the refused write.");
+
+        var refreshed = await engine.ActAsync(new { intent = "move", step = 0 }, CancellationToken.None);
+        bool copied = await engine.CopyAsync(refreshed.Preview!, text => text == moved.Preview!.Text, CancellationToken.None);
+        if (!copied)
+            throw new InvalidOperationException("The search could not copy after a refused write.");
+    }
 
     var empty = await engine.ActAsync(new { intent = "type", query = "zzznomatch" }, CancellationToken.None);
     if (empty.Rows.Length != 0 || empty.Preview is not null)

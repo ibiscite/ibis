@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker"
     Title="Ibis Picker">
-    <Grid x:Name="Layout" Padding="20" RowSpacing="12">
+    <Grid x:Name="Layout" Padding="20" RowSpacing="12" PreviewKeyDown="PickerKeyDown">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -15,8 +15,7 @@
                  PlaceholderText="Search sample library"
                  AutomationProperties.Name="Search sample library"
                  IsEnabled="False"
-                 TextChanged="QueryChanged"
-                 PreviewKeyDown="SearchKeyDown" />
+                 TextChanged="QueryChanged" />
         <ListView x:Name="Results"
                   Grid.Row="1"
                   AutomationProperties.Name="Search results"
@@ -32,11 +31,22 @@
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <TextBlock x:Name="Preview"
-                   Grid.Row="2"
-                   AutomationProperties.Name="Citation preview"
-                   IsTextSelectionEnabled="True"
-                   TextWrapping="Wrap" />
+        <Grid Grid.Row="2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="Preview"
+                       AutomationProperties.Name="Citation preview"
+                       IsTextSelectionEnabled="True"
+                       TextWrapping="Wrap"
+                       VerticalAlignment="Center" />
+            <Button x:Name="CopyCitation"
+                    Grid.Column="1"
+                    Content="Copy citation"
+                    IsEnabled="False"
+                    Click="CopyClicked" />
+        </Grid>
         <TextBlock x:Name="Status"
                    Grid.Row="3"
                    AutomationProperties.LiveSetting="Polite"
