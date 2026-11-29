@@ -1,5 +1,6 @@
 import AppKit
 import Carbon
+import CIbisNative
 import CoreGraphics
 import XCTest
 @testable import IbisNative
@@ -71,6 +72,60 @@ final class PickerTests: XCTestCase {
         let saved = try await fixture.client().settings(.readOnly)
         XCTAssertEqual(saved.shortcut, "Control+Alt+Shift+Command+F19")
         XCTAssertEqual(shortcuts.active?.savedValue, saved.shortcut)
+    }
+
+    @MainActor
+    func testPickerShowsWhatReturnWillDoForTheCapturedTarget() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let partial = fixture.root.appendingPathComponent("PartlyReadable.csv")
+        try Data("""
+        type,title,author,issued
+        book,A good invented row,"Doe, Jane",2026
+        book,One cell too many,"Doe, Jane",2026,extra
+        """.utf8).write(to: partial)
+        for (decision, reason) in [
+            (IbisCopyOnly, PickerWord.pasteCopyOnly),
+            (IbisSecureField, .pasteSecureField),
+            (IbisAccessibilityRequired, .pasteAccessibilityRequired),
+        ] {
+            let library = decision == IbisCopyOnly ? partial : fixture.library
+            let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
+                XCTAssertEqual(pid, 42)
+                return decision
+            }
+            store.present(app: "com.apple.Preview", name: "Preview", pid: 42)
+            try await eventually { store.libraryReady && store.settled }
+            store.useFormatOnce("apa")
+            store.type("invented")
+            try await eventually { store.canDeliver && store.settled }
+            XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+            if decision == IbisCopyOnly {
+                XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
+            }
+            XCTAssertEqual(store.problem?.text, PickerWords.text(reason))
+            store.dismiss()
+        }
+
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("north")
+        store.add()
+        store.type("bridges")
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 && store.canDeliver }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
+        let settledCitation = store.state?.preview?.text
+        store.pasteTargetActivated(43)
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(store.problem?.text, PickerWords.text(.pasteTargetChanged))
+        XCTAssertEqual(store.state?.preview?.text, settledCitation)
+        XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisTargetChanged), IbisTargetChanged)
+        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisPasted), IbisPasted)
     }
 
     @MainActor

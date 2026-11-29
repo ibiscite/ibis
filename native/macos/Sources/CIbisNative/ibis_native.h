@@ -13,7 +13,17 @@ typedef struct {
 typedef enum {
     IbisPasted = 0,
     IbisCopied = 1,
-    IbisPermissionRequired = 2,
+    IbisPasteOff = 2,
+    IbisNoTarget = 3,
+    IbisCopyOnly = 4,
+    IbisTargetChanged = 5,
+    IbisSecureField = 6,
+    IbisSecureInput = 7,
+    IbisPasteUnavailable = 8,
+    IbisNoPermission = 9,
+    IbisAccessibilityRequired = 10,
+    IbisSelectionNotShown = 11,
+    IbisClipboardChanged = 12,
 } IbisDelivery;
 
 // Main thread. Capture the external target before making the panel key.
@@ -28,9 +38,10 @@ uint32_t ibis_native_begin(void);
 // Borrow UTF-8 for this call only. NULL with length 0 means absent.
 // A return value of 0 means no delivery receipt.
 uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste);
-// The captured target to offer a paste to, including a target waiting for permission.
-// Zero means copy. The offer does not grant permission to post a key event.
-int32_t ibis_native_paste_destination(bool enabled);
+// IbisPasted means a paste can be offered. Other values explain Copy.
+// This passive decision does not grant permission to post a key event.
+IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled, bool preserving_selection);
+bool ibis_native_secure_input_enabled(void);
 // Main thread, passive. Both Accessibility and PostEvent must be granted.
 bool ibis_native_paste_granted(void);
 void ibis_native_request_paste_access(void);

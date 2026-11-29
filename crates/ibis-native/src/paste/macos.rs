@@ -82,6 +82,11 @@ pub fn request_accessibility() {
     focus::request_trust();
 }
 
+/// Whether macOS is currently protecting keyboard input.
+pub fn secure_input_enabled() -> bool {
+    secure_input::enabled() == Some(true)
+}
+
 const ASK_LIMIT: Duration = Duration::from_millis(250);
 
 /// The active app for output suggestions. Activation is not keyboard ownership.
