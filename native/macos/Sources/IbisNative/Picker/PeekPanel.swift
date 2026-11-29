@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Peek, as Quick Look shows a file: a panel of its own beside the picker,
+/// Peek, as Quick Look shows a file: a panel of its own near the picker,
 /// on the system's glass. It never takes the keyboard, so typing goes on.
 @MainActor
 final class PeekPanel: NSPanel {
@@ -25,7 +25,7 @@ final class PeekPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
 
-    /// Shows `row` beside the picker's frame, or hides Peek when `row` is nil.
+    /// Shows `row` on the picker's display, or hides Peek when `row` is nil.
     func show(_ row: PickerRow?, beside picker: NSRect) {
         guard let row else {
             self.row = nil
@@ -36,13 +36,32 @@ final class PeekPanel: NSPanel {
             self.row = row
             host.rootView = PeekView(row: row)
         }
-        let size = host.fittingSize
-        let gap: CGFloat = 10
-        let area = (screen ?? NSScreen.main)?.visibleFrame ?? picker
-        var x = picker.maxX + gap
-        if x + size.width > area.maxX { x = picker.minX - gap - size.width }
-        setFrame(NSRect(x: x, y: picker.maxY - size.height, width: size.width, height: size.height), display: true)
+        let center = CGPoint(x: picker.midX, y: picker.midY)
+        let display = NSScreen.screens.first { $0.frame.contains(center) } ?? NSScreen.main
+        let area = display?.visibleFrame ?? picker
+        setFrame(Self.placement(size: host.fittingSize, beside: picker, within: area), display: true)
         orderFront(nil)
+    }
+
+    nonisolated static func placement(size: CGSize, beside picker: CGRect, within area: CGRect) -> CGRect {
+        let gap: CGFloat = 10
+        let width = min(size.width, area.width)
+        let height = min(size.height, area.height)
+        let besideY = min(max(picker.maxY - height, area.minY), area.maxY - height)
+        let centeredX = min(max(picker.midX - width / 2, area.minX), area.maxX - width)
+        let candidates = [
+            CGRect(x: picker.maxX + gap, y: besideY, width: width, height: height),
+            CGRect(x: picker.minX - gap - width, y: besideY, width: width, height: height),
+            CGRect(x: centeredX, y: picker.minY - gap - height, width: width, height: height),
+            CGRect(x: centeredX, y: picker.maxY + gap, width: width, height: height),
+        ]
+        if let frame = candidates.first(where: { area.contains($0) }) { return frame }
+
+        // If there is room nowhere around the picker, use the edge with more room beside it.
+        let right = area.maxX - picker.maxX
+        let left = picker.minX - area.minX
+        let edge = right >= left ? area.maxX - width : area.minX
+        return CGRect(x: edge, y: besideY, width: width, height: height)
     }
 }
 
