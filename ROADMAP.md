@@ -291,9 +291,12 @@ editable citation into an open Google Doc.
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** macOS 15 and later in the native app
-  ([0066](docs/decisions/0066-native-shells-use-system-parts.md)); Windows 10 and 11;
-  Linux with automatic paste on X11 and on GNOME and KDE Wayland; ARM64 builds.
+- **Systems:** Native releases for macOS 15 and later, Windows 10 and 11, and
+  Linux reach feature parity across the required workflows and follow current
+  platform design guidance using system controls and conventions
+  ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux
+  supports automatic paste on X11 and on GNOME and KDE Wayland. ARM64 builds
+  are required.
 - **Sources:** Zotero 7 to 10, running and closed, with and without Better
   BibTeX; `.bib`, CSL-JSON, RIS, EndNote and a folder of PDFs; 10,000
   references enforced and 50,000 reported.
