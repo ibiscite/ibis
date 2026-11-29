@@ -305,6 +305,8 @@ impl Picker {
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
             .hscrollbar_policy(gtk::PolicyType::Never)
+            .propagate_natural_height(true)
+            .max_content_height(280)
             .vexpand(true)
             .build();
 
@@ -371,7 +373,6 @@ impl Picker {
                 "Ibis"
             })
             .default_width(560)
-            .default_height(420)
             .content(&toast)
             .build();
         let picker = Rc::new(Self {
@@ -699,7 +700,8 @@ impl Picker {
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
-        if *self.rows.borrow() != rows {
+        let results_changed = *self.rows.borrow() != rows;
+        if results_changed {
             while let Some(child) = self.results.first_child() {
                 self.results.remove(&child);
             }
@@ -741,6 +743,11 @@ impl Picker {
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
         self.copy.set_sensitive(state.preview.is_some());
+        if results_changed && let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() {
+            // GTK retains the last window height. Fit the new list without
+            // resizing the window when only the selected row changes.
+            window.set_default_size(window.default_width(), -1);
+        }
         self.ticket.replace(state.preview);
         self.stream.set(Some(stream));
         self.next();

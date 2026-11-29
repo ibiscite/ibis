@@ -21,6 +21,12 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the switch, and its app icon can be dragged into the list. It closes itself once access is on; until then citations are copied for ⌘V.
 - **Empty states:** `ContentUnavailableView` with one primary action.
 
+## Native Linux app
+
+The GTK results list uses the height of its rows up to a limit. The citation
+preview and Copy Citation sit just below a short list. Longer lists scroll.
+The window can be resized while the arrow keys move the selection in Search.
+
 The sections below describe the web picker and its design targets.
 
 ## Search bar
