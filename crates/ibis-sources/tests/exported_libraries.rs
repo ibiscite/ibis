@@ -124,9 +124,11 @@ fn a_zotero_ris_export_keeps_access_dates_separate_from_publication_dates() {
     let loaded = ibis_sources::load_file(&fixture("ris/zotero-accessed.ris")).unwrap();
     assert_eq!(loaded.warnings, []);
     let fields = citation_fields(&loaded);
-    let [undated, dated] = fields.as_slice() else {
-        panic!("expected two web pages")
+    let [article, undated, dated] = fields.as_slice() else {
+        panic!("expected a journal article and two web pages")
     };
+    assert_eq!(article["issued"], json!({"date-parts": [[2024]]}));
+    assert_eq!(article["accessed"], json!({"date-parts": [[2026, 3, 16]]}));
     assert_eq!(undated["accessed"], json!({"date-parts": [[2026, 3, 14]]}));
     assert!(undated.get("issued").is_none());
     assert_eq!(dated["issued"], json!({"date-parts": [[2021, 4, 8]]}));
@@ -134,18 +136,46 @@ fn a_zotero_ris_export_keeps_access_dates_separate_from_publication_dates() {
 }
 
 #[test]
-fn unusable_or_out_of_scope_access_dates_leave_the_reference_citable() {
+fn unusable_access_dates_leave_the_reference_citable() {
     let loaded = ibis_sources::load_file(&fixture("ris/zotero-accessed-conflict.ris")).unwrap();
     let fields = citation_fields(&loaded);
-    assert_eq!(loaded.warnings.len(), 1);
-    assert_eq!(loaded.warnings[0].code, WarningCode::Field);
+    let mut warnings: Vec<_> = loaded
+        .warnings
+        .iter()
+        .map(|warning| {
+            assert_eq!(warning.code, WarningCode::Field);
+            warning.entry.as_deref().unwrap()
+        })
+        .collect();
+    warnings.sort_unstable();
     assert_eq!(
-        loaded.warnings[0].entry.as_deref(),
-        Some("Conflicting invented web dates")
+        warnings,
+        ["An invented journal article", "Conflicting invented web dates"]
     );
     assert_eq!(fields[0]["title"], "An invented journal article");
     assert_eq!(fields[1]["title"], "Conflicting invented web dates");
     assert!(fields.iter().all(|field| field.get("accessed").is_none()));
+}
+
+#[test]
+fn only_an_access_date_that_joins_the_citation_changes_the_ris_identity() {
+    let directory = tempfile::tempdir().unwrap();
+    let record = "TY  - JOUR\nTI  - Invented survey\nPY  - 2024\n";
+    let load = |access| {
+        let path = copy(directory.path(), "record.ris", &format!("{record}{access}ER  -\n"));
+        ibis_sources::load_file(&path).unwrap()
+    };
+    let identity = |access| ids(&load(access));
+    let unchanged = identity("");
+    for access in ["Y2  - 2026/03/not-a-day\n", "Y2  - 2026/02/29/10:22:33\n"] {
+        let loaded = load(access);
+        assert_eq!(ids(&loaded), unchanged);
+        assert_eq!(loaded.warnings.len(), 1);
+        assert_eq!(loaded.warnings[0].code, WarningCode::Field);
+    }
+    assert_ne!(identity("Y2  - 2024/02/29\n"), unchanged);
+    assert_ne!(identity("Y2  - 2026/03/16\n"), unchanged);
+    assert_eq!(identity("Y2  - 2026/03/16/10:22:33\n"), identity("Y2  - 2026/03/16\n"));
 }
 
 #[test]
