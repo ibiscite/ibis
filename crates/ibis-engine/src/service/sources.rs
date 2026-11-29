@@ -671,13 +671,17 @@ impl Engine {
     /// File watchers publish after a quiet interval. Check the actual source
     /// before a picker writes, while holding the publication barrier that ties
     /// these revisions to the in-memory citation snapshot.
-    pub(crate) fn lock_picker_delivery(&self) -> Result<MutexGuard<'_, ()>, crate::citations::SessionError> {
+    pub(crate) fn lock_picker_delivery(
+        &self,
+        items: &[ItemRef],
+    ) -> Result<MutexGuard<'_, ()>, crate::citations::SessionError> {
         // File publishers take the registry before taking publication.
         let registry = self.shared.sources.recover_lock();
         let publication = self.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
         let files: Vec<_> = registry
             .slots
             .values()
+            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
             .map(|slot| (slot.path.clone(), slot.revision.clone()))
             .collect();
         drop(registry);
