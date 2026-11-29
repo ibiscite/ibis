@@ -91,14 +91,16 @@ pub(crate) fn latex_escape(text: &str) -> String {
     out
 }
 
-/// Literal affixes must not activate TeX quote/dash ligatures or consumer smart
-/// typography. Locators retain their intentional range-dash normalization.
+/// Protect literal affixes from TeX ligatures, smart typography, and reader
+/// markup. Locators retain their intentional range-dash normalization.
 pub(crate) fn latex_affix_escape(text: &str) -> String {
     let mut out = String::new();
     for c in text.chars() {
         match c {
             '-' => out.push_str("{-}"),
             '.' => out.push_str("{.}"),
+            '<' => out.push_str("\\textless{}"),
+            '>' => out.push_str("\\textgreater{}"),
             '"' => out.push_str("\\textquotedbl{}"),
             '\'' => out.push_str("\\textquotesingle{}"),
             '`' => out.push_str("\\`{}"),

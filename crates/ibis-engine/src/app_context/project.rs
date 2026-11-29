@@ -398,7 +398,7 @@ impl Current {
     /// The warning for cited item `item`, when its key is not plainly in the
     /// file. These join the citation's own warnings, so the picker copies and
     /// stays open, and each shows with its reference.
-    pub fn warning(&self, item: usize, key: &str, check: &KeyCheck) -> Option<CitedWarning> {
+    fn warning(&self, item: usize, key: &str, check: &KeyCheck) -> Option<CitedWarning> {
         let state = match check {
             KeyCheck::In { .. } => return None,
             KeyCheck::Missing => "missing",
@@ -418,38 +418,44 @@ impl Current {
     }
 }
 
-pub fn preview_warnings(
-    engine: &crate::Engine,
-    id: &str,
-    hash: &str,
-    project: Option<&Current>,
-) -> Result<Vec<CitedWarning>, super::Error> {
-    let citation = engine
-        .citations()
-        .prepared(crate::citations::SessionId::PICKER, id, hash)?;
-    Ok(project
-        .filter(|_| citation.uses_citation_keys())
-        .map(|project| {
-            citation
-                .project_checks(&project.read)
-                .into_iter()
-                .filter_map(|(item, key)| project.warning(item, &key.key, &key.check))
-                .collect()
-        })
-        .unwrap_or_default())
+/// The advisory item warnings and the one reason a project can withhold a citation.
+#[derive(Default)]
+pub struct ProjectPreview {
+    pub warnings: Vec<CitedWarning>,
+    pub conflict: Option<crate::ProjectAssessment>,
 }
-pub fn preview_evidence(
+
+impl ProjectPreview {
+    /// Only proven conflicting identifiers withhold output. Other observations
+    /// accompany the citation after a successful write.
+    pub fn delivery_warnings(self) -> Result<Vec<CitedWarning>, Vec<String>> {
+        match self.conflict {
+            Some(conflict) => Err(conflict.conflicts),
+            None => Ok(self.warnings),
+        }
+    }
+}
+
+pub fn preview_project(
     engine: &crate::Engine,
-    id: &str,
+    ticket: &str,
     hash: &str,
     project: Option<&Current>,
-) -> Result<Option<crate::ProjectAssessment>, super::Error> {
+) -> Result<ProjectPreview, super::Error> {
     let citation = engine
         .citations()
-        .prepared(crate::citations::SessionId::PICKER, id, hash)?;
-    Ok(project
-        .filter(|_| citation.uses_citation_keys())
-        .map(|project| citation.project_evidence(&project.read)))
+        .prepared(crate::citations::SessionId::PICKER, ticket, hash)?;
+    let Some(project) = project.filter(|_| citation.uses_citation_keys()) else {
+        return Ok(ProjectPreview::default());
+    };
+    let mut warnings = Vec::new();
+    let assessment = citation.project_evidence(&project.read, |item, key| {
+        warnings.extend(project.warning(item, &key.key, &key.check));
+    });
+    Ok(ProjectPreview {
+        warnings,
+        conflict: (!assessment.can_copy()).then_some(assessment),
+    })
 }
 
 #[cfg(test)]
