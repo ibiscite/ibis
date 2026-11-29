@@ -23,6 +23,16 @@ struct Job {
     citation: Option<ibis_engine::citations::ReservedCitation>,
 }
 
+/// Whether the executable should use the framed server's interruptible stdin.
+pub fn uses_framed_stdio(arguments: &[std::ffi::OsString]) -> bool {
+    // Only this command has --stdio. Confirm with the usual parser, since
+    // global options may precede the command or take a value of their own.
+    arguments.iter().any(|argument| argument == "--stdio")
+        && crate::command()
+            .try_get_matches_from(arguments)
+            .is_ok_and(|parsed| parsed.subcommand_name() == Some("serve"))
+}
+
 pub fn serve<R: BufRead, W: Write + Send>(engine: Engine, reader: R, writer: W) -> Result<(), FrameError> {
     let changes = engine.subscribe().map_err(|_| FrameError::Io)?;
     let session = engine.citations().open().map_err(|_| FrameError::Io)?;
