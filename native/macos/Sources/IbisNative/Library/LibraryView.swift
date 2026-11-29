@@ -21,15 +21,45 @@ struct LibraryView: View {
         case preview, cite
     }
 
+    private var selectedAttachment: LibraryAttachment? {
+        attachments?.first { $0.id == attachment }
+    }
+
+    private var hasSearchableAttachments: Bool {
+        attachments?.contains { $0.text.canSearch } == true
+    }
+
+    private var currentResults: LibraryPassages? {
+        guard selectedAttachment?.text.canSearch == true, search?.attachment.id == attachment else { return nil }
+        return results
+    }
+
     var body: some View {
         NavigationSplitView {
             List(attachments ?? [], selection: $attachment) { file in
-                Label(file.title ?? String(localized: "PDF"), systemImage: "doc")
-                    .tag(file.id)
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(file.title ?? String(localized: "PDF"))
+                        if let reason = file.text.unavailableReason {
+                            Text(reason).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "doc")
+                }
+                .accessibilityElement(children: .combine)
+                .tag(file.id)
             }
+            .navigationSplitViewColumnWidth(min: 176, ideal: 192, max: 280)
         } content: {
             Group {
-                if let results, !results.matches.isEmpty {
+                if attachments?.isEmpty == false,
+                   !hasSearchableAttachments || selectedAttachment?.text.canSearch == false {
+                    ContentUnavailableView("PDF Search Unavailable", systemImage: "doc.text.magnifyingglass",
+                                           description: hasSearchableAttachments
+                                               ? Text("Choose a searchable PDF in the sidebar.")
+                                               : Text("Ibis couldn’t read text from these PDFs."))
+                } else if let results = currentResults, !results.matches.isEmpty {
                     VStack(alignment: .leading, spacing: 0) {
                         Text(source.title)
                             .font(.headline)
@@ -56,14 +86,14 @@ struct LibraryView: View {
                                 .font(.callout).foregroundStyle(.secondary).padding()
                         }
                     }
-                } else if results != nil {
+                } else if currentResults != nil {
                     ContentUnavailableView.search(text: search?.query ?? "")
                 } else if problem != nil {
                     ContentUnavailableView("Passages Unavailable", systemImage: "doc.text.magnifyingglass")
                 } else if attachments == nil || search != nil {
                     ProgressView()
                 } else if attachments?.isEmpty == true {
-                    ContentUnavailableView("No Searchable PDFs", systemImage: "doc")
+                    ContentUnavailableView("No PDFs", systemImage: "doc")
                 } else if attachment == nil {
                     ContentUnavailableView("Choose a PDF", systemImage: "doc",
                                            description: Text("Select a PDF in the sidebar to search its text."))
@@ -76,20 +106,22 @@ struct LibraryView: View {
             .searchable(text: $query, placement: .toolbar, prompt: "Search PDF Text")
             .onSubmit(of: .search, submit)
         } detail: {
-            if let selection, let results, results.matches.indices.contains(selection) {
+            if let file = selectedAttachment, let reason = file.text.unavailableReason {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(file.title ?? String(localized: "PDF")).font(.headline)
+                    Text(reason).foregroundStyle(.secondary)
+                    passageActions(nil)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding()
+            } else if let selection, let results = currentResults, results.matches.indices.contains(selection) {
                 let passage = results.matches[selection].passage
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(source.title).font(.headline)
                         Text(pageLabel(passage)).foregroundStyle(.secondary)
                         Text(passage.text).textSelection(.enabled)
-                        HStack {
-                            Button("Read Page Text") { action = .preview }
-                                .disabled(passage.pdfPage == nil)
-                            Button("Cite Passage") { action = .cite }
-                                .disabled(passage.citePage == nil)
-                        }
-                        .disabled(action != nil)
+                        passageActions(passage)
                         if action != nil { ProgressView().controlSize(.small) }
                         if let citation { Text(citation).textSelection(.enabled) }
                         if let preview, let page = preview.pdfPage {
@@ -126,6 +158,7 @@ struct LibraryView: View {
             results = nil
             selection = nil
             clearAction()
+            problem = nil
         }
         .onChange(of: selection) {
             clearAction()
@@ -137,6 +170,16 @@ struct LibraryView: View {
         }
     }
 
+    private func passageActions(_ passage: LibraryPassage?) -> some View {
+        HStack {
+            Button("Read Page Text") { action = .preview }
+                .disabled(passage?.pdfPage == nil)
+            Button("Cite Passage") { action = .cite }
+                .disabled(passage?.citePage == nil)
+        }
+        .disabled(action != nil)
+    }
+
     private func pageLabel(_ passage: LibraryPassage) -> String {
         if let page = passage.citePage { return String(localized: "Printed page \(page)") }
         return String(localized: "Printed page unknown")
@@ -146,14 +189,14 @@ struct LibraryView: View {
         do {
             let files = try await engine.attachments(of: source)
             attachments = files
-            attachment = files.first?.id
+            attachment = (files.first { $0.text.canSearch } ?? files.first)?.id
         } catch where !Task.isCancelled {
             problem = error.localizedDescription
         } catch {}
     }
 
     private func submit() {
-        guard let file = attachments?.first(where: { $0.id == attachment }) else { return }
+        guard let file = selectedAttachment, file.text.canSearch else { return }
         let words = query.trimmingCharacters(in: .whitespacesAndNewlines)
         selection = nil
         results = nil
@@ -183,7 +226,9 @@ struct LibraryView: View {
               self.search == search, attachment == search.attachment.id else { return }
         attachments = files
         if !files.contains(where: { $0.id == attachment }) {
-            attachment = files.count == 1 ? files.first?.id : nil
+            let searchable = files.filter { $0.text.canSearch }
+            let candidates = searchable.isEmpty ? files : searchable
+            attachment = candidates.count == 1 ? candidates.first?.id : nil
         }
     }
 
@@ -194,7 +239,7 @@ struct LibraryView: View {
     }
 
     private func performAction() async {
-        guard let action, let search, let results, let selection,
+        guard let action, let search, let results = currentResults, let selection,
               results.matches.indices.contains(selection) else { return }
         let match = results.matches[selection]
         problem = nil
