@@ -1,8 +1,81 @@
 import AppKit
+import Carbon
 import XCTest
 @testable import IbisNative
 
 final class StatusItemMenuTests: XCTestCase {
+    @MainActor
+    func testRejectedShortcutRecordingLeavesTheStatusMenuHealthy() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let working = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
+        let saved = try await engine.settings(.patch(shortcut: ShortcutSetting(binding: working.savedValue)))
+        shortcuts.restore(saved.shortcut)
+        guard shortcuts.active == working else { throw XCTSkip("The fixture shortcut is already in use.") }
+
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts) { _, _ in }
+        let window = try XCTUnwrap(settings.window)
+        shortcuts.beginRecording()
+        let reserved = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil,
+            characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: UInt16(kVK_ANSI_Q)
+        ))
+        XCTAssertTrue(window.performKeyEquivalent(with: reserved))
+        XCTAssertEqual(shortcuts.issue, .shortcutReserved)
+        window.close()
+
+        var selected: [StatusItemMenu.Action] = []
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: false,
+                  library: .none, pasteEnabled: false, pasteGranted: false)
+        }, perform: { selected.append($0) })
+        let menu = presenter.menu
+        func openMenu() {
+            presenter.menuWillOpen(menu)
+            presenter.menuDidClose(menu)
+        }
+        func offersShortcutRepair() -> Bool {
+            menu.items.contains { ($0.representedObject as? StatusItemMenu.Action) == .shortcuts }
+        }
+
+        openMenu()
+        XCTAssertFalse(offersShortcutRepair(), "Rejecting a proposal must not mark the registered shortcut as broken.")
+        let key = working.menuKey
+        let open = try XCTUnwrap(NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: working.modifiers, timestamp: 0, windowNumber: 0, context: nil,
+            characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: UInt16(kVK_F17)
+        ))
+        XCTAssertTrue(menu.performKeyEquivalent(with: open))
+        XCTAssertEqual(selected, [.open])
+
+        let other = HotKey {}
+        let conflicting = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
+        guard other.register(conflicting) else { throw XCTSkip("The fixture conflict shortcut is already in use.") }
+        let blocked = try await engine.settings(.patch(shortcut: ShortcutSetting(binding: conflicting.savedValue)))
+        shortcuts.restore(blocked.shortcut)
+        openMenu()
+        XCTAssertEqual(shortcuts.active, working)
+        XCTAssertNotNil(menu.item(withTitle: PickerWords.text(.shortcutInUse)))
+        XCTAssertTrue(offersShortcutRepair())
+
+        shortcuts.restore("Unreadable legacy shortcut")
+        openMenu()
+        XCTAssertEqual(shortcuts.active, working)
+        XCTAssertNotNil(menu.item(withTitle: PickerWords.text(.shortcutInvalid)))
+        XCTAssertTrue(offersShortcutRepair())
+
+        shortcuts.beginRecording()
+        XCTAssertTrue(shortcuts.recordKey(open))
+        try await eventually { !shortcuts.saving }
+        openMenu()
+        XCTAssertEqual(shortcuts.active, working)
+        XCTAssertFalse(offersShortcutRepair())
+    }
+
     @MainActor
     func testLateStartupSettingsPreserveConfirmedSourceAndPaste() async throws {
         let fixture = try Fixture()

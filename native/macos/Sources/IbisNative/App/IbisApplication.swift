@@ -76,7 +76,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var menuState = StatusItemMenu.State()
     private var menuCatalog: AnyCancellable?
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
-        .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.issue, secureInput: ibis_native_secure_input_enabled(),
+        .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: ibis_native_secure_input_enabled(),
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
               pasteGranted: ibis_native_paste_granted())
     }, perform: { [weak self] action in self?.runStatusAction(action) })
