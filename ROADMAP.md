@@ -252,6 +252,10 @@ from any library or a folder of PDFs.
 
 **Payoff:** the same Ibis on every desktop and in every agent.
 
+macOS is the first native app. Native Windows and Linux apps match its
+user-facing features and workflows. Each uses its system's controls and proves
+the same journeys on that system.
+
 - **Windows:** tailored windows, focus and setup text; Windows 10 and 11
   qualified with NVDA.
 - **Linux:** tailored windows and setup text, the desktop accent, Orca; paste
