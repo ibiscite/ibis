@@ -217,18 +217,18 @@ func pickerVisible(_ pid: pid_t) throws -> Bool {
     func hasSearchFocus(_ state: PickerObservation) -> Bool {
         state.visible && state.system_pid == pid && state.label == "Search references"
     }
-    try await waitFor("the staged picker did not gain keyboard focus") {
-        hasSearchFocus(try picker())
-    }
     let query = "tidal stations 1236"
     let expected = "Mapping invented tidal stations 1236"
-    let input: InputReceipt = try observation(driver, ["picker-type", String(pid), query])
-    guard input.posted else {
-        throw Unavailable("the staged picker lost keyboard focus before the invented search")
+    try await waitFor("the staged picker did not keep keyboard focus for the invented search") {
+        guard hasSearchFocus(try picker()) else { return false }
+        let input: InputReceipt = try observation(driver, ["picker-type", String(pid), bundle.bundleURL.path, query])
+        return input.posted
+    }
+    try await waitFor("the staged picker did not receive the invented query") {
+        let state = try picker()
+        return hasSearchFocus(state) && state.value == query
     }
     try await waitFor("the invented search did not show the expected result") {
-        let pickerState = try picker()
-        guard hasSearchFocus(pickerState), pickerState.value == query else { return false }
         let result: SearchObservation = try observation(driver, ["strings", String(pid)])
         return result.strings.joined(separator: " ").contains(expected)
     }

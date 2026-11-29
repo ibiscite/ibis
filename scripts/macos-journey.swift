@@ -24,6 +24,11 @@ func string(_ element: AXUIElement, _ name: String) -> String {
     attribute(element, name) as? String ?? ""
 }
 
+func label(_ element: AXUIElement) -> String {
+    let description = string(element, kAXDescriptionAttribute)
+    return description.isEmpty ? string(element, kAXTitleAttribute) : description
+}
+
 func elements(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
     (attribute(element, name) as? [AnyObject] ?? []).map { $0 as! AXUIElement }
 }
@@ -115,14 +120,10 @@ case "picker":
     let app = AXUIElementCreateApplication(target)
     let focused = attribute(app, kAXFocusedUIElementAttribute).map { $0 as! AXUIElement }
     let systemFocus = attribute(system, kAXFocusedUIElementAttribute).map { pid(of: $0 as! AXUIElement) } ?? 0
-    var role = "", label = "", value = ""
-    if let focused {
-        role = string(focused, kAXRoleAttribute)
-        label = string(focused, kAXDescriptionAttribute)
-        if label.isEmpty { label = string(focused, kAXTitleAttribute) }
-        value = string(focused, kAXValueAttribute)
-    }
-    out(["onscreen": onscreen, "role": role, "label": label, "value": value, "system_pid": Int(systemFocus)])
+    let role = focused.map { string($0, kAXRoleAttribute) } ?? ""
+    let name = focused.map(label) ?? ""
+    let value = focused.map { string($0, kAXValueAttribute) } ?? ""
+    out(["onscreen": onscreen, "role": role, "label": name, "value": value, "system_pid": Int(systemFocus)])
 case "strings":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(strings(AXUIElementCreateApplication(target)))
@@ -160,20 +161,18 @@ case "type":
     out(["posted": true])
 case "picker-type":
     // Only the staged picker receives this search, even if focus moves during the query.
-    guard arguments.count == 3, let target = pid_t(arguments[1]),
-          NSRunningApplication(processIdentifier: target)?.bundleIdentifier == "com.ibiscite.ibis.native",
-          let focused = attribute(system, kAXFocusedUIElementAttribute),
-          pid(of: focused as! AXUIElement) == target else {
+    guard arguments.count == 4, let target = pid_t(arguments[1]),
+          let app = NSRunningApplication(processIdentifier: target),
+          app.bundleIdentifier == "com.ibiscite.ibis.native",
+          app.bundleURL?.resolvingSymlinksInPath() == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath(),
+          let systemFocus = attribute(system, kAXFocusedUIElementAttribute),
+          pid(of: systemFocus as! AXUIElement) == target,
+          let field = attribute(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute),
+          label(field as! AXUIElement) == "Search references" else {
         out(["posted": false])
         break
     }
-    let field = focused as! AXUIElement
-    guard string(field, kAXDescriptionAttribute) == "Search references" ||
-          string(field, kAXTitleAttribute) == "Search references" else {
-        out(["posted": false])
-        break
-    }
-    for character in arguments[2] { post(0, [], unicode: Array(String(character).utf16), to: target) }
+    for character in arguments[3] { post(0, [], unicode: Array(String(character).utf16), to: target) }
     out(["posted": true])
 case "collector-key":
     guard arguments.count == 3, let target = pid_t(arguments[1]),
