@@ -315,6 +315,7 @@ public sealed partial class PickerWindow : Window
 
     private async Task ApplySettings(PickerEngine client, SettingsPatch patch, SettingsWindow? chooser = null)
     {
+        bool libraryRefused = false;
         try
         {
             var state = await client.SettingsAsync(patch, closing.Token);
@@ -337,11 +338,14 @@ public sealed partial class PickerWindow : Window
             if (chooser is null)
                 settingsWindow?.ShowFailure(error.Message);
             else
+            {
                 chooser.ShowLibraryProblem(error.Message);
+                libraryRefused = true;
+            }
         }
         finally
         {
-            chooser?.FinishLibraryChoice();
+            chooser?.FinishLibraryChoice(restoreFocus: libraryRefused);
         }
     }
 

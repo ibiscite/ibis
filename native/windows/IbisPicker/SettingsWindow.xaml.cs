@@ -103,23 +103,26 @@ public sealed partial class SettingsWindow : Window
         }
         finally
         {
-            if (!submitted && !closed)
-            {
-                FinishLibraryChoice();
-                DispatcherQueue.TryEnqueue(() =>
-                {
-                    if (!closed && LibraryAction.IsEnabled)
-                        LibraryAction.Focus(FocusState.Programmatic);
-                });
-            }
+            if (!submitted)
+                FinishLibraryChoice(restoreFocus: true);
         }
     }
 
-    internal void FinishLibraryChoice()
+    internal void FinishLibraryChoice(bool restoreFocus)
     {
+        if (closed)
+            return;
+
         choosing = false;
-        if (!closed)
-            UpdateLibraryView();
+        UpdateLibraryView();
+        if (restoreFocus)
+        {
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!closed && LibraryAction.IsEnabled)
+                    LibraryAction.Focus(FocusState.Programmatic);
+            });
+        }
     }
 
     internal void ShowLibrary(PickerLibrary? source, string? problem, bool isOpening, bool isConnected)
