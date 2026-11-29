@@ -20,15 +20,31 @@ fn word(id: &str) -> String {
     catalogue::text(id, None, &[]).unwrap_or_default()
 }
 
+fn application_id() -> &'static str {
+    if cfg!(feature = "nightly") {
+        include_str!("../deb/nightly-id").trim_end()
+    } else {
+        "org.ibiscite.Ibis.Development"
+    }
+}
+
 fn main() -> ExitCode {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if arguments.len() == 1 && arguments[0] == "--application-id" {
+        println!("{}", application_id());
+        return ExitCode::SUCCESS;
+    }
+    if arguments.len() == 1 && arguments[0] == "--version" {
+        println!("{}", ibis_core::VERSION);
+        return ExitCode::SUCCESS;
+    }
     let preferred = glib::language_names();
     catalogue::use_language(catalogue::Language::negotiate(
         preferred.iter().map(|name| name.as_str()),
     ));
-    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let file = match arguments.as_slice() {
         [] => None,
-        [path] => match engine::absolute_filename(path) {
+        [path] if !path.as_encoded_bytes().starts_with(b"-") => match engine::absolute_filename(path) {
             Ok(path) => Some(path),
             Err(_) => {
                 eprintln!("The library path must be valid UTF-8.");
@@ -41,7 +57,7 @@ fn main() -> ExitCode {
         }
     };
     let app = adw::Application::builder()
-        .application_id("org.ibiscite.Ibis.Development")
+        .application_id(application_id())
         .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
     let picker = Rc::new(PickerApplication::default());
@@ -231,6 +247,7 @@ impl PickerWindow {
 }
 
 enum Input {
+    ChooseLibrary(String),
     Search(String),
     Move(i32),
     Highlight(ItemRef),
@@ -245,6 +262,7 @@ struct Picker {
     status: gtk::Label,
     copy: gtk::Button,
     format: format::Selector,
+    choose_library: gtk::Button,
     toast: adw::ToastOverlay,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
@@ -300,6 +318,11 @@ impl Picker {
             .css_classes(["suggested-action"])
             .build();
         let format = format::Selector::new();
+        let choose_library = gtk::Button::builder()
+            .label(word("picker-choose-library-menu"))
+            .halign(gtk::Align::Start)
+            .visible(false)
+            .build();
         let delivery = gtk::Box::new(gtk::Orientation::Horizontal, 12);
         delivery.append(&preview);
         delivery.append(&format.button);
@@ -316,6 +339,7 @@ impl Picker {
         content.append(&search);
         content.append(&scrolled);
         content.append(&status);
+        content.append(&choose_library);
         content.append(&delivery);
         let shortcut_status = gtk::Label::builder()
             .wrap(true)
@@ -341,7 +365,11 @@ impl Picker {
         toast.set_child(Some(&toolbar));
         let window = adw::ApplicationWindow::builder()
             .application(app)
-            .title("Ibis")
+            .title(if cfg!(feature = "nightly") {
+                "Ibis Nightly"
+            } else {
+                "Ibis"
+            })
             .default_width(560)
             .default_height(420)
             .content(&toast)
@@ -353,6 +381,7 @@ impl Picker {
             status,
             copy,
             format,
+            choose_library,
             toast,
             process: RefCell::new(None),
             stream: Cell::new(None),
@@ -365,7 +394,7 @@ impl Picker {
             closed: Cell::new(false),
             presentation: Cell::new(0),
         });
-        picker.bind();
+        picker.bind(&window);
         PickerWindow {
             window,
             picker,
@@ -384,13 +413,44 @@ impl Picker {
         }
     }
 
-    fn bind(self: &Rc<Self>) {
+    fn bind(self: &Rc<Self>, window: &adw::ApplicationWindow) {
         let picker = Rc::downgrade(self);
         self.format.connect_select(move |id| {
             if let Some(picker) = picker.upgrade() {
                 picker.enqueue(Input::UseFormat(id));
             }
         });
+        self.choose_library.connect_clicked(glib::clone!(
+            #[weak]
+            window,
+            #[weak(rename_to = picker)]
+            self,
+            move |_| {
+                let dialog = gtk::FileDialog::builder()
+                    .title(word("picker-open-library"))
+                    .modal(true)
+                    .build();
+                dialog.open(
+                    Some(&window),
+                    None::<&gio::Cancellable>,
+                    glib::clone!(
+                        #[weak]
+                        picker,
+                        move |file| {
+                            if let Ok(file) = file
+                                && let Some(path) = file.path()
+                                && let Ok(path) = engine::absolute_filename(path.as_os_str())
+                                && !picker.closed.get()
+                            {
+                                picker.choose_library.set_sensitive(false);
+                                picker.search.set_text("");
+                                picker.enqueue(Input::ChooseLibrary(path));
+                            }
+                        }
+                    ),
+                );
+            }
+        ));
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -484,7 +544,7 @@ impl Picker {
         self.copy.set_sensitive(false);
         self.pending
             .borrow_mut()
-            .retain(|input| matches!(input, Input::UseFormat(_)));
+            .retain(|input| matches!(input, Input::UseFormat(_) | Input::ChooseLibrary(_)));
         self.enqueue(Input::Search(self.search.text().to_string()));
     }
 
@@ -501,6 +561,7 @@ impl Picker {
                 return;
             };
             let turn = match input {
+                Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
@@ -519,6 +580,7 @@ impl Picker {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
         let copying = matches!(turn, Turn::Copy(..));
+        let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let presentation = self.presentation.get();
         self.ticket.take();
         self.copy.set_sensitive(false);
@@ -581,17 +643,36 @@ impl Picker {
                 }
                 Ok(Reply::Opened(opened)) => {
                     picker.format.load(opened.formats, &picker.search);
-                    if let Some(status) = opened.status.into_iter().next() {
-                        picker.library_status.replace(status.text);
+                    if cfg!(feature = "nightly") {
+                        let needs_library = opened
+                            .library
+                            .as_ref()
+                            .is_none_or(|library| library.condition != "ready");
+                        picker.choose_library.set_visible(needs_library);
+                        picker.choose_library.set_sensitive(true);
+                        if needs_library {
+                            picker.choose_library.grab_focus();
+                        } else if choosing_library {
+                            picker.search.grab_focus();
+                        }
                     }
+                    picker.library_status.replace(
+                        opened
+                            .status
+                            .into_iter()
+                            .next()
+                            .map_or_else(String::new, |status| status.text),
+                    );
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                    if choosing_library {
+                        picker.choose_library.set_sensitive(true);
+                        picker.choose_library.grab_focus();
+                    }
                     picker.stream.set(Some(stream));
-                    if picker.search.text() != submitted_query {
-                        picker.next();
-                    } else {
+                    if picker.search.text() == submitted_query {
                         let id = if copying {
                             "picker-copy-error"
                         } else {
@@ -600,6 +681,7 @@ impl Picker {
                         picker.status.set_text(&word(id));
                         picker.status.set_visible(true);
                     }
+                    picker.next();
                 }
                 Err(_) => picker.disconnected(),
             }
@@ -665,6 +747,7 @@ impl Picker {
     }
 
     fn disconnected(&self) {
+        self.choose_library.set_sensitive(false);
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
         self.status.set_text(&word("picker-native-engine-disconnected"));
