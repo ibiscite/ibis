@@ -981,11 +981,13 @@ def linux_census_worker(pid, wm_pid):
 # Disable terminal line buffering so a lost prefix is observable without Return.
 SYNTHETIC_EDITOR_SCRIPT = """import os, sys, tty
 with open(sys.argv[1], "ab", buffering=0) as received:
-    tty.setcbreak(sys.stdin.fileno())
     if len(sys.argv) > 2:
+        tty.setraw(sys.stdin.fileno())
         print(chr(27) + "]0;" + sys.argv[3] + chr(7), end="", flush=True)
-        with open(sys.argv[2], "xb"):
-            pass
+        with open(sys.argv[2], "x", encoding="ascii") as ready:
+            print(os.getpid(), file=ready)
+    else:
+        tty.setcbreak(sys.stdin.fileno())
     while chunk := os.read(sys.stdin.fileno(), 4096):
         received.write(chunk)
 """
@@ -1794,14 +1796,24 @@ class MacOS:
         title = f"{COLLECTOR_TITLE}-{folder.name}"
         script = folder / f"{title}.command"
         ready = folder / "collector-ready"
-        arguments = shlex.join([sys.executable, "-c", SYNTHETIC_EDITOR_SCRIPT, str(received), str(ready), title])
+        self.collector_arguments = [str(received), str(ready), title]
+        arguments = shlex.join([sys.executable, "-c", SYNTHETIC_EDITOR_SCRIPT, *self.collector_arguments])
         script.write_text(f"#!/bin/sh\nexec {arguments}\n", encoding="utf-8")
         script.chmod(0o700)
         subprocess.run(["open", "-a", "Terminal", str(script)], check=True, timeout=30)
         self.collector = script
-        wait_for(ready.is_file, "the Terminal collector enters cbreak")
+
+        def ready_pid():
+            if not ready.is_file():
+                return None
+            record = ready.read_text(encoding="ascii")
+            if record.endswith("\n") and record.strip().isdecimal():
+                return int(record)
+
+        self.collector_pid = wait_for(ready_pid, "the Terminal collector enters raw mode")
 
         def send_control_key():
+            self.require_live_collector()
             front = self.front()
             return front["bundle"] == "com.apple.Terminal" and self.helper("collector-key", front["pid"], title)["posted"]
 
@@ -1811,7 +1823,19 @@ class MacOS:
             data = received.read_bytes()
             return data if data == b"z" else None
 
-        return wait_for(observed_baseline, "the Terminal collector records exactly its control key")
+        baseline = wait_for(observed_baseline, "the Terminal collector records exactly its control key")
+        self.require_live_collector()
+        return baseline
+
+    def require_live_collector(self):
+        process = subprocess.run(["ps", "-ww", "-p", str(self.collector_pid), "-o", "state=,command="],
+                                 capture_output=True, text=True, timeout=10)
+        fields = process.stdout.strip().split(maxsplit=1)
+        # Darwin ps escapes newlines, and framework Python can replace its launcher executable.
+        code = SYNTHETIC_EDITOR_SCRIPT.replace("\n", r"\012")
+        expected = " -c " + code + " " + " ".join(self.collector_arguments)
+        assert (process.returncode == 0 and len(fields) == 2 and fields[0][0] not in "TZ"
+                and fields[1].endswith(expected)), "The exact Terminal collector is no longer reading"
 
     def close(self):
         if self.collector:
@@ -2395,6 +2419,13 @@ def _journey_main(args):
             terminal_baseline = native.open_collector(folder, received) or b""
         if terminal_baseline:
             passed("the focused Terminal collector records its single control key")
+
+        def terminal_unchanged():
+            actual = received.read_bytes()
+            if terminal_baseline:
+                native.require_live_collector()
+            return actual == terminal_baseline
+
         native.key(args.shortcut)
         wait_for(native.ibis_focused, f"the shortcut opens Ibis from {terminal}")
         native.key(native.select_all)
@@ -2421,7 +2452,7 @@ def _journey_main(args):
         assert not wrong, "The notice did not give the terminal reason: " + "; ".join(sorted(wrong))
         report["terminal_notice_read"] = native.terminal_notice in seen["words"]
         wait_for(lambda: not native.notice_onscreen(), "the notice goes away", timeout=15)
-        assert received.read_bytes() == terminal_baseline, "Ibis typed or pasted into the terminal"
+        assert terminal_unchanged(), "Ibis typed or pasted into the terminal"
         passed("a terminal gets exactly the citation copied and no keystrokes" if native_shell
                else "a terminal gets exactly the citation copied, a notice and no keystrokes")
 
@@ -2436,7 +2467,7 @@ def _journey_main(args):
                 else:
                     wait_for(lambda: not native.picker_onscreen(), "bundled toggle can hide the picker")
                 app.require_single_instance()
-            assert received.read_bytes() == terminal_baseline, "Bundled toggle sent keystrokes to the terminal"
+            assert terminal_unchanged(), "Bundled toggle sent keystrokes to the terminal"
             assert native.clipboard() == JOURNEY_CITATION, "Bundled toggle changed the copied citation"
             passed("bundled toggle opens, hides and reopens the picker in the same native app process")
         report["status"], exit_code = "passed", 0
