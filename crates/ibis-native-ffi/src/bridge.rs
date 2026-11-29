@@ -1,7 +1,7 @@
 use crate::publish_macos;
 use dispatch2::DispatchQueue;
 use ibis_core::contract::ClipboardContent;
-use ibis_core::destination::{AppId, AppPaste, CopyReason, PastePermission, System, lookup};
+use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
@@ -237,11 +237,48 @@ unsafe extern "C" fn ibis_native_write(
         .unwrap_or(0)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 enum IbisDelivery {
     Pasted = 0,
     Copied = 1,
-    PermissionRequired = 2,
+    PasteOff = 2,
+    NoTarget = 3,
+    CopyOnly = 4,
+    TargetChanged = 5,
+    SecureField = 6,
+    SecureInput = 7,
+    PasteUnavailable = 8,
+    NoPermission = 9,
+    AccessibilityRequired = 10,
+    SelectionNotShown = 11,
+    ClipboardChanged = 12,
+}
+
+impl From<CopyReason> for IbisDelivery {
+    fn from(reason: CopyReason) -> Self {
+        match reason {
+            CopyReason::PasteOff => Self::PasteOff,
+            CopyReason::NoTarget => Self::NoTarget,
+            CopyReason::UnknownApp
+            | CopyReason::CopyOnly
+            | CopyReason::Terminal
+            | CopyReason::RemoteDesktop
+            | CopyReason::VirtualMachine
+            | CopyReason::NonstandardShortcut => Self::CopyOnly,
+            CopyReason::TargetChanged => Self::TargetChanged,
+            CopyReason::SecureField => Self::SecureField,
+            CopyReason::SecureInput => Self::SecureInput,
+            CopyReason::NoPermission => Self::NoPermission,
+            CopyReason::AccessibilityRequired => Self::AccessibilityRequired,
+            CopyReason::SelectionNotShown | CopyReason::CitationNotSelected => Self::SelectionNotShown,
+            CopyReason::ClipboardChanged => Self::ClipboardChanged,
+            CopyReason::UnsupportedSystem
+            | CopyReason::PasteExpired
+            | CopyReason::ElevatedApp
+            | CopyReason::PasteUnavailable => Self::PasteUnavailable,
+        }
+    }
 }
 
 // SAFETY: This unique symbol consumes only an integer receipt. Native objects
@@ -254,9 +291,11 @@ extern "C" fn ibis_native_paste(token: u32) -> IbisDelivery {
     match paste::deliver_copy(&Host, || Some(true), Some(token)) {
         Delivered::Pasted { .. } => IbisDelivery::Pasted,
         Delivered::Copied {
-            reason: CopiedReason::Decided(CopyReason::NoPermission | CopyReason::AccessibilityRequired),
-        } => IbisDelivery::PermissionRequired,
-        Delivered::Copied { .. } => IbisDelivery::Copied,
+            reason: CopiedReason::Decided(reason),
+        } => reason.into(),
+        Delivered::Copied {
+            reason: CopiedReason::Delivery(_),
+        } => IbisDelivery::PasteUnavailable,
     }
 }
 
@@ -266,25 +305,57 @@ extern "C" fn ibis_native_paste_granted() -> bool {
     MainThreadMarker::new().is_some() && macos::accessibility_granted() && CGPreflightPostEventAccess()
 }
 
+// SAFETY: This unique symbol queries macOS state without reading keyboard input.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_secure_input_enabled() -> bool {
+    macos::secure_input_enabled()
+}
+
+fn paste_decision(
+    captured: Option<&Captured>,
+    expected_pid: i32,
+    permission: PastePermission,
+    preserving_selection: bool,
+    secure_input: bool,
+) -> IbisDelivery {
+    if !permission.enabled {
+        return IbisDelivery::PasteOff;
+    }
+    let Some(captured) = captured else {
+        return IbisDelivery::NoTarget;
+    };
+    if expected_pid <= 0 || captured.pid.is_none() {
+        return IbisDelivery::NoTarget;
+    }
+    if captured.pid != Some(expected_pid) {
+        return IbisDelivery::TargetChanged;
+    }
+    match paste::delivery_decision(captured, permission) {
+        Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::AccessibilityRequired)
+            if secure_input =>
+        {
+            IbisDelivery::SecureInput
+        }
+        Decision::Paste if preserving_selection => IbisDelivery::SelectionNotShown,
+        Decision::Paste => IbisDelivery::Pasted,
+        Decision::Copy(reason) => reason.into(),
+    }
+}
+
 // SAFETY: This unique symbol reads the current capture and passive grants.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste_destination(enabled: bool) -> i32 {
+extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, preserving_selection: bool) -> IbisDelivery {
+    let permission = PastePermission {
+        enabled,
+        granted: enabled && ibis_native_paste_granted(),
+        app: None,
+    };
+    let secure_input = macos::secure_input_enabled();
     TARGET
         .with_captured(|captured| {
-            let captured = captured?;
-            paste::offers_paste(
-                captured,
-                PastePermission {
-                    enabled,
-                    granted: enabled && ibis_native_paste_granted(),
-                    app: None,
-                },
-            )
-            .then_some(captured.pid)
-            .flatten()
+            paste_decision(captured, expected_pid, permission, preserving_selection, secure_input)
         })
-        .flatten()
-        .unwrap_or(0)
+        .unwrap_or(IbisDelivery::PasteUnavailable)
 }
 
 // SAFETY: This unique symbol can only request the app's own paste grants.
@@ -306,8 +377,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_known_target_can_offer_paste_while_waiting_for_permission() {
+    fn a_capture_explains_copy_before_a_keyboard_event_is_requested() {
         let mut capture = Captured::unknown(System::Macos);
+        capture.pid = Some(42);
         capture.target.app = Some(AppId {
             system: System::Macos,
             id: "com.apple.TextEdit".into(),
@@ -318,18 +390,47 @@ mod tests {
             granted: false,
             app: None,
         };
-        assert!(paste::offers_paste(&capture, permission));
-        assert!(!paste::intended_paste(Some(&capture), permission));
-        assert!(!paste::offers_paste(
-            &capture,
-            PastePermission {
-                enabled: false,
-                ..permission
+        assert_eq!(
+            paste_decision(Some(&capture), 42, permission, false, false),
+            IbisDelivery::AccessibilityRequired
+        );
+        assert_eq!(
+            paste_decision(Some(&capture), 42, permission, false, true),
+            IbisDelivery::SecureInput
+        );
+        assert_eq!(
+            paste_decision(Some(&capture), 43, permission, false, false),
+            IbisDelivery::TargetChanged
+        );
+
+        let granted = PastePermission {
+            granted: true,
+            ..permission
+        };
+        capture.focus_failure = Some(CopyReason::SecureField);
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, false, false),
+            IbisDelivery::SecureField
+        );
+        capture.window = Some(1);
+        capture.focus_failure = None;
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, true, false),
+            IbisDelivery::SelectionNotShown
+        );
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, false, false),
+            IbisDelivery::Pasted
+        );
+
+        for id in ["com.apple.Finder", "com.apple.Preview"] {
+            if let Some(app) = &mut capture.target.app {
+                app.id = id.into();
             }
-        ));
-        if let Some(app) = &mut capture.target.app {
-            app.id = "com.apple.Terminal".into();
+            assert_eq!(
+                paste_decision(Some(&capture), 42, granted, false, false),
+                IbisDelivery::CopyOnly
+            );
         }
-        assert!(!paste::offers_paste(&capture, permission));
     }
 }
