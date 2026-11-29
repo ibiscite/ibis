@@ -2413,7 +2413,6 @@
             },
             "conflicts": [
               "bibliography",
-              "for-app",
               "form",
               "format",
               "keep-order",

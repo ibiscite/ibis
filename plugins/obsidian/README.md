@@ -3,10 +3,12 @@
 One command, **Ibis: Insert citation**, searches your references with the
 `ibis` command and inserts the citation at the cursor, in the format Ibis uses
 for Obsidian: Pandoc keys such as `[@vale2024lanterns]` unless you chose
-another in Ibis. Assign it a hotkey in Obsidian's settings.
+another in Ibis. If your selection changes in the library before you insert
+it, Ibis leaves the note alone and asks you to search again. Assign the
+command a hotkey in Obsidian's settings.
 
-It needs Obsidian 1.5.7 or later on a desktop and the `ibis` command
-([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
+It needs Obsidian 1.5.7 or later on a desktop and an `ibis` command that
+supports `cite --request --for-app` ([install](../../docs/cli.md#install)). It does not run on Obsidian's phone
 and tablet apps.
 
 ## Install
@@ -31,3 +33,7 @@ Obsidian.
 The plugin is plain JavaScript with no build step and no dependencies, and it
 only starts `ibis search` and `ibis cite`. It reads no file itself and opens
 no network connection.
+
+The plugin sends the selected item's ID and full `expected_cite` fingerprint in
+the JSON for `ibis cite --request --for-app ID`. Omit `output` from that request
+so Ibis supplies the app's format.
