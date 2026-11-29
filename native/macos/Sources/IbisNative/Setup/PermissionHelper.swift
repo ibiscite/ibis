@@ -9,7 +9,7 @@ import SwiftUI
 final class PermissionHelper {
     static let shared = PermissionHelper()
     private var askedAtPaste = false
-    private var panel: NSPanel?
+    private var panel: (window: NSPanel, naturalSize: NSSize)?
     private var watch: Task<Void, Never>?
 
     func show(granted: @escaping @MainActor () -> Void = {}) {
@@ -18,10 +18,10 @@ final class PermissionHelper {
         if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
-        let panel = self.panel ?? makePanel()
-        self.panel = panel
-        place(panel)
-        panel.orderFrontRegardless()
+        let card = panel ?? makePanel()
+        panel = card
+        place(card.window, naturalSize: card.naturalSize)
+        card.window.orderFrontRegardless()
         watch?.cancel()
         watch = Task { [weak self] in
             for _ in 0 ..< 600 {
@@ -33,7 +33,7 @@ final class PermissionHelper {
                     granted()
                     return
                 }
-                self.place(panel)
+                self.place(card.window, naturalSize: card.naturalSize)
             }
             self?.close()
         }
@@ -49,10 +49,10 @@ final class PermissionHelper {
     func close() {
         watch?.cancel()
         watch = nil
-        panel?.orderOut(nil)
+        panel?.window.orderOut(nil)
     }
 
-    private func makePanel() -> NSPanel {
+    private func makePanel() -> (window: NSPanel, naturalSize: NSSize) {
         let host = NSHostingView(rootView: PermissionCard(close: { [weak self] in self?.close() }))
         host.safeAreaRegions = []
         let size = host.fittingSize
@@ -68,20 +68,19 @@ final class PermissionHelper {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = SystemGlass(content: host, corner: 22)
         panel.setAccessibilityLabel(PickerWords.text(.accessTitle, PermissionCard.appName))
-        return panel
+        return (panel, size)
     }
 
     /// Beside the System Settings window when it is on screen, else the top
     /// right of the screen, where System Settings will open.
-    private func place(_ panel: NSPanel) {
+    private func place(_ panel: NSPanel, naturalSize: NSSize) {
         let screens = NSScreen.screens
         let settings = Self.systemSettingsFrame()
         let index = settings.flatMap { PanelPlacement.displayIndex(for: $0, in: screens.map(\.frame)) }
         guard let screen = index.map({ screens[$0] }) ?? NSScreen.main ?? screens.first else { return }
         let area = screen.visibleFrame
-        let size = panel.frame.size
-        let frame = settings.map { PanelPlacement.beside(size: size, anchor: $0, within: area, gap: 12) }
-            ?? PanelPlacement.topTrailing(size: size, within: area, margin: 24)
+        let frame = settings.map { PanelPlacement.beside(size: naturalSize, anchor: $0, within: area, gap: 12) }
+            ?? PanelPlacement.topTrailing(size: naturalSize, within: area, margin: 24)
         if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
