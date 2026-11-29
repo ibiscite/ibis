@@ -577,6 +577,21 @@ final class PickerTests: XCTestCase {
         try await eventually(details: "Highlight \(last), visible rows \(store.visibleRows), viewport \(after)") {
             store.visibleRows.contains(last)
         }
+
+        let visibleAtBottom = store.visibleRows
+        let penultimate = try XCTUnwrap(store.rows.dropLast().last?.id)
+        XCTAssertTrue(visibleAtBottom.contains(penultimate))
+        try send("\u{f700}", key: 126, to: panel)
+        try await eventually { store.settled && store.highlight == penultimate }
+        XCTAssertEqual(store.visibleRows, visibleAtBottom, "Moving within the viewport keeps its scroll position.")
+
+        let first = try XCTUnwrap(store.rows.first?.id)
+        for _ in store.rows.dropLast(2) {
+            try send("\u{f700}", key: 126, to: panel)
+        }
+        try await eventually(details: "The first result must be fully visible after moving up") {
+            store.settled && store.highlight == first && store.visibleRows.contains(first)
+        }
         XCTAssertTrue(searchField.hasFocus)
     }
 
