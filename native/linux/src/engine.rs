@@ -58,6 +58,7 @@ pub struct Stream {
 
 pub enum Turn {
     Open(Option<String>),
+    ReadSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -67,13 +68,28 @@ pub enum Turn {
 }
 
 pub enum Reply {
-    Opened(Opened),
+    Opened(Opened, Option<Box<SettingsState>>),
+    Settings(SettingsState),
     State(State),
     Copy(String),
 }
 
 #[derive(Deserialize)]
+pub struct SettingsState {
+    pub library: Option<SavedLibrary>,
+    pub library_extensions: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub struct SavedLibrary {
+    pub name: String,
+    pub file: Option<String>,
+    pub missing: bool,
+}
+
+#[derive(Deserialize)]
 pub struct Opened {
+    pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
     pub library: Option<OpenedLibrary>,
     pub status: Vec<Status>,
@@ -82,6 +98,8 @@ pub struct Opened {
 
 #[derive(Deserialize)]
 pub struct OpenedLibrary {
+    pub name: String,
+    pub file: Option<String>,
     pub condition: String,
 }
 
@@ -129,10 +147,12 @@ pub struct Status {
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file) => self.open(file),
+            Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
+            Turn::ReadSettings => self.request("settings", json!({})).map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
-                self.request::<Value>("settings", json!({ "library_file": file }))?;
+                let saved = self.request("settings", json!({ "library_file": file }))?;
                 self.open(None)
+                    .map(|opened| Reply::Opened(opened, Some(Box::new(saved))))
             }
             Turn::Search(query) => self.act(json!({ "intent": "type", "query": query })),
             Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
@@ -156,12 +176,11 @@ impl Stream {
         }
     }
 
-    fn open(&mut self, file: Option<String>) -> io::Result<Reply> {
+    fn open(&mut self, file: Option<String>) -> io::Result<Opened> {
         self.request(
             "picker/open",
             json!({ "file": file, "language": catalogue::language() }),
         )
-        .map(Reply::Opened)
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {

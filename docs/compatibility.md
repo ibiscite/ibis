@@ -205,6 +205,8 @@ text means; it is not certification of every writing app.
 | Word, LibreOffice, Google Docs, Pages, email | Formatted text | Static citations; they do not join a managed bibliography or update with a document's style. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
+The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.
+
 Ibis also writes org-cite, MyST, ConTeXt and other key syntaxes. Supported
 forms and field losses depend on the output. Numeric styles give an
 unnumbered reference entry; note styles give a full first note. Ibis cannot
