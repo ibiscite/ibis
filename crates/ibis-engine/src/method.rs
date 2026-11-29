@@ -376,6 +376,7 @@ use crate::settings::native::{SettingsRequest, SettingsResult};
 picker_rows! {
     CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => crate::grants::PasteChoice;
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
+    Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult;
     Act "picker/act": PickerIntent => PickerState;
     ChangeFormat "picker/format": PickerChangeFormatRequest => PickerState;
     Forms "picker/forms": PickerFormsRequest => FormDetails;

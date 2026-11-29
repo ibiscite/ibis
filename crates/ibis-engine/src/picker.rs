@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 
 mod draft;
 mod format_scope;
+mod practice;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
+pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
 pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
 pub use words::shell_words;
 
