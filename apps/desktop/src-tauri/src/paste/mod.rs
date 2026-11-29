@@ -106,7 +106,7 @@ fn paste_setting(app: &AppHandle) -> Option<bool> {
 }
 
 fn read_paste_setting(path: &std::path::Path) -> Option<bool> {
-    ibis_engine::settings::load(path).paste_consent()
+    ibis_engine::grants::paste_consent(&ibis_engine::settings::load(path))
 }
 
 /// Turning Paste off, by any route (Settings, the picker, a restore or an
@@ -115,10 +115,10 @@ fn read_paste_setting(path: &std::path::Path) -> Option<bool> {
 /// can no longer give consent. Delivery also reads the setting when it starts.
 pub(crate) fn revoke_when_paste_changes(app: &AppHandle) {
     let file = app.state::<crate::preferences::SettingsFile>();
-    let known = std::sync::Mutex::new(file.owner.view().paste_consent());
+    let known = std::sync::Mutex::new(ibis_engine::grants::paste_consent(&file.owner.view()));
     let app = app.clone();
     file.owner.on_publish(move |loaded| {
-        if consent_changed(&known, loaded.paste_consent()) {
+        if consent_changed(&known, ibis_engine::grants::paste_consent(loaded)) {
             let _ = change_destination(&app, true, |_| Ok(()));
         }
     });

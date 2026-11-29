@@ -418,6 +418,7 @@ struct PickerLocator: Codable, Hashable, Sendable {
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let file: String?
+    let identity: String?
     let language: Language
     let reload: Bool?
     let resume: Bool?
