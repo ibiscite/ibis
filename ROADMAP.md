@@ -201,6 +201,9 @@ co-authors on different managers working from one reference set.
   infers a BibTeX rename from matching titles or identifiers.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
+- **Google Docs:** direct insertion of an editable citation into an open
+  Google Doc is required for 1.0. Word-to-Docs transfer remains an
+  interoperability test for an editable manuscript and its citations.
 - **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Word,
   LibreOffice and Google Docs round trips; Zotero 10 ODF Scan with Ibis's own
   LibreOffice readback.
@@ -281,7 +284,8 @@ in Word and Google Docs, whose coauthors must be able to keep editing a
 manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
 The editable manuscript handoff is tested first: a coauthor round trip in Word
 and Google Docs through Zotero's own document transfer and refresh, run on the
-maintainer's Mac.
+maintainer's Mac. The release also requires verified direct insertion of an
+editable citation into an open Google Doc.
 
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
