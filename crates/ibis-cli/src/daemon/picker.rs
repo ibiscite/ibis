@@ -299,11 +299,16 @@ pub(crate) struct Fence<'a> {
     pub(crate) endpoint: &'a Endpoint,
 }
 
+pub(crate) enum Access<'a> {
+    Preview,
+    Full(Option<Fence<'a>>),
+}
+
 pub(crate) fn serve(
     wire: &mut impl Wire,
     host: &crate::headless::Host,
     draining: &AtomicBool,
-    fence: Option<Fence<'_>>,
+    access: Access<'_>,
 ) -> io::Result<()> {
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let mut picker = Picker {
@@ -330,6 +335,10 @@ pub(crate) fn serve(
             _ => continue,
         };
         let Some(id) = request.id else { continue };
+        if matches!(access, Access::Preview) && !matches!(request.method, PickerMethod::Open | PickerMethod::Act) {
+            wire.send(&rpc::failure(Some(&id), ErrorCode::Usage.into()))?;
+            continue;
+        }
         let params = request.params;
         let result = match request.method {
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
@@ -364,22 +373,22 @@ pub(crate) fn serve(
                 )
             }),
             PickerMethod::Deliver => {
-                let _turn = match &fence {
-                    Some(fence) => Some(
+                let _turn = match &access {
+                    Access::Full(Some(fence)) => Some(
                         fence
                             .turn
                             .lock()
                             .map_err(|_| io::Error::other("delivery unavailable"))?,
                     ),
-                    None => None,
+                    _ => None,
                 };
                 if draining.load(Ordering::Acquire) {
                     return Ok(());
                 }
                 // Over the socket the shell holds the fence for the whole turn.
-                let unfenced = match &fence {
-                    Some(fence) => fence.endpoint.0.lock("delivery")?.is_some(),
-                    None => false,
+                let unfenced = match &access {
+                    Access::Full(Some(fence)) => fence.endpoint.0.lock("delivery")?.is_some(),
+                    _ => false,
                 };
                 if unfenced {
                     Err(ErrorCode::BadInput.into())
