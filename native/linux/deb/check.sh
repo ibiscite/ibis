@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ "$#" -ne 2 ]; then
+  echo 'Usage: bash native/linux/deb/check.sh PACKAGE.deb EVIDENCE_DIR' >&2
+  exit 2
+fi
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+archive=$(realpath "$1")
+evidence=$(realpath -m "$2")
+scratch=$(mktemp -d)
+trap 'rm -rf -- "$scratch"' EXIT
+installed="$scratch/root"
+database="$installed/var/lib/dpkg"
+mkdir -p "$database/info" "$evidence"
+mkdir -m 700 "$scratch/home" "$scratch/runtime" "$scratch/config" "$scratch/cache" "$scratch/state" "$scratch/profile"
+
+# Use the host's installed dependency versions. Package files and transaction
+# records go to the alternate root, while the launch uses the host GTK stack.
+cp /var/lib/dpkg/status "$database/status"
+cp /var/lib/dpkg/info/*.list "$database/info/"
+package=$(dpkg-deb --field "$archive" Package)
+test "$package" = ibis-gtk-dev
+fakeroot dpkg --root="$installed" --log="$scratch/dpkg.log" --install "$archive"
+test "$(dpkg-query --admindir="$database" -W -f='${Status}' "$package")" = 'install ok installed'
+mapfile -t entries < <(dpkg-query --admindir="$database" -L "$package" |
+  sed -n '\@^/usr/share/applications/[^/]*\.desktop$@p')
+test "${#entries[@]}" -eq 1
+desktop="${entries[0]}"
+desktop-file-validate "$installed$desktop"
+
+env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
+  XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state" \
+  XDG_RUNTIME_DIR="$scratch/runtime" XDG_DATA_HOME="$installed/usr/share" XDG_DATA_DIRS=/usr/share \
+  IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo \
+  PYTHONDONTWRITEBYTECODE=1 \
+  xvfb-run -a dbus-run-session -- /usr/bin/python3 "$here/check-launch.py" \
+    "$installed" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"
+
+fakeroot dpkg --root="$installed" --log="$scratch/dpkg.log" --remove "$package"
+test ! -e "$installed$desktop"
+test ! -L "$installed/usr/bin/ibis-gtk"
+test ! -e "$installed/usr/lib/$package/ibis"
