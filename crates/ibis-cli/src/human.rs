@@ -234,6 +234,7 @@ pub(super) fn share_report(
     let notes = [
         ("cli-share-not-in-list", &share.not_in_list),
         ("cli-share-not-in-bibtex", &share.not_in_bibtex),
+        ("cli-share-not-in-ris", &share.not_in_ris),
         ("cli-share-without-pdf", &share.without_pdf),
     ]
     .into_iter()
@@ -759,15 +760,6 @@ pub(super) fn citation_report(data: &CitationResult, citing: &Citing, printed: b
     let warnings = &data.warnings;
     let output = field(&citing.output);
     let mut lines = Vec::new();
-    for warning in warnings {
-        let label = citing.label(warning.item);
-        let kind = match warning.code {
-            CitationWarningCode::SourceField | CitationWarningCode::Unknown => "warning",
-            CitationWarningCode::SentenceCaseExpected => "note",
-        };
-        let said = catalogue::sentence("warning", warning.code, Audience::Cli, &[("reference", &label)]);
-        lines.push(format!("{kind}: {said}"));
-    }
     let refused: Vec<_> = outcomes
         .iter()
         .filter_map(|outcome| match outcome {
@@ -791,6 +783,15 @@ pub(super) fn citation_report(data: &CitationResult, citing: &Citing, printed: b
                 .map_or_else(String::new, |flags| flags.join(" and "));
             lines.push(refusal(error, &citing.label(item), &output, citing.form, &flags));
         }
+    }
+    for warning in warnings {
+        let label = citing.label(warning.item);
+        let kind = match warning.code {
+            CitationWarningCode::SourceField | CitationWarningCode::Unknown => "warning",
+            CitationWarningCode::SentenceCaseExpected => "note",
+        };
+        let said = catalogue::sentence("warning", warning.code, Audience::Cli, &[("reference", &label)]);
+        lines.push(format!("{kind}: {said}"));
     }
     for loss in losses {
         // A newer engine's field or reason is named as needing a check, never as one Ibis knows.

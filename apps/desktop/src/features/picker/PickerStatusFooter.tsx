@@ -69,7 +69,7 @@ export function PickerStatusFooter({
       } : null}
       actions={{ choose: chooseSources, find: chooseFile, reload: () => runFromMenu("reload", reloadLibrary),
         useZotero: () => runFromMenu("zotero", useZotero), openZotero: () => openSource(true) }}
-      listProfiles={api.zoteroProfiles} chooseProfile={api.useZoteroProfile && ((name) => runFromMenu("zotero", async () => api.useZoteroProfile!(name)))}
+      listProfiles={api.zoteroProfiles} chooseProfile={api.useZoteroProfile && ((name, savedCopy) => runFromMenu("zotero", async () => api.useZoteroProfile!(name, savedCopy)))}
       groupsFailed={failures.zoteroGroups} failure={sourceOpen.failure?.message ?? [...libraryOperations].filter((operation) => operation !== "zoteroGroups" && failures[operation]).map((operation) => say(OPERATION_FAILURES[operation])).join(" ")} />}
 
     hints={hints}

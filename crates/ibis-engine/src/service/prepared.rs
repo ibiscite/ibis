@@ -4,24 +4,6 @@ use ibis_core::citable::{CitableFields, FieldProjection};
 use ibis_core::contract::*;
 use ibis_csl::CitationRepresentations;
 
-/// A pack uses the projected result directly. Only a prepared citation can
-/// revalidate and deliver a clipboard result.
-pub(super) struct PackCitation(super::health::Checked<CitationResult>);
-
-impl PackCitation {
-    pub(super) fn result(&self) -> &CitationResult {
-        &self.0.value
-    }
-
-    pub(super) fn source_health(&self) -> &super::health::SourceHealth {
-        &self.0.source_health
-    }
-
-    pub(super) fn into_result(self) -> CitationResult {
-        self.0.value
-    }
-}
-
 pub struct PreparedCitation {
     context: super::receipt::CitationContext,
     zotero_generation: Option<u64>,
@@ -334,42 +316,59 @@ impl Engine {
         every_library: bool,
         cancel: &Cancellation,
     ) -> Result<PreparedCitation, EngineError> {
-        self.prepare_projected(
-            request,
-            every_library,
-            CitableFields::new,
-            CitationRepresentations::Clipboard,
-            cancel,
-        )
+        cancel.check()?;
+        let state = self.state()?;
+        self.prepare_in_state(&state, request, every_library, CitableFields::new, cancel)
     }
-    /// Format the projected fields for a reference pack's reading list or BibTeX.
-    pub(super) fn prepare_with_fields(
+
+    /// Render a request whose items were resolved against this immutable state.
+    pub(super) fn prepare_in_state(
         &self,
+        state: &super::State,
         request: &CitationRequest,
         every_library: bool,
         project_fields: FieldProjection,
         cancel: &Cancellation,
-    ) -> Result<PackCitation, EngineError> {
-        self.prepare_projected(
+    ) -> Result<PreparedCitation, EngineError> {
+        self.prepare_projected_in_state(
+            state,
             request,
             every_library,
             project_fields,
+            CitationRepresentations::Clipboard,
+            cancel,
+        )
+    }
+
+    /// Format the projected fields for a reference pack's reading list or BibTeX.
+    pub(super) fn prepare_pack_in_state(
+        &self,
+        state: &super::State,
+        request: &CitationRequest,
+        every_library: bool,
+        cancel: &Cancellation,
+    ) -> Result<super::health::Checked<CitationResult>, EngineError> {
+        self.prepare_projected_in_state(
+            state,
+            request,
+            every_library,
+            CitableFields::for_shared_file,
             CitationRepresentations::ReadingList,
             cancel,
         )
-        .map(|prepared| PackCitation(prepared.into_checked()))
+        .map(PreparedCitation::into_checked)
     }
-    fn prepare_projected(
+
+    fn prepare_projected_in_state(
         &self,
+        state: &super::State,
         request: &CitationRequest,
         every_library: bool,
         project_fields: FieldProjection,
         representations: CitationRepresentations,
         cancel: &Cancellation,
     ) -> Result<PreparedCitation, EngineError> {
-        cancel.check()?;
-        let state = self.state()?;
-        let context = super::receipt::CitationContext::capture(&state, request);
+        let context = super::receipt::CitationContext::capture(state, request);
         let source_health = super::health::SourceHealth::of(
             state
                 .libraries

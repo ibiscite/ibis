@@ -76,16 +76,13 @@ export const commands = {
 	 * listed by the closed read of the open library. Starts no read of its own.
 	 */
 	zoteroGroups: () => __TAURI_INVOKE<ZoteroGroup[]>("zotero_groups"),
-	/**
-	 * The profiles to choose from for reading while Zotero is closed. Their
-	 * locations stay native.
-	 */
+	/** The profiles available to choose. Their locations stay native. */
 	zoteroProfiles: () => __TAURI_INVOKE<ZoteroProfiles>("zotero_profiles"),
 	/**
 	 * Read this Zotero profile from now on; the result arrives as
-	 * `library:changed`, and only a closed read that used it saves the choice.
+	 * `library:changed`, and a private read that used it saves the choice.
 	 */
-	useZoteroProfile: (name: string) => __TAURI_INVOKE<void>("use_zotero_profile", { name }),
+	useZoteroProfile: (name: string, savedCopy: boolean) => __TAURI_INVOKE<void>("use_zotero_profile", { name, savedCopy }),
 	/**
 	 * Ask Zotero while a screen waiting on it is shown. Once it answers, the
 	 * failed choice is read again and the result arrives as `library:changed`.
@@ -1479,9 +1476,6 @@ export type ZoteroPresence = "available" | "access_off" | "absent" | "closed";
 export type ZoteroProfiles = {
 	chosen: string | null;
 	names: string[];
-	/**
-	 * Zotero is running, so it answers for the profile it opened and a choice
-	 * here would change nothing on screen.
-	 */
+	/** Zotero answered the live request, including a refusal to share. */
 	running: boolean;
 };

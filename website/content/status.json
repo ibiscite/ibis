@@ -2,7 +2,7 @@
   "current": [
     {
       "text": "Your reference library",
-      "note": "Zotero open or closed, or BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files"
+      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
     },
     {
       "text": "Citation keys",
@@ -54,7 +54,7 @@
     },
     {
       "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder"
+      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder. Nightly leaves a bibliography created during the first save in place."
     },
     {
       "text": "EndNote 21",
@@ -62,10 +62,14 @@
     },
     {
       "text": "A pack of references to send",
-      "note": "With the ibis command: a reading list, a .bib file and optional PDFs for up to 1,000 references. Large lists can reach the formatter’s time budget."
+      "note": "New in 0.3.13, with the ibis command: a reading list, a .bib file and, if you like, the PDFs"
     }
   ],
   "nightly": [
+    {
+      "text": "Obsidian cites the reference you selected",
+      "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
+    },
     {
       "text": "Check a manuscript before it builds",
       "note": "With the ibis command: keys no library holds, records that changed since the project’s reference set, and quotations not on the cited page"
@@ -81,6 +85,14 @@
     {
       "text": "A native picker for macOS",
       "note": "The repo build keeps Search at the top and groups the citation, Page and Format in a stable delivery tray. Settings has searchable navigation."
+    },
+    {
+      "text": "Find and cite PDF passages in the native Mac Library",
+      "note": "In the development build, choose Actions › Library for a reference from a library file. Matches appear under their source. Read a matching page’s text or cite its printed page in APA."
+    },
+    {
+      "text": "A native picker for Windows",
+      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."

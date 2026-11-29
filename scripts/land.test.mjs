@@ -15,6 +15,7 @@ function fixture(t) {
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "checkout/scripts/pr-lint.mjs"));
   writeFileSync(join(root, "supplied-body"), "Caller supplied body.\n");
   writeFileSync(join(root, "checkout/scripts/check.sh"), `printf 'check %s\\n' "$*" >> "$CALLS"
+printf 'incremental %s\\n' "$CARGO_INCREMENTAL" >> "$CALLS"
 if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
 [ "$FAIL_CHECK" != check ]
 `);
@@ -30,7 +31,9 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) if [ "$2" = add ]; then mkdir -p "$5"; else rm -rf "$3"; fi;;
       push) exit "$PUSH_STATUS";;
+      ls-remote) [ -n "$PUBLISHED_SHA" ] || exit 2; printf '%s\\trefs/heads/%s\\n' "$PUBLISHED_SHA" "$BRANCH";;
     esac`,
+    sleep: `exit 0`,
     cargo: `[ "$*" != "$FAIL_CHECK" ]`,
     pnpm: `[ "$*" != "$FAIL_CHECK" ]`,
     node: `case "$1" in
@@ -42,17 +45,17 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       'repo view') echo example/ibis;;
       'api repos/example/ibis/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1') case "$MAIN_CI" in failure) echo https://example.invalid/actions/runs/9;; error) exit 1;; esac;;
       'pr list') if [[ "$*" == *'--state merged'* ]]; then [ "$MERGED" = 0 ] || echo "$SHA"; elif [ "$HAS_PR" = 1 ]; then printf '42\\t%s\\t%s\\t%s\\n' "$AUTHOR" "$FORK" "$DRAFT"; fi;;
-      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) echo "$PR_SHA";; *) echo https://example.invalid/pull/42;; esac;;
+      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
       'pr create'|'pr edit') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/body"; fi; shift; done; echo https://example.invalid/pull/42;;
       'pr ready') exit "$READY_STATUS";;
       'pr merge') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/merge-body"; fi; shift; done; exit "$MERGE_STATUS";;
     esac`,
   })) writeFileSync(join(bin, name), `#!/usr/bin/env bash\nprintf '${name} %s\\n' "$*" >> "$CALLS"\n${body}\n`, { mode: 0o755 });
   return (overrides = {}, args = []) => {
-    for (const path of ["changed", "body", "merge-body"]) rmSync(join(root, path), { force: true });
+    for (const path of ["changed", "body", "merge-body", "stale-pr-head"]) rmSync(join(root, path), { force: true });
     writeFileSync(calls, "");
     const result = spawnSync("bash", [fileURLToPath(new URL("./land.sh", import.meta.url)), ...args], { cwd: root, encoding: "utf8", timeout: 15000,
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
     let body = ""; try { body = readFileSync(join(root, "body"), "utf8"); } catch {}
     let mergeBody = ""; try { mergeBody = readFileSync(join(root, "merge-body"), "utf8"); } catch {}
     return { ...result, calls: readFileSync(calls, "utf8"), body, mergeBody };
@@ -71,6 +74,15 @@ test("CI's local checks precede push and a new PR requests hosted auto-merge", p
   assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
   assert.equal(result.mergeBody.match(/Signed-off-by:/g).length, 1);
   assert.match(result.stdout, /Auto-merge requested/);
+});
+
+test("local landing disables incremental output unless explicitly enabled", posix, (t) => {
+  const run = fixture(t);
+  for (const [requested, expected] of [["", 0], ["0", 0], ["1", 1]]) {
+    const result = run({ CARGO_INCREMENTAL: requested });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.calls, new RegExp(`^incremental ${expected}$`, "m"));
+  }
 });
 
 test("invalid titles fail before checks or push start", posix, (t) => {
@@ -142,6 +154,38 @@ test("dirty files, moving heads, wrong owners and failed push refuse auto-merge"
   }
   assert.doesNotMatch(run({ DRAFT: "true", READY_STATUS: "74" }).calls, /gh pr merge/);
   assert.equal(run({ MERGE_STATUS: "74" }).status, 74);
+});
+
+test("a stale pull request head retries while the checked commit is published", posix, (t) => {
+  const run = fixture(t);
+  const old = "b".repeat(40), moved = "c".repeat(40);
+  const reads = (result) => [...result.calls.matchAll(/^gh pr view .*--json headRefOid /gm)].length;
+  const sleeps = (result) => [...result.calls.matchAll(/^sleep 1$/gm)].length;
+  const recovered = run({ STALE_PR_SHA: old, DRAFT: "true" });
+  assert.equal(recovered.status, 0, recovered.stdout + recovered.stderr);
+  assert.equal(reads(recovered), 2);
+  assert.equal(sleeps(recovered), 1);
+  assert.match(recovered.calls, /^git ls-remote --exit-code origin refs\/heads\/ci\/synthetic$/m);
+  assert.match(recovered.calls, new RegExp("gh pr merge .*--match-head-commit " + sha));
+
+  const different = run({ PR_SHA: old, PUBLISHED_SHA: moved, DRAFT: "true" });
+  assert.equal(different.status, 1);
+  assert.equal(reads(different), 1);
+  assert.equal(sleeps(different), 0);
+  assert.match(different.stdout, /PR head moved/);
+  assert.doesNotMatch(different.calls, /gh pr (ready|merge)/);
+
+  const missing = run({ PR_SHA: old, PUBLISHED_SHA: "", DRAFT: "true" });
+  assert.equal(missing.status, 1);
+  assert.equal(reads(missing), 1);
+  assert.equal(sleeps(missing), 0);
+  assert.doesNotMatch(missing.calls, /gh pr (ready|merge)/);
+
+  const stuck = run({ PR_SHA: old, DRAFT: "true" });
+  assert.equal(stuck.status, 1);
+  assert.equal(reads(stuck), 6);
+  assert.equal(sleeps(stuck), 5);
+  assert.doesNotMatch(stuck.calls, /gh pr (ready|merge)/);
 });
 
 test("a red main lands only fixes and reverts; an unknown state does not block", posix, (t) => {

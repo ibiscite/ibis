@@ -1,0 +1,82 @@
+using IbisPicker;
+
+if (args.Length != 2 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR")))
+{
+    Console.Error.WriteLine("Set IBIS_CONFIG_DIR to a fresh temporary directory and pass the Ibis CLI and sample library paths.");
+    return 2;
+}
+
+string cli = Path.GetFullPath(args[0]);
+string library = Path.GetFullPath(args[1]);
+var daemon = await ReadPicker(useDaemon: true);
+var stdio = await ReadPicker(useDaemon: false);
+if (daemon != stdio)
+    throw new InvalidOperationException("The daemon and private engine displayed different results.");
+
+Console.WriteLine($"Both transports displayed: {daemon}");
+Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
+return 0;
+
+async Task<(string First, string FirstCitation, string Second, string SecondCitation)> ReadPicker(bool useDaemon)
+{
+    using var engine = new PickerEngine(cli, useDaemon);
+    var opened = await engine.OpenAsync(library, CancellationToken.None);
+    if (opened.Library?.Condition != "ready")
+        throw new InvalidOperationException("The sample library did not open.");
+
+    try
+    {
+        await engine.ActAsync(new { intent = "type", query = new string('x', 65_537) }, CancellationToken.None);
+        throw new InvalidOperationException("The engine accepted an oversized query.");
+    }
+    catch (PickerRequestException)
+    {
+        // The next query uses the same connection after the rejected turn.
+    }
+
+    var found = await engine.ActAsync(new { intent = "type", query = "vale" }, CancellationToken.None);
+    var moved = await engine.ActAsync(new { intent = "move", step = 1 }, CancellationToken.None);
+    var first = found.Rows.Single(row => row.Matches(found.Highlight));
+    var second = moved.Rows.Single(row => row.Matches(moved.Highlight));
+    var visible = new[] { (first.Title, found.Preview?.Text), (second.Title, moved.Preview?.Text) };
+    if (!visible.ToHashSet().SetEquals(
+        [("Maps of islands that drift", "(Reed & Vale, 2025)"),
+         ("Lantern gardens and the rhythm of imaginary cities", "(Vale, 2024)")]))
+        throw new InvalidOperationException($"Unexpected picker results: {visible[0]} / {visible[1]}");
+
+    if (!useDaemon)
+    {
+        try
+        {
+            await engine.CopyAsync(found.Preview!, _ => throw new InvalidOperationException("The stale ticket reached the writer."),
+                CancellationToken.None);
+            throw new InvalidOperationException("The engine accepted the previous selection's ticket.");
+        }
+        catch (PickerRequestException)
+        {
+            // Delivery rejected the superseded preview before any clipboard writer could run.
+        }
+
+        bool writerCalled = false;
+        bool refused = await engine.CopyAsync(moved.Preview!, text =>
+        {
+            if (text != moved.Preview!.Text)
+                throw new InvalidOperationException("The checked copy differed from the displayed citation.");
+            writerCalled = true;
+            return false;
+        }, CancellationToken.None);
+        if (!writerCalled || refused)
+            throw new InvalidOperationException("The client did not acknowledge the refused write.");
+
+        var refreshed = await engine.ActAsync(new { intent = "move", step = 0 }, CancellationToken.None);
+        bool copied = await engine.CopyAsync(refreshed.Preview!, text => text == moved.Preview!.Text, CancellationToken.None);
+        if (!copied)
+            throw new InvalidOperationException("The search could not copy after a refused write.");
+    }
+
+    var empty = await engine.ActAsync(new { intent = "type", query = "zzznomatch" }, CancellationToken.None);
+    if (empty.Rows.Length != 0 || empty.Preview is not null)
+        throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
+
+    return (visible[0].Title!, visible[0].Text!, visible[1].Title!, visible[1].Text!);
+}

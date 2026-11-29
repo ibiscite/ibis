@@ -1488,7 +1488,8 @@
           "limit": {
             "default": 10,
             "format": "uint",
-            "minimum": 0,
+            "maximum": 1000,
+            "minimum": 1,
             "type": "integer"
           },
           "query": {
@@ -15798,6 +15799,15 @@
             },
             "type": "array"
           },
+          "not_in_ris": {
+            "description": "References omitted from RIS: their zero-based places in items.",
+            "items": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
           "source_health": {
             "$ref": "#/$defs/SourceHealth"
           },
@@ -16716,6 +16726,15 @@
               },
               "not_in_list": {
                 "description": "References the style could not write, so the reading list leaves them\nout: their zero-based places in `items`.",
+                "items": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              "not_in_ris": {
+                "description": "References omitted from RIS: their zero-based places in items.",
                 "items": {
                   "format": "uint",
                   "minimum": 0,

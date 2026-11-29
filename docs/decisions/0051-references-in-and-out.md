@@ -82,10 +82,17 @@ PDF reader's opener (a regular, resident local file, never a link, at most
 listed. If a planned PDF changes while the pack is being written, the write
 fails before publication. Attached PDFs are copied as they are, including
 anything inside them. The pack filters named home-directory paths from the
-metadata used by the reading list, BibTeX and filenames. BibTeX preserves valid
-citation keys exactly as stored. The answer reports paths inside the pack.
+metadata used by both reading lists, BibTeX and filenames. The HTML and
+Markdown lists use the selected citation style and the same public links.
+BibTeX preserves valid citation keys exactly as stored. The answer reports
+paths inside the pack.
 Nothing that exists is replaced. The independent review still comes
 before it ships.
+
+The RIS file keeps references with reliable type mappings. Every citable
+reference stays in the reading lists. The preview, result and reading lists
+identify which references were omitted from RIS ([#2145](https://github.com/ibiscite/ibis/issues/2145),
+2026-11-28).
 
 ## Agents and the command line
 

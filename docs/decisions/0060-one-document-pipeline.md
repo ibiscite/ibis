@@ -27,6 +27,13 @@ it, never operations of their own.
 - **Sink**: a new file (created, never replacing one), standard output, or the
   project's own `.bib` (append only).
 
+The engine's document export request can name a new destination for `bibtex`
+(BibLaTeX fields) or `csl-json`. The result reports whether it created a file
+and retains the manuscript findings alongside the rendered records.
+An empty selection leaves the destination free. An older key that uniquely
+identifies a record writes its current key. Shared current keys produce
+findings for the conflicting records.
+
 ## What is parsed where
 
 Every document file is parsed only in a child (0056), whatever its format:

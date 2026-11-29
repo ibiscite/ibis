@@ -663,6 +663,15 @@ def picker_pdfs():
         pdf(name, SET["picker"]["size"], bird["viewBox"], bird["body"], colour)
 
 
+def windows_picker_mark():
+    # WinUI BitmapIcon supplies the foreground, including the system contrast colour.
+    bird = ui_mark(small=True, vector_clip=True)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{bird["viewBox"]}">{bird["body"]}</svg>'
+    subprocess.run(["rsvg-convert", "--width=64", "--height=64", "--output",
+                    str(OUT / "png/ibis-picker-mark-64.png")],
+                   input=svg.encode(), check=True, env=RENDER_ENV)
+
+
 def main(root=HERE.parent):
     global OUT
     OUT = root / "brand/exports"
@@ -736,6 +745,7 @@ def main(root=HERE.parent):
     website_tokens(root)
     ui_marks(root)
     picker_pdfs()
+    windows_picker_mark()
     subprocess.run([sys.executable, str(HERE.parent / "apps/desktop/src-tauri/icons/source/generate.py"),
                     "--output", str(root / "apps/desktop/src-tauri/icons")], check=True)
 

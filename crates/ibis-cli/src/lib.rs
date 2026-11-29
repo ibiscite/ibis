@@ -3,7 +3,6 @@ use clap::{Arg, ArgAction, ArgMatches, Command};
 use headless::{Backend, KeyAdvice};
 use human::cli;
 use ibis_core::contract::*;
-use ibis_core::destination::destination;
 use ibis_engine::{Cancellation, Engine, Method, Reply, protocol, request::*};
 use serde_json::{Value, json};
 use std::{
@@ -291,7 +290,6 @@ fn command() -> Command {
                             "keys",
                             "format",
                             "style",
-                            "for-app",
                             "writing",
                             "form",
                             "locale",
@@ -536,11 +534,11 @@ fn command() -> Command {
                         .help("The words to find, ignoring case; quote several words"),
                 ),
             Method::Share => subcommand
-                .about("Make a pack of references to send: a reading list, a .bib file and, if asked, their PDFs")
+                .about("Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs")
                 .after_help(
-                    "The pack is one zip file: Reading list.html, the references in your style with their links,\n\
-                     References.bib for any reference manager, and with --pdfs a PDFs folder. The reading list\n\
-                     and BibTeX omit library notes, annotations and private links. Without --to, it previews the pack.\n\n\
+                    "The pack includes Reading list.html and Reading list.md with the references and their links.\n\
+                     Import with References.bib or References.ris. Add --pdfs to include a PDFs folder.\n\
+                     The metadata omits library notes, annotations and private links. Without --to, preview the pack.\n\n\
                      Examples:\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs\n  \
                      ibis share vale2024lanterns fen2023clouds --pdfs --to \"Reading pack.zip\"\n  \
@@ -1844,20 +1842,43 @@ fn run_method<R: BufRead>(
         Method::Cite if args.get_flag("request") => {
             let request_help = cli("cli-request-help", &[]);
             let mut params = explain(stdin_json(input), |_| request_help.clone())?;
-            if args.get_flag("strict") {
-                params
-                    .as_object_mut()
-                    .ok_or_else(|| Failure::new(ErrorCode::BadInput, &request_help))?
-                    .insert("strict".into(), json!(true));
+            let context = writings::chosen(args)?;
+            let destination = context.destination(args, None)?;
+            let fields = params
+                .as_object_mut()
+                .ok_or_else(|| Failure::new(ErrorCode::BadInput, &request_help))?;
+            if let Some(destination) = &destination
+                && fields.insert("output".into(), json!(destination.output)).is_some()
+            {
+                return Err(Failure::new(ErrorCode::Usage, cli("cli-request-app-output", &[])));
             }
-            let citing = request_citing(&params).ok_or_else(|| Failure::new(ErrorCode::BadInput, &request_help))?;
-            let result = explain(dispatch(engine, method, &params, &cancel), |error| {
-                if error.code == ErrorCode::BadInput {
-                    request_help.clone()
-                } else {
-                    human::code_sentence(error.code)
+            if args.get_flag("strict") {
+                fields.insert("strict".into(), json!(true));
+            }
+            let request: CitationRequest =
+                serde_json::from_value(params.clone()).map_err(|_| Failure::new(ErrorCode::BadInput, &request_help))?;
+            let citing = request_citing(&request);
+            let result = if let Some(writing) = &context.writing {
+                let answer = engine.cite_writing(&request, writing, &cancel)?;
+                finish_citation(
+                    headless::Citation::Project(Box::new(answer)),
+                    destination,
+                    request.items.len(),
+                    &request.output,
+                )?
+            } else {
+                let mut result = explain(dispatch(engine, method, &params, &cancel), |error| {
+                    if error.code == ErrorCode::BadInput {
+                        request_help.clone()
+                    } else {
+                        human::code_sentence(error.code)
+                    }
+                })?;
+                if let Response::Engine(Reply::Citation(citation)) = &mut result.data {
+                    citation.value.destination = destination;
                 }
-            })?;
+                result
+            };
             return Ok(Execution::Result(result, Some(citing)));
         }
         Method::Cite if args.get_flag("records") => {
@@ -1896,27 +1917,15 @@ fn run_method<R: BufRead>(
         }
         Method::Cite => {
             let context = writings::chosen(args)?;
-            let writing = context.writing;
-            let output = if let Some(writing) = &writing {
+            let writing = context.writing.as_ref();
+            let output = if let Some(writing) = writing {
                 ibis_engine::outputs::resolve(&writing.format)?
             } else {
                 chosen_output(args)?
             };
             let form = chosen_form(args, &output)?;
-            let destination = match args.get_one::<String>("for-app") {
-                Some(app) => {
-                    // The app's own settings decide, as in the picker (decision 0042).
-                    let settings = context
-                        .settings
-                        .as_ref()
-                        .ok_or_else(|| EngineError::new(ErrorCode::Internal))?;
-                    let named = (args.contains_id("style") || args.contains_id("format")).then_some(&output);
-                    Some(destination(app, ibis_engine::SYSTEM, |app| {
-                        ibis_engine::format::choose_with(settings, Some(app), named)
-                    }))
-                }
-                None => None,
-            };
+            let named = (args.contains_id("style") || args.contains_id("format")).then_some(&output);
+            let destination = context.destination(args, named)?;
             let output = destination
                 .as_ref()
                 .map_or(output, |destination| destination.output.clone());
@@ -1953,7 +1962,7 @@ fn run_method<R: BufRead>(
                 keep_order: args.get_flag("keep-order"),
             };
             let answer = engine
-                .cite_keys(&request, writing.as_ref(), &cancel)
+                .cite_keys(&request, writing, &cancel)
                 .map_err(|error| match error.reason {
                     Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
                         error,
@@ -1977,23 +1986,7 @@ fn run_method<R: BufRead>(
                     ),
                     _ => failed_citation_key(engine, matches, &keys, error),
                 })?;
-            let (mut result, writing_result) = match answer {
-                headless::Citation::Project(mut writing) => {
-                    writing.citation.destination = destination.clone();
-                    (
-                        ibis_engine::health::Checked {
-                            value: writing.citation.clone(),
-                            source_health: writing.source_health.clone(),
-                        },
-                        Some(*writing),
-                    )
-                }
-                headless::Citation::Plain(result) => (*result, None),
-            };
-            result.value.destination = destination;
-            let result = ibis_engine::DispatchResult::citation(result, keys.len(), &output)?
-                .map_data(|result| Response::Engine(Reply::Citation(Box::new(result))));
-            let result = writings::with_check(result, writing_result)?;
+            let result = finish_citation(answer, destination, keys.len(), &output)?;
             return Ok(Execution::Result(result, Some(citing)));
         }
         Method::Project => {
@@ -2192,7 +2185,14 @@ fn run_method<R: BufRead>(
                         )
                     }
                 })?;
-            let citing = (called == Method::Cite).then(|| request_citing(&params)).flatten();
+            let citing = if called == Method::Cite {
+                serde_json::from_value::<CitationRequest>(params)
+                    .ok()
+                    .as_ref()
+                    .map(request_citing)
+            } else {
+                None
+            };
             return Ok(Execution::Result(result, citing));
         }
     };
@@ -2217,15 +2217,40 @@ fn run_method<R: BufRead>(
     ))
 }
 /// What a canonical CitationRequest asked for, so its findings read as sentences.
-fn request_citing(params: &Value) -> Option<human::Citing> {
-    let request: CitationRequest = serde_json::from_value(params.clone()).ok()?;
-    Some(human::Citing {
+fn request_citing(request: &CitationRequest) -> human::Citing {
+    human::Citing {
         labels: vec![],
         flags: vec![],
         output: output_name(&request.output),
         form: request.form,
-    })
+    }
 }
+
+fn finish_citation(
+    answer: headless::Citation,
+    destination: Option<ibis_core::destination::Destination>,
+    count: usize,
+    output: &OutputSpec,
+) -> Result<DispatchResult, Failure> {
+    let (mut result, writing_result) = match answer {
+        headless::Citation::Project(mut writing) => {
+            writing.citation.destination = destination.clone();
+            (
+                ibis_engine::health::Checked {
+                    value: writing.citation.clone(),
+                    source_health: writing.source_health.clone(),
+                },
+                Some(*writing),
+            )
+        }
+        headless::Citation::Plain(result) => (*result, None),
+    };
+    result.value.destination = destination;
+    let result = ibis_engine::DispatchResult::citation(result, count, output)?
+        .map_data(|result| Response::Engine(Reply::Citation(Box::new(result))));
+    writings::with_check(result, writing_result)
+}
+
 /// The output `--style` or `--format` names, or the default.
 fn chosen_output(args: &ArgMatches) -> Result<OutputSpec, Failure> {
     Ok(
@@ -2432,12 +2457,16 @@ fn emit(
         }
     };
     let (mut code, encoded) = (|| {
-        if result.as_ref().is_ok_and(|result| result.source_findings) {
+        let source_note = result.as_ref().is_ok_and(|result| result.source_findings).then(|| {
             let json_flag = if json { " --json" } else { "" };
-            say(&cli(
+            cli(
                 "cli-source-findings",
                 &[("libraries", presentation.libraries), ("json", json_flag)],
-            ));
+            )
+        });
+        let refused_citation = !json && citing.is_some() && result.as_ref().is_ok_and(|result| result.text.is_none());
+        if !refused_citation && let Some(note) = &source_note {
+            say(note);
         }
         if !json {
             for note in presentation.notes {
@@ -2453,7 +2482,18 @@ fn emit(
             let project_blocked = writing
                 .and_then(|writing| writing.assessment.as_ref())
                 .is_some_and(|assessment| assessment.state == ibis_engine::ProjectAssessmentState::Conflict);
-            if !project_blocked && let Some(citation) = citation {
+            if let Some(citation) = citation
+                && (!project_blocked
+                    || citation.outcomes.iter().any(|outcome| {
+                        matches!(
+                            outcome,
+                            ItemOutcome::Refused {
+                                error: CitationError::ChangedItem | CitationError::MissingItem,
+                                ..
+                            }
+                        )
+                    }))
+            {
                 for line in human::citation_report(citation, citing, result.text.is_some()) {
                     say(&line);
                 }
@@ -2467,8 +2507,10 @@ fn emit(
             {
                 say(message);
             }
-            if result.text.is_none() {
-                // Refused citations print their reasons above and nothing to stdout.
+            if refused_citation {
+                if let Some(note) = &source_note {
+                    say(note);
+                }
                 return (result.exit_code.value(), Vec::new());
             }
         }

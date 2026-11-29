@@ -1411,7 +1411,8 @@ mod tests {
         use std::process::{Child, Command, Stdio};
         const CHILD: &str = "IBIS_SETTINGS_INHERITED_LOCK_CHILD";
         if std::env::var_os(CHILD).is_some() {
-            println!("ibis-lock-child-ready");
+            // The serial test runner can leave its progress prefix on the current line.
+            println!("\nibis-lock-child-ready");
             std::io::stdout().flush().unwrap_or_else(|error| panic!("{error}"));
             loop {
                 std::thread::park();

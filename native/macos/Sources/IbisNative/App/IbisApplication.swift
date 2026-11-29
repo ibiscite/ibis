@@ -16,7 +16,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate {
+private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -37,7 +37,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     private let launch = Launch()
-    private let engine = EngineClient(binary: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis"))
+    private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
+    private lazy var engine = EngineClient(binary: engineBinary)
     private lazy var store = PickerStore(engine: engine, file: launch.file)
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
@@ -47,6 +48,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             self.useLibrary(file, fromSettings: false)
         })
         panel.openSettings = { [weak self] in self?.showSettings() }
+        panel.openLibrary = { [weak self] in self?.showLibrary() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
         store.didCopy = { NoticeHUD.shared.show($0) }
@@ -59,9 +61,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }, applied: { [weak self] saved, resetText in
         self?.store.applySettings(saved, resetTextSize: resetText)
     })
+    private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let openItem = NSMenuItem(title: PickerWords.text(.open), action: #selector(toggle), keyEquivalent: "")
+    private let secureInputItem = NSMenuItem(title: PickerWords.text(.secureInputShortcut), action: nil, keyEquivalent: "")
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
@@ -78,6 +82,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     })
     private var layoutObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
+    // AppKit may send a file-open event before the app finishes launching.
+    private var launchToggleRequests: [OpaquePointer]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),
@@ -91,7 +97,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         status.button?.setAccessibilityLabel(PickerWords.text(.app))
         let menu = NSMenu()
         openItem.target = self
+        menu.delegate = self
         menu.addItem(openItem)
+        secureInputItem.isHidden = true
+        menu.addItem(secureInputItem)
         menu.addItem(item(PickerWords.text(.choose), action: #selector(chooseLibraryItem)))
         menu.addItem(item(PickerWords.text(.allowPaste), action: #selector(showPasteSettings)))
         menu.addItem(.separator())
@@ -118,6 +127,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         } else if launch.show {
             panel.summon()
         }
+        let requests = launchToggleRequests
+        launchToggleRequests = nil
+        requests?.forEach { _ = answerToggle($0) }
+    }
+
+    func application(_ application: NSApplication, openFile filename: String) -> Bool {
+        guard let receipt = filename.withCString({ ibis_native_open_toggle($0) }) else { return false }
+        if launchToggleRequests != nil {
+            launchToggleRequests?.append(receipt)
+            // AppKit accepts the file now. The CLI waits for the actual toggle.
+            return true
+        }
+        return answerToggle(receipt)
+    }
+
+    private func answerToggle(_ receipt: OpaquePointer) -> Bool {
+        let current = ibis_native_toggle_is_current(receipt)
+        if current { toggle() }
+        return ibis_native_answer_toggle(receipt, current)
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        secureInputItem.isHidden = !ibis_native_secure_input_enabled()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -158,12 +190,28 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     private func restoreAccessoryWhenPossible() {
-        guard NSApp.activationPolicy() == .regular,
+        guard NSApp.activationPolicy() == .regular, libraryWindow == nil,
               !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
         let front = NSApp.isActive
         NSApp.setActivationPolicy(.accessory)
         if front { previousApp?.activate(options: []) }
         previousApp = nil
+    }
+
+    private func showLibrary() {
+        guard let selection = store.librarySelection else { return }
+        activateAppWindow()
+        if let libraryWindow, libraryWindow.selection == selection {
+            libraryWindow.showWindow(nil)
+            return
+        }
+
+        libraryWindow?.close()
+        let window = LibraryWindow(selection: selection, binary: engineBinary) { [weak self] in
+            self?.libraryWindow = nil
+        }
+        libraryWindow = window
+        window.showWindow(nil)
     }
 
     @objc private func showSettings() {

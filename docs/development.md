@@ -133,15 +133,17 @@ and is never waited on.
 | Check a pull request title | `node scripts/pr-lint.mjs --title "fix: explain the change"` |
 | Build the website | `node website/build.mjs` |
 | Rebuild logos and icons from `brand/` | `python3 brand/build.py` |
-| Hands-on check of the newest Nightly on a Mac | `bash scripts/hands-on-macos.sh` |
+| Check the newest native Nightly package on a Mac | `bash scripts/hands-on-macos.sh` |
 | Install the native Mac app you build to /Applications | `bash scripts/native-macos.sh install` |
 | Install it and open the picker on the review library | `bash scripts/native-macos.sh dev` |
 | Run the checks CI would run for this branch | `bash scripts/check.sh` |
 | Land: those checks, push, squash auto-merge | `bash scripts/land.sh` |
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
 
-While working, run one focused check for what you changed; before pushing,
-run `bash scripts/check.sh`.
+While working, run one focused check for what you changed. Before pushing,
+run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation
+so a completed gate leaves fewer build artifacts. Set `CARGO_INCREMENTAL=1`
+when repeated builds in the same worktree justify the extra disk use.
 Four small skills in [`.agents/skills/`](../.agents/skills/) (linked from
 `.claude/skills/` for Claude Code) find problems on demand: `verify`, `review`,
 `audit` and `diagnose`. Keep them few; a skill that a check or a structure can

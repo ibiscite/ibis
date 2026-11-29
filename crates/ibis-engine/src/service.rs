@@ -43,7 +43,7 @@ mod share;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which,
+    Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -552,7 +552,7 @@ impl Engine {
     ) -> Result<(SearchResult, usize), EngineError> {
         cancel.check()?;
         if request.query.len() > 64 * 1024
-            || request.limit > 1000
+            || !(1..=1000).contains(&request.limit)
             || request.libraries.as_ref().is_some_and(|ids| ids.len() > 1000)
         {
             return Err(error(ErrorCode::BadInput));
@@ -612,12 +612,9 @@ impl Engine {
         if let Some(media) = media.filter(|_| !literal_match) {
             let (hits, total) = state
                 .index
-                .search_media(
-                    &media.search,
-                    request.limit.max(1),
-                    request.libraries.as_deref(),
-                    &|| cancel.is_cancelled(),
-                )
+                .search_media(&media.search, request.limit, request.libraries.as_deref(), &|| {
+                    cancel.is_cancelled()
+                })
                 .ok_or_else(|| error(ErrorCode::Cancelled))?;
             if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
                 shorthand = Some(media);
@@ -636,7 +633,7 @@ impl Engine {
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_with_total(query, request.limit.max(1), request.libraries.as_deref(), &|| {
+                    .search_with_total(query, request.limit, request.libraries.as_deref(), &|| {
                         cancel.is_cancelled()
                     })
                     .ok_or_else(|| error(ErrorCode::Cancelled))?;

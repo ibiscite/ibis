@@ -4,15 +4,22 @@ use ibis_os::sync::MutexExt;
 use ibis_sources::adapter::{AdapterError, SourceAdapter};
 use ibis_sources::zotero_local::api::TransportError;
 use ibis_sources::zotero_source::{Library, LiveError, ZoteroError, ZoteroMode, ZoteroSource};
-use ibis_sources::{LoadedLibrary, SourceError, SourceWatch};
+use ibis_sources::{LoadedLibrary, SourceError, SourceRevision, SourceWatch};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, MutexGuard},
 };
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
+
+type WatchResult = Result<(LoadedLibrary, SourceRevision), SourceError>;
 const MAX_WARNING_DETAILS: usize = 256;
+
+enum ZoteroRead {
+    Refresh(bool),
+    SavedProfile,
+}
 #[cfg(test)]
 #[path = "../../tests/support/zotero.rs"]
 #[allow(dead_code)]
@@ -68,7 +75,9 @@ struct Slot {
     generation: u64,
     path: PathBuf,
     loaded: Arc<LoadedLibrary>,
-    revision: Option<ibis_sources::SourceRevision>,
+    revision: SourceRevision,
+    /// This read can satisfy a later open from the parsed-file cache.
+    reusable: bool,
 }
 impl Registry {
     /// Where a file library was read from; other sources have no file.
@@ -261,7 +270,7 @@ impl Engine {
         };
         let mut expected = base;
         let mut retirement_error = None;
-        let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
+        let outcome = candidate.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || {
             let retirement = (|| {
                 let mut retired = None;
                 guard(&mut || {
@@ -378,15 +387,15 @@ impl Engine {
         cancel.check()?;
         let checked = {
             let registry = self.shared.sources.recover_lock();
-            revision.is_some()
-                && registry
+            revision.as_ref().is_some_and(|observed| {
+                registry
                     .slots
                     .values()
-                    .any(|slot| slot.path == path && slot.revision == revision)
-                && self.shared.file_checked(&library)?
+                    .any(|slot| slot.path == path && slot.reusable && slot.revision == *observed)
+            }) && self.shared.file_checked(&library)?
         };
         if !checked {
-            self.install_file(path, loaded, Some(observation), revision, cancel)?;
+            self.install_file(path, loaded, observation, revision, cancel)?;
         }
         drop(operation);
         Ok((source, library))
@@ -522,7 +531,8 @@ impl Engine {
                 generation,
                 path: prepared.path,
                 loaded: Arc::new(read.loaded),
-                revision: None,
+                revision: read.observation.revision(),
+                reusable: false,
             },
         );
         drop(state);
@@ -548,7 +558,7 @@ impl Engine {
         generation: u64,
     ) -> (
         mpsc::Sender<()>,
-        impl Fn(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) {
         let (activation, accepted) = mpsc::channel();
         let accepted = Mutex::new(accepted);
@@ -568,8 +578,8 @@ impl Engine {
         &self,
         path: PathBuf,
         mut loaded: LoadedLibrary,
-        observation: Option<ibis_sources::SourceSnapshot>,
-        revision: Option<ibis_sources::SourceRevision>,
+        observation: ibis_sources::SourceSnapshot,
+        cached_revision: Option<SourceRevision>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         loaded.snapshot.reuse_unchanged(self.snapshot()?.as_ref());
@@ -595,8 +605,10 @@ impl Engine {
             weak.upgrade()
                 .and_then(|shared| shared.file_changed(id, generation, candidate))
         };
+        let reusable = cached_revision.is_some();
+        let revision = cached_revision.unwrap_or_else(|| observation.revision());
         let (watch, watch_warning) = if self.watch_files {
-            match self.watch(&path, observation, loaded.snapshot.clone(), callback) {
+            match self.watch(&path, Some(observation), loaded.snapshot.clone(), callback) {
                 Ok(watch) => (Some(watch), None),
                 Err(_) => (None, Some(WatchWarning::LiveRefreshOff)),
             }
@@ -626,6 +638,7 @@ impl Engine {
                 path,
                 loaded: Arc::new(loaded),
                 revision,
+                reusable,
             },
         );
         drop(registry);
@@ -644,7 +657,7 @@ impl Engine {
         path: &Path,
         observation: Option<ibis_sources::SourceSnapshot>,
         model: Snapshot,
-        callback: impl Fn(Result<LoadedLibrary, SourceError>) -> Option<Snapshot> + Send + Sync + 'static,
+        callback: impl Fn(WatchResult) -> Option<Snapshot> + Send + Sync + 'static,
     ) -> Result<SourceWatch, SourceError> {
         #[cfg(test)]
         if let Some(before_watch) = self.resources.before_watch.recover_lock().as_ref() {
@@ -655,6 +668,29 @@ impl Engine {
             return Err(SourceError::WatchUnavailable);
         }
         SourceWatch::with_library(path, observation, model, callback)
+    }
+
+    /// File watchers publish after a quiet interval. Check the actual source
+    /// before a picker writes, while holding the publication barrier that ties
+    /// these revisions to the in-memory citation snapshot.
+    pub(crate) fn lock_picker_delivery(
+        &self,
+        items: &[ItemRef],
+    ) -> Result<MutexGuard<'_, ()>, crate::citations::SessionError> {
+        // File publishers take the registry before taking publication.
+        let registry = self.shared.sources.recover_lock();
+        let publication = self.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let files: Vec<_> = registry
+            .slots
+            .values()
+            .filter(|slot| items.iter().any(|item| item.library == slot.loaded.library))
+            .map(|slot| (slot.path.clone(), slot.revision.clone()))
+            .collect();
+        drop(registry);
+        if files.iter().any(|(path, revision)| !revision.is_current(path)) {
+            return Err(crate::citations::SessionError::SnapshotChanged);
+        }
+        Ok(publication)
     }
     /// Read and publish a named adapter approved by this engine.
     pub fn open_source(
@@ -861,12 +897,22 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        self.read_zotero_observed(reload, libraries, profile, cancel, || Ok(()))
+        self.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || Ok(()))
+    }
+
+    pub(crate) fn read_saved_zotero_profile(&self, profile: &str, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.read_zotero_observed(
+            ZoteroRead::SavedProfile,
+            Some(&[Library::User]),
+            Some(profile),
+            cancel,
+            || Ok(()),
+        )
     }
 
     fn read_zotero_observed(
         &self,
-        reload: bool,
+        read: ZoteroRead,
         libraries: Option<&[ZoteroLibrary]>,
         profile: Option<&str>,
         cancel: &Cancellation,
@@ -888,7 +934,10 @@ impl Engine {
                     .map_err(|_| error(ErrorCode::BadInput))
             })
             .transpose()?;
-        let reload = reload || !self.state()?.zotero_ready;
+        let read = match read {
+            ZoteroRead::Refresh(reload) => ZoteroRead::Refresh(reload || !self.state()?.zotero_ready),
+            ZoteroRead::SavedProfile => ZoteroRead::SavedProfile,
+        };
         let mut guard_error = None;
         let mut began = false;
         let mut on_full = || {
@@ -902,7 +951,7 @@ impl Engine {
             Ok(())
         };
         let target = chosen.as_mut().unwrap_or(&mut *source);
-        let result = self.resources.refresh_zotero(target, reload, cancel, &mut on_full);
+        let result = self.resources.refresh_zotero(target, read, cancel, &mut on_full);
         let read = target.libraries();
         if let Some(failure) = guard_error {
             return Err(failure);
@@ -1005,12 +1054,23 @@ impl Owners {
     fn refresh_zotero(
         &self,
         target: &mut ZoteroSource,
-        reload: bool,
+        read: ZoteroRead,
         cancel: &Cancellation,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let cancel = cancel.clone();
         let cancelled = move || cancel.is_cancelled();
+        let reload = match read {
+            ZoteroRead::Refresh(reload) => reload,
+            ZoteroRead::SavedProfile => {
+                on_full()?;
+                #[cfg(test)]
+                if let Some((found, cache)) = &self.zotero_discovery {
+                    return target.refresh_saved_discovered(found, cache, Arc::new(cancelled));
+                }
+                return target.refresh_saved_profile(Arc::new(cancelled));
+            }
+        };
         if let Some(port) = self.zotero_port {
             #[cfg(test)]
             if let Some((found, cache)) = &self.zotero_discovery {
@@ -1041,12 +1101,7 @@ impl Shared {
         Ok(true)
     }
 
-    fn file_changed(
-        &self,
-        id: u64,
-        generation: u64,
-        candidate: Result<LoadedLibrary, SourceError>,
-    ) -> Option<Snapshot> {
+    fn file_changed(&self, id: u64, generation: u64, candidate: WatchResult) -> Option<Snapshot> {
         let mut registry = self.sources.recover_lock();
         let slot = registry.slots.get(&id)?;
         if slot.generation != generation {
@@ -1063,7 +1118,7 @@ impl Shared {
                 }
                 None
             }
-            Ok(mut loaded) => {
+            Ok((mut loaded, revision)) => {
                 if let Ok(state) = self.state_view() {
                     loaded.snapshot.reuse_unchanged(state.index.snapshot());
                 }
@@ -1078,7 +1133,8 @@ impl Shared {
                         let installed = loaded.snapshot.clone();
                         let slot = registry.slots.get_mut(&id)?;
                         slot.loaded = Arc::new(loaded);
-                        slot.revision = None;
+                        slot.revision = revision;
+                        slot.reusable = false;
                         Some(installed)
                     }
                     Err(failure) => {
@@ -1209,7 +1265,7 @@ mod tests {
         assert!(empty.snapshot().unwrap().objects().is_empty());
 
         let settings = Arc::new(crate::settings::Owner::open(home.path().join("settings.json")));
-        let owner = Owner::new(settings, engine, |_| {});
+        let owner = Owner::new(settings.clone(), engine, |_| {});
         owner.submit(Intent::Open {
             source: Source::Zotero(Library::User.into()),
             save: Save::Never,
@@ -1281,6 +1337,35 @@ mod tests {
         );
         assert_eq!(hits(&search("Current live")), 1);
         assert_eq!(hits(&search("Zirconium")), 0);
+
+        let group = Source::Zotero(Library::Group(7).into());
+        owner.submit(Intent::Open {
+            source: group.clone(),
+            save: Save::Never,
+            profile: None,
+        });
+        assert!(owner.wait_idle(timeout));
+        assert_eq!(owner.current().unwrap().source, group);
+        // A saved row might be clicked just after sharing comes back. The
+        // click still chooses the named private personal library.
+        owner.submit(Intent::OpenSavedZoteroProfile {
+            profile: "Invented library".into(),
+        });
+        assert!(owner.wait_idle(timeout));
+        let saved = owner.status();
+        assert!(saved.stale);
+        assert_eq!(saved.zotero_libraries, [Library::User]);
+        assert_eq!(saved.checked_at, Some(listing.updated_at_ms as f64));
+        assert_eq!(
+            settings.read().cites().unwrap().device.zotero_profile.as_deref(),
+            Some("Invented library")
+        );
+        let current = owner.current().unwrap();
+        let matches = current
+            .engine
+            .dispatch(Method::Search, &json!({"query": "Zirconium"}), &cancel)
+            .unwrap();
+        assert_eq!(hits(&matches), 1);
     }
 
     #[test]
@@ -1405,7 +1490,7 @@ mod tests {
         let path = dir.path().join("synthetic.bib");
         let write = |title: &str| std::fs::write(&path, format!("@article{{demo,title={{{title}}}}}\n")).unwrap();
         write("Original");
-        let old = ibis_sources::load_file(&path).unwrap();
+        let (old, old_source) = ibis_sources::load_file_snapshot(&path, &|| false).unwrap();
         let engine = Engine::new().unwrap();
         let cancel = Cancellation::default();
         engine.open_file(&path, &cancel).unwrap();
@@ -1421,12 +1506,17 @@ mod tests {
         write("Replacement");
         engine.open_file(&path, &cancel).unwrap();
         let fresh = engine.snapshot().unwrap().fingerprints().clone();
-        assert!(engine.shared.file_changed(id, generation, Ok(old)).is_none());
+        assert!(
+            engine
+                .shared
+                .file_changed(id, generation, Ok((old, old_source.revision())))
+                .is_none()
+        );
         assert_eq!(engine.snapshot().unwrap().fingerprints(), &fresh);
-        let (generation, prior) = {
+        let (generation, prior, revision) = {
             let registry = engine.shared.sources.recover_lock();
             let slot = registry.slots.get(&id).unwrap();
-            (slot.generation, slot.loaded.clone())
+            (slot.generation, slot.loaded.clone(), slot.revision.clone())
         };
         let mut same = (*prior).clone();
         same.warnings = vec![
@@ -1441,7 +1531,12 @@ mod tests {
             MAX_WARNING_DETAILS + 1
         ];
         let prepared_index = engine.state().unwrap().index.clone();
-        assert!(engine.shared.file_changed(id, generation, Ok(same)).is_some());
+        assert!(
+            engine
+                .shared
+                .file_changed(id, generation, Ok((same, revision)))
+                .is_some()
+        );
         assert!(Arc::ptr_eq(&prepared_index, &engine.state().unwrap().index));
         let libraries = engine.libraries().unwrap();
         assert_eq!(libraries.libraries[0].warnings.len(), MAX_WARNING_DETAILS);

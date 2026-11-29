@@ -17,8 +17,8 @@ const LIBRARY: &str = r"@article{aster2026lanterns,
   year = {2026},
   doi = {10.5555/lantern.1},
   url = {http://192.168.1.7/private/aster},
-  note = {SECRET-NOTE-TEXT},
-  annote = {SECRET-ANNOTATION-TEXT},
+  note = {SECRETNOTETEXT},
+  annote = {SECRETANNOTATIONTEXT},
   file = {papers/aster.pdf}
 }
 @book{aster2026guide,
@@ -139,16 +139,19 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
         names,
         [
             "Reading list.html",
+            "Reading list.md",
             "References.bib",
+            "References.ris",
             "PDFs/Aster 2026 - Brass lanterns at dusk.pdf",
             // The same name to a system that ignores case, numbered in order.
             "PDFs/Aster 2026 - Brass lanterns at dusk (2).pdf",
         ]
     );
-    assert_eq!(files[2].1, ORIGINAL_PDF);
+    assert_eq!(written.not_in_ris, [2]);
+    assert_eq!(files[4].1, ORIGINAL_PDF);
     let private = [
-        "SECRET-NOTE-TEXT",
-        "SECRET-ANNOTATION-TEXT",
+        "SECRETNOTETEXT",
+        "SECRETANNOTATIONTEXT",
         "192.168.1.7",
         "papers/",
         "outside.pdf",
@@ -174,7 +177,23 @@ fn the_preview_is_the_pack_and_nothing_private_leaves() {
     assert!(page.contains("<a href=\"https://example.org/clouds\">"), "{page}");
     // Each reference once, though it was picked twice.
     assert_eq!(page.matches("<li>").count(), 3, "{page}");
-    let bib = String::from_utf8_lossy(&files[1].1);
+    let markdown = String::from_utf8_lossy(&files[1].1);
+    assert!(markdown.starts_with("# Reading list\n\n"), "{markdown}");
+    assert_eq!(
+        markdown.lines().filter(|line| line.starts_with("- ")).count(),
+        3,
+        "{markdown}"
+    );
+    assert!(
+        markdown.contains("](<https://doi.org/10.5555/lantern.1>)"),
+        "{markdown}"
+    );
+    assert!(markdown.contains("](<https://example.org/clouds>)"), "{markdown}");
+    assert!(
+        markdown.find("Brass lanterns").unwrap() < markdown.find("Counting clouds").unwrap(),
+        "{markdown}"
+    );
+    let bib = String::from_utf8_lossy(&files[2].1);
     assert_eq!(bib.matches('@').count(), 3, "{bib}");
     assert!(bib.contains("@article{aster2026lanterns,"), "{bib}");
 }
@@ -218,11 +237,19 @@ fn pack_keeps_path_shaped_keys_and_filters_home_paths_in_metadata() {
     assert!(written.complete(), "{written:?}");
     assert_eq!(
         written.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "References.bib", "PDFs/Aster 2026.pdf"]
+        [
+            "Reading list.html",
+            "Reading list.md",
+            "References.bib",
+            "References.ris",
+            "PDFs/Aster 2026.pdf",
+        ]
     );
     let list = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
     let bib = std::fs::read_to_string(destination.join("References.bib")).unwrap();
     assert!(!list.contains("privatetitle"), "{list}");
+    let markdown = std::fs::read_to_string(destination.join("Reading list.md")).unwrap();
+    assert!(!markdown.contains("privatetitle"), "{markdown}");
     assert!(!bib.contains("privatetitle"), "{bib}");
     assert!(bib.contains("@book{a:/_,"), "{bib}");
 }
@@ -233,9 +260,15 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
     let without = share(&fixture.engine, json!({})).unwrap();
     assert_eq!(
         without.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html", "References.bib"]
+        [
+            "Reading list.html",
+            "Reading list.md",
+            "References.bib",
+            "References.ris"
+        ]
     );
-    assert!(without.complete(), "{without:?}");
+    assert_eq!(without.not_in_ris, [2]);
+    assert!(!without.complete(), "{without:?}");
     let destination = fixture.root.join("pack");
     let written = share(
         &fixture.engine,
@@ -247,6 +280,41 @@ fn pdfs_stay_out_until_asked_and_a_folder_holds_the_same_files() {
         assert_eq!(bytes.len() as u64, file.bytes, "{}", file.path);
     }
     assert_eq!(std::fs::read_dir(destination.join("PDFs")).unwrap().count(), 2);
+}
+
+#[test]
+fn markdown_keeps_title_punctuation_literal_and_links_to_bare_domains() {
+    let fixture = fixture_with_library(
+        r"@misc{wild,
+          author = {Aster, Mira},
+          title = {Lanterns [at dusk] and *switches* at x^2^},
+          year = {2026},
+          url = {example.org/path?first=1&second=2}
+        }",
+    );
+    let destination = fixture.root.join("pack");
+    share(
+        &fixture.engine,
+        json!({
+            "items": [{"by": "key", "value": "wild"}],
+            "folder": true,
+            "destination": destination,
+        }),
+    )
+    .unwrap();
+    let markdown = std::fs::read_to_string(destination.join("Reading list.md")).unwrap();
+    assert!(markdown.contains(r"\[at dusk\]"), "{markdown}");
+    assert!(markdown.contains(r"\*switches\*"), "{markdown}");
+    assert!(markdown.contains(r"x\^2\^"), "{markdown}");
+    assert!(
+        markdown.contains("](<https://example.org/path?first=1&amp;second=2>)"),
+        "{markdown}"
+    );
+    let html = std::fs::read_to_string(destination.join("Reading list.html")).unwrap();
+    assert!(
+        html.contains("href=\"https://example.org/path?first=1&amp;second=2\""),
+        "{html}"
+    );
 }
 
 #[test]
@@ -326,6 +394,8 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
              "author": [{"family": "Vale", "given": "Ada"}], "issued": {"date-parts": [[2024]]}},
             {"id": "two", "type": "book", "title": "Keyless clouds",
              "author": [{"family": "Fen", "given": "Ola"}], "issued": {"date-parts": [[2025]]}},
+            {"id": "data", "type": "dataset", "title": "Tides measured in the field",
+             "author": [{"family": "Cove", "given": "Ari"}], "issued": {"date-parts": [[2026]]}},
         ])
         .to_string(),
     )
@@ -370,11 +440,49 @@ fn a_reference_without_a_usable_key_stays_in_the_list_and_out_of_the_bib() {
     assert_eq!(keyless.not_in_bibtex, [0]);
     assert_eq!(
         keyless.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(),
-        ["Reading list.html"]
+        ["Reading list.html", "Reading list.md", "References.ris"]
     );
+    let ris = std::fs::read_to_string(directory.path().join("keyless/References.ris")).unwrap();
+    assert!(ris.contains("TI  - Keyless clouds"), "{ris}");
     // The page names no file the pack does not hold.
     assert!(
         listed.contains("Keyless clouds") && !listed.contains("References.bib"),
         "{listed}"
     );
+
+    let items = json!([
+        id("Keyless clouds"),
+        id("Keyless clouds"),
+        id("Tides measured in the field")
+    ]);
+    let preview = share(&engine, json!({"items": items})).unwrap();
+    let (with_omission, listed) = page("omission", items);
+    assert_eq!(paths(&preview), paths(&with_omission));
+    assert_eq!(preview.not_in_ris, [2]);
+    assert_eq!(with_omission.not_in_ris, [2]);
+    assert!(!with_omission.complete());
+    let markdown = std::fs::read_to_string(directory.path().join("omission/Reading list.md")).unwrap();
+    for reading_list in [&listed, &markdown] {
+        assert!(
+            reading_list
+                .lines()
+                .any(|line| { line.contains("Tides measured in the field") && line.contains("Not included in RIS") }),
+            "{reading_list}"
+        );
+        assert!(
+            reading_list
+                .lines()
+                .any(|line| { line.contains("Keyless clouds") && !line.contains("Not included in RIS") }),
+            "{reading_list}"
+        );
+    }
+    let ris = std::fs::read_to_string(directory.path().join("omission/References.ris")).unwrap();
+    assert_eq!(ris.matches("TY  - ").count(), 1, "{ris}");
+    assert!(!ris.contains("Tides measured in the field"), "{ris}");
+
+    let (unsupported, listed) = page("unsupported", json!([id("Tides measured in the field")]));
+    assert_eq!(unsupported.not_in_ris, [0]);
+    assert!(unsupported.files.iter().all(|file| file.path != "References.ris"));
+    assert!(listed.contains("Not included in RIS"), "{listed}");
+    assert!(!listed.contains("Import References.ris"), "{listed}");
 }

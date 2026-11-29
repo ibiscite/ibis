@@ -14,6 +14,9 @@
 //   node scripts/update-feed.mjs config <version>
 //     Prints the Tauri configuration that turns a build into Ibis Nightly.
 //
+//   node scripts/update-feed.mjs update-packages <version>
+//     Lists the packages whose signatures the feed for that version needs.
+//
 //   node scripts/update-feed.mjs manifest <dir> <download-base> <version> <notes>
 //     Writes <dir>/latest.json from the signed packages in <dir>, after
 //     checking that every signature names the key built into the app.
@@ -32,6 +35,12 @@ export const PACKAGES = {
   "windows-x86_64-nsis": "Ibis-Windows-setup.exe",
   "linux-x86_64-appimage": "Ibis-Linux.AppImage",
 };
+
+function updatePackages(version) {
+  // The native Mac Nightly ships a disk image and has no Tauri updater.
+  const packages = Object.entries(PACKAGES);
+  return version.includes("-nightly.") ? packages.filter(([target]) => !target.startsWith("darwin-")) : packages;
+}
 
 export function nightlyVersion(base, commitTime) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(base);
@@ -132,7 +141,7 @@ export function keyId(wrapped) {
 export function manifest({ version, notes, date, base, signatures, publicKey }) {
   const expected = keyId(publicKey);
   const platforms = {};
-  for (const [target, file] of Object.entries(PACKAGES)) {
+  for (const [target, file] of updatePackages(version)) {
     const signature = signatures[file];
     if (!signature) throw new Error(`no signature for ${file}`);
     if (keyId(signature) !== expected) throw new Error(`${file} was not signed with the Ibis update key`);
@@ -191,11 +200,13 @@ function main([command, ...args]) {
     console.log(feedKeyId(JSON.parse(readFileSync(args[0], "utf8"))));
   } else if (command === "previous-identity" && args.length === 1) {
     console.log(previousNightlyIdentity(readFileSync(args[0], "utf8")));
+  } else if (command === "update-packages" && args.length === 1) {
+    for (const [, file] of updatePackages(args[0])) console.log(file);
   } else if (command === "manifest" && args.length === 4) {
     const [dir, base, version, notes] = args;
     const config = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
     const signatures = Object.fromEntries(
-      Object.values(PACKAGES).map((file) => [file, readFileSync(join(dir, `${file}.sig`), "utf8")]),
+      updatePackages(version).map(([, file]) => [file, readFileSync(join(dir, `${file}.sig`), "utf8")]),
     );
     const feed = manifest({
       version,
@@ -207,7 +218,7 @@ function main([command, ...args]) {
     });
     writeFileSync(join(dir, "latest.json"), `${JSON.stringify(feed, null, 2)}\n`);
   } else {
-    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | config <version> | feed-key <latest.json> | manifest <dir> <download-base> <version> <notes>");
+    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | config <version> | feed-key <latest.json> | update-packages <version> | manifest <dir> <download-base> <version> <notes>");
   }
 }
 

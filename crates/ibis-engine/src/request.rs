@@ -63,6 +63,7 @@ pub use ibis_core::zotero::Library as ZoteroLibrary;
 pub struct SearchRequest {
     pub query: String,
     #[serde(default = "default_limit")]
+    #[schemars(range(min = 1, max = 1000))]
     pub limit: usize,
     /// Omitted searches every loaded library; an empty list searches none.
     #[serde(default)]

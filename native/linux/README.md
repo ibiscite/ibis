@@ -1,0 +1,49 @@
+# Native Linux picker
+
+The GTK 4/libadwaita development build opens a BibTeX library from the command
+line. Type a title or author, use Up and Down to change the selected result,
+and press Enter or choose **Copy Citation**. Ibis shows the engine's preview
+before copying plain text. After copying, the window stays open for the next
+search. Use **Format** beside the preview to choose an output for the current
+citation. Escape closes the format menu and returns focus to Search. After a
+successful copy, the next citation uses the usual format.
+
+Install the GTK 4 and libadwaita development packages
+(`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs
+GTK 4.10 or later and libadwaita 1.4 or later. From the repository root, build
+both executables into the same directory:
+
+```sh
+export CARGO_TARGET_DIR="$PWD/target"
+cargo build --locked -p ibis
+cargo build --locked --manifest-path native/linux/Cargo.toml
+IBIS_CONFIG_DIR="$(mktemp -d)" target/debug/ibis-gtk fixtures/formatted/citation-review.bib
+```
+
+Install the GTK development desktop entry to use the Wayland GlobalShortcuts
+portal. Approve **Open Ibis** in the desktop prompt. Ibis shows the binding
+the desktop reports. Once a binding
+is assigned, Escape or the window close button hides the picker, and the
+assigned shortcut opens it again with focus in Search. Choose **Quit Ibis** in
+the header menu or press Ctrl+Q to end the shortcut session. If the portal is
+unavailable or the prompt is declined, open Ibis from the application launcher.
+
+The shell launches the adjacent `ibis` executable and uses the existing
+private picker stream. The engine owns the library, results, highlighted item,
+preview and copy ticket. GTK owns the window, focus and clipboard.
+
+Run the X11 keyboard and clipboard check on Ubuntu with Xvfb, Openbox, xdotool,
+xclip and the distribution's `python3-pyatspi` installed:
+
+```sh
+xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
+```
+
+The X11 check covers search, selection, copy, and changing one citation from
+APA to Pandoc with English and German interface labels. For the Wayland shortcut,
+use an active Wayland desktop session, allow the shortcut, and activate it with
+another native Wayland app focused. Type in Search immediately and compare the
+copied citation with the adjacent CLI's output from the same invented library.
+
+The Linux Nightly continues to use the packaged desktop app. The warm socket
+connection, automatic paste and packages have separate verification.

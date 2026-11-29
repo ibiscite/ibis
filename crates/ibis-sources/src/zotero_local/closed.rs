@@ -261,6 +261,16 @@ impl ClosedReader {
         control.io(move |control| private_copy::Store::read_committed(&cache, &data, control))
     }
 
+    pub(crate) fn committed_profiles(
+        &self,
+        directories: Vec<super::discovery::DataDirectory>,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<String>, ClosedError> {
+        let control = Control::within(cancelled, LOCAL_FILE_BUDGET);
+        let cache = self.cache.clone();
+        control.io(move |control| private_copy::Store::committed_profiles(&cache, &directories, control))
+    }
+
     fn read_with_control(&self, data: &Path, control: &Control) -> Result<ClosedSnapshot, ClosedError> {
         control.check()?;
         let cache = self.cache.clone();
