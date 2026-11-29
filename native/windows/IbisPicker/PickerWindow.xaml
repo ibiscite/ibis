@@ -4,18 +4,45 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker"
     Title="Ibis Picker">
-    <Grid x:Name="Layout" Padding="20" RowSpacing="12" PreviewKeyDown="PickerKeyDown">
+    <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown">
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="PickerMarkBrush" Color="#C23A1C" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Dark">
+                        <SolidColorBrush x:Key="PickerMarkBrush" Color="#F2552F" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="PickerMarkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <TextBox x:Name="Search"
-                 PlaceholderText="Search sample library"
-                 AutomationProperties.Name="Search sample library"
-                 IsEnabled="False"
-                 TextChanged="QueryChanged" />
+        <Grid>
+            <TextBox x:Name="Search"
+                     MinHeight="36"
+                     Padding="40,6,10,6"
+                     PlaceholderText="Search sample library"
+                     AutomationProperties.Name="Search sample library"
+                     IsEnabled="False"
+                     TextChanged="QueryChanged" />
+            <BitmapIcon UriSource="ms-appx:///Assets/PickerMark.png"
+                        ShowAsMonochrome="True"
+                        Foreground="{ThemeResource PickerMarkBrush}"
+                        Width="28" Height="28"
+                        Margin="8,0,0,0"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        IsHitTestVisible="False"
+                        AutomationProperties.AccessibilityView="Raw" />
+        </Grid>
         <ListView x:Name="Results"
                   Grid.Row="1"
                   AutomationProperties.Name="Search results"
@@ -23,35 +50,50 @@
                   SelectionChanged="ResultSelected">
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:PickerRow">
-                    <StackPanel>
-                        <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
-                        <TextBlock Text="{x:Bind FullByline}" TextTrimming="CharacterEllipsis"
-                                   Style="{ThemeResource CaptionTextBlockStyle}" />
+                    <StackPanel Margin="0,4">
+                        <TextBlock Text="{x:Bind Title}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="{x:Bind FullByline}"
+                                   TextTrimming="CharacterEllipsis"
+                                   Style="{StaticResource CaptionTextBlockStyle}" />
                     </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>
-        <Grid Grid.Row="2" ColumnSpacing="12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock x:Name="Preview"
-                       AutomationProperties.Name="Citation preview"
-                       IsTextSelectionEnabled="True"
-                       TextWrapping="Wrap"
-                       VerticalAlignment="Center" />
-            <Button x:Name="CopyCitation"
-                    Grid.Column="1"
-                    Content="Copy citation"
-                    IsEnabled="False"
-                    Click="CopyClicked" />
-        </Grid>
-        <TextBlock x:Name="Status"
-                   Grid.Row="3"
-                   AutomationProperties.LiveSetting="Polite"
-                   Text="Opening sample library…"
-                   TextWrapping="Wrap"
-                   Style="{ThemeResource CaptionTextBlockStyle}" />
+        <Border Grid.Row="2"
+                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="12,8,0,0">
+            <Grid RowSpacing="4" ColumnSpacing="12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Preview"
+                           AutomationProperties.Name="Citation preview"
+                           IsTextSelectionEnabled="True"
+                           TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <Button x:Name="CopyCitation"
+                        Grid.Column="1"
+                        Content="Copy citation"
+                        Style="{StaticResource AccentButtonStyle}"
+                        IsEnabled="False"
+                        Click="CopyClicked" />
+                <TextBlock x:Name="Status"
+                           Grid.Row="1" Grid.ColumnSpan="2"
+                           AutomationProperties.LiveSetting="Polite"
+                           Text="Opening sample library…"
+                           TextWrapping="Wrap"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                           Style="{StaticResource CaptionTextBlockStyle}" />
+            </Grid>
+        </Border>
     </Grid>
 </Window>

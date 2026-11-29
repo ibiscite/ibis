@@ -49,7 +49,9 @@ nothing that macOS already draws.
   status symbol share the 30 pt icon column; the query, hint, titles and
   bylines start on `title` (58 pt); the selection fill keeps `rowInset` (8 pt).
   Review shots fail when the glyph and the first row's icon, or the query and
-  its title, differ by more than half a point.
+  its title, differ by more than half a point. On a short display, the
+  results viewport takes the space left after search, status and delivery.
+  Arrow keys reveal the selected row after the engine accepts the selection.
 - **Footer:** the citation in primary text on the panel's own glass; a
   match not yet added is drawn in secondary text, and the count names only
   added references. A click opens Details for one reference and the references

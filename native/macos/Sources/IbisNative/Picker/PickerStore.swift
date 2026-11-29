@@ -18,7 +18,7 @@ final class PickerStore: ObservableObject {
 
     /// Where controls sit, so menus open at them; the glyph and the first
     /// row's icon and title let review shots check the grid.
-    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle }
+    enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, results, status, delivery }
 
     /// The line above the footer: what went wrong, or what just happened.
     struct Problem {
@@ -42,6 +42,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
+    @Published private(set) var visibleRows: [ItemRef] = []
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -56,7 +57,6 @@ final class PickerStore: ObservableObject {
     @Published var textPercent = 100
 
     var anchors: [Anchor: CGRect] = [:]
-    var visibleRows: [ItemRef] = []
     var choosingLibrary = false
     var file: URL?
     weak var panel: PickerPanel?
@@ -422,7 +422,10 @@ final class PickerStore: ObservableObject {
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
-                if opening != nil, !isOpening { apply(next) }
+                if opening != nil, !isOpening {
+                    apply(next)
+                    if case .move = intent { revealed += 1 }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
@@ -462,7 +465,6 @@ final class PickerStore: ObservableObject {
 
     func move(_ step: Int) {
         send(.move(step: Int64(step)))
-        revealed += 1
     }
 
     func highlight(_ item: ItemRef) {
@@ -707,6 +709,10 @@ final class PickerStore: ObservableObject {
     func focusSearch() { searchField?.focus(caretAtEnd: true) }
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
+
+    func updateVisibleRows(_ rows: [ItemRef]) {
+        if visibleRows != rows { visibleRows = rows }
+    }
 
     func selectNumber(_ number: Int) -> Bool {
         guard visibleRows.indices.contains(number - 1) else { return false }
