@@ -39,6 +39,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("openLibrary", "picker-native-open-library"),
         ("missingShortcut", "picker-native-shortcut-unavailable"),
         ("search", "picker-search-label"),
+        ("startOver", "picker-native-start-over"),
         ("format", "picker-native-format"),
         ("best", "picker-best-matches"),
         ("closest", "picker-closest-matches"),

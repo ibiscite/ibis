@@ -2114,6 +2114,13 @@ picker-native-paste-copy-mode = Ibis kopiert Zitate. Drücken Sie ⌘V zum Einf�
 picker-native-open-library = Bibliothek öffnen
 picker-native-shortcut-unavailable = Das Tastenkürzel von Ibis ist nicht verfügbar.
 picker-native-shortcut-not-saved = Ibis konnte nicht bestätigen, dass das Tastenkürzel gespeichert wurde.
+picker-native-start-over = Neu beginnen
+picker-native-resumed-now = Wo du gerade aufgehört hast
+picker-native-resumed-minutes =
+    { $count ->
+        [one] Wo du vor 1 Minute aufgehört hast
+       *[other] Wo du vor { $count } Minuten aufgehört hast
+    }
 picker-native-format = Format
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.

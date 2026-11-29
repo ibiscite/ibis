@@ -134,6 +134,7 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case startOver
     case system
     case textLarger
     case textSmaller
@@ -290,6 +291,7 @@ enum PickerWords {
             .shortcutReserved: "هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.",
             .shortcuts: "الاختصارات",
             .showAs: "طريقة العرض",
+            .startOver: "البدء من جديد",
             .system: "النظام",
             .textLarger: "تكبير النص",
             .textSmaller: "تصغير النص",
@@ -433,6 +435,7 @@ enum PickerWords {
             .shortcutReserved: "Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.",
             .shortcuts: "Tastenkürzel",
             .showAs: "Anzeigen als",
+            .startOver: "Neu beginnen",
             .system: "System",
             .textLarger: "Größere Schrift",
             .textSmaller: "Kleinere Schrift",
@@ -576,6 +579,7 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .startOver: "Start Over",
             .system: "System",
             .textLarger: "Larger Text",
             .textSmaller: "Smaller Text",

@@ -73,6 +73,7 @@ final class PickerStore: ObservableObject {
     private let engine: EngineClient
     private var opening: PickerOpenRequest?
     private var openingTask: Task<Void, Never>?
+    private var dismissal: Task<Void, Never>?
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
     /// Return pressed before the engine caught up, bound to the query it was
@@ -87,8 +88,8 @@ final class PickerStore: ObservableObject {
     private var targetName: String?
     private var targetPID: Int32?
     private var pasteDestination: String?
-    private var lastShown: Date?
     private var selectionSearch: String?
+    private var copyPreservingSelection = false
     private var hasTemporaryTextSize = false
     private var announcement: Task<Void, Never>?
     private var formsTask: Task<Void, Never>?
@@ -105,6 +106,7 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
     var libraryReady: Bool { catalog?.library?.condition == .ready }
@@ -204,6 +206,7 @@ final class PickerStore: ObservableObject {
     /// The panel's height follows its content, as Spotlight's does.
     func height(_ grid: PickerGrid) -> CGFloat {
         var height = grid.header
+        if resumed != nil { height += grid.hint }
         if state?.readsAs != nil { height += grid.hint }
         if emptyState != nil { height += 1 + grid.empty }
         else if showsList { height += 1 + listHeight(grid) }
@@ -231,20 +234,21 @@ final class PickerStore: ObservableObject {
         dismiss()
         let (site, selection) = capture()
         selectionSearch = selection
-        let keepQuery = lastShown.map { Date().timeIntervalSince($0) < 60 } ?? false
-        lastShown = Date()
+        copyPreservingSelection = false
+        query = ""
+        state = nil
         notice = nil
         targetName = name
         targetPID = pid
         pasteDestination = nil
-        open(PickerOpenRequest(app: app, file: file?.path, keepQuery: keepQuery, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, file: file?.path, language: PickerWords.language,
                                reload: nil, resume: nil, site: site))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, keepQuery: true, language: opening.language,
-                               reload: true, resume: nil, site: opening.site))
+        open(PickerOpenRequest(app: opening.app, file: file?.path, language: opening.language,
+                               reload: true, resume: true, site: opening.site))
     }
 
     func useSavedLibrary() {
@@ -253,8 +257,8 @@ final class PickerStore: ObservableObject {
         catalog = nil
         state = nil
         notice = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, keepQuery: true, language: opening.language,
-                               reload: nil, resume: nil, site: opening.site))
+        open(PickerOpenRequest(app: opening.app, file: nil, language: opening.language,
+                               reload: nil, resume: true, site: opening.site))
     }
 
     func reportLibraryChoice(_ error: Error) { notice = pickerError(error) }
@@ -262,16 +266,20 @@ final class PickerStore: ObservableObject {
     private func open(_ request: PickerOpenRequest) {
         opening = request
         openingTask?.cancel()
-        pump?.cancel()
-        pump = nil
-        outbox.removeAll()
-        sentDetails = [:]
-        chosenKind = [:]
+        let dismissal = dismissal
         isOpening = true
         // Text typed while the library opens is the person's and must survive the reply.
         let queryAtOpen = query
         openingTask = Task {
             do {
+                // The next opening must follow the old window's last intents and dismissal.
+                await dismissal?.value
+                try Task.checkCancellation()
+                pump?.cancel()
+                pump = nil
+                outbox.removeAll()
+                sentDetails = [:]
+                chosenKind = [:]
                 let opened = try await engine.open(request)
                 try Task.checkCancellation()
                 catalog = opened
@@ -279,15 +287,22 @@ final class PickerStore: ObservableObject {
                 density = opened.density
                 searchGlyph = opened.searchGlyph
                 if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
-                let destination = ibis_native_paste_destination(opened.pasteEnabled)
+                let selection = selectionSearch.take()
+                let resumed = opened.state.resumed != nil
+                // A resumed draft has not shown the app's selection. Copy preserves that text.
+                if resumed, selection != nil { copyPreservingSelection = true }
+                let destination = ibis_native_paste_destination(opened.pasteEnabled && !copyPreservingSelection)
                 pasteDestination = destination > 0 && destination == targetPID ? targetName : nil
                 isOpening = false
                 let typed = query != queryAtOpen ? query : nil
                 query = opened.state.query
                 apply(opened.state)
-                // What the person typed wins over the selection read from the app in front.
-                let selection = selectionSearch.take()
-                if let text = typed ?? selection { type(text) } else { consumePendingReturn() }
+                if resumed { revealed += 1 }
+                if let text = typed ?? (resumed ? nil : selection) {
+                    type(text)
+                } else {
+                    consumePendingReturn()
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 isOpening = false
@@ -298,12 +313,20 @@ final class PickerStore: ObservableObject {
     }
 
     func dismiss(forDelivery: Bool = false) {
-        if opening != nil { lastShown = Date() }
+        let wasOpen = opening != nil
         opening = nil
         openingTask?.cancel()
-        pump?.cancel()
-        pump = nil
-        outbox.removeAll()
+        if wasOpen && !forDelivery {
+            let previousDismissal = dismissal
+            let openingTask = openingTask
+            let pendingIntents = pump
+            dismissal = Task { [engine] in
+                await previousDismissal?.value
+                await openingTask?.value
+                await pendingIntents?.value
+                _ = try? await engine.act(.dismiss)
+            }
+        }
         pendingReturn = nil
         sentDetails = [:]
         chosenKind = [:]
@@ -347,7 +370,7 @@ final class PickerStore: ObservableObject {
     /// Intents go to the engine one at a time, in order. Typing coalesces:
     /// only the newest text waits behind the request in flight.
     func send(_ intent: PickerIntent) {
-        guard opening != nil, catalog != nil, libraryReady, !isDelivering else { return }
+        guard opening != nil, libraryReady, !isOpening, !isDelivering else { return }
         // New input replaces whatever an early Return was pressed on.
         pendingReturn = nil
         if case let .details(details, item) = intent { sentDetails[item] = details }
@@ -370,16 +393,17 @@ final class PickerStore: ObservableObject {
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
-                apply(next)
+                if opening != nil, !isOpening { apply(next) }
             } catch {
                 guard !Task.isCancelled else { return }
+                guard opening != nil, !isOpening else { continue }
                 notice = pickerError(error)
                 pendingReturn = nil
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, keepQuery: true,
+                    open(PickerOpenRequest(app: opening.app, file: opening.file,
                                            language: opening.language, reload: nil, resume: true, site: opening.site))
                     return
                 }
@@ -515,6 +539,16 @@ final class PickerStore: ObservableObject {
         send(.clearSearch)
         focusSearch()
         return true
+    }
+
+    func startOver() {
+        guard resumed != nil else { return }
+        query = ""
+        notice = nil
+        closeEditing(refocus: false)
+        peek = nil
+        send(.startOver)
+        focusSearch()
     }
 
     // MARK: Delivery

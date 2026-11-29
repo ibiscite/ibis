@@ -3,7 +3,7 @@ import AppKit
 /// Every picker command, with its key. ⌘K lists those that can run now,
 /// grouped, as a native menu; the same keys work without opening it.
 enum PickerCommand: CaseIterable {
-    case toggle, page, peek, format, keepOrder, undo
+    case toggle, page, peek, format, keepOrder, undo, startOver
     case openSource, locateLibrary, chooseLibrary, reload
     case largerText, smallerText, settings
 
@@ -15,6 +15,7 @@ enum PickerCommand: CaseIterable {
         case .format: .changeFormat
         case .keepOrder: .keepOrder
         case .undo: .undo
+        case .startOver: .startOver
         case .openSource: .openSource
         case .locateLibrary: .findSource
         case .chooseLibrary: .choose
@@ -41,6 +42,7 @@ enum PickerCommand: CaseIterable {
         case .peek: ("y", [.command])
         case .format: ("f", [.shift, .command])
         case .undo: ("z", [.command])
+        case .startOver: ("\u{7f}", [.command])
         case .openSource: ("o", [.command])
         case .chooseLibrary: ("o", [.shift, .command])
         case .largerText: ("=", [.command])
@@ -65,6 +67,7 @@ extension PickerStore {
         case .format: canChooseFormat
         case .keepOrder: added.count > 1 && state?.canKeepOrder == true
         case .undo: state?.canUndo == true
+        case .startOver: resumed != nil && !isDelivering
         case .openSource: libraryReady
         case .locateLibrary: catalog?.library?.condition == .missing
         case .reload: catalog?.library != nil && !isOpening
@@ -98,6 +101,7 @@ extension PickerStore {
         case .format: openFormatMenu()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
+        case .startOver: startOver()
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: panel?.chooseLibrary()
