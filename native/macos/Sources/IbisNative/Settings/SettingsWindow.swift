@@ -6,6 +6,7 @@ import SwiftUI
 final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
     private let preferences: NativePreferences
     private let shortcuts: OpeningShortcuts
+    private let loginItem = LoginItem()
     let searchField = NSSearchField()
     private weak var searchOpener: NSResponder?
     private var searchAnnouncement: Task<Void, Never>?
@@ -31,7 +32,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             reveal: { [weak self] row in self?.reveal(row) }
         ).modifier(SettingsScale(preferences: preferences)))
         let detail = NSHostingController(rootView: NativeSettingsForm(
-            preferences: preferences, shortcuts: shortcuts,
+            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem,
             chooseLibrary: { [weak window] file in
                 if let window { chooseLibrary(window, file) }
             }
@@ -72,11 +73,15 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             self.window?.makeFirstResponder(nil)
         }
         preferences.refreshPasteAccess()
+        loginItem.refresh()
         preferences.inUse = libraryInUse()
         preferences.read()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { preferences.refreshPasteAccess() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        preferences.refreshPasteAccess()
+        loginItem.refresh()
+    }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     func windowWillClose(_ notification: Notification) {
         clearSearch(endInteraction: true)
@@ -356,6 +361,7 @@ private struct SettingsSidebar: View {
 private struct NativeSettingsForm: View {
     @ObservedObject var preferences: NativePreferences
     @ObservedObject var shortcuts: OpeningShortcuts
+    @ObservedObject var loginItem: LoginItem
     @FocusState private var focused: SettingsSearchRow?
     @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
     let chooseLibrary: (URL?) -> Void
@@ -385,8 +391,10 @@ private struct NativeSettingsForm: View {
     }
 
     private var revealWhenAvailable: SettingsSearchRow? {
+        guard let target = preferences.revealed else { return nil }
+        if target == .loginItem { return target }
         guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !preferences.libraryBusy else { return nil }
-        return preferences.revealed
+        return target
     }
 
     private var settingsForm: some View {
@@ -413,6 +421,7 @@ private struct NativeSettingsForm: View {
                 }
                 .disabled(preferences.busy || shortcuts.saving || preferences.libraryBusy)
             }
+            if preferences.pane == .general { loginItemSection }
 
             if let problem = preferences.problem {
                 Section {
@@ -431,6 +440,22 @@ private struct NativeSettingsForm: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    private var loginItemSection: some View {
+        Section {
+            destination(.loginItem) {
+                control(.loginItem) {
+                    Toggle(isOn: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
+                        Text(SettingsSearchRow.loginItem.title)
+                        Text(PickerWords.text(.loginItemDescription))
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(!loginItem.status.canToggle)
+                }
+            }
+            LoginItemNotice(item: loginItem)
+        }
     }
 
     private func control(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {

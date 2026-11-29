@@ -12,6 +12,10 @@ the selected personal/group Zotero libraries or library file. Empty search can
 show app recents and recently added references. It can open a selected Zotero
 item through its Zotero URI.
 
+Native macOS picker rows keep years and “No date” in a trailing column.
+The byline and match reason fit alongside it. Holding Command numbers the
+visible rows and leaves their dates in place.
+
 The picker, CLI and MCP accept unhyphenated, syllable-by-syllable readings of
 Hangul author names, such as `namu hana` for 나무 하나. The reading is used for search.
 For a personal spelling, search the author name as it appears in the

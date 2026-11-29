@@ -7,6 +7,7 @@ changed paths. Daily/manual runs every qualifier. The reporter is outside the
 result.
 """
 
+import json
 import os
 import subprocess
 import sys
@@ -100,7 +101,10 @@ class CiResultTest(unittest.TestCase):
     def test_the_plan_selects_jobs_and_ci_result_checks_each_selection(self):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
-        self.assertEqual(plan["outputs"], {name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl"]})
+        self.assertEqual(plan["outputs"], {
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl"]},
+            "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
+        })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
         self.assertEqual(checkout["with"]["fetch-depth"], 2)
         self.assertNotIn("ref", checkout["with"])
@@ -109,7 +113,6 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["EVENT"], "${{ github.event_name }}")
         self.assertEqual(choose["env"]["LABELS"], "${{ toJSON(github.event.pull_request.labels.*.name) }}")
         self.assertEqual(choose["env"]["SELECTION"], "${{ vars.CI_SELECTION }}")
-        self.assertEqual(choose["env"]["MACOS_RUNNER_OVERRIDE"], "${{ github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] && 'true' || '' }}")
         self.assertFalse(choose.get("continue-on-error", False))
         result = next(step for step in jobs["result"]["steps"] if step.get("run") == "scripts/ci-result.sh")
         self.assertEqual(result["env"]["SELECTED"], "rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}")
@@ -267,22 +270,47 @@ class CiResultTest(unittest.TestCase):
             self.assertLess(chooser, cache_index)
             self.assertLess(cache_index, installer)
 
-    def test_jobs_that_can_run_on_our_machines_never_touch_cargo_home(self):
-        # rust-cache restores and prunes CARGO_HOME/bin; on a self-hosted runner that
-        # is the owner's own toolchain (it removed rustup from the Mac once).
-        for name, job in self.workflow["jobs"].items():
-            if "vars.RUNNERS" not in str(job.get("runs-on", "")):
-                continue
-            for step in job["steps"]:
-                if "Swatinem/rust-cache" in step.get("uses", ""):
-                    self.assertEqual(step.get("if"), "runner.environment == 'github-hosted'", name)
+    def test_the_optional_mac_runner_never_touches_cargo_home(self):
+        # rust-cache prunes CARGO_HOME/bin; on the maintainer's Mac that is a local toolchain.
+        steps = self.workflow["jobs"]["rust"]["steps"]
+        cache = next(step for step in steps if "Swatinem/rust-cache" in step.get("uses", ""))
+        self.assertEqual(cache.get("if"), "runner.environment == 'github-hosted'")
 
-    def test_dependabot_pull_requests_stay_on_hosted_macos(self):
-        runs_on = self.workflow["jobs"]["rust"]["runs-on"]
-        self.assertIn(
-            "github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')",
-            runs_on,
+    def test_only_exact_main_push_schedule_and_dispatch_get_the_mac_override(self):
+        jobs = self.workflow["jobs"]
+        route = jobs["plan"]["steps"][0]
+        self.assertEqual(route["id"], "runner")
+        self.assertEqual(route["env"]["RUNNERS"], "${{ vars.RUNNERS || '{}' }}")
+        self.assertEqual(
+            jobs["rust"]["runs-on"],
+            "${{ matrix.os == 'macos-15' && github.event_name != 'pull_request' "
+            "&& fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}",
         )
+        main, hosted = "refs/heads/main", "macos-15"
+        local = ["self-hosted", "ibis-mac"]
+        configured = json.dumps({hosted: local})
+        cases = [
+            ("push", main, configured, local),
+            ("schedule", main, configured, local),
+            ("workflow_dispatch", main, configured, local),
+            ("workflow_dispatch", "refs/heads/Main", configured, hosted),
+            ("workflow_dispatch", "refs/heads/feature", configured, hosted),
+            ("pull_request", "refs/pull/1/merge", configured, hosted),
+            ("pull_request_target", main, configured, hosted),
+            ("push", main, "{}", hosted),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "runner-output"
+            for event, ref, runners, expected in cases:
+                with self.subTest(event=event, ref=ref, runners=runners):
+                    output.write_text("", encoding="utf-8")
+                    subprocess.run(
+                        ["bash", "-e", "-c", route["run"]], check=True,
+                        env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
+                             "RUNNERS": runners, "GITHUB_OUTPUT": str(output)},
+                    )
+                    key, value = output.read_text(encoding="utf-8").rstrip("\n").split("=", 1)
+                    self.assertEqual((key, json.loads(value)), ("macos_runner", expected))
 
     def test_actions_are_pinned_to_immutable_revisions(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):

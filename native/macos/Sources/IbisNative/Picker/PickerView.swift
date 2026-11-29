@@ -276,8 +276,8 @@ struct RowActions {
     var peek: (() -> Void)?
 }
 
-/// Two lines: the title, then who, when and any page. A reference in the
-/// citation carries a check; the highlighted one takes the selection colour.
+/// Two lines: the title and its actions, then the byline and trailing date.
+/// A reference in the citation carries a check in the icon column.
 struct ResultRow: View {
     let row: PickerRow
     let highlighted: Bool
@@ -303,9 +303,6 @@ struct ResultRow: View {
         HStack(spacing: 0) {
             icon
             lines
-            Spacer(minLength: 8 * grid.s)
-            if hovered { hoverButtons }
-            if emphasized { returnKey }
         }
         .padding(.leading, grid.edge - grid.rowInset)
         .padding(.trailing, 12 * grid.s)
@@ -342,14 +339,29 @@ struct ResultRow: View {
 
     private var lines: some View {
         VStack(alignment: .leading, spacing: (density == .compact ? 1 : 3) * grid.s) {
-            Text(row.title ?? PickerWords.text(.untitled))
-                .font(grid.font(14, .medium))
-                .foregroundStyle(ink)
-                .lineLimit(1)
-                .anchor(.rowTitle, if: marksColumns)
-            RowByline(row: row, note: note, accent: accent)
-                .font(grid.font(12))
-                .foregroundStyle(quiet)
+            HStack(spacing: 0) {
+                Text(row.title ?? PickerWords.text(.untitled))
+                    .font(grid.font(14, .medium))
+                    .foregroundStyle(ink)
+                    .lineLimit(1)
+                    .anchor(.rowTitle, if: marksColumns)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if hovered { hoverButtons.padding(.leading, 8 * grid.s) }
+                if emphasized { returnKey }
+            }
+            // The hover buttons span the title line without opening a gap above the byline.
+            .frame(height: 18 * grid.s)
+            HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
+                RowByline(options: bylines, note: note, matchReasons: row.matchReasons, accent: accent)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(date)
+                    .lineLimit(1)
+                    .monospacedDigit()
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(1)
+            }
+            .font(grid.font(12))
+            .foregroundStyle(quiet)
         }
     }
 
@@ -378,12 +390,30 @@ struct ResultRow: View {
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private var spokenLabel: String {
-        var parts: [String] = [row.title ?? PickerWords.text(.untitled), row.fullByline, row.kindLabel]
+    private var date: String { row.year ?? PickerWords.text(.noDate) }
+
+    private var bylineKind: String? {
+        switch row.itemType {
+        case "dataset", "software": row.kindLabel
+        default: nil
+        }
+    }
+
+    private var bylines: [String] {
+        guard let bylineKind else { return row.bylines }
+        if row.bylines.isEmpty { return [bylineKind] }
+        return row.bylines.map { "\($0) · \(bylineKind)" }
+    }
+
+    var spokenLabel: String {
+        var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
+        parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
+        parts.append(date)
         if added { parts.append(PickerWords.text(.cited)) }
-        parts += [note, row.citationKey].compactMap { $0 }
-        return parts.joined(separator: ", ")
+        if bylineKind == nil { parts.append(row.kindLabel) }
+        if let key = row.citationKey { parts.append(key) }
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private var fill: Color {
@@ -393,22 +423,22 @@ struct ResultRow: View {
     }
 }
 
-/// Who, when, any page, and why the row matched, on the row's second line.
+/// The people, venue, locator and match reason can share the room left by the date.
 private struct RowByline: View {
-    let row: PickerRow
+    let options: [String]
     let note: String?
+    let matchReasons: [String]
     let accent: Color
 
     var body: some View {
-        HStack(spacing: 0) {
-            Byline(options: row.bylines)
-            Text(verbatim: " · " + (row.year ?? PickerWords.text(.noDate))).fixedSize()
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Byline(options: options)
             if let note {
-                Text(verbatim: " · ").fixedSize()
-                Text(note).fontWeight(.medium).foregroundStyle(accent).fixedSize()
+                Text(verbatim: options.isEmpty ? note : " · " + note)
+                    .fontWeight(.medium).foregroundStyle(accent).lineLimit(1)
             }
-            if !row.matchReasons.isEmpty {
-                Text(verbatim: "  " + row.matchReasons.joined(separator: " · ")).italic().lineLimit(1)
+            if !matchReasons.isEmpty {
+                Text(verbatim: "  " + matchReasons.joined(separator: " · ")).italic().lineLimit(1)
             }
         }
     }

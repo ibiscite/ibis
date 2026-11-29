@@ -3,21 +3,69 @@ import CIbisNative
 import Foundation
 import XCTest
 @testable import IbisNative
+#if canImport(Sparkle)
+import Sparkle
+#endif
 
 final class UpdateRestartTests: XCTestCase {
     #if canImport(Sparkle)
     @MainActor
-    func testUpdateConfirmationGivesReturnToLater() throws {
+    func testStagedRestartRechecksTheDraftAndHasNoKeyEquivalent() throws {
         _ = NSApplication.shared
-        let alert = NightlyUpdater.confirmation(version: "2")
-        let later = try XCTUnwrap(alert.buttons.first)
-        let install = try XCTUnwrap(alert.buttons.last)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
+        let contents = directory.appendingPathComponent("Contents")
+        try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.ibiscite.ibis.native",
+            "CFBundlePackageType": "APPL",
+            "SUFeedURL": "https://example.invalid/appcast.xml",
+            "SUPublicEDKey": Data(repeating: 0, count: 32).base64EncodedString(),
+            "SURequireSignedFeed": true,
+            "SUVerifyUpdateBeforeExtraction": true,
+            "SUSignedFeedFailureExpirationInterval": 0,
+            "SUEnableAutomaticChecks": true,
+            "SUAllowsAutomaticUpdates": true,
+            "SUAutomaticallyUpdate": true,
+            "SUShowReleaseNotes": false,
+            "IbisReleaseNotes": ["Library access is easier to find.", "The picker restores a saved shortcut."],
+        ]
+        let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        try plist.write(to: contents.appendingPathComponent("Info.plist"))
+        let bundle = try XCTUnwrap(Bundle(url: directory))
+        var canRestart = true
+        let subject = try XCTUnwrap(NightlyUpdater.make(bundle: bundle) { canRestart })
+        let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
+        XCTAssertNil(subject.restartItem)
+        XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")
 
-        XCTAssertEqual(later.title, "Later")
-        XCTAssertEqual(later.keyEquivalent, "\r")
-        XCTAssertEqual(install.title, "Install")
-        XCTAssertTrue(install.keyEquivalent.isEmpty)
-        XCTAssertTrue(alert.window.defaultButtonCell === later.cell)
+        var installs = 0
+        XCTAssertTrue(subject.updater(sparkle, willInstallUpdateOnQuit: SUAppcastItem.empty()) {
+            XCTAssertTrue(subject.restarting)
+            installs += 1
+        })
+        let item = try XCTUnwrap(subject.restartItem)
+        let action = try XCTUnwrap(item.action)
+        XCTAssertEqual(item.title, "Restart to Update")
+        XCTAssertTrue(item.keyEquivalent.isEmpty)
+        XCTAssertTrue(item.isEnabled)
+
+        canRestart = false
+        XCTAssertFalse(subject.canTerminate)
+        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        XCTAssertEqual(installs, 0)
+        XCTAssertFalse(try XCTUnwrap(subject.restartItem).isEnabled)
+
+        canRestart = true
+        XCTAssertTrue(subject.canTerminate)
+        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        XCTAssertTrue(subject.restarting)
+        XCTAssertNil(subject.restartItem)
+        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        XCTAssertEqual(installs, 1)
+        subject.updater(sparkle, didFinishUpdateCycleFor: .updatesInBackground, error: CocoaError(.userCancelled))
+        XCTAssertFalse(subject.restarting)
+        XCTAssertNil(subject.restartItem)
     }
     #endif
 

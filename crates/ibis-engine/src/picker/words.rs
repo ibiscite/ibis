@@ -12,6 +12,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("largerText", "backup-setting-larger-text"),
         ("pickerPreferences", "picker-native-settings-picker"),
         ("generalSettings", "settings-general"),
+        ("loginItemDescription", "general-login-description"),
+        ("loginItemRemove", "picker-native-login-item-remove"),
         ("appearanceSettings", "settings-look"),
         ("noLibrarySelected", "library-none-chosen"),
         ("pasteSettings", "general-paste-title"),
@@ -51,6 +53,22 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("clear", "picker-clear-search"),
         ("choose", "picker-choose-library-menu"),
         ("chooseTitle", "picker-native-choose-title"),
+        ("useZotero", "choice-use-zotero"),
+        ("zoteroLibraryHint", "choice-zotero-help"),
+        ("zoteroPresenceUnknown", "app-failure-find-zotero"),
+        ("usePreviousZotero", "picker-native-use-previous-zotero"),
+        ("previousZoteroUnreadable", "picker-native-previous-zotero-unreadable"),
+        (
+            "previousZoteroGroupUnavailable",
+            "picker-native-previous-zotero-group-unavailable",
+        ),
+        ("chooseLibraryFile", "choice-library-file"),
+        ("cancel", "writing-cancel"),
+        ("zoteroSharingOff", "reason-zotero-sharing-off"),
+        ("zoteroProfileNeeded", "reason-zotero-profile-needed"),
+        ("zoteroNeedsOpening", "reason-zotero-needs-opening"),
+        ("zoteroNotFound", "reason-zotero-not-found"),
+        ("zoteroNoSpace", "reason-zotero-no-space"),
         ("chooseHint", "picker-native-choose-hint"),
         ("findSource", "picker-find-source-unnamed"),
         ("missingHint", "picker-native-missing-hint"),
@@ -75,6 +93,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("settingsSearch", "settings-search"),
         ("settingsSearchResults", "settings-results"),
         ("settingsShortcutWords", "settings-shortcut-words"),
+        ("settingsLoginWords", "settings-startup-words"),
         ("settingsPasteWords", "settings-paste-words"),
         ("settingsAppearanceWords", "settings-appearance-words"),
         ("settingsTextSize", "look-text-size"),
@@ -112,8 +131,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("searchGlyphNone", "picker-native-search-glyph-none"),
         ("settingsSearchGlyphWords", "picker-native-search-glyph-words"),
         ("copied", "picker-native-copied"),
-        ("accessDrag", "picker-native-access-drag"),
-        ("accessWait", "picker-native-access-wait"),
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
         ("copyFailed", "picker-native-copy-failed"),
@@ -155,6 +172,9 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("noMatchesIn", "picker-native-no-matches-in", "name", VALUE),
         ("removedToken", "undo-removed", "reference", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
+        ("accessAdd", "picker-native-access-add", "app", VALUE),
+        ("showInFinder", "picker-show-source-folder", "platform", "macos"),
+        ("accessWait", "picker-native-access-wait", "app", VALUE),
         ("referenceCount", "picker-native-reference-count", "count", VALUE),
         ("findLibrary", "picker-native-find-library", "name", VALUE),
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
@@ -162,6 +182,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("removeToken", "picker-remove-named", "name", VALUE),
         ("formatValue", "picker-native-format-value", "format", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
+        ("loginItem", "general-login-label", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatRemembered", "picker-format-remembered", "app", VALUE),
         ("formatSuggestedFor", "picker-format-suggested", "app", VALUE),
@@ -176,6 +197,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),
         ("formatForget", "picker-native-forget-format", "app", VALUE),
     ];
+    let login_item = [
+        ("loginItemNeedsApproval", "general-login-needs-approval"),
+        ("loginItemRefused", "general-login-refused"),
+        ("loginItemUnavailable", "general-login-unreadable"),
+    ];
     fixed
         .into_iter()
         .map(|(key, id)| (key, super::word(language, id, &[])))
@@ -184,5 +210,11 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
                 .into_iter()
                 .map(|(key, id, name, value)| (key, super::word(language, id, &[(name, value)]))),
         )
+        .chain(login_item.into_iter().map(|(key, id)| {
+            (
+                key,
+                super::word(language, id, &[("name", VALUE), ("platform", "macos")]),
+            )
+        }))
         .collect()
 }
