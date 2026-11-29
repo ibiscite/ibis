@@ -3,13 +3,13 @@ import CIbisNative
 import SwiftUI
 
 /// macOS lets no app switch on its own Accessibility access, so Ibis opens the
-/// list and waits beside it with its icon to drag in. The card follows the
+/// list and waits beside it with instructions. The card follows the
 /// System Settings window, watches the grant and closes once it is on.
 @MainActor
 final class PermissionHelper {
     static let shared = PermissionHelper()
     private var askedAtPaste = false
-    private var panel: NSPanel?
+    private var panel: (window: NSPanel, naturalSize: NSSize)?
     private var watch: Task<Void, Never>?
 
     func show(granted: @escaping @MainActor () -> Void = {}) {
@@ -18,10 +18,10 @@ final class PermissionHelper {
         if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
-        let panel = self.panel ?? makePanel()
-        self.panel = panel
-        place(panel)
-        panel.orderFrontRegardless()
+        let card = panel ?? makePanel()
+        panel = card
+        place(card.window, naturalSize: card.naturalSize)
+        card.window.orderFrontRegardless()
         watch?.cancel()
         watch = Task { [weak self] in
             for _ in 0 ..< 600 {
@@ -33,7 +33,7 @@ final class PermissionHelper {
                     granted()
                     return
                 }
-                self.place(panel)
+                self.place(card.window, naturalSize: card.naturalSize)
             }
             self?.close()
         }
@@ -49,10 +49,10 @@ final class PermissionHelper {
     func close() {
         watch?.cancel()
         watch = nil
-        panel?.orderOut(nil)
+        panel?.window.orderOut(nil)
     }
 
-    private func makePanel() -> NSPanel {
+    private func makePanel() -> (window: NSPanel, naturalSize: NSSize) {
         let host = NSHostingView(rootView: PermissionCard(close: { [weak self] in self?.close() }))
         host.safeAreaRegions = []
         let size = host.fittingSize
@@ -68,23 +68,20 @@ final class PermissionHelper {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = SystemGlass(content: host, corner: 22)
         panel.setAccessibilityLabel(PickerWords.text(.accessTitle, PermissionCard.appName))
-        return panel
+        return (panel, size)
     }
 
     /// Beside the System Settings window when it is on screen, else the top
     /// right of the screen, where System Settings will open.
-    private func place(_ panel: NSPanel) {
-        let size = panel.frame.size
-        let gap: CGFloat = 12
-        guard let screen = NSScreen.main else { return }
+    private func place(_ panel: NSPanel, naturalSize: NSSize) {
+        let screens = NSScreen.screens
+        let settings = Self.systemSettingsFrame()
+        let index = settings.flatMap { PanelPlacement.displayIndex(for: $0, in: screens.map(\.frame)) }
+        guard let screen = index.map({ screens[$0] }) ?? NSScreen.main ?? screens.first else { return }
         let area = screen.visibleFrame
-        var origin = NSPoint(x: area.maxX - size.width - gap * 2, y: area.maxY - size.height - gap * 2)
-        if let settings = Self.systemSettingsFrame() {
-            let right = settings.maxX + gap
-            let x = right + size.width <= area.maxX ? right : settings.minX - gap - size.width
-            origin = NSPoint(x: max(area.minX, x), y: settings.maxY - size.height - 52)
-        }
-        panel.setFrameOrigin(origin)
+        let frame = settings.map { PanelPlacement.beside(size: naturalSize, anchor: $0, within: area, gap: 12) }
+            ?? PanelPlacement.topTrailing(size: naturalSize, within: area, margin: 24)
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
     }
 
     /// Window bounds need no screen recording access; only window titles do.
@@ -106,28 +103,33 @@ final class PermissionHelper {
     }
 }
 
-private struct PermissionCard: View {
+struct PermissionCard: View {
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
         ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? PickerWords.text(.app)
     let close: () -> Void
+
+    var addText: Text { Text(PickerWords.text(.accessAdd, Self.appName)) }
+    var recoveryText: Text { Text(PickerWords.text(.accessWait, Self.appName)) }
 
     var body: some View {
         VStack(spacing: 10) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
                 .resizable()
                 .frame(width: 64, height: 64)
-                .onDrag { NSItemProvider(object: Bundle.main.bundleURL as NSURL) }
-                .help(PickerWords.text(.accessDrag))
+                .accessibilityHidden(true)
             Text(PickerWords.text(.accessTitle, Self.appName))
                 .font(.headline)
-            Text(PickerWords.text(.accessDrag))
+            addText
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Text(PickerWords.text(.accessWait))
+            Button(PickerWords.text(.showInFinder)) {
+                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+            }
+            .controlSize(.small)
+            recoveryText
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            ProgressView().controlSize(.small)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)

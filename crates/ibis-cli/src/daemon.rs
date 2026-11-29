@@ -584,7 +584,13 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::PickerPreview => picker::serve(&mut framed, host, &connections.draining, picker::Access::Preview),
+        Mode::PickerPreview => picker::serve(
+            &mut framed,
+            host,
+            &connections.draining,
+            picker::Access::Preview,
+            picker::PRIVATE_PROFILE,
+        ),
         #[cfg(target_os = "macos")]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
@@ -597,6 +603,7 @@ fn serve(
                 host,
                 &connections.draining,
                 picker::Access::Full(Some(fence)),
+                picker::PRIVATE_PROFILE,
             )
         }
     }
@@ -638,14 +645,20 @@ pub fn picker_daemon() -> io::Result<()> {
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio() -> io::Result<()> {
+pub fn picker_stdio(nightly: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
+    let profile = if nightly {
+        crate::app_libraries::NIGHTLY_PROFILE.0
+    } else {
+        picker::PRIVATE_PROFILE
+    };
     picker::serve(
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
         picker::Access::Full(None),
+        profile,
     )
 }
 

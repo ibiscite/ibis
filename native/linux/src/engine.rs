@@ -19,12 +19,7 @@ impl Process {
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         if cfg!(feature = "nightly") {
-            let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
-            // This first-run profile lives beside the existing Nightly app's settings.
-            command.env(
-                "IBIS_CONFIG_DIR",
-                config.join(crate::application_id()).join("native-picker"),
-            );
+            command.arg("--nightly");
         }
         let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
