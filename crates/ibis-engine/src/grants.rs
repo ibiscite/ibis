@@ -66,6 +66,12 @@ pub struct Grants {
     path: PathBuf,
 }
 
+/// Keeps the checked choice stable while the native client writes and posts.
+pub(crate) struct PasteLease {
+    _lock: fs::File,
+    pub(crate) preference: Option<AppPaste>,
+}
+
 /// The current user policy for one app, before an operating-system capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct PasteChoice {
@@ -113,6 +119,25 @@ impl Grants {
             return Err(CopyReason::PasteUnavailable);
         }
         Ok(paste)
+    }
+
+    pub(crate) fn paste_lease(&self, app: &AppId, identity: Option<&str>) -> Result<PasteLease, CopyReason> {
+        let lock = self
+            .delivery_lock(Duration::ZERO)
+            .map_err(|_| CopyReason::PasteUnavailable)?;
+        let preference = self.paste_for(app, identity)?;
+        Ok(PasteLease {
+            _lock: lock,
+            preference,
+        })
+    }
+
+    fn delivery_lock(&self, wait: Duration) -> io::Result<fs::File> {
+        // A read can lease a new profile. Only the writer's lock marks a
+        // grant store that was written before and subsequently went missing.
+        let lock = open_private(&self.path.with_extension("json.delivery.lock"))?;
+        lock_within(&lock, wait)?;
+        Ok(lock)
     }
 
     /// Remember how to deliver into `app`. An unlisted app approved for Paste
@@ -209,6 +234,7 @@ impl Grants {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
+        let _delivery = self.delivery_lock(LOCK_WAIT)?;
         let written = self.lock_path().exists();
         let lock = open_private(&self.lock_path())?;
         lock_within(&lock, LOCK_WAIT)?;
