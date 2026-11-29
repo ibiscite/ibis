@@ -1,5 +1,6 @@
 mod engine;
 mod format;
+mod settings;
 mod shortcut;
 
 use adw::prelude::*;
@@ -9,7 +10,7 @@ use ibis_core::contract::ItemRef;
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
 use ibis_native::shortcut_portal::Event;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::io;
 use std::process::ExitCode;
@@ -131,6 +132,21 @@ impl PickerApplication {
         app.add_action(&dismiss);
         app.set_accels_for_action("app.dismiss", &["Escape"]);
 
+        let settings = gio::SimpleAction::new("settings", None);
+        settings.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref() {
+                    window
+                        .picker
+                        .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
+                }
+            }
+        ));
+        app.add_action(&settings);
+        app.set_accels_for_action("app.settings", &["<Primary>comma"]);
+
         if !shortcut::is_wayland() {
             return;
         }
@@ -165,7 +181,11 @@ impl PickerApplication {
     fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>) {
         let current = self.window.borrow().clone();
         match current {
-            Some(window) if file.as_ref().is_none_or(|file| window.file.as_ref() == Some(file)) => {
+            Some(window)
+                if file
+                    .as_ref()
+                    .is_none_or(|file| window.picker.file.borrow().as_ref() == Some(file)) =>
+            {
                 window.present(token);
             }
             _ => {
@@ -188,7 +208,7 @@ impl PickerApplication {
                 });
                 self.window.replace(Some(window.clone()));
                 window.present(token);
-                window.picker.start(window.file.clone());
+                window.picker.start();
             }
         }
     }
@@ -226,7 +246,6 @@ impl PickerApplication {
 struct PickerWindow {
     window: adw::ApplicationWindow,
     picker: Rc<Picker>,
-    file: Option<String>,
     shortcut_status: gtk::Label,
 }
 
@@ -243,10 +262,14 @@ impl PickerWindow {
     fn set_shortcut_status(&self, status: Option<&str>) {
         self.shortcut_status.set_text(status.unwrap_or_default());
         self.shortcut_status.set_visible(status.is_some());
+        if let Some(settings) = self.picker.settings.get() {
+            settings.set_shortcut(status);
+        }
     }
 }
 
 enum Input {
+    ReadSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -264,6 +287,10 @@ struct Picker {
     format: format::Selector,
     choose_library: gtk::Button,
     toast: adw::ToastOverlay,
+    settings: OnceCell<settings::Settings>,
+    file: RefCell<Option<String>>,
+    active_library: RefCell<Option<engine::OpenedLibrary>>,
+    library_extensions: RefCell<Vec<String>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     rows: RefCell<Vec<Row>>,
@@ -352,6 +379,7 @@ impl Picker {
         content.append(&shortcut_status);
 
         let menu = gio::Menu::new();
+        menu.append(Some(&word("picker-settings")), Some("app.settings"));
         menu.append(Some(&word("shortcuts-command-quit")), Some("app.quit"));
         let menu_button = gtk::MenuButton::builder()
             .icon_name("open-menu-symbolic")
@@ -384,6 +412,10 @@ impl Picker {
             format,
             choose_library,
             toast,
+            settings: OnceCell::new(),
+            file: RefCell::new(file),
+            active_library: RefCell::new(None),
+            library_extensions: RefCell::new(Vec::new()),
             process: RefCell::new(None),
             stream: Cell::new(None),
             rows: RefCell::new(Vec::new()),
@@ -399,16 +431,15 @@ impl Picker {
         PickerWindow {
             window,
             picker,
-            file,
             shortcut_status,
         }
     }
 
-    fn start(self: &Rc<Self>, file: Option<String>) {
+    fn start(self: &Rc<Self>) {
         match Process::start() {
             Ok((process, stream)) => {
                 self.process.replace(Some(process));
-                self.request(Turn::Open(file), stream);
+                self.request(Turn::Open(self.file.borrow().clone()), stream);
             }
             Err(_) => self.disconnected(),
         }
@@ -427,25 +458,18 @@ impl Picker {
             #[weak(rename_to = picker)]
             self,
             move |_| {
-                let dialog = gtk::FileDialog::builder()
-                    .title(word("picker-open-library"))
-                    .modal(true)
-                    .build();
-                dialog.open(
-                    Some(&window),
-                    None::<&gio::Cancellable>,
+                settings::choose_file(
+                    &window,
+                    &picker.library_extensions.borrow(),
+                    None,
                     glib::clone!(
                         #[weak]
                         picker,
-                        move |file| {
-                            if let Ok(file) = file
-                                && let Some(path) = file.path()
-                                && let Ok(path) = engine::absolute_filename(path.as_os_str())
-                                && !picker.closed.get()
-                            {
-                                picker.choose_library.set_sensitive(false);
-                                picker.search.set_text("");
-                                picker.enqueue(Input::ChooseLibrary(path));
+                        move |choice| match choice {
+                            settings::FileChoice::Selected(path) => picker.choose_source(path),
+                            settings::FileChoice::Unavailable => picker.show_library_problem(),
+                            settings::FileChoice::Dismissed => {
+                                picker.choose_library.grab_focus();
                             }
                         }
                     ),
@@ -516,6 +540,56 @@ impl Picker {
         self.search.add_controller(arrows);
     }
 
+    fn show_settings(self: &Rc<Self>, window: &adw::ApplicationWindow, shortcut: Option<&str>) {
+        self.hide();
+        let view = self.settings.get_or_init(|| {
+            let view = settings::Settings::new(
+                window,
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |path| picker.choose_source(path)
+                ),
+            );
+            view.connect_hidden(glib::clone!(
+                #[weak]
+                window,
+                #[weak(rename_to = picker)]
+                self,
+                move || {
+                    if !picker.closed.get() && window.is_visible() {
+                        if picker.choose_library.is_visible() && picker.choose_library.is_sensitive() {
+                            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.choose_library));
+                        } else if picker.search.is_sensitive() {
+                            gtk::prelude::GtkWindowExt::set_focus(&window, Some(&picker.search));
+                        }
+                    }
+                }
+            ));
+            view
+        });
+        view.present(shortcut);
+        self.enqueue(Input::ReadSettings);
+        if self.process.borrow().is_none() {
+            self.search.set_text("");
+            self.start();
+        }
+    }
+
+    fn choose_source(self: &Rc<Self>, path: String) {
+        if !self.closed.get() {
+            self.choose_library.set_sensitive(false);
+            self.enqueue(Input::ChooseLibrary(path));
+        }
+    }
+
+    fn show_library_problem(&self) {
+        self.choose_library.set_sensitive(true);
+        self.choose_library.grab_focus();
+        self.status.set_text(&word("picker-native-request-failed"));
+        self.status.set_visible(true);
+    }
+
     fn close(&self) {
         self.closed.set(true);
         drop(self.stream.take());
@@ -543,9 +617,12 @@ impl Picker {
         self.ticket.take();
         self.preview.set_text("");
         self.copy.set_sensitive(false);
-        self.pending
-            .borrow_mut()
-            .retain(|input| matches!(input, Input::UseFormat(_) | Input::ChooseLibrary(_)));
+        self.pending.borrow_mut().retain(|input| {
+            matches!(
+                input,
+                Input::ReadSettings | Input::UseFormat(_) | Input::ChooseLibrary(_)
+            )
+        });
         self.enqueue(Input::Search(self.search.text().to_string()));
     }
 
@@ -562,6 +639,7 @@ impl Picker {
                 return;
             };
             let turn = match input {
+                Input::ReadSettings => Turn::ReadSettings,
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
@@ -582,9 +660,12 @@ impl Picker {
         let submitted_revision = self.search_revision.get();
         let copying = matches!(turn, Turn::Copy(..));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
+        let reading_settings = matches!(turn, Turn::ReadSettings);
         let presentation = self.presentation.get();
-        self.ticket.take();
-        self.copy.set_sensitive(false);
+        if !choosing_library && !reading_settings {
+            self.ticket.take();
+            self.copy.set_sensitive(false);
+        }
         let picker = Rc::downgrade(self);
         glib::spawn_future_local(async move {
             let started = Instant::now();
@@ -642,15 +723,36 @@ impl Picker {
                         picker.disconnected();
                     }
                 }
-                Ok(Reply::Opened(opened)) => {
+                Ok(Reply::Settings(saved)) => {
+                    if let Some(view) = picker.settings.get() {
+                        view.saved(&saved, picker.active_library.borrow().as_ref());
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
+                Ok(Reply::Opened(opened, saved)) => {
+                    let needs_library = opened
+                        .library
+                        .as_ref()
+                        .is_none_or(|library| library.condition != "ready");
+                    picker.active_library.replace(opened.library);
+                    if let Some(saved) = saved {
+                        picker.file.take();
+                        picker
+                            .pending
+                            .borrow_mut()
+                            .retain(|input| matches!(input, Input::ReadSettings));
+                        picker.search.set_text("");
+                        if let Some(view) = picker.settings.get() {
+                            view.saved(&saved, picker.active_library.borrow().as_ref());
+                        }
+                    }
+                    picker.search.set_sensitive(true);
+                    picker.library_extensions.replace(opened.library_extensions);
                     picker.format.load(opened.formats, &picker.search);
-                    if cfg!(feature = "nightly") {
-                        let needs_library = opened
-                            .library
-                            .as_ref()
-                            .is_none_or(|library| library.condition != "ready");
-                        picker.choose_library.set_visible(needs_library);
-                        picker.choose_library.set_sensitive(true);
+                    picker.choose_library.set_visible(needs_library);
+                    picker.choose_library.set_sensitive(true);
+                    if picker.settings.get().is_none_or(|view| !view.is_visible()) {
                         if needs_library {
                             picker.choose_library.grab_focus();
                         } else if choosing_library {
@@ -668,12 +770,19 @@ impl Picker {
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
-                    if choosing_library {
-                        picker.choose_library.set_sensitive(true);
-                        picker.choose_library.grab_focus();
-                    }
                     picker.stream.set(Some(stream));
-                    if picker.search.text() == submitted_query {
+                    if reading_settings {
+                        if let Some(view) = picker.settings.get() {
+                            view.unavailable();
+                        }
+                    } else if choosing_library {
+                        picker.choose_library.set_sensitive(true);
+                        if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
+                            view.reject();
+                        } else {
+                            picker.show_library_problem();
+                        }
+                    } else if picker.search.text() == submitted_query {
                         let id = if copying {
                             "picker-copy-error"
                         } else {
@@ -754,6 +863,18 @@ impl Picker {
     }
 
     fn disconnected(&self) {
+        drop(self.stream.take());
+        if let Some(process) = self.process.take() {
+            process.close();
+        }
+        self.pending.borrow_mut().clear();
+        self.active_library.take();
+        self.ticket.take();
+        self.preview.set_text("");
+        self.copy.set_sensitive(false);
+        if let Some(view) = self.settings.get() {
+            view.unavailable();
+        }
         self.choose_library.set_sensitive(false);
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
