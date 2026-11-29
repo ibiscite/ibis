@@ -71,6 +71,7 @@ final class StatusItemMenuTests: XCTestCase {
             let before = readings
             let previousActions = actions
             menu.delegate?.menuWillOpen?(menu)
+            menu.delegate?.menuDidClose?(menu)
             XCTAssertEqual(readings, before + 1)
             XCTAssertEqual(actions, previousActions)
         }
@@ -85,7 +86,7 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(menu.items.first?.keyEquivalentModifierMask, shortcut.modifiers)
         XCTAssertEqual(menu.items.last?.title, PickerWords.text(.quit))
         XCTAssertNotNil(menu.item(withTitle: PickerWords.text(.noLibrarySelected)))
-        XCTAssertEqual(statusItem.button?.accessibilityLabel(),
+        XCTAssertEqual(statusItem.button?.accessibilityTitle(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.noLibrarySelected))")
         XCTAssertNotNil(command(.recover(.choose)))
         XCTAssertNotNil(command(.allowPaste))
@@ -103,7 +104,7 @@ final class StatusItemMenuTests: XCTestCase {
         openMenu()
         let sourceName = try XCTUnwrap(opened.library?.name)
         XCTAssertNotNil(menu.item(withTitle: sourceName))
-        XCTAssertEqual(statusItem.button?.accessibilityLabel(), "\(PickerWords.text(.app)), \(sourceName)")
+        XCTAssertEqual(statusItem.button?.accessibilityTitle(), "\(PickerWords.text(.app)), \(sourceName)")
         XCTAssertNil(command(.allowPaste))
         let open = try XCTUnwrap(command(.openLibrary(selection)))
         menu.performActionForItem(at: menu.index(of: open))
@@ -145,7 +146,7 @@ final class StatusItemMenuTests: XCTestCase {
         let find = try XCTUnwrap(command(.recover(recovery)))
         menu.performActionForItem(at: menu.index(of: find))
         XCTAssertEqual(actions.last, .recover(recovery))
-        XCTAssertEqual(statusItem.button?.accessibilityLabel(),
+        XCTAssertEqual(statusItem.button?.accessibilityTitle(),
                        "\(PickerWords.text(.app)), \(PickerWords.text(.libraryMissing, fixture.library.lastPathComponent))")
 
         let replacement = try await engine.chooseLibrary(moved)

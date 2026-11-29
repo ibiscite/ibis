@@ -7,13 +7,11 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     enum Recovery: Equatable {
         case choose
         case locate(name: String, file: URL)
-        case reload
 
         var title: String {
             switch self {
             case .choose: PickerWords.text(.choose)
             case let .locate(name, _): PickerWords.text(.findLibrary, name)
-            case .reload: PickerWords.text(.reload)
             }
         }
     }
@@ -61,7 +59,6 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             let status = opened.status.first { $0.kind == .library }
             let recovery: Recovery = switch status?.fix {
             case .locateLibrary: Self.locate(name: library.name, file: library.file)
-            case .reloadLibrary: .reload
             case .chooseLibrary: .choose
             default: library.condition == .missing ? Self.locate(name: library.name, file: library.file) : .choose
             }
@@ -136,6 +133,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     private let snapshot: () -> Snapshot
     private let perform: (Action) -> Void
     private weak var button: NSStatusBarButton?
+    private var tracking = false
 
     init(snapshot: @escaping () -> Snapshot, perform: @escaping (Action) -> Void) {
         self.snapshot = snapshot
@@ -151,10 +149,18 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         statusItem.menu = menu
     }
 
-    func menuWillOpen(_ menu: NSMenu) { update() }
+    func menuWillOpen(_ menu: NSMenu) {
+        update()
+        tracking = true
+    }
+
+    func menuDidClose(_ menu: NSMenu) { tracking = false }
 
     func update() {
         let state = snapshot()
+        let name = PickerWords.text(.app)
+        button?.setAccessibilityTitle(state.library.summary.map { "\(name), \($0)" } ?? name)
+        guard !tracking else { return }
         menu.removeAllItems()
 
         let open = PickerWords.text(.open)
@@ -188,9 +194,6 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         add(PickerWords.text(.about), action: .about)
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
-
-        let name = PickerWords.text(.app)
-        button?.setAccessibilityLabel(state.library.summary.map { "\(name), \($0)" } ?? name)
     }
 
     private func summary(_ title: String) {

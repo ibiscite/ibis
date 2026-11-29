@@ -1,6 +1,7 @@
 import AppKit
 import Carbon
 import CIbisNative
+import Combine
 import UniformTypeIdentifiers
 
 @main
@@ -16,7 +17,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+private final class PickerApp: NSObject, NSApplicationDelegate {
     private enum LibraryChoice {
         case file(URL)
         case zotero(restoreNightly: Bool)
@@ -64,27 +65,26 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }, libraryInUse: { [weak self] in
         self?.store.catalog?.library?.file.map(URL.init(fileURLWithPath:)) ?? self?.store.file
     }, applied: { [weak self] saved, resetText in
-        self?.store.applySettings(saved, resetTextSize: resetText)
+        guard let self else { return }
+        store.applySettings(saved, resetTextSize: resetText)
+        menuState.appliedSettings(saved)
+        statusMenu.update()
     })
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private let openItem = NSMenuItem(title: PickerWords.text(.open), action: #selector(toggle), keyEquivalent: "")
-    private let secureInputItem = NSMenuItem(title: PickerWords.text(.secureInputShortcut), action: nil, keyEquivalent: "")
+    private var menuState = StatusItemMenu.State()
+    private var menuCatalog: AnyCancellable?
+    private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
+        .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.issue, secureInput: ibis_native_secure_input_enabled(),
+              library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
+              pasteGranted: ibis_native_paste_granted())
+    }, perform: { [weak self] action in self?.runStatusAction(action) })
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
         else { toggle() }
-    }, updateMenu: { [weak self] shortcut in
-        guard let self else { return }
-        let title = PickerWords.text(.open)
-        let key = shortcut?.menuKey ?? ""
-        if let shortcut, key.isEmpty { openItem.title = "\(title) (\(shortcut.label))" }
-        else { openItem.title = title }
-        openItem.keyEquivalent = key
-        openItem.keyEquivalentModifierMask = shortcut?.modifiers ?? []
-        openItem.toolTip = shortcut == nil ? PickerWords.text(.missingShortcut) : nil
-    })
+    }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
     private var layoutObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
@@ -99,27 +99,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             status.button?.title = PickerWords.text(.app)
         }
-        status.button?.setAccessibilityLabel(PickerWords.text(.app))
-        let menu = NSMenu()
-        openItem.target = self
-        menu.delegate = self
-        menu.addItem(openItem)
-        secureInputItem.isHidden = true
-        menu.addItem(secureInputItem)
-        menu.addItem(item(PickerWords.text(.choose), action: #selector(chooseLibraryItem)))
-        menu.addItem(item(PickerWords.text(.allowPaste), action: #selector(showPasteSettings)))
-        menu.addItem(.separator())
-        menu.addItem(item(PickerWords.text(.settings), action: #selector(showSettings), key: ","))
-        menu.addItem(item(PickerWords.text(.about), action: #selector(showAbout)))
-        menu.addItem(.separator())
-        menu.addItem(item(PickerWords.text(.quit), action: #selector(quit), key: "q"))
-        status.menu = menu
+        statusMenu.attach(to: status)
+        menuCatalog = store.$catalog.sink { [weak self] catalog in
+            guard let self, let catalog else { return }
+            menuState.opened(catalog)
+            statusMenu.update()
+        }
         installAppMenu()
         windowObserver = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification,
                                                                  object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.restoreAccessoryWhenPossible() }
         }
-        shortcuts.start()
+        shortcuts.start { [weak self] saved in
+            guard let self else { return }
+            menuState.seed(from: saved)
+            statusMenu.update()
+        }
         layoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
             object: nil, queue: .main
@@ -151,10 +146,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let current = ibis_native_toggle_is_current(receipt)
         if current { toggle() }
         return ibis_native_answer_toggle(receipt, current)
-    }
-
-    func menuWillOpen(_ menu: NSMenu) {
-        secureInputItem.isHidden = !ibis_native_secure_input_enabled()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -224,9 +215,21 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.showWindow(nil)
     }
 
-    @objc private func showPasteSettings() {
-        settings.showPaste()
-        showSettings()
+    private func runStatusAction(_ action: StatusItemMenu.Action) {
+        switch action {
+        case .open: toggle()
+        case .shortcuts:
+            activateAppWindow()
+            settings.show(.general)
+        case .openLibrary: showLibrary()
+        case .recover(.choose): chooseLibrary(missing: nil)
+        case let .recover(.locate(_, file)): chooseLibrary(missing: file)
+        case .allowPaste:
+            if menuState.pasteEnabled { PermissionHelper.shared.show() }
+        case .settings: showSettings()
+        case .about: showAbout()
+        case .quit: quit()
+        }
     }
 
     @objc private func showAbout() {
@@ -248,8 +251,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggle() {
         if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
     }
-
-    @objc private func chooseLibraryItem() { chooseLibrary(missing: nil) }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
         guard !panel.choosingLibrary, !store.isDelivering else { return }
@@ -359,6 +360,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 case .file(let file): saved = try await engine.chooseLibrary(file)
                 case .zotero(let restoreNightly): saved = try await engine.chooseZotero(restoreNightly: restoreNightly)
                 }
+                menuState.choseLibrary(saved)
+                statusMenu.update()
                 store.useSavedLibrary()
                 if fromSettings {
                     settings.didSelectLibrary(saved)

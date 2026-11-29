@@ -22,7 +22,7 @@ final class OpeningShortcuts: ObservableObject {
         self.updateMenu = updateMenu
     }
 
-    func start(didReadSettings: @escaping (SettingsResult) -> Void = { _ in }) {
+    func start(didReadSettings: @escaping (SettingsResult) -> Void) {
         registerSavedShortcut()
         Task {
             guard let saved = try? await engine.settings(.readOnly) else { return }
