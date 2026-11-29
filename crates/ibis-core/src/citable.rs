@@ -45,6 +45,21 @@ impl CitableFields {
         Self::with_path_filter(fields, |_| false)
     }
 
+    /// A reference stored in a file that can travel to another installation.
+    pub fn for_shared_file(fields: Map<String, Value>) -> Self {
+        Self::with_path_filter(fields, |word| {
+            word.strip_prefix('~')
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(user, tail)| {
+                    !tail.is_empty()
+                        && user.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                        && user
+                            .chars()
+                            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.'))
+                })
+        })
+    }
+
     /// Apply an output's extra path check to decoded metadata as it is projected.
     pub fn with_path_filter(mut fields: Map<String, Value>, is_private_path: fn(&str) -> bool) -> Self {
         let project = |value: &mut Value, keep_markup| project_scalar(value, keep_markup, is_private_path);
@@ -803,6 +818,20 @@ mod tests {
         ] {
             assert!(PublicUrl::new(url).is_some(), "{url}");
         }
+    }
+
+    #[test]
+    fn shared_files_omit_named_home_paths_in_bibliographic_fields() {
+        let fields = json!({
+            "type": "book",
+            "title": "Invented title",
+            "abstract": "Invented memo ~invented/confidential-source"
+        });
+        let shared = CitableFields::for_shared_file(fields.as_object().unwrap().clone());
+        assert_eq!(
+            serde_json::to_value(shared).unwrap(),
+            json!({"type":"book","title":"Invented title"})
+        );
     }
 
     #[test]
