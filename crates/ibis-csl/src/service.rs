@@ -289,13 +289,30 @@ fn worker(shared: &Shared, limits: &Limits) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{CitationRepresentations, input::RenderKind};
     use ibis_core::contract::{ItemOutcome, Notice};
     use serde_json::json;
     fn prepared(count: usize, bibliography: bool) -> Prepared {
         let items:Vec<_>=(0..count).map(|index|json!({"id":format!("ibis-{index}"),"type":"book","title":format!("Synthetic {index}"),"author":[{"family":format!("Invented{index}"),"given":"Avery"}],"issued":{"date-parts":[[2026]]},"publisher":"Imaginary Press"})).collect();
         let cites: Vec<_> = (0..count).map(|index| json!({"id":format!("ibis-{index}")})).collect();
-        Prepared {json:json!({"style":"apa","items":items,"cites":cites,"bibliography":bibliography,"keep_order":false,"locale":null}).to_string(),xml:crate::catalog::resolve("apa").unwrap().xml.clone(),language:"en-US".into(),outcomes:(0..count).map(|item|ItemOutcome::Rendered {item}).collect(),losses:vec![],notices:vec![Notice::YearSuffixWithheld],warnings:vec![],missing_details:false,empty:false,document:false}
+        Prepared {
+            json: json!({
+                "style": "apa", "items": items, "cites": cites, "bibliography": bibliography,
+                "keep_order": false, "locale": null
+            })
+            .to_string(),
+            xml: crate::catalog::resolve("apa").unwrap().xml.clone(),
+            language: "en-US".into(),
+            outcomes: (0..count).map(|item| ItemOutcome::Rendered { item }).collect(),
+            losses: vec![],
+            notices: vec![Notice::YearSuffixWithheld],
+            warnings: vec![],
+            missing_details: false,
+            empty: false,
+            kind: RenderKind::Citation(CitationRepresentations::Clipboard),
+        }
     }
+
     fn hold_next_format(service: &Service) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
         let (entered, running) = mpsc::channel();
         let (release, held) = mpsc::channel();
@@ -337,7 +354,7 @@ mod tests {
             let mut body: serde_json::Value = serde_json::from_str(&prepared.json).unwrap();
             body["clusters"] = json!([[0]]);
             prepared.json = body.to_string();
-            prepared.document = true;
+            prepared.kind = RenderKind::Document;
             prepared
         };
         let service = Service::new(Limits::default()).unwrap();

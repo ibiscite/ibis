@@ -246,7 +246,9 @@ fields an output cannot carry produce typed losses.
 Key syntax capabilities live in `ibis_core::syntax::CAPABILITIES`. The engine's
 `outputs` list supplies IDs, names and supported forms to CLI, MCP, menus and
 settings. Formatted output uses citeproc-js on one worker with a bounded
-queue, cancellation, time and memory limits. The compressed style bundle
+queue, cancellation, and limits on time and memory. Reference pack reading
+lists are built from checked text and HTML. Formatted clipboard citations
+also render RTF. The compressed style bundle
 loads the requested style and locale. Formatting, MCP reference views and record
 writers require immutable `CitableFields`, constructed only by the privacy
 filter: no notes, annotations, private links or device paths in values. Source

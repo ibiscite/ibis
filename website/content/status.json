@@ -62,7 +62,7 @@
     },
     {
       "text": "A pack of references to send",
-      "note": "New in 0.3.13, with the ibis command: a reading list, a .bib file and, if you like, the PDFs"
+      "note": "With the ibis command: a reading list, a .bib file and optional PDFs for up to 1,000 references. Large lists can reach the formatter’s time budget."
     }
   ],
   "nightly": [
