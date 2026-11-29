@@ -25,7 +25,7 @@ journey() {
   [ "${IBIS_INSTALLED_JOURNEY:-0}" = 1 ] || return 0
   local python=python3
   if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-  bash scripts/ci-native-journey.sh "$python" scripts/smoke-native.py --journey --app "$app" --output "screenshots/journey-$RUNNER_OS" --identifier "$IDENTIFIER"
+  bash scripts/ci-native-journey.sh "$python" scripts/smoke-native.py --journey --app "$1" --output "screenshots/journey-$RUNNER_OS" --identifier "$2"
 }
 
 macos_budget() (
@@ -79,19 +79,31 @@ macos() {
   ditto "$bundle" "$installed"
   hdiutil detach "$mount"
   codesign --verify --deep --strict "$installed"
-  executable=$(plutil -extract CFBundleExecutable raw -o - "$installed/Contents/Info.plist")
+  local plist="$installed/Contents/Info.plist" executable
+  executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
   app="$installed/Contents/MacOS/$executable"
   test -f "$app"
   test -x "$app"
   echo "installed at $app"
-  if [ "$executable" = IbisNative ]; then
+  local journey_app="$app" journey_identifier="$IDENTIFIER"
+  local native_identifier=com.ibiscite.ibis.native bundle_identifier
+  bundle_identifier=$(plutil -extract CFBundleIdentifier raw -o - "$plist" 2>/dev/null) || bundle_identifier=
+  if [ "$executable" = IbisNative ] || [ "$bundle_identifier" = "$native_identifier" ] || [ "$IDENTIFIER" = "$native_identifier" ]; then
+    if [ "$bundle_identifier" != "$native_identifier" ] || [ "$executable" != IbisNative ]; then
+      echo "::error::Wrong native Mac bundle identifier or executable."
+      rm -rf "$installed"
+      return 1
+    fi
+    journey_app="$installed"
+    journey_identifier="$bundle_identifier"
+    echo "native Mac journey uses $journey_identifier"
     export IBIS_CONFIG_DIR="${IBIS_CONFIG_DIR:-$RUNNER_TEMP/ibis-native-profile}"
     local bundled="$installed/Contents/MacOS/ibis"
     "$bundled" search garcia --file fixtures/bibtex/fidelity.bib
     "$bundled" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
   fi
   local qualification=0
-  journey || qualification=$?
+  journey "$journey_app" "$journey_identifier" || qualification=$?
   if [ "$qualification" = 0 ]; then show python3 "$stays_up" "$app" || qualification=$?; fi
   macos_budget || echo '::warning::Could not record the report-only macOS budget.'
   rm -rf "$installed"
@@ -111,7 +123,7 @@ windows() {
   app="$dir/ibis-desktop.exe"
   test -f "$app" || { echo "::error::The setup executable installed no desktop app in $dir"; exit 1; }
   echo "installed at $app"
-  journey
+  journey "$app" "$IDENTIFIER"
   show python "$stays_up" "$app"
   "$dir/uninstall.exe" //S
   # The uninstaller copies itself and returns early; wait for removal.
