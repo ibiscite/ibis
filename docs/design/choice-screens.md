@@ -8,6 +8,13 @@ clearly labelled Sample References. The exercise delivers to a line in Ibis.
 action after the sample citation. A later paste into a writing app follows
 that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
 
+Each later step comes when it is needed, never as a setup checklist (the
+maintainer, 2026-11-29): the library right after the practice; paste permission
+at the first real paste (the helper card on the Mac, the RemoteDesktop prompt on
+GNOME and Plasma, nothing on Windows); Open at Login offered once after the
+third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
+and Linux follow the same order.
+
 ## Library choices
 
 [C12] First run, no library, an empty library and a library that could not be opened share one pattern: one calm group centred in the steady frame, a title and one line, then result-style rows (tile, title, one line of help) in a column, and any note below.

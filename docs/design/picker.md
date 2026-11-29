@@ -11,7 +11,7 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Field:** the search field shows the colour bird by default, on the icon column; Settings › Appearance offers the magnifying glass or none (the maintainer, 2026-11-28). More appearance choices later, in the spirit of Alfred's themes. The glyph is sized to the query and centred on its x-height; the query, in 22 pt type with no frame, starts where row titles do, or on the grid's edge with no glyph. Drag the field's row to move the window. The field always reads typed citations: `;` separates references, and a page, signal or note typed with the search ("see shore 417") becomes that reference's details, unless the words match a title whole. A hint line under the field says how Ibis reads it ("p. 417, “see” before").
 - **Selection is the search:** short text selected in the app in front when the picker opens afresh (one line, up to 120 characters, such as “Okafor and Lin (2019)” or a DOI) becomes the query, and ↩ replaces it with the citation. Longer selections are never read into the picker.
 - **Reopening:** [click away to keep the draft](macos.md#native-app-direction) for ten minutes. The line under the field offers Start Over (⌘⌫). If the app in front has selected text, the resumed picker offers Copy so the selected text stays in the document.
-- **List:** section headings in small secondary type. Rows have two lines: the title, then the byline that fits whole, the year and the match reason. Compact rows are 44 pt, comfortable 52 pt. The highlighted row takes the system selection colour while the keyboard acts on it. Hovering shows Add and Peek on the row. Holding ⌘ numbers the wholly visible rows and ⌘1 to ⌘9 cite one. Click selects, ⌘-click adds and double-click delivers.
+- **List:** section headings in small secondary type. Rows have two lines: the title, then the byline that fits whole and the match reason. The year has its own trailing column, so years line up and are never cut ([rows by reference type](#rows-by-reference-type), [#2283](https://github.com/ibiscite/ibis/issues/2283)). A row's marks are only those that change the choice: added, cited in this document, PDF attached and Retracted; DOI, open access and the rest live in Peek. Compact rows are 44 pt, comfortable 52 pt. The highlighted row takes the system selection colour while the keyboard acts on it. Hovering shows Add and Peek on the row. Holding ⌘ numbers the wholly visible rows and ⌘1 to ⌘9 cite one. Click selects, ⌘-click adds and double-click delivers.
 - **Several references:** ⇥ (or ⇧↩) adds the highlighted result, with a light haptic, and clears the field; its row shows a check. The footer counts them: **N References** opens a menu with each reference's page, Move Earlier, Move Later and Remove, then Keep My Order and Undo. ⌫ in an empty field removes the last. ↩ with a new search delivers the added references and the highlighted result.
 - **Page, prefix and suffix:** ⌘L, or a click on the citation in the footer, opens a popover with the locator menu and field, Before, After and Show as. Esc closes it.
 - **Footer:** the format pop-up, the citation exactly as ↩ delivers it, the delivery (the target app's icon and name, or Copy) with ↩, and Actions ⌘K. ⌥↩ copies instead. A problem or notice takes one line above it, with at most one fix. After a delivery the menu bar bird nods (not under Reduce Motion). Only when the citation was copied rather than pasted does a short notice near the top of the screen say “Copied. Press ⌘V to paste.”
@@ -20,6 +20,27 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Copy before Return:** when Ibis knows the captured target cannot receive a paste, the footer shows Copy and one line explains why. If the target changes during delivery, Ibis keeps the citation on the clipboard and explains the fallback. The menu bar reports when Secure Keyboard Entry may block the shortcut.
 - **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the switch, and its app icon can be dragged into the list. It closes itself once access is on; until then citations are copied for ⌘V.
 - **Empty states:** `ContentUnavailableView` with one primary action.
+
+### Rows by reference type
+
+The title leads every row; the search already matches authors, and the hint line
+says how the query was read. The byline's middle part and the year column change
+with the type. The maintainer chose this from A/B mock-ups on 2026-11-29; the
+Windows and Linux pickers use the same row.
+
+| Type | Byline | Year column | Locator it takes |
+| --- | --- | --- | --- |
+| Journal article | Authors · journal volume(issue) | Year | Page, figure, table |
+| Book | Authors or editors · publisher · edition | Year | Page, chapter |
+| Book chapter | Chapter authors · in Editor (ed.), book title | Year | Page |
+| Thesis | Author · degree, institution | Year | Page, chapter |
+| Report | Institution or authors · series and number | Year | Page, section |
+| Web page | Site or author · host name | Date, or “read” date | Paragraph, section |
+| Video | Creator · platform host · length | Year | Time, such as 12:34 |
+| Podcast or audio | Show or host · episode · length | Year | Time |
+| Preprint | Authors · server, with the word “Preprint” | Year | Page |
+| Dataset or software | Authors · “dataset” or “software” · version | Year | Version |
+| Legal and other | The style's own short form | Year or date | The type's own |
 
 ## Native Linux app
 
