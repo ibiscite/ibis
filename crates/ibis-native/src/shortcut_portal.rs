@@ -1,4 +1,4 @@
-//! Local GlobalShortcuts wire client. The desktop owns the trigger, never settings.json.
+//! Linux XDG GlobalShortcuts client. The desktop owns the trigger and consent.
 
 use std::{
     collections::HashMap,
@@ -25,7 +25,7 @@ const CALL: Duration = Duration::from_secs(10);
 const RESPONSE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub enum Failure {
     Unavailable,
     Denied,
 }
@@ -118,7 +118,7 @@ async fn request(
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) enum Event {
+pub enum Event {
     Trigger(Option<String>),
     Activated(Option<String>),
 }
@@ -173,25 +173,29 @@ fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
 
 /// Session setup is separate from binding so the activation listener can be
 /// installed and drained before BindShortcuts presents the consent dialog.
-pub(super) struct Portal {
-    pub(super) connection: Connection,
-    pub(super) owner: String,
-    pub(super) session: OwnedObjectPath,
-    owner_changes: MessageStream,
-    pub(super) configure: Configure,
-}
-
-#[derive(Clone)]
-pub(super) struct Configure {
+pub struct Portal {
     connection: Connection,
     owner: String,
     session: OwnedObjectPath,
-    pub(super) version: u32,
+    owner_changes: MessageStream,
+    configure: Configure,
+}
+
+#[derive(Clone)]
+pub struct Configure {
+    connection: Connection,
+    owner: String,
+    session: OwnedObjectPath,
+    version: u32,
 }
 
 impl Configure {
-    pub(super) async fn open(&self) -> Result<(), Failure> {
-        if self.version < 2 {
+    pub fn supported(&self) -> bool {
+        self.version >= 2
+    }
+
+    pub async fn open(&self) -> Result<(), Failure> {
+        if !self.supported() {
             return Err(Failure::Unavailable);
         }
         let proxy = bounded(Proxy::new(&self.connection, self.owner.as_str(), ROOT, INTERFACE)).await?;
@@ -202,7 +206,11 @@ impl Configure {
 }
 
 impl Portal {
-    pub(super) async fn connect() -> Result<Self, Failure> {
+    pub fn configure(&self) -> Configure {
+        self.configure.clone()
+    }
+
+    pub async fn connect() -> Result<Self, Failure> {
         let connection = bounded(Connection::session()).await?;
         let bus = bounded(zbus::fdo::DBusProxy::new(&connection)).await?;
         // Subscribe before activation/owner resolution/session creation: even
@@ -256,7 +264,7 @@ impl Portal {
     /// Activation is coalesced until consent succeeds; denial emits no events.
     /// Closed/owner loss/transport failure ends this session. App wiring and owner restart
     /// recovery remain separate; callbacks must not block this signal loop.
-    pub(super) async fn run(self, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
+    pub async fn run(self, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
         let Self {
             connection,
             owner,
@@ -464,7 +472,6 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     mod private_bus {
         use super::*;
         use std::sync::{Arc, atomic::AtomicU32};
@@ -705,7 +712,7 @@ mod tests {
                     .arg(std::env::current_exe()?)
                     .args([
                         "--exact",
-                        "picker::portal::tests::private_bus::immediate_response_on_a_private_bus",
+                        "shortcut_portal::tests::private_bus::immediate_response_on_a_private_bus",
                     ])
                     .env("IBIS_PRIVATE_PORTAL_TEST", "1")
                     .status()?;

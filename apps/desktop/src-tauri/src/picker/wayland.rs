@@ -146,10 +146,10 @@ pub(crate) async fn configure_shortcuts(app: AppHandle) -> Result<(), crate::err
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::super::portal::{Configure, Event, Failure, Portal};
     use super::*;
     use crate::diagnostics::{NativeIssue, report};
     use gtk::prelude::GtkWindowExt;
+    use ibis_native::shortcut_portal::{Configure, Event, Failure, Portal};
     use tauri::Emitter;
 
     fn publish(app: &AppHandle, next: ShortcutStatus) {
@@ -174,8 +174,8 @@ mod linux {
             let binary = toggle_binary(executable.as_deref(), nightly);
             let result = async {
                 let portal = Portal::connect().await?;
-                let configure = portal.configure.clone();
-                let configurable = configure.version >= 2;
+                let configure = portal.configure();
+                let configurable = configure.supported();
                 let guidance = if configurable {
                     "Your desktop manages this shortcut."
                 } else if desktop.to_ascii_lowercase().split(':').any(|name| name == "kde") {
