@@ -10,7 +10,7 @@ namespace IbisPicker;
 // ordering, highlighting and citation text, including the opaque ItemRef.
 internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
-internal sealed record PickerSettings(string SearchGlyph, string Version);
+internal sealed record PickerSettings(string SearchGlyph, string? Version);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
@@ -57,8 +57,8 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpen> OpenAsync(string file, CancellationToken cancellation) =>
-        CallAsync<PickerOpen>("picker/open", new { file, language = "en-US" }, cancellation);
+    public Task<PickerOpen> OpenAsync(string file, CancellationToken cancellation, bool reload = false) =>
+        CallAsync<PickerOpen>("picker/open", new { file, language = "en-US", reload }, cancellation);
 
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);

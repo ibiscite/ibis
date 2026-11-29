@@ -1,19 +1,23 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Windows.System;
 
 namespace IbisPicker;
 
 public sealed partial class SettingsWindow : Window
 {
     private readonly Action<string> saveGlyph;
+    private readonly Action reloadLibrary;
     private ComboBoxItem? savedGlyph;
     private bool applying;
 
-    internal SettingsWindow(Action<string> saveGlyph)
+    internal SettingsWindow(Action<string> saveGlyph, Action reloadLibrary)
     {
         this.saveGlyph = saveGlyph;
+        this.reloadLibrary = reloadLibrary;
         InitializeComponent();
         SystemBackdrop = new MicaBackdrop();
         if (AppWindowTitleBar.IsCustomizationSupported())
@@ -27,6 +31,7 @@ public sealed partial class SettingsWindow : Window
         GeneralPage.Visibility = args.SelectedItem == General ? Visibility.Visible : Visibility.Collapsed;
         AppearancePage.Visibility = args.SelectedItem == Appearance ? Visibility.Visible : Visibility.Collapsed;
         LibraryPage.Visibility = args.SelectedItem == Library ? Visibility.Visible : Visibility.Collapsed;
+        UpdateStatus();
     }
 
     private void GlyphChanged(object sender, SelectionChangedEventArgs args)
@@ -37,18 +42,32 @@ public sealed partial class SettingsWindow : Window
         saveGlyph(choice);
     }
 
-    internal void ShowLibrary(string library, string? problem)
+    private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        CurrentLibrary.Text = library;
-        LibraryRow.Visibility = library.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-        LibraryMessage.Text = problem ?? "";
-        LibraryMessage.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
+        if (args.Key == VirtualKey.Escape && !Glyph.IsDropDownOpen)
+        {
+            args.Handled = true;
+            Close();
+        }
+    }
+
+    private void LibraryActionClicked(object sender, RoutedEventArgs args) => reloadLibrary();
+
+    internal void ShowLibrary(string library, string? problem, bool opening, bool connected)
+    {
+        LibrarySourceLabel.Text = !connected && library.Length > 0 ? "Last opened library" : "Current library";
+        CurrentLibrary.Text = library.Length == 0 ? "No library open" : library;
+        LibraryMessage.Text = opening ? "Opening the sample library…" :
+            !connected ? "The engine is disconnected. Reconnect to use the sample library." :
+            problem ?? "This development build only opens the bundled sample.";
+        LibraryAction.Content = !connected ? "Reconnect engine" : problem is null ? "Reload sample" : "Retry library";
+        LibraryAction.IsEnabled = !opening;
     }
 
     internal void Show(PickerSettings state)
     {
         Version.Text = state.Version;
-        VersionRow.Visibility = state.Version.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
         savedGlyph = state.SearchGlyph switch
         {
             "magnifier" => Magnifier,
@@ -57,6 +76,8 @@ public sealed partial class SettingsWindow : Window
         };
         ShowSelection("");
     }
+
+    internal void ShowOpening() => ShowSelection("Opening settings…", connected: false);
 
     internal void ShowFailure(string message) => ShowSelection(message);
 
@@ -68,7 +89,11 @@ public sealed partial class SettingsWindow : Window
         Glyph.SelectedItem = savedGlyph;
         Glyph.IsEnabled = connected && savedGlyph is not null;
         Status.Text = message;
-        Status.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateStatus();
         applying = false;
     }
+
+    private void UpdateStatus() =>
+        Status.Visibility = Sections.SelectedItem == Library || Status.Text.Length == 0
+            ? Visibility.Collapsed : Visibility.Visible;
 }

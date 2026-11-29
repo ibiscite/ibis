@@ -10,7 +10,8 @@
                     IsPaneToggleButtonVisible="False"
                     IsBackButtonVisible="Collapsed"
                     IsSettingsVisible="False"
-                    SelectionChanged="SectionChanged">
+                    SelectionChanged="SectionChanged"
+                    KeyDown="SettingsKeyDown">
         <NavigationView.MenuItems>
             <NavigationViewItem x:Name="General" Content="General" />
             <NavigationViewItem x:Name="Appearance" Content="Appearance" />
@@ -20,7 +21,7 @@
             <StackPanel Padding="24,12,24,24" Spacing="16">
                 <StackPanel x:Name="GeneralPage" Spacing="4">
                     <StackPanel x:Name="VersionRow" Spacing="4" Visibility="Collapsed">
-                        <TextBlock Text="Ibis version" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="Engine version" Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="Version" />
                     </StackPanel>
                 </StackPanel>
@@ -35,12 +36,15 @@
                         <ComboBoxItem x:Name="None" Content="None" Tag="none" />
                     </ComboBox>
                 </StackPanel>
-                <StackPanel x:Name="LibraryPage" Visibility="Collapsed" Spacing="4">
-                    <StackPanel x:Name="LibraryRow" Spacing="4" Visibility="Collapsed">
-                        <TextBlock Text="Current library" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <StackPanel x:Name="LibraryPage" Visibility="Collapsed" Spacing="12">
+                    <StackPanel Spacing="4">
+                        <TextBlock x:Name="LibrarySourceLabel" Text="Current library"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock x:Name="CurrentLibrary" TextWrapping="Wrap" />
                     </StackPanel>
-                    <TextBlock x:Name="LibraryMessage" TextWrapping="Wrap" Visibility="Collapsed" />
+                    <TextBlock x:Name="LibraryMessage" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite" />
+                    <Button x:Name="LibraryAction" Click="LibraryActionClicked" />
                 </StackPanel>
                 <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
                            Text="Opening settings…" TextWrapping="Wrap" />
