@@ -82,11 +82,12 @@ extension EngineClient {
     func typed(_ query: String) async throws -> PickerState { try await act(.type(query: query)) }
 }
 
-func eventually(_ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async throws {
+func eventually(details: @autoclosure () -> String = "", _ condition: () -> Bool,
+                file: StaticString = #filePath, line: UInt = #line) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while !condition() {
         guard ContinuousClock.now < deadline else {
-            XCTFail("The picker did not reach the expected state.", file: file, line: line)
+            XCTFail("The picker did not reach the expected state. \(details())", file: file, line: line)
             throw CancellationError()
         }
         try await Task.sleep(for: .milliseconds(10))
