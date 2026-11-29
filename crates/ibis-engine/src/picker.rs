@@ -845,7 +845,7 @@ pub fn deliver<T>(
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
-        let _publication = engine.shared.publication.lock().map_err(|_| ErrorCode::Internal)?;
+        let _publication = engine.lock_picker_delivery()?;
         let guard = checked.check(engine)?;
         let content = guard.content();
         let lease = target
