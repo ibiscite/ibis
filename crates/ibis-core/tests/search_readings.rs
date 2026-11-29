@@ -1,4 +1,4 @@
-//! Deterministic, search-only kana readings, exercised through SnapshotIndex.
+//! Deterministic author readings, exercised through SnapshotIndex.
 #![cfg(test)]
 use std::sync::Arc;
 
@@ -41,6 +41,49 @@ fn keys(index: &SnapshotIndex, query: &str) -> Vec<String> {
         .iter()
         .map(|hit| hit.item.object.id().key.clone())
         .collect()
+}
+
+#[test]
+fn hangul_authors_match_their_romanised_names() {
+    let source = snapshot(vec![
+        record(
+            "author",
+            json!({"title": "Invented river study", "author": [{"family": "나무", "given": "하나"}]}),
+        ),
+        record(
+            "title",
+            json!({"title": "나무 하나", "author": [{"family": "Example"}]}),
+        ),
+        record(
+            "mixed",
+            json!({"title": "Invented bridge survey", "author": [{"family": "나무", "given": "Han"}]}),
+        ),
+    ]);
+    let index = SnapshotIndex::new(source.clone());
+    let hits = index.search("a:\"namu hana\"", 10, None, &|| false).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].item.object.id().key, "author");
+    assert_eq!(hits[0].matched, [MatchField::Author]);
+    assert!(!hits[0].typo && !hits[0].partial);
+    assert_eq!(keys(&index, "a:namu"), ["author"]);
+    assert!(keys(&index, "t:namu").is_empty());
+    assert_eq!(index.snapshot().fingerprints(), source.fingerprints());
+}
+
+#[test]
+fn hangul_readings_share_nfc_nfd_and_romanised_author_queries() {
+    let index = SnapshotIndex::new(snapshot(vec![
+        person(
+            "nfd",
+            "\u{1100}\u{1175}\u{11B7} \u{1107}\u{1169}\u{11A8}\u{1102}\u{1161}\u{11B7}",
+        ),
+        person("latin", "Gim Boknam"),
+    ]));
+    for query in ["a:\"gim boknam\"", "a:\"김 복남\""] {
+        let mut found = keys(&index, query);
+        found.sort();
+        assert_eq!(found, ["latin", "nfd"], "{query}");
+    }
 }
 
 #[test]
@@ -164,12 +207,12 @@ fn original_keys_and_exact_titles_outrank_readings() {
 
 #[test]
 fn unsupported_scripts_spellings_and_oversized_names_get_no_reading() {
-    // No Han-name inference, Chinese/Korean readings, mixed-script names,
-    // iteration marks, loanword small-vowel combinations or malformed small kana.
+    // Unsupported readings keep the original searchable spelling.
     for name in [
         "山田",
         "王",
-        "김",
+        "김山",
+        "김かな",
         "山田かな",
         "かなゝ",
         "ティナ",

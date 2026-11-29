@@ -64,6 +64,32 @@ pub fn find_zotero(
     result.ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
 }
 
+/// Profile names a setup screen can offer. An observed sharing refusal uses
+/// only the committed copy, even if a later connection would fail.
+pub fn zotero_profile_choices(sharing_off: bool, cancel: &Cancellation) -> Result<(Vec<String>, bool), EngineError> {
+    let presence = find_zotero(InspectionPolicy::Setup, false, cancel)?;
+    let presence = if sharing_off && presence == ZoteroPresence::Absent {
+        ZoteroPresence::AccessOff
+    } else {
+        presence
+    };
+    let names = bounded(cancel, move |token| match presence {
+        ZoteroPresence::Available => Ok(Vec::new()),
+        ZoteroPresence::AccessOff => {
+            ibis_sources::zotero_source::committed_profiles(Arc::new(move || token.is_cancelled()))
+        }
+        ZoteroPresence::Closed | ZoteroPresence::Absent => ibis_sources::zotero_source::profiles(),
+    });
+    cancel.check()?;
+    let names = names
+        .ok_or(EngineError::new(ErrorCode::SourceUnavailable))?
+        .map_err(|_| EngineError::new(ErrorCode::SourceUnavailable))?;
+    Ok((
+        names,
+        matches!(presence, ZoteroPresence::Available | ZoteroPresence::AccessOff),
+    ))
+}
+
 #[derive(Default)]
 struct Offered {
     list: u32,

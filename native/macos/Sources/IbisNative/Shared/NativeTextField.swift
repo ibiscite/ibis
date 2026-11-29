@@ -7,6 +7,7 @@ struct NativeTextField: NSViewRepresentable {
     enum Style { case plain, rounded }
 
     let text: String
+    var selectAllOnChange = false
     var placeholder = ""
     var label = ""
     var style = Style.rounded
@@ -46,7 +47,9 @@ struct NativeTextField: NSViewRepresentable {
             field.stringValue = text
             if let editor = field.currentEditor() {
                 editor.string = text
-                editor.selectedRange = NSRange(location: text.utf16.count, length: 0)
+                editor.selectedRange = selectAllOnChange
+                    ? NSRange(location: 0, length: text.utf16.count)
+                    : NSRange(location: text.utf16.count, length: 0)
             }
         }
     }

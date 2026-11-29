@@ -179,6 +179,27 @@ pub(crate) struct Context {
     pub settings: Option<settings::Settings>,
 }
 
+impl Context {
+    pub fn destination(
+        &self,
+        args: &ArgMatches,
+        named: Option<&OutputSpec>,
+    ) -> Result<Option<ibis_core::destination::Destination>, Failure> {
+        let Some(app) = args.get_one::<String>("for-app") else {
+            return Ok(None);
+        };
+        let settings = self
+            .settings
+            .as_ref()
+            .ok_or_else(|| ibis_core::contract::EngineError::new(ErrorCode::Internal))?;
+        Ok(Some(ibis_core::destination::destination(
+            app,
+            ibis_engine::SYSTEM,
+            |app| ibis_engine::format::choose_with(settings, Some(app), named),
+        )))
+    }
+}
+
 pub(crate) fn chosen(args: &ArgMatches) -> Result<Context, Failure> {
     let name = args.get_one::<String>("writing");
     let document = args.get_one::<PathBuf>("document");

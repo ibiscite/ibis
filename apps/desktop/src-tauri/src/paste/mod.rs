@@ -84,12 +84,9 @@ impl ibis_native::paste::macos::Host for Host {
     }
 
     fn paste_choice(&self, id: &AppId, identity: Option<&str>) -> Option<(Option<AppPaste>, bool)> {
-        let preference = self
-            .0
-            .state::<ibis_engine::grants::Grants>()
-            .paste_for(id, identity)
-            .ok()?;
-        Some((preference, paste_setting(&self.0)?))
+        let file = self.0.state::<crate::preferences::SettingsFile>();
+        let choice = ibis_engine::grants::paste_choice(&file.path, id, identity)?;
+        Some((choice.preference, choice.enabled))
     }
 
     fn current_paste(
@@ -109,11 +106,7 @@ fn paste_setting(app: &AppHandle) -> Option<bool> {
 }
 
 fn read_paste_setting(path: &std::path::Path) -> Option<bool> {
-    paste_consent(&ibis_engine::settings::load(path))
-}
-
-fn paste_consent(loaded: &ibis_engine::settings::Loaded) -> Option<bool> {
-    Some(loaded.cites().ok()?.portable.paste())
+    ibis_engine::grants::paste_consent(&ibis_engine::settings::load(path))
 }
 
 /// Turning Paste off, by any route (Settings, the picker, a restore or an
@@ -122,10 +115,10 @@ fn paste_consent(loaded: &ibis_engine::settings::Loaded) -> Option<bool> {
 /// can no longer give consent. Delivery also reads the setting when it starts.
 pub(crate) fn revoke_when_paste_changes(app: &AppHandle) {
     let file = app.state::<crate::preferences::SettingsFile>();
-    let known = std::sync::Mutex::new(paste_consent(&file.owner.view()));
+    let known = std::sync::Mutex::new(ibis_engine::grants::paste_consent(&file.owner.view()));
     let app = app.clone();
     file.owner.on_publish(move |loaded| {
-        if consent_changed(&known, paste_consent(loaded)) {
+        if consent_changed(&known, ibis_engine::grants::paste_consent(loaded)) {
             let _ = change_destination(&app, true, |_| Ok(()));
         }
     });

@@ -14,6 +14,22 @@ import { libraryMessages } from "../../libraryWords";
 export const zoteroWaits = (problem: LibraryStatus["problem"]) =>
   problem === "zotero_closed" || problem === "zotero_access_off" || problem === "zotero_profiles";
 
+/** A change in sharing invalidates profile choices already on screen. */
+export function useZoteroProfiles(list: (() => Promise<ZoteroProfiles>) | undefined, sharingOff: boolean) {
+  const [answer, setAnswer] = useState<{ list: typeof list; sharingOff: boolean; profiles: ZoteroProfiles | null }>();
+  useEffect(() => {
+    setAnswer(undefined);
+    if (!list) return;
+    let current = true;
+    const publish = (profiles: ZoteroProfiles | null) => {
+      if (current) setAnswer({ list, sharingOff, profiles });
+    };
+    void list().then(publish, () => publish(null));
+    return () => { current = false; };
+  }, [list, sharingOff]);
+  if (answer && answer.list === list && answer.sharingOff === sharingOff) return answer.profiles;
+}
+
 export type LibraryScope = { offered: ZoteroLibrary[]; isChosen: (choice: ZoteroLibrary) => boolean; chosenCount: number;
   name: (choice: ZoteroLibrary) => string; toggle: (choice: ZoteroLibrary) => void; all: () => void };
 
@@ -31,27 +47,19 @@ export function PickerLibraryStatus({ library, groupName, isOpen, onOpenChange, 
   hideAction?: boolean;
   rowAction?: string;
   listProfiles?: () => Promise<ZoteroProfiles>;
-  chooseProfile?: (name: string) => void;
+  chooseProfile?: (name: string, savedCopy: boolean) => void;
 }) {
   // Listed when this menu opens: choosing or changing a profile lives here
   // whenever references are on screen, so it never takes them away.
-  const [profiles, setProfiles] = useState<ZoteroProfiles | null>(null);
-  const [profilesFailed, setProfilesFailed] = useState(false);
   const wantProfiles = isOpen && Boolean(library?.zotero) ? listProfiles : undefined;
-  useEffect(() => {
-    setProfilesFailed(false);
-    setProfiles(null);
-    if (!wantProfiles) return;
-    let current = true;
-    void wantProfiles().then((found) => { if (current) setProfiles(found); }, () => { if (current) setProfilesFailed(true); });
-    return () => { current = false; };
-  }, [wantProfiles]);
   const asked = library?.zotero && library.problem === "zotero_profiles";
-  // A running Zotero answers for the profile it opened, so no choice is offered.
-  const profileRows = wantProfiles && chooseProfile && profiles && !profiles.running && profiles.names.length > (asked ? 0 : 1) ? profiles : null;
+  const sharingOff = library?.problem === "zotero_access_off";
+  const profiles = useZoteroProfiles(wantProfiles, sharingOff);
+  const profileRows = wantProfiles && chooseProfile && profiles
+    && profiles.names.length > (asked || profiles.running ? 0 : 1) ? profiles : null;
   const detail = libraryMessages.detail(library, Date.now(), (status) => zoteroLibraryNames(status, groupName));
   // An optional list that fails says nothing about a healthy library.
-  const condition = libraryCondition(library, { groupsFailed, profilesFailed: profilesFailed && Boolean(asked), failure });
+  const condition = libraryCondition(library, { groupsFailed, profilesFailed: profiles === null && Boolean(asked), failure });
   const openProfiles: SourceActionProps | null = asked && library.has_snapshot
     ? { ...sourceAction, icon: statusIcon, file: false, label: say("picker-choose-zotero-profile"), keys: undefined, open: () => onOpenChange(true) } : null;
   // The engine's problem code chooses the action. A closed Zotero with a
@@ -78,9 +86,10 @@ export function PickerLibraryStatus({ library, groupName, isOpen, onOpenChange, 
             hears it on entering the menu even though the heading has no items. */}
         <MenuSection id="library-detail" label={detailLabel} header={<LibraryDetail lines={detail} problem={condition.problem ?? undefined} />}>{[]}</MenuSection>
         <MenuSeparator />
-        {profileRows && <MenuSection id="zotero-profile" label={say("picker-zotero-profile")} header={say("picker-zotero-profile")} layout="list" selectionMode="single">
+        {profileRows && <MenuSection id="zotero-profile" label={say("picker-zotero-profile")}
+          header={say(profileRows.running ? "setup-zotero-saved-copy" : "picker-zotero-profile")} layout="list" selectionMode="single">
           {profileRows.names.map((name, index) => <MenuItem key={name} id={`profile-${index}`} label={shortenedLabel(name, 36)} title={name}
-            checked={name === profileRows.chosen} closeOnSelect onAction={() => chooseProfile?.(name)} />)}
+            checked={name === profileRows.chosen} closeOnSelect onAction={() => chooseProfile?.(name, profileRows.running)} />)}
         </MenuSection>}
         {profileRows && <MenuSeparator />}
         {zotero && zotero.offered.length > 1 && <MenuSection id="library-scope" label={say("picker-zotero-libraries")} header={say("picker-search-in")} layout="list">

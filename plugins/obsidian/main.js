@@ -26,11 +26,11 @@ const NOT_INSTALLED =
   "Ibis: the ibis command was not found. Install it in Ibis › Settings › AI Apps › Command line, or set its path in this plugin's settings.";
 
 /** Runs `ibis ARGS`; exit 1 means findings and still carries the answer. */
-function run(plugin, args) {
+function run(plugin, args, input) {
   const candidates = plugin.settings.command ? [plugin.settings.command] : plugin.found ? [plugin.found] : COMMANDS;
   return new Promise((resolve, reject) => {
     const attempt = (index) => {
-      execFile(candidates[index], args, { timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      const child = execFile(candidates[index], args, { timeout: 15_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
         if (error && error.code === "ENOENT") {
           if (index + 1 < candidates.length) return attempt(index + 1);
           return reject(new Error(NOT_INSTALLED));
@@ -39,6 +39,9 @@ function run(plugin, args) {
         if (error && error.code !== 1) return reject(new Error(`Ibis: ${firstLine(stderr) || error.message}`));
         resolve({ stdout, stderr });
       });
+      // If the command exits before reading stdin, its callback reports why.
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
     };
     attempt(0);
   });
@@ -63,6 +66,8 @@ function reference(hit) {
   const names = (csl.author || csl.editor || []).map((name) => name.family || name.literal).filter(Boolean);
   const year = csl.issued && csl.issued["date-parts"] && csl.issued["date-parts"][0] && csl.issued["date-parts"][0][0];
   return {
+    id: data.id,
+    fingerprint: hit.item.fingerprints?.cite,
     key: data.citation_keys && data.citation_keys[0] ? data.citation_keys[0].value : null,
     title: csl.title || "Untitled",
     details: [names.length > 2 ? `${names[0]} et al.` : names.join(" and "), year].filter(Boolean).join(", "),
@@ -76,8 +81,9 @@ async function search(plugin, query) {
   return answer.data.hits.map(reference);
 }
 
-async function cite(plugin, key) {
-  const { stdout, stderr } = await run(plugin, ["cite", key, "--for-app", APP_ID, ...libraries(plugin.settings)]);
+async function cite(plugin, selected) {
+  const request = { items: [{ item: selected.id, expected_cite: selected.fingerprint }] };
+  const { stdout, stderr } = await run(plugin, ["cite", "--request", "--for-app", APP_ID, ...libraries(plugin.settings)], JSON.stringify(request));
   const text = stdout.trim();
   if (!text) throw new Error(`Ibis: ${firstLine(stderr) || "no citation for this reference"}`);
   return text;
@@ -125,8 +131,9 @@ class CiteModal extends SuggestModal {
 
   async onChooseSuggestion(item) {
     if (!item.key) return new Notice("Ibis: this reference has no citation key to cite with.");
+    if (!item.id || !item.fingerprint) return new Notice("Ibis: this result is missing citation details. Search again.");
     try {
-      const text = await cite(this.plugin, item.key);
+      const text = await cite(this.plugin, item);
       const { from, to, text: note } = this.target;
       if (this.editor.getValue() !== note) return new Notice("Ibis: the note changed while citing, so nothing was inserted. Try again.");
       this.editor.replaceRange(text, from, to);

@@ -172,8 +172,14 @@ impl Record {
 
     /// Whether citing `key` can mean this record.
     pub fn answers_to(&self, key: &str) -> bool {
-        self.citation_keys.iter().any(|candidate| candidate.value == key)
-            || self.aliases.iter().any(|alias| alias == key)
+        self.lookup_keys().any(|candidate| candidate == key)
+    }
+
+    fn lookup_keys(&self) -> impl Iterator<Item = &str> {
+        self.citation_keys
+            .iter()
+            .map(|candidate| candidate.value.as_str())
+            .chain(self.aliases.iter().map(String::as_str))
     }
 
     /// Agreement is required; provenance never determines which key wins.
@@ -367,6 +373,10 @@ pub struct Snapshot {
     #[serde(skip)]
     #[schemars(skip)]
     opaque_refs: Arc<HashMap<String, usize>>,
+    // A key shared by several records has no unique owner.
+    #[serde(skip)]
+    #[schemars(skip)]
+    key_owners: Arc<HashMap<String, Option<usize>>>,
 }
 
 impl Snapshot {
@@ -521,15 +531,24 @@ impl Snapshot {
             )?
         };
         let fingerprints = Fingerprints { cite, full };
-        let opaque_refs = objects
-            .iter()
-            .enumerate()
-            .map(|(position, object)| (object.object.id().opaque_reference(), position))
-            .collect();
+        let mut opaque_refs = HashMap::with_capacity(objects.len());
+        let mut key_owners = HashMap::new();
+        for (position, object) in objects.iter().enumerate() {
+            opaque_refs.insert(object.object.id().opaque_reference(), position);
+            if let LibraryObject::Record(record) = &object.object {
+                for key in record.lookup_keys() {
+                    let owner = key_owners.entry(key.to_owned()).or_insert(Some(position));
+                    if *owner != Some(position) {
+                        *owner = None;
+                    }
+                }
+            }
+        }
         Ok(Self {
             objects: objects.into(),
             fingerprints,
             opaque_refs: Arc::new(opaque_refs),
+            key_owners: Arc::new(key_owners),
         })
     }
 
@@ -556,6 +575,12 @@ impl Snapshot {
     /// Resolve an agent's opaque selector without rescanning or hashing the snapshot.
     pub fn resolve_opaque(&self, reference: &str) -> Option<&ItemRef> {
         let position = *self.opaque_refs.get(reference)?;
+        Some(self.objects[position].object.id())
+    }
+
+    /// The sole record that answers to this exact key or alias in the snapshot.
+    pub fn unique_key_owner(&self, key: &str) -> Option<&ItemRef> {
+        let position = self.key_owners.get(key).copied().flatten()?;
         Some(self.objects[position].object.id())
     }
 
@@ -716,6 +741,30 @@ mod tests {
             warnings: vec![],
             identifiers: vec![],
         }
+    }
+
+    #[test]
+    fn exact_keys_and_aliases_count_each_record_once() {
+        let mut north = record();
+        north.citation_keys[0].value = "Harbor2024".into();
+        north.citation_keys.push(CitationKey {
+            value: "Harbor2024".into(),
+            source: CitationKeySource::Extra,
+        });
+        north.aliases = vec!["Harbor2024".into(), "NorthAlias".into(), "SharedAlias".into()];
+        let mut south = record();
+        south.id.library = LibraryId::digest(b"invented south library");
+        south.citation_keys[0].value = "harbor2024".into();
+        south.aliases = vec!["SharedAlias".into()];
+        let north_id = north.id.clone();
+        let south_id = south.id.clone();
+        let snapshot = Snapshot::new(vec![LibraryObject::Record(north), LibraryObject::Record(south)]).unwrap();
+
+        assert_eq!(snapshot.unique_key_owner("Harbor2024"), Some(&north_id));
+        assert_eq!(snapshot.unique_key_owner("harbor2024"), Some(&south_id));
+        assert_eq!(snapshot.unique_key_owner("NorthAlias"), Some(&north_id));
+        assert_eq!(snapshot.unique_key_owner("SharedAlias"), None);
+        assert_eq!(snapshot.unique_key_owner("HARBOR2024"), None);
     }
 
     #[test]

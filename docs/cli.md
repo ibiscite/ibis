@@ -733,12 +733,12 @@ ibis share vale2024lanterns fen2023clouds --pdfs --to "Reading pack.zip"
 ibis share --keys-from keys.txt --style ieee --folder --to pack
 ```
 
-`share` makes one pack to send someone ([#1953](https://github.com/ibiscite/ibis/issues/1953)):
-`Reading list.html`, a page any browser opens with each reference written in
-the style (APA unless `--style` names another) and its DOI or address as a
-link; `References.bib`, which loads the references into any reference
-manager; and, only with `--pdfs`, a `PDFs` folder with each reference's PDFs
-named like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
+`share` makes one pack to send someone ([#1953](https://github.com/ibiscite/ibis/issues/1953)).
+It includes `Reading list.html` for a browser and `Reading list.md` for
+Markdown editors. Both use APA unless `--style` names another style and
+link each reference to its DOI or address when available. Import the
+references into a manager using `References.bib`. Add `--pdfs` to include a
+folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
 reference picked twice is packed once.
 
@@ -837,6 +837,11 @@ on any OS (for example `com.microsoft.Word` or `WINWORD.EXE` suggests APA,
 `md.obsidian` Pandoc, `TeXShop` BibLaTeX). `--format`/`--style` stands in for
 your usual format of that kind; `--nightly` selects Nightly settings.
 Unreadable settings stop the command. MCP's `for_app` follows the same rule.
+
+Clients that show search results can pass the selected item's ID and full
+`expected_cite` fingerprint to `ibis cite --request --for-app ID`. Leave
+`output` out of the JSON so Ibis supplies the app's format. The command
+checks the selection against the same library snapshot it uses to cite.
 
 JSON adds `destination`: app, known `name`, `output`, `from` (`writing`, `app`,
 `yours` or `suggestion`), selected `writing`, and `delivery` (`paste` or `copy`

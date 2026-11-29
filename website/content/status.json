@@ -2,7 +2,7 @@
   "current": [
     {
       "text": "Your reference library",
-      "note": "Zotero open or closed, or BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files"
+      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
     },
     {
       "text": "Citation keys",
@@ -54,7 +54,7 @@
     },
     {
       "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder"
+      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder. Nightly leaves a bibliography created during the first save in place."
     },
     {
       "text": "EndNote 21",
@@ -66,6 +66,10 @@
     }
   ],
   "nightly": [
+    {
+      "text": "Obsidian cites the reference you selected",
+      "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
+    },
     {
       "text": "Check a manuscript before it builds",
       "note": "With the ibis command: keys no library holds, records that changed since the project’s reference set, and quotations not on the cited page"
@@ -81,6 +85,10 @@
     {
       "text": "A native picker for macOS",
       "note": "The repo build keeps Search at the top and groups the citation, Page and Format in a stable delivery tray. Settings has searchable navigation."
+    },
+    {
+      "text": "A native picker for Windows",
+      "note": "The WinUI 3 development build supports keyboard search and citation previews from a sample library."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."

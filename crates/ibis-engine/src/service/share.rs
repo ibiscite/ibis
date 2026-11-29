@@ -1,5 +1,5 @@
 //! A pack of references to hand to someone (#1953, decision 0051): a reading
-//! list page in the person's style, a `.bib` file and, only when asked, the
+//! list in HTML and Markdown, a `.bib` file and, only when asked, the
 //! references' PDFs, zipped by default.
 //!
 //! Pack metadata is made from share-safe fields: the reading list by the CSL
@@ -15,13 +15,15 @@ use super::reading::Owner;
 use super::*;
 use crate::request::ShareRequest;
 use ibis_sources::pdf::{LocalPdf, PdfStamp};
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
-/// The reading list's place in the pack.
+/// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
+const MARKDOWN_LIST: &str = "Reading list.md";
 /// The BibTeX file's place in the pack.
 pub const BIBTEX_FILE: &str = "References.bib";
 /// The folder the PDFs go in.
@@ -195,8 +197,11 @@ impl Engine {
                 }
             }
         }
-        let (page, listed_items) = reading_list(listed.result(), &fields, bibtex.is_some(), !pdf_files.is_empty())?;
-        let mut files = vec![(READING_LIST.to_owned(), Content::Bytes(page.into_bytes()))];
+        let list = reading_list(listed.result(), &fields, bibtex.is_some(), !pdf_files.is_empty())?;
+        let mut files = vec![
+            (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
+            (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
+        ];
         if let Some(text) = bibtex {
             files.push((BIBTEX_FILE.to_owned(), Content::Bytes(text.into_bytes())));
         }
@@ -227,7 +232,7 @@ impl Engine {
             written: false,
             files: packed,
             total_bytes,
-            not_in_list: place(&listed_items),
+            not_in_list: place(&list.items),
             not_in_bibtex: place(&in_bibtex),
             without_pdf,
         };
@@ -357,17 +362,22 @@ fn rendered(result: &CitationResult) -> Vec<usize> {
         .collect()
 }
 
-/// The reading list page, and the picks it lists. Entries come from the
-/// formatter's display tree, so the page holds only text this writer escapes
-/// and links it builds from checked DOIs and public URLs.
+struct ReadingList {
+    html: String,
+    markdown: String,
+    items: Vec<usize>,
+}
+
+/// Both versions of the reading list and the picks they list. They share
+/// the formatter's display order and only link to checked DOIs and public URLs.
 fn reading_list(
     list: &CitationResult,
     fields: &[CitableFields],
     bibtex: bool,
     pdfs: bool,
-) -> Result<(String, Vec<usize>), EngineError> {
+) -> Result<ReadingList, EngineError> {
     let mut order: Vec<usize> = Vec::new();
-    let mut entries: BTreeMap<usize, String> = BTreeMap::new();
+    let mut entries: BTreeMap<usize, Vec<&DisplayRun>> = BTreeMap::new();
     let listed = rendered(list);
     for node in &list.display.nodes {
         let Some(item) = node.item.filter(|item| listed.contains(item)) else {
@@ -376,10 +386,7 @@ fn reading_list(
         if !order.contains(&item) {
             order.push(item);
         }
-        let entry = entries.entry(item).or_default();
-        for run in &node.content {
-            run_html(entry, run);
-        }
+        entries.entry(item).or_default().extend(&node.content);
     }
     if order.is_empty() {
         return Err(EngineError::citation(CitationError::UnsupportedForm));
@@ -404,12 +411,29 @@ fn reading_list(
     page.push_str("</style>\n</head>\n<body>\n<main>\n<h1>");
     escape(&mut page, &title);
     page.push_str("</h1>\n<ol>\n");
-    for item in &order {
-        let mut entry = entries.remove(item).unwrap_or_default();
+    let mut markdown = String::from("# ");
+    markdown_text(&mut markdown, &title);
+    markdown.push_str("\n\n");
+    for (item, runs) in order.iter().map(|item| (item, &entries[item])) {
+        let mut entry = String::new();
+        let mut text = String::new();
+        for run in runs {
+            run_html(&mut entry, run);
+            text.push_str(&run.text);
+        }
+        markdown.push_str("- ");
         if let Some(link) = fields.get(*item).and_then(link) {
+            let address = if link.contains(':') {
+                Cow::Borrowed(link)
+            } else {
+                Cow::Owned(format!("https://{link}"))
+            };
+            markdown_reference(&mut markdown, text.trim(), link, &address);
             let mut shown = String::new();
             escape(&mut shown, link);
-            let anchor = format!("<a href=\"{shown}\">{shown}</a>");
+            let mut href = String::new();
+            escape(&mut href, &address);
+            let anchor = format!("<a href=\"{href}\">{shown}</a>");
             match entry.find(&shown) {
                 Some(at) => entry.replace_range(at..at + shown.len(), &anchor),
                 None => {
@@ -417,7 +441,10 @@ fn reading_list(
                     entry.push_str(&anchor);
                 }
             }
+        } else {
+            markdown_text(&mut markdown, text.trim());
         }
+        markdown.push('\n');
         page.push_str("<li>");
         page.push_str(entry.trim());
         page.push_str("</li>\n");
@@ -430,12 +457,47 @@ fn reading_list(
         .map(|(_, id)| words(id))
         .collect();
     if !notes.is_empty() {
+        let notes = notes.join(" ");
         page.push_str("<p>");
-        escape(&mut page, &notes.join(" "));
+        escape(&mut page, &notes);
         page.push_str("</p>\n");
+        markdown.push('\n');
+        markdown_text(&mut markdown, &notes);
+        markdown.push('\n');
     }
     page.push_str("</main>\n</body>\n</html>\n");
-    Ok((page, order))
+    Ok(ReadingList {
+        html: page,
+        markdown,
+        items: order,
+    })
+}
+
+fn markdown_reference(out: &mut String, text: &str, label: &str, address: &str) {
+    let (before, after) = text.split_once(label).unwrap_or((text, ""));
+    markdown_text(out, before);
+    if before == text && !text.is_empty() {
+        out.push(' ');
+    }
+    out.push('[');
+    markdown_text(out, label);
+    out.push_str("](<");
+    escape(out, address);
+    out.push_str(">)");
+    markdown_text(out, after);
+}
+
+/// Keep metadata on one line and prevent it from becoming Markdown syntax.
+fn markdown_text(out: &mut String, text: &str) {
+    let mut leading_digits = true;
+    for (index, character) in text.chars().filter(|c| !ibis_core::model::is_hidden(*c)).enumerate() {
+        if "\\&*_[`]<>~!#$^@|+-".contains(character) || (leading_digits && index > 0 && matches!(character, '.' | ')'))
+        {
+            out.push('\\');
+        }
+        out.push(if character.is_control() { ' ' } else { character });
+        leading_digits &= character.is_ascii_digit();
+    }
 }
 
 const PAGE_STYLE: &str = ":root { color-scheme: light dark; }\n\

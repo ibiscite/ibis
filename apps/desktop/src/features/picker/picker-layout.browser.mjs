@@ -1,25 +1,30 @@
 // Real built picker + invented IPC. Browser layout evidence, not native input/engine proof.
 // Serve `pnpm build` with `pnpm exec vite preview`; reuse an installed Playwright.
+// Use --frame to check the standard frame and startup notices without the extended scenarios.
 import assert from "node:assert/strict";
 import { citationPreview } from "../../test-fixtures.ts";
-import { dismissMenu, hasMiddleViewport, isSeatedInspector, isWholeNotice, isWholeShelf, noticeText, refusalGeometry, refusalPresentation, shelfControl, waitForLayout } from "./picker-layout-checks.mjs";
-const { chromium } = await import(process.env.IBIS_PLAYWRIGHT_MODULE || "playwright");
-const base = new URL(process.argv[2] || "http://127.0.0.1:4173");
+import { dismissMenu, hasMiddleViewport, isSeatedInspector, isWholeNotice, isWholeShelf, noticeText, shelfControl, waitForLayout } from "./picker-layout-checks.mjs";
+const { chromium } = await import(process.env.IBIS_PLAYWRIGHT_MODULE || "playwright-core");
+const args = process.argv.slice(2);
+const frameOnly = args.includes("--frame");
+const base = new URL(args.find((arg) => arg !== "--frame") ?? "http://127.0.0.1:4173");
 assert.ok(["127.0.0.1", "localhost"].includes(base.hostname), "Use a loopback fixture server");
 const browser = await chromium.launch({ headless: true });
 let profiles = 0;
 try {
   const cases = [720, 480].flatMap((width) => [false, true].flatMap((larger) => ["light", "dark"].map((colorScheme) => ({ width, larger, colorScheme, scale: 1 }))));
   cases.push(...[720, 480].flatMap((width) => [false, true].map((larger) => ({ width, larger, colorScheme: "light", scale: 1, startupNotice: true }))));
-  cases.push(...[false, true].map((larger) => ({ width: 720, larger, colorScheme: "light", scale: 1, largeNotice: true })));
-  cases.push(...[false, true].flatMap((larger) => ["progress", "settings"].map((pointerNotice) => ({ width: 720, larger, colorScheme: "light", scale: 1, pointerNotice }))));
-  cases.push(...[720, 480].flatMap((width) => [false, true].flatMap((larger) =>
-    ["first-run", "empty-library", "loading", "recovery"].map((viewState) => ({ width, larger, colorScheme: "light", scale: 1, viewState })))));
-  cases.push(...["loaded", "first-run", "recovery"].map((viewState) => ({ width: 480, larger: false, colorScheme: "light", scale: 2, viewState })));
-  cases.push({ width: 480, larger: false, colorScheme: "light", scale: 2, shortcutNotice: true });
-  cases.push(...[720, 480].flatMap((width) => [false, true].flatMap((larger) =>
-    ["single", "expanded", "failed", "warnings", "undo", "copied", "rtl", "forms", "recents", "receipt"].map((shelfDetails) => ({ width, larger, colorScheme: "light", scale: 1, shelfDetails })))));
-  cases.push(...["single", "expanded", "failed", "warnings", "undo", "copied", "rtl", "forms", "recents", "receipt"].map((shelfDetails) => ({ width: 480, larger: false, colorScheme: "light", scale: 2, shelfDetails })));
+  if (!frameOnly) {
+    cases.push(...[false, true].map((larger) => ({ width: 720, larger, colorScheme: "light", scale: 1, largeNotice: true })));
+    cases.push(...[false, true].flatMap((larger) => ["progress", "settings"].map((pointerNotice) => ({ width: 720, larger, colorScheme: "light", scale: 1, pointerNotice }))));
+    cases.push(...[720, 480].flatMap((width) => [false, true].flatMap((larger) =>
+      ["first-run", "empty-library", "loading", "recovery"].map((viewState) => ({ width, larger, colorScheme: "light", scale: 1, viewState })))));
+    cases.push(...["loaded", "first-run", "recovery"].map((viewState) => ({ width: 480, larger: false, colorScheme: "light", scale: 2, viewState })));
+    cases.push({ width: 480, larger: false, colorScheme: "light", scale: 2, shortcutNotice: true });
+    cases.push(...[720, 480].flatMap((width) => [false, true].flatMap((larger) =>
+      ["single", "expanded", "failed", "warnings", "undo", "copied", "rtl", "forms", "recents", "receipt"].map((shelfDetails) => ({ width, larger, colorScheme: "light", scale: 1, shelfDetails })))));
+    cases.push(...["single", "expanded", "failed", "warnings", "undo", "copied", "rtl", "forms", "recents", "receipt"].map((shelfDetails) => ({ width: 480, larger: false, colorScheme: "light", scale: 2, shelfDetails })));
+  }
   for (const { width, larger, colorScheme, scale, shelfDetails = null, startupNotice = false, largeNotice = false, pointerNotice = null, viewState = "loaded", shortcutNotice = false } of cases) {
     const small = width === 480;
     const height = small ? 360 : largeNotice || pointerNotice ? 480 : Math.round(480 * (larger ? 1.15 : 1));
@@ -27,9 +32,10 @@ try {
     const caseLabel = `${width}/${larger ? "larger" : "normal"}/${colorScheme}/scale-${scale}/${shelfDetails ? `shelf-${shelfDetails}` : shortcutNotice ? "shortcut-notice" : startupNotice ? "startup-notice" : largeNotice ? "large-notice" : pointerNotice ? `pointer-${pointerNotice}` : viewState}`;
     const waitForCheck = (check, predicate, arg) => waitForLayout(page, caseLabel, check, predicate, arg);
     const errors = [], resizes = [];
-    // Exit must finish even if a modal temporarily hides the old menu from ARIA.
-    const moreMenu = page.getByRole("menu", { name: "More", exact: true, includeHidden: true });
-    const formatMenu = page.getByRole("menu", { name: /^Citation format/, includeHidden: true });
+    const actions = page.getByRole("dialog", { name: "Actions", exact: true });
+    const actionSearch = actions.getByRole("combobox", { name: "Search actions", exact: true });
+    const formatDialog = page.getByRole("dialog", { name: "Format", exact: true });
+    const formatSearch = formatDialog.getByRole("combobox", { name: "Search formats", exact: true });
     const keysDialog = page.getByRole("dialog", { name: "Keyboard Shortcuts", exact: true });
     page.setDefaultTimeout(5000);
     page.on("pageerror", (error) => errors.push(error.message));
@@ -161,7 +167,11 @@ try {
       if (document.documentElement.scrollHeight > innerHeight + 1 || document.documentElement.scrollTop || document.body.scrollTop || main.scrollTop) issues.push("window scrolls");
       const active = document.querySelector(".inspector") ?? main;
       const scrollers = [...active.querySelectorAll("*")].filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.clientHeight > 0 && node.scrollHeight > node.clientHeight + 1);
-      if (scrollers.length > 1) issues.push(`multiple scrollbars: ${scrollers.map((node) => `${node.className}:${node.clientHeight}/${node.scrollHeight}`).join(", ")}`);
+      // The drawer and the result list occupy separate rows and can each scroll.
+      for (const [surface, withinDrawer] of [["picker content", false], ["citation drawer", true]]) {
+        const nested = scrollers.filter((node) => Boolean(node.closest(".ui-drawer")) === withinDrawer);
+        if (nested.length > 1) issues.push(`multiple scrollbars in ${surface}: ${nested.map((node) => `${node.className}:${node.clientHeight}/${node.scrollHeight}`).join(", ")}`);
+      }
       for (const button of main.querySelectorAll("footer button")) {
         if (!button.getClientRects().length) continue;
         const rect = button.getBoundingClientRect();
@@ -185,13 +195,14 @@ try {
           const rect = node.getBoundingClientRect(), frame = band.getBoundingClientRect();
           return rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1 && rect.left >= frame.left - 1 && rect.right <= frame.right + 1;
         }
-        const owner = [node.closest(".inspector-document"), node.closest(".inspector-column"), node.closest(".inspector-body"), node.closest(".results-area"), node.closest(".picker-content")]
-          .find((part) => part && /auto|scroll/.test(getComputedStyle(part).overflowY));
-        const middle = (node.closest(".inspector") ?? node.closest(".picker-content")).getBoundingClientRect();
-        const bounds = owner.getBoundingClientRect();
-        const top = Math.max(middle.top, bounds.top), bottom = Math.min(middle.bottom, bounds.bottom);
+        const region = node.closest(".ui-drawer, .inspector, .picker-content, .ui-notice-line");
+        if (!region) return false;
+        const owner = [node.closest(".inspector-document"), node.closest(".inspector-column"), node.closest(".inspector-body"), node.closest(".results-area"), region]
+          .find((part) => part && /auto|scroll/.test(getComputedStyle(part).overflowY)) ?? region;
+        const middle = region.getBoundingClientRect(), bounds = owner.getBoundingClientRect();
+        const top = Math.max(0, middle.top, bounds.top), bottom = Math.min(innerHeight, middle.bottom, bounds.bottom);
         const rect = node.getBoundingClientRect();
-        if (rect.left < middle.left - 1 || rect.right > middle.right + 1 || bottom <= top) return false;
+        if (rect.left < Math.max(0, middle.left, bounds.left) - 1 || rect.right > Math.min(innerWidth, middle.right, bounds.right) + 1 || bottom <= top) return false;
         if (rect.height <= bottom - top) return rect.top >= top - 1 && rect.bottom <= bottom + 1;
         // A choice taller than the viewport is still readable in full only
         // if scrolling can actually expose both ends. Test those positions.
@@ -212,8 +223,8 @@ try {
       }
       await checkScan("whole search/footer and one scroller");
       await page.getByRole("button", { name: "More", exact: true }).click();
-      await moreMenu.waitFor();
-      await dismissMenu(moreMenu);
+      await actions.waitFor();
+      await dismissMenu(actions, actionSearch);
       assert.deepEqual(page.viewportSize(), { width, height }, "choice/loading menus keep the opening frame");
       assert.deepEqual(resizes, [], "no native size requests from content");
       assert.deepEqual(errors, [], "no page errors");
@@ -236,8 +247,8 @@ try {
       await token.waitFor({ state: "detached" });
       await checkScan("recents and the query-page token keep the fixed bands whole");
       await page.getByRole("button", { name: "More", exact: true }).click();
-      await moreMenu.getByRole("menuitem", { name: "Forget Recent Citations", exact: true }).click();
-      await moreMenu.waitFor({ state: "detached" });
+      await actions.getByRole("option", { name: "Forget Recent Citations", exact: true }).click();
+      await actions.waitFor({ state: "detached" });
       await page.getByRole("heading", { name: "Cited here recently" }).waitFor({ state: "detached" });
       assert.equal(await page.evaluate(() => localStorage.getItem("ibis-citation-history")), null, "recents never use webview storage");
       assert.deepEqual(resizes, [], "recents never request native sizing");
@@ -258,11 +269,11 @@ try {
     if (startupNotice) await wholeNotice("startup-notice-whole", noticeText.startup);
     const frame = page.viewportSize(), before = resizes.length;
     await page.getByRole("button", { name: "More", exact: true }).click();
-    await moreMenu.waitFor();
-    await moreMenu.press("End");
-    await moreMenu.getByRole("menuitem", { name: /^Quit/ }).waitFor({ state: "visible" });
-    await moreMenu.press("Home");
-    await dismissMenu(moreMenu);
+    await actions.waitFor();
+    await actionSearch.press("End");
+    await actions.getByRole("option", { name: /^Quit/ }).waitFor({ state: "visible" });
+    await actionSearch.press("Home");
+    await dismissMenu(actions, actionSearch);
     assert.deepEqual(page.viewportSize(), frame, "More/Escape preserve frame");
     assert.equal(resizes.length, before, "menus never request native sizing");
     const search = page.getByLabel("Search references", { exact: true });
@@ -272,8 +283,8 @@ try {
     await keysDialog.press("Escape");
     await keysDialog.waitFor({ state: "detached" });
     await page.getByRole("button", { name: /^Citation format/ }).click();
-    await formatMenu.waitFor();
-    await dismissMenu(formatMenu, page.getByRole("searchbox", { name: "Filter formats", exact: true }));
+    await formatDialog.waitFor();
+    await dismissMenu(formatDialog, formatSearch);
     assert.deepEqual(page.viewportSize(), frame, "the format pop-up keeps the opening frame");
     if (!small) {
       await search.fill("refuse");
@@ -281,7 +292,10 @@ try {
       await search.fill("");
       await page.getByText("Type to find a reference", { exact: true }).waitFor();
     }
-    await page.getByRole("button", { name: "Keep Window Open" }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await actions.getByRole("option", { name: "Keep Window Open", exact: true }).click();
+    await actions.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Keep Window Open", exact: true, pressed: true }).waitFor();
     await search.fill("no-match");
     await page.getByText("No matching references", { exact: true }).waitFor();
     assert.deepEqual(page.viewportSize(), frame, "no matches and the pin keep the opening frame");
@@ -616,7 +630,7 @@ try {
       await page.close(); profiles += 1; continue;
     }
     if (largeNotice) {
-      await page.locator(".shelf .preview-text").filter({ hasText: /^\[@synthetic0\]$/ }).waitFor();
+      await page.locator(".shelf .shelf-citation").filter({ hasText: /^\[@synthetic0\]$/ }).waitFor();
       await search.press("Enter");
       await page.getByRole("list", { name: "Copy warnings" }).waitFor();
       // Copy consumes the old selection; choose two references while its warnings remain.
@@ -649,7 +663,7 @@ try {
         await checkScan("revealing a notice keeps all three bands whole");
       }
       const editor = await openEditor();
-      for (const control of [page.getByLabel("Page", { exact: true }), page.getByRole("radiogroup", { name: "Citation form" })]) {
+      for (const control of [page.getByLabel("Page", { exact: true }), page.getByRole("button", { name: /^Show as / })]) {
         assert.equal(await reachable(control), true, "Page/Form remain reachable in the shared overlay");
       }
       await closeEditor(editor);
@@ -665,7 +679,7 @@ try {
       await page.close(); profiles += 1; continue;
     }
     if (small) {
-      await page.locator(".shelf .preview-text").filter({ hasText: /^\[@synthetic0\]$/ }).waitFor();
+      await page.locator(".shelf .shelf-citation").filter({ hasText: /^\[@synthetic0\]$/ }).waitFor();
       await waitForCheck("results-announced", () => document.querySelector('[aria-label="Search results"]').textContent.trim().length > 0);
       for (const nextHeight of [480, 360]) {
         await page.setViewportSize({ width, height: nextHeight });
@@ -675,20 +689,28 @@ try {
     }
     assert.equal(await reachable(page.getByRole("region", { name: "Preview" })), true, "preview is whole in its fixed band");
     let editor = await openEditor();
-    for (const control of [page.getByLabel("Page", { exact: true }), page.getByRole("radiogroup", { name: "Citation form" })]) {
+    for (const control of [page.getByLabel("Page", { exact: true }), page.getByRole("button", { name: /^Show as / })]) {
       assert.equal(await reachable(control), true, "Page/Form remain reachable in the shared overlay");
-      await checkScan("details keep the fixed bands whole and one active scroller");
+      await checkScan("details keep fixed bands and separate scroll areas");
     }
     await closeEditor(editor);
     await search.press("Shift+Enter");
     await page.getByRole("region", { name: "Preview" }).waitFor();
     await page.setViewportSize({ width: 720, height: Math.max(height, 480) });
-    editor = await openEditor(true);
+    editor = await openEditor();
     await page.getByLabel("Page", { exact: true }).fill("12");
     await page.setViewportSize({ width: 480, height: 360 });
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await checkScan("resizing while editing keeps fixed bands and one active scroller");
-    await seated();
+    await checkScan("resizing while editing keeps fixed bands and separate scroll areas");
+    await waitForCheck("drawer-between-results-and-footer", () => {
+      const drawer = document.querySelector("main > .ui-drawer-slot > .ui-drawer");
+      if (!drawer) return false;
+      const bounds = drawer.getBoundingClientRect();
+      const middle = document.querySelector("main > .picker-content").getBoundingClientRect();
+      const footer = document.querySelector("main > footer").getBoundingClientRect();
+      return bounds.width > 0 && bounds.height > 0 && bounds.left >= 0 && bounds.right <= innerWidth
+        && bounds.top >= middle.bottom - 1 && bounds.bottom <= footer.top + 1;
+    });
     const heading = editor.getByRole("heading", { level: 2 });
     assert.equal(await heading.evaluate((node) => {
       const title = node.getBoundingClientRect();
@@ -710,5 +732,7 @@ try {
     assert.deepEqual(errors, [], "no page errors");
     await page.close(); profiles += 1;
   }
-  console.log(`Picker layout: ${profiles} browser profiles passed (default/minimum, normal/Larger/200%, light/dark, setup/loading/recovery, notices and editing).`);
+  console.log(frameOnly
+    ? `Picker frame: ${profiles} browser profiles passed (default/minimum, normal/Larger, light/dark, startup notices and editing).`
+    : `Picker layout: ${profiles} browser profiles passed (default/minimum, normal/Larger/200%, light/dark, setup/loading/recovery, notices and editing).`);
 } finally { await browser.close(); }

@@ -76,6 +76,16 @@ class StdioProof(unittest.TestCase):
         self.assertEqual(by_id[1]["result"]["text"], case["expected"]["data"]["text"])
         self.assert_rpc_error(by_id[2], -32601, "Method not found", "usage")
 
+    def test_search_rejects_zero_limit(self):
+        replies = self.exchange(
+            request(4, "search", {"query": "synthetic", "limit": 0})
+            + request(5, "search", {"query": "synthetic", "limit": 1})
+        )
+        self.assertCountEqual([reply["id"] for reply in replies], [4, 5])
+        by_id = {reply["id"]: reply for reply in replies}
+        self.assert_rpc_error(by_id[4], -32602, "Invalid parameters", "bad-input")
+        self.assertEqual(by_id[5]["result"]["hits"], [])
+
     def test_truncated_frame(self):
         # Drop one byte from the payload while keeping its advertised length.
         (reply,) = self.exchange(request(3, "libraries")[:-1], exit_code=3)

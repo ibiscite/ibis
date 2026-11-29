@@ -8,7 +8,8 @@ use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{
-    self, Drafts, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition, PickerOpenRequest, PickerSession,
+    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
+    PickerOpenRequest, PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::settings::native::SettingsRequest;
@@ -188,6 +189,7 @@ struct Picker<'a> {
     engine: Engine,
     source: Option<settings::LibrarySetting>,
     target: Option<AppId>,
+    target_identity: Option<String>,
     site: Option<AppId>,
     session: PickerSession,
     paste_at_opening: bool,
@@ -203,6 +205,7 @@ impl Picker<'_> {
         self.paste_at_opening = false;
         self.site = request.site();
         self.target = request.destination();
+        self.target_identity = request.identity.clone();
         let source = request.library(&self.settings)?;
         let drafts = Drafts::beside(&self.settings);
         let resume = if self.session.scope().is_some() {
@@ -299,11 +302,16 @@ pub(crate) struct Fence<'a> {
     pub(crate) endpoint: &'a Endpoint,
 }
 
+pub(crate) enum Access<'a> {
+    Preview,
+    Full(Option<Fence<'a>>),
+}
+
 pub(crate) fn serve(
     wire: &mut impl Wire,
     host: &crate::headless::Host,
     draining: &AtomicBool,
-    fence: Option<Fence<'_>>,
+    access: Access<'_>,
 ) -> io::Result<()> {
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let mut picker = Picker {
@@ -312,6 +320,7 @@ pub(crate) fn serve(
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
+        target_identity: None,
         site: None,
         session: PickerSession::default(),
         paste_at_opening: false,
@@ -330,8 +339,14 @@ pub(crate) fn serve(
             _ => continue,
         };
         let Some(id) = request.id else { continue };
+        if matches!(access, Access::Preview) && !matches!(request.method, PickerMethod::Open | PickerMethod::Act) {
+            wire.send(&rpc::failure(Some(&id), ErrorCode::Usage.into()))?;
+            continue;
+        }
         let params = request.params;
         let result = match request.method {
+            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
+                .and_then(|request| encode(request.answer(&picker.settings)?)),
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -364,22 +379,22 @@ pub(crate) fn serve(
                 )
             }),
             PickerMethod::Deliver => {
-                let _turn = match &fence {
-                    Some(fence) => Some(
+                let _turn = match &access {
+                    Access::Full(Some(fence)) => Some(
                         fence
                             .turn
                             .lock()
                             .map_err(|_| io::Error::other("delivery unavailable"))?,
                     ),
-                    None => None,
+                    _ => None,
                 };
                 if draining.load(Ordering::Acquire) {
                     return Ok(());
                 }
                 // Over the socket the shell holds the fence for the whole turn.
-                let unfenced = match &fence {
-                    Some(fence) => fence.endpoint.0.lock("delivery")?.is_some(),
-                    None => false,
+                let unfenced = match &access {
+                    Access::Full(Some(fence)) => fence.endpoint.0.lock("delivery")?.is_some(),
+                    _ => false,
                 };
                 if unfenced {
                     Err(ErrorCode::BadInput.into())
@@ -390,6 +405,10 @@ pub(crate) fn serve(
                         &picker.settings,
                         params,
                         picker.paste_at_opening,
+                        picker
+                            .target
+                            .as_ref()
+                            .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
                             picker.session.scope().is_some_and(|scope| {
                                 scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())
