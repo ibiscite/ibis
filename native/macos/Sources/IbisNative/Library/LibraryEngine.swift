@@ -10,7 +10,39 @@ struct LibrarySource: Hashable, Sendable {
 struct LibraryAttachment: Hashable, Identifiable, Sendable {
     let id: String
     let title: String?
+    let text: LibraryAttachmentText
     fileprivate let source: LibrarySource
+}
+
+enum LibraryAttachmentText: String, Hashable, Sendable {
+    case available
+    case notIndexed = "not-indexed"
+    case noFile = "no-file"
+    case notYet = "not-yet"
+    case tooLarge = "too-large"
+    case missing
+    case notLocal = "not-local"
+    case notPdf = "not-pdf"
+    case damaged
+    case timedOut = "timed-out"
+    case unknown
+
+    var canSearch: Bool { self == .available }
+
+    var unavailableReason: LocalizedStringResource? {
+        switch self {
+        case .available: nil
+        case .notIndexed: "PDF text hasn’t been indexed"
+        case .noFile: "No local PDF file"
+        case .notYet, .unknown: "PDF text unavailable"
+        case .tooLarge: "PDF too large to search"
+        case .missing: "PDF file missing"
+        case .notLocal: "PDF can’t be read as a local file"
+        case .notPdf: "File isn’t a PDF"
+        case .damaged: "PDF is damaged"
+        case .timedOut: "Reading PDF text timed out"
+        }
+    }
 }
 
 struct LibraryPassage: Decodable, Equatable, Sendable {
@@ -94,14 +126,23 @@ final class LibraryEngine: @unchecked Sendable {
             struct Attachment: Decodable {
                 let id: String
                 let title: String?
+                let mediaType: String?
                 let text: String
+
+                enum CodingKeys: String, CodingKey {
+                    case id, title, text
+                    case mediaType = "media_type"
+                }
             }
             let attachments: [Attachment]
         }
 
         let result: OutlineResult = try await call("outline", Outline(item: .init(value: source.item)))
-        return result.attachments.filter { $0.text == "available" }.map {
-            LibraryAttachment(id: $0.id, title: $0.title, source: source)
+        return result.attachments.compactMap { attachment in
+            let text = LibraryAttachmentText(rawValue: attachment.text) ?? .unknown
+            guard text.canSearch || attachment.mediaType?.caseInsensitiveCompare("application/pdf") == .orderedSame
+            else { return nil }
+            return LibraryAttachment(id: attachment.id, title: attachment.title, text: text, source: source)
         }
     }
 

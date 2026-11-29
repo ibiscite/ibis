@@ -47,6 +47,57 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn only_the_cited_file_can_withhold_picker_delivery() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = dir.path().join("lantern.bib");
+    let b = dir.path().join("bridge.bib");
+    std::fs::write(
+        &a,
+        "@book{lantern,title={Imaginary Lantern},author={Vale, Ada},year={2026}}",
+    )
+    .unwrap();
+    std::fs::write(&b, "@book{bridge,title={Invented Bridge},author={Fen, Jo},year={2025}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    for path in [&a, &b] {
+        engine.open_file_id(path, &Cancellation::default()).unwrap();
+    }
+    let settings = dir.path().join("settings.json");
+    let mut picker = session(&engine, "apa");
+    let request = |preview: PickerPreviewResult| PickerDeliverRequest {
+        ticket: preview.ticket,
+        content_hash: preview.content_hash,
+        paste: false,
+        delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+    };
+    let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
+    assert_eq!(old.preview.as_ref().unwrap().text, "(Fen, 2025)");
+    std::fs::remove_file(&b).unwrap();
+    let denied = deliver(
+        &engine,
+        &settings,
+        request(old.preview.unwrap()),
+        false,
+        None,
+        |_| true,
+        |_| panic!("missing file must withhold the grant"),
+    );
+    assert_eq!(denied.unwrap_err(), SessionError::SnapshotChanged);
+
+    let current = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    let (text, _) = deliver(
+        &engine,
+        &settings,
+        request(current.preview.unwrap()),
+        false,
+        None,
+        |_| true,
+        |grant| grant.text,
+    )
+    .unwrap();
+    assert_eq!(text, "(Vale, 2026)");
+}
+
+#[test]
 fn sections_count_the_untruncated_search_and_fill_recent_sections() {
     let (_dir, engine) = library(
         (0..53)

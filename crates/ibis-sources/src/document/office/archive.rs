@@ -89,7 +89,7 @@ impl<'a> Archive<'a> {
     }
 
     /// The same archive with `replaced` parts written anew and every other
-    /// entry copied unchanged, in the original order. Each replacement must
+    /// entry copied unchanged, in the original order. New parts go last. Each part must
     /// parse as XML with its element and attribute prefixes bound.
     pub fn rewrite(&mut self, replaced: &[(&str, String)]) -> Result<Vec<u8>, Refusal> {
         for (_, text) in replaced {
@@ -108,6 +108,14 @@ impl<'a> Archive<'a> {
                 }
                 None => writer.raw_copy_file(entry).map_err(|_| Refusal::Damaged)?,
             }
+        }
+        for (name, text) in replaced.iter().filter(|(name, _)| !self.has(name)) {
+            if self.names.iter().any(|current| current.eq_ignore_ascii_case(name)) {
+                return Err(Refusal::Unsafe);
+            }
+            let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            writer.start_file(*name, options).map_err(|_| Refusal::Damaged)?;
+            writer.write_all(text.as_bytes()).map_err(|_| Refusal::Damaged)?;
         }
         Ok(writer.finish().map_err(|_| Refusal::Damaged)?.into_inner())
     }
