@@ -349,7 +349,8 @@ struct ResultRow: View {
                 if hovered { hoverButtons.padding(.leading, 8 * grid.s) }
                 if emphasized { returnKey }
             }
-            .frame(height: 24 * grid.s)
+            // The hover buttons span the title line without opening a gap above the byline.
+            .frame(height: 18 * grid.s)
             HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
                 RowByline(options: bylines, note: note, matchReasons: row.matchReasons, accent: accent)
                     .frame(maxWidth: .infinity, alignment: .leading)
