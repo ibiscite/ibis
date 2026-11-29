@@ -48,7 +48,11 @@ jobs:
           runner='"macos-15"'
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
-              runner=$(jq -cn --argjson runners "$RUNNERS" '$runners["macos-15"] // "macos-15"')
+              runner=$(node -e '
+                const label = "macos-15";
+                const configured = JSON.parse(process.env.RUNNERS)?.[label];
+                console.log(JSON.stringify(configured === false ? label : configured ?? label));
+              ')
               ;;
           esac
           printf 'macos_runner=%s\n' "$runner" >> "$GITHUB_OUTPUT"
