@@ -21,10 +21,10 @@ IBIS_CONFIG_DIR="$(mktemp -d)" target/debug/ibis-gtk fixtures/formatted/citation
 ```
 
 Install the GTK development desktop entry to use the Wayland GlobalShortcuts
-portal. Approve **Open Ibis** in the desktop prompt. Ibis shows the binding
-the desktop reports. Once a binding
-is assigned, Escape or the window close button hides the picker, and the
-assigned shortcut opens it again with focus in Search. Choose **Quit Ibis** in
+portal. Approve **Open Ibis** in the desktop prompt. The picker shows the
+assigned shortcut in the desktop's readable notation. Escape or the window
+close button hides the picker. The shortcut opens it again with focus in
+Search. Choose **Quit Ibis** in
 the header menu or press Ctrl+Q to end the shortcut session. If the portal is
 unavailable or the prompt is declined, open Ibis from the application launcher.
 
