@@ -7,6 +7,23 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
+        let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
+                            bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
+                            citationKey: "aster-report", cite: "fixture", firstAuthor: "Aster",
+                            fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
+                            id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
+                            journal: "Estuary Institute", kind: .report, kindLabel: "Report",
+                            matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+        let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
+                             note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
+        XCTAssertEqual(view.spokenLabel, [
+            "Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title",
+            PickerWords.text(.noDate), PickerWords.text(.cited), "Report", "aster-report",
+        ].joined(separator: ", "))
+    }
+
+    @MainActor
     func testOpeningShortcutPreservesIntentAndRejectsPickerCommands() throws {
         let logical = try OpeningShortcut.parse("Cmd+Option+Shift+Y")
         let physical = try OpeningShortcut.parse("Cmd+Option+Shift+KeyY")
