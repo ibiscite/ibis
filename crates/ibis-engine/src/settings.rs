@@ -743,6 +743,11 @@ impl Loaded {
         self.problem.as_ref().map_or(Ok(&self.settings), Err)
     }
 
+    /// Only settings that can govern native effects may authorize Paste.
+    pub fn paste_consent(&self) -> Option<bool> {
+        Some(self.cites().ok()?.portable.paste())
+    }
+
     /// Recovery supplies presentation only; it cannot be passed to format selection.
     /// ```compile_fail
     /// let loaded = ibis_engine::settings::load(std::path::Path::new("settings.json"));

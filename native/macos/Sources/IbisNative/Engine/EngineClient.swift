@@ -41,6 +41,10 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
+    func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
+        try await onQueue { try self.read(PickerCapturePolicyMethod.self, request) }
+    }
+
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
         try await onQueue {
             self.lastOpening = request
