@@ -319,21 +319,7 @@ impl ZoteroSource {
                     return Err(refusal);
                 };
                 on_full()?;
-                let copy = closed::ClosedReader::new(cache)
-                    .read_committed(&data, cancelled.clone())
-                    .map_err(|error| {
-                        if error == ClosedError::Cancelled {
-                            error.into()
-                        } else {
-                            refusal
-                        }
-                    })?;
-                let mode = ZoteroMode::Cached {
-                    read_at_ms: copy.read_at_ms,
-                };
-                return self
-                    .publish_private(&copy.snapshot, mode, None, &|| cancelled())
-                    .map_err(|error| if error.cancelled() { error } else { refusal });
+                return self.publish_committed(&data, cache, cancelled);
             }
             Err(ZoteroError::Live(LiveError::Transport(TransportError::Unreachable))) => (),
             Err(error) => return Err(error),
@@ -347,6 +333,51 @@ impl ZoteroSource {
         let acquired = read_closed_at(&data, cache, cancelled.clone())
             .map_err(|error| chosen_read_failed(error, self.profile_name.as_deref()))?;
         self.publish_closed(&acquired, Some(&data), &|| cancelled())
+    }
+
+    /// Open the saved profile named by an explicit choice.
+    pub fn refresh_saved_profile(
+        &mut self,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        let cache = crate::identity::cache_dir().ok_or(LiveError::NotAllowed)?;
+        self.refresh_saved_discovered(&here()?, &cache, cancelled)
+    }
+
+    /// Open the saved profile against caller-supplied discovery.
+    pub fn refresh_saved_discovered(
+        &mut self,
+        found: &discovery::Discovery,
+        cache: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        let profile = self.profile_name.as_deref().ok_or(ZoteroError::ProfileNeeded)?;
+        let data = chosen_directory(found, Some(profile))?;
+        self.use_discovery(found);
+        self.publish_committed(&data, cache, cancelled)
+    }
+
+    fn publish_committed(
+        &mut self,
+        data: &Path,
+        cache: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
+        let unavailable = |error: ZoteroError| {
+            if error.cancelled() {
+                error
+            } else {
+                LiveError::NotAllowed.into()
+            }
+        };
+        let copy = closed::ClosedReader::new(cache)
+            .read_committed(data, cancelled.clone())
+            .map_err(|error| unavailable(error.into()))?;
+        let mode = ZoteroMode::Cached {
+            read_at_ms: copy.read_at_ms,
+        };
+        self.publish_private(&copy.snapshot, mode, None, &|| cancelled())
+            .map_err(unavailable)
     }
     pub fn refresh(
         &mut self,
@@ -969,6 +1000,18 @@ fn closed_groups(snapshot: &closed::ClosedSnapshot) -> Vec<Group> {
 /// The profiles on this computer, by name; reads no library.
 pub fn profiles() -> Result<Vec<String>, ZoteroError> {
     profile_names(&here()?)
+}
+
+/// Names that can be offered for the committed copy. Reading the selected
+/// profile still validates the copy under its own lease.
+pub fn committed_profiles(cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<String>, ZoteroError> {
+    let Some(cache) = crate::identity::cache_dir() else {
+        return Ok(Vec::new());
+    };
+    match closed::ClosedReader::new(&cache).committed_profiles(here()?.directories, cancelled) {
+        Err(error) if error != ClosedError::Cancelled => Ok(Vec::new()),
+        result => result.map_err(Into::into),
+    }
 }
 
 /// Whether a Zotero library is on this computer, Zotero running or not. Reads

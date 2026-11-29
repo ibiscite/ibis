@@ -98,6 +98,51 @@ fn committed_reads_validate_the_profile_stamp_and_private_files() {
 }
 
 #[test]
+fn profile_choices_only_offer_the_valid_committed_copy() {
+    use crate::zotero_local::discovery::{DiscoveryRoots, Platform, discover};
+
+    let source = fixture(10);
+    let other = scratch();
+    let home = scratch();
+    let cache = scratch();
+    let registry = home.path().join(".zotero/zotero");
+    let mut ini = String::new();
+    for (index, (name, data)) in [("Other", other.path()), ("Saved", source.path())]
+        .into_iter()
+        .enumerate()
+    {
+        let profile = registry.join(name);
+        std::fs::create_dir_all(&profile).unwrap();
+        let path = serde_json::to_string(data).unwrap();
+        std::fs::write(
+            profile.join("prefs.js"),
+            format!("user_pref(\"extensions.zotero.useDataDir\", true);\nuser_pref(\"extensions.zotero.dataDir\", {path});\n"),
+        )
+        .unwrap();
+        ini.push_str(&format!("[Profile{index}]\nName={name}\nIsRelative=1\nPath={name}\n"));
+    }
+    std::fs::write(registry.join("profiles.ini"), ini).unwrap();
+    let found = discover(&DiscoveryRoots::new(Platform::Linux, home.path().into(), None));
+    let offer = || Store::committed_profiles(cache.path(), &found.directories, &control());
+    let store = Store::open(cache.path(), &control()).unwrap();
+    let database = store.root.join(FILES[0]);
+    drop(store);
+    assert_eq!(offer().err(), Some(ClosedError::NotFound));
+
+    let store = Store::open(cache.path(), &control()).unwrap();
+    store
+        .read_with(source.path(), &control(), &mut || Ok(()), &mut || Ok(()))
+        .unwrap();
+    drop(store);
+    std::fs::remove_file(source.path().join(FILES[0])).unwrap();
+    assert_eq!(offer().unwrap(), ["Saved"]);
+    let read = Store::read_committed(cache.path(), source.path(), &control()).unwrap();
+    assert_eq!(read.snapshot.libraries[0].items[0].data.key, "SYNTH001");
+    std::fs::remove_file(database).unwrap();
+    assert!(offer().unwrap().is_empty());
+}
+
+#[test]
 fn a_hard_link_to_a_source_file_cannot_be_read_or_locked_as_a_private_copy() {
     let source = fixture(10);
     for name in [FILES[0], ".lock"] {

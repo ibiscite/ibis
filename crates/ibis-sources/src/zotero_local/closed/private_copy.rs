@@ -116,16 +116,8 @@ impl Store {
     }
 
     pub(super) fn read_committed(cache: &Path, data: &Path, control: &Control) -> Result<CommittedCopy, ClosedError> {
-        // Resolve the chosen directory exactly as acquisition did. There are
-        // no source file opens on this path.
-        let data = platform::directory(data, control)?;
-        let root = platform::directory(cache, control)?.join(ROOT);
-        let store = Self::lease(root, control)?;
-        if overlapping(&data, &store.root)? {
-            return Err(ClosedError::UnsafeSource);
-        }
-        let stamp = store.stamp()?.ok_or(ClosedError::NotFound)?;
-        if stamp.capture.profile != profile(&data) || !store.matches_copy(&stamp.capture, control)? {
+        let (store, stamp) = Self::committed(cache, control)?;
+        if !store.matches_profile(data, &stamp.capture, control)? || !store.matches_copy(&stamp.capture, control)? {
             return Err(ClosedError::NotFound);
         }
         let snapshot = store.query(&stamp.capture, control)?;
@@ -133,6 +125,42 @@ impl Store {
             snapshot,
             read_at_ms: stamp.read_at_ms,
         })
+    }
+
+    pub(super) fn committed_profiles(
+        cache: &Path,
+        directories: &[crate::zotero_local::discovery::DataDirectory],
+        control: &Control,
+    ) -> Result<Vec<String>, ClosedError> {
+        let (store, stamp) = Self::committed(cache, control)?;
+        let mut names = Vec::new();
+        for directory in directories {
+            match store.matches_profile(directory.path(), &stamp.capture, control) {
+                Ok(true) => names.push(directory.name().to_owned()),
+                Err(error @ (ClosedError::Cancelled | ClosedError::TimedOut)) => return Err(error),
+                _ => (),
+            }
+        }
+        if !names.is_empty() && !store.matches_copy(&stamp.capture, control)? {
+            names.clear();
+        }
+        Ok(names)
+    }
+
+    fn committed(cache: &Path, control: &Control) -> Result<(Self, Stamp), ClosedError> {
+        let root = platform::directory(cache, control)?.join(ROOT);
+        let store = Self::lease(root, control)?;
+        let stamp = store.stamp()?.ok_or(ClosedError::NotFound)?;
+        Ok((store, stamp))
+    }
+
+    fn matches_profile(&self, data: &Path, capture: &Capture, control: &Control) -> Result<bool, ClosedError> {
+        // Resolve the directory as acquisition did, without opening its files.
+        let data = platform::directory(data, control)?;
+        if overlapping(&data, &self.root)? {
+            return Err(ClosedError::UnsafeSource);
+        }
+        Ok(capture.profile == profile(&data))
     }
 
     pub(super) fn read(&self, data: &Path, control: &Control) -> Result<ClosedSnapshot, ClosedError> {

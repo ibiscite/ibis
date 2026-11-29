@@ -76,7 +76,7 @@ export function PickerResults({
       onSearchAll={searchAllLibraries}
       onReload={() => { focusHome(); void perform("reload", reloadLibrary); }}
       zotero={{ listProfiles: api.zoteroProfiles, checkSharing: api.checkZoteroSharing,
-        chooseProfile: api.useZoteroProfile && ((name) => { void perform("zotero", async () => api.useZoteroProfile!(name)); }) }}
+        chooseProfile: api.useZoteroProfile && ((name, savedCopy) => { void perform("zotero", async () => api.useZoteroProfile!(name, savedCopy)); }) }}
       setup={
         (focus, empty) => <LibrarySetup api={setupApi} perform={perform} autoFocus={focus} empty={empty} shortcut={shortcut} onWelcomeChange={setWelcomeShown} />
       } />

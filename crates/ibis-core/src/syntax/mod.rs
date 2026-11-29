@@ -606,7 +606,7 @@ pub fn cite_with_fields(
                     && (item.locator.is_some() || item.suffix.iter().any(|run| !run.text.trim().is_empty()))),
         }
     })?;
-    let owners = key_owners(snapshot);
+    let owners = key_owners(snapshot, caps.exports_records);
     let mut outcomes = Vec::with_capacity(request.items.len());
     let mut picks = Vec::with_capacity(request.items.len());
     let mut losses = Vec::new();
@@ -743,15 +743,21 @@ pub fn cite_with_fields(
     Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
-fn key_owners(snapshot: &Snapshot) -> HashMap<&str, Option<&ItemRef>> {
+fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Option<&ItemRef>> {
     let mut owners = HashMap::new();
     for object in snapshot.objects() {
         if let LibraryObject::Record(record) = &object.object {
+            // Record files contain current keys; manuscript markers use library aliases too.
+            let aliases = if exporting_records {
+                &[]
+            } else {
+                record.aliases.as_slice()
+            };
             for key in record
                 .citation_keys
                 .iter()
                 .map(|key| key.value.as_str())
-                .chain(record.aliases.iter().map(String::as_str))
+                .chain(aliases.iter().map(String::as_str))
             {
                 owners
                     .entry(key)
