@@ -10,10 +10,12 @@
 
 use crate::zotero_local::closed::{ClosedError, with_local_file};
 use ibis_core::contract::{
-    Cite, DisplayRun, DocumentEntry, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript, ScanProblem, TextKind,
+    CitationItem, Cite, DisplayRun, DocumentEntry, Fingerprint, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript,
+    ScanProblem, TextKind,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,6 +151,68 @@ pub struct OfficeScan {
     pub placed: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum WordRefusal {
+    Document(Refusal),
+    AmbiguousControl,
+    ChangedControl,
+}
+
+impl From<Refusal> for WordRefusal {
+    fn from(reason: Refusal) -> Self {
+        Self::Document(reason)
+    }
+}
+
+/// The prototype accepts explicitly tagged controls in body paragraphs.
+pub const MAX_WORD_CITATIONS: usize = 1_000;
+
+pub fn word_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 48 && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WordCitation {
+    pub item: CitationItem,
+    pub rendered: Fingerprint,
+    pub visible: Fingerprint,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WordState {
+    pub style: String,
+    pub citations: BTreeMap<String, WordCitation>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WordScan {
+    pub ids: Vec<String>,
+    pub state: Option<WordState>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WordWrite {
+    pub state: WordState,
+    pub citations: BTreeMap<String, Vec<DisplayRun>>,
+    pub entries: Vec<DocumentEntry>,
+    pub hanging_indent: bool,
+}
+
+pub fn word_rendered(runs: &[DisplayRun]) -> Result<Fingerprint, Refusal> {
+    let bytes = serde_json::to_vec(runs).map_err(|_| Refusal::Damaged)?;
+    Ok(Fingerprint::of_bytes(&bytes))
+}
+
+pub fn word_visible(runs: &[DisplayRun]) -> Fingerprint {
+    let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+    Fingerprint::of_bytes(text.as_bytes())
+}
+
 /// The bytes of the document at `path`, at most `max` of them.
 pub fn read(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Vec<u8>, Refusal> {
     let read = with_local_file(path, cancelled, READ_BUDGET, move |file| {
@@ -183,9 +247,13 @@ pub fn read_text(path: &Path, max: u64, cancelled: Arc<dyn Fn() -> bool + Send +
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Command {
     /// Read the citations of a manuscript of this kind.
-    Scan { kind: TextKind },
+    Scan {
+        kind: TextKind,
+    },
     /// Read an office document's citations.
     ScanOffice,
+    ScanWord,
+    WriteWord(Box<WordWrite>),
     /// Write the office document again with each body citation, in order,
     /// replaced and the reference list placed.
     WriteOffice {
@@ -200,6 +268,8 @@ pub enum Command {
 pub enum Answer {
     Scanned(Manuscript),
     Office(OfficeScan),
+    Word(WordScan),
+    WordRefused(WordRefusal),
     /// The new document's length; its bytes follow the answer's line.
     Written(u64),
     Refused(Refusal),
@@ -347,6 +417,38 @@ impl DocumentReader {
         }
     }
 
+    pub fn scan_word(&self, document: &[u8], cancelled: &dyn Fn() -> bool) -> Result<WordScan, WordRefusal> {
+        match self.ask(&Command::ScanWord, document, cancelled)? {
+            (Answer::Word(scan), rest)
+                if rest.is_empty()
+                    && (1..=MAX_WORD_CITATIONS).contains(&scan.ids.len())
+                    && scan.ids.iter().all(|id| word_id(id))
+                    && scan.ids.iter().collect::<std::collections::BTreeSet<_>>().len() == scan.ids.len()
+                    && scan.state.as_ref().is_none_or(|state| {
+                        state.citations.len() == scan.ids.len()
+                            && scan.ids.iter().all(|id| state.citations.contains_key(id))
+                    }) =>
+            {
+                Ok(scan)
+            }
+            (Answer::WordRefused(reason), rest) if rest.is_empty() => Err(reason),
+            _ => Err(Refusal::Damaged.into()),
+        }
+    }
+
+    pub fn write_word(
+        &self,
+        document: &[u8],
+        update: WordWrite,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, WordRefusal> {
+        match self.ask(&Command::WriteWord(Box::new(update)), document, cancelled)? {
+            (Answer::Written(length), rest) if rest.len() as u64 == length => Ok(rest),
+            (Answer::WordRefused(reason), rest) if rest.is_empty() => Err(reason),
+            _ => Err(Refusal::Damaged.into()),
+        }
+    }
+
     /// One request, in the child or (tests only) here, and its answer.
     fn ask(
         &self,
@@ -475,6 +577,14 @@ pub mod child {
             Command::ScanOffice => match office::scan(document) {
                 Ok(scan) => (Answer::Office(scan), Vec::new()),
                 Err(refusal) => refused(refusal),
+            },
+            Command::ScanWord => match office::word::scan(document) {
+                Ok(scan) => (Answer::Word(scan), Vec::new()),
+                Err(refusal) => (Answer::WordRefused(refusal), Vec::new()),
+            },
+            Command::WriteWord(updates) => match office::word::write(document, updates) {
+                Ok(bytes) => (Answer::Written(bytes.len() as u64), bytes),
+                Err(refusal) => (Answer::WordRefused(refusal), Vec::new()),
             },
             Command::WriteOffice {
                 citations,
