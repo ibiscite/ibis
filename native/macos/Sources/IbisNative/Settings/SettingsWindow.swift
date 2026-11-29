@@ -29,13 +29,13 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             preferences: preferences, searchField: searchField,
             select: { [weak self] pane in self?.select(pane) },
             reveal: { [weak self] row in self?.reveal(row) }
-        ))
+        ).modifier(SettingsScale(preferences: preferences)))
         let detail = NSHostingController(rootView: NativeSettingsForm(
             preferences: preferences, shortcuts: shortcuts,
             chooseLibrary: { [weak window] file in
                 if let window { chooseLibrary(window, file) }
             }
-        ))
+        ).modifier(SettingsScale(preferences: preferences)))
         sidebar.sizingOptions = []
         detail.sizingOptions = []
         let split = NSSplitViewController()
@@ -284,6 +284,21 @@ private final class NativePreferences: ObservableObject {
     }
 }
 
+private struct SettingsScale: ViewModifier {
+    @ObservedObject var preferences: NativePreferences
+
+    func body(content: Content) -> some View {
+        let scale: CGFloat = preferences.saved?.largerText == true ? 1.25 : 1
+        GeometryReader { viewport in
+            // Lay out the controls in the space that will be visible after scaling.
+            content
+                .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+        .clipped()
+    }
+}
+
 private struct SettingsSearchHost: NSViewRepresentable {
     let field: NSSearchField
 
@@ -387,7 +402,7 @@ private struct NativeSettingsForm: View {
                         pickerSection(saved)
                         Section {
                             AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                              largerText: saved.largerText, searchGlyph: saved.searchGlyph)
+                                              searchGlyph: saved.searchGlyph)
                                 .frame(maxWidth: 420)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
@@ -507,15 +522,17 @@ private struct NativeSettingsForm: View {
                 }
             }
             if saved.paste && !preferences.pasteGranted {
-                LabeledContent {
-                    Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
-                } label: {
+                VStack(alignment: .leading, spacing: 8) {
                     Label {
-                        Text(PickerWords.text(.pasteNeedsAccess))
-                        Text(PickerWords.text(.pasteTryAgain))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(PickerWords.text(.pasteNeedsAccess))
+                            Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+                        }
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
                     }
+                    Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
