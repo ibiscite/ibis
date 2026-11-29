@@ -13,6 +13,11 @@ use std::{
 const MAX_FILES: usize = 64;
 const MAX_RELOAD_ATTEMPTS: usize = 3;
 const MAX_WARNING_DETAILS: usize = 256;
+
+enum ZoteroRead {
+    Refresh(bool),
+    SavedProfile,
+}
 #[cfg(test)]
 #[path = "../../tests/support/zotero.rs"]
 #[allow(dead_code)]
@@ -261,7 +266,7 @@ impl Engine {
         };
         let mut expected = base;
         let mut retirement_error = None;
-        let outcome = candidate.read_zotero_observed(reload, libraries, profile, cancel, || {
+        let outcome = candidate.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || {
             let retirement = (|| {
                 let mut retired = None;
                 guard(&mut || {
@@ -861,12 +866,22 @@ impl Engine {
         profile: Option<&str>,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        self.read_zotero_observed(reload, libraries, profile, cancel, || Ok(()))
+        self.read_zotero_observed(ZoteroRead::Refresh(reload), libraries, profile, cancel, || Ok(()))
+    }
+
+    pub(crate) fn read_saved_zotero_profile(&self, profile: &str, cancel: &Cancellation) -> Result<(), EngineError> {
+        self.read_zotero_observed(
+            ZoteroRead::SavedProfile,
+            Some(&[Library::User]),
+            Some(profile),
+            cancel,
+            || Ok(()),
+        )
     }
 
     fn read_zotero_observed(
         &self,
-        reload: bool,
+        read: ZoteroRead,
         libraries: Option<&[ZoteroLibrary]>,
         profile: Option<&str>,
         cancel: &Cancellation,
@@ -888,7 +903,10 @@ impl Engine {
                     .map_err(|_| error(ErrorCode::BadInput))
             })
             .transpose()?;
-        let reload = reload || !self.state()?.zotero_ready;
+        let read = match read {
+            ZoteroRead::Refresh(reload) => ZoteroRead::Refresh(reload || !self.state()?.zotero_ready),
+            ZoteroRead::SavedProfile => ZoteroRead::SavedProfile,
+        };
         let mut guard_error = None;
         let mut began = false;
         let mut on_full = || {
@@ -902,7 +920,7 @@ impl Engine {
             Ok(())
         };
         let target = chosen.as_mut().unwrap_or(&mut *source);
-        let result = self.resources.refresh_zotero(target, reload, cancel, &mut on_full);
+        let result = self.resources.refresh_zotero(target, read, cancel, &mut on_full);
         let read = target.libraries();
         if let Some(failure) = guard_error {
             return Err(failure);
@@ -1005,12 +1023,23 @@ impl Owners {
     fn refresh_zotero(
         &self,
         target: &mut ZoteroSource,
-        reload: bool,
+        read: ZoteroRead,
         cancel: &Cancellation,
         on_full: &mut impl FnMut() -> Result<(), LiveError>,
     ) -> Result<Vec<Arc<LoadedLibrary>>, ZoteroError> {
         let cancel = cancel.clone();
         let cancelled = move || cancel.is_cancelled();
+        let reload = match read {
+            ZoteroRead::Refresh(reload) => reload,
+            ZoteroRead::SavedProfile => {
+                on_full()?;
+                #[cfg(test)]
+                if let Some((found, cache)) = &self.zotero_discovery {
+                    return target.refresh_saved_discovered(found, cache, Arc::new(cancelled));
+                }
+                return target.refresh_saved_profile(Arc::new(cancelled));
+            }
+        };
         if let Some(port) = self.zotero_port {
             #[cfg(test)]
             if let Some((found, cache)) = &self.zotero_discovery {
@@ -1209,7 +1238,7 @@ mod tests {
         assert!(empty.snapshot().unwrap().objects().is_empty());
 
         let settings = Arc::new(crate::settings::Owner::open(home.path().join("settings.json")));
-        let owner = Owner::new(settings, engine, |_| {});
+        let owner = Owner::new(settings.clone(), engine, |_| {});
         owner.submit(Intent::Open {
             source: Source::Zotero(Library::User.into()),
             save: Save::Never,
@@ -1281,6 +1310,35 @@ mod tests {
         );
         assert_eq!(hits(&search("Current live")), 1);
         assert_eq!(hits(&search("Zirconium")), 0);
+
+        let group = Source::Zotero(Library::Group(7).into());
+        owner.submit(Intent::Open {
+            source: group.clone(),
+            save: Save::Never,
+            profile: None,
+        });
+        assert!(owner.wait_idle(timeout));
+        assert_eq!(owner.current().unwrap().source, group);
+        // A saved row might be clicked just after sharing comes back. The
+        // click still chooses the named private personal library.
+        owner.submit(Intent::OpenSavedZoteroProfile {
+            profile: "Invented library".into(),
+        });
+        assert!(owner.wait_idle(timeout));
+        let saved = owner.status();
+        assert!(saved.stale);
+        assert_eq!(saved.zotero_libraries, [Library::User]);
+        assert_eq!(saved.checked_at, Some(listing.updated_at_ms as f64));
+        assert_eq!(
+            settings.read().cites().unwrap().device.zotero_profile.as_deref(),
+            Some("Invented library")
+        );
+        let current = owner.current().unwrap();
+        let matches = current
+            .engine
+            .dispatch(Method::Search, &json!({"query": "Zirconium"}), &cancel)
+            .unwrap();
+        assert_eq!(hits(&matches), 1);
     }
 
     #[test]

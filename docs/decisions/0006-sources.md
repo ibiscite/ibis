@@ -40,6 +40,9 @@ data directory. It validates the stamp and private files under the same lease,
 opens no Zotero database files and reports the copy's last successful closed
 read time. Live reads take precedence as soon as Zotero answers. A copy made
 before Ibis recorded the read time becomes eligible after the next closed read.
+With sharing off, profile setup offers configured names that match the
+validated copy. Selecting a name validates the copy again and opens its
+saved personal library. The next source check can resume live Zotero reads.
 
 All files use `ibis_core::atomic_file` private creation. Refresh stages and
 fsyncs the files beside their destinations, removes the old stamp before

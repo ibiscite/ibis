@@ -986,6 +986,7 @@ setup-add-references-help = Dort Referenzen hinzufügen
 setup-zotero-profiles-title = Welches Zotero-Profil?
 setup-zotero-profiles-line = Zotero ist geschlossen. Wählen Sie das Profil, das gelesen werden soll.
 setup-zotero-profiles-failed = Ibis konnte Ihre Zotero-Profile nicht auflisten. Öffnen Sie Zotero, dann macht Ibis von selbst weiter.
+setup-zotero-saved-copy = Wählen Sie ein Profil, um dessen gespeicherte persönliche Bibliothek zu durchsuchen.
 setup-other-title = { $name } kann nicht geöffnet werden
 setup-the-library = Bibliothek
 setup-try-again = Erneut versuchen
