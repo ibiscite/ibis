@@ -591,6 +591,11 @@ struct PickerWarning: Codable, Hashable, Sendable {
     let text: String
 }
 
+enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case unreadable = "unreadable"
+}
+
 typealias RecordId = String
 
 enum Script: String, Codable, Hashable, Sendable {
@@ -619,6 +624,7 @@ struct SettingsRequest: Codable, Hashable, Sendable {
     let paste: Bool?
     let searchGlyph: SearchGlyph?
     let shortcut: ShortcutSetting?
+    let zotero: ZoteroSetup?
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -628,6 +634,7 @@ struct SettingsRequest: Codable, Hashable, Sendable {
         case paste = "paste"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
+        case zotero = "zotero"
     }
 }
 
@@ -638,9 +645,11 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let library: SettingsLibrary?
     let libraryExtensions: [String]
     let paste: Bool
+    let previousNightlyZotero: PreviousNightlyZotero?
     let searchGlyph: SearchGlyph
     let shortcut: String?
     let version: String
+    let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -649,13 +658,28 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case library = "library"
         case libraryExtensions = "library_extensions"
         case paste = "paste"
+        case previousNightlyZotero = "previous_nightly_zotero"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
         case version = "version"
+        case zoteroPresence = "zotero_presence"
     }
 }
 
 struct ShortcutSetting: Codable, Hashable, Sendable {
     let binding: String?
+}
+
+enum ZoteroPresence: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case accessOff = "access_off"
+    case absent = "absent"
+    case closed = "closed"
+}
+
+enum ZoteroSetup: String, Codable, Hashable, Sendable {
+    case discover = "discover"
+    case choose = "choose"
+    case restoreNightly = "restore-nightly"
 }
 

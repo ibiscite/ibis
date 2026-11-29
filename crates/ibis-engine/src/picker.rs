@@ -132,6 +132,22 @@ pub struct PickerFormat {
     pub can_keep_order: bool,
 }
 
+/// Load the same source for a picker opening or a proposed settings choice.
+pub fn open_library(
+    engine: &Engine,
+    source: &settings::LibrarySetting,
+    reload: bool,
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
+    use settings::LibrarySetting;
+    match source {
+        LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
+        LibrarySetting::Zotero(libraries) => engine
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .and_then(|prepared| engine.accept_zotero_reload(prepared)),
+    }
+}
+
 #[derive(Serialize, JsonSchema)]
 pub struct PickerForm {
     pub form: CitationForm,

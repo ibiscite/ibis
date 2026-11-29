@@ -17,6 +17,11 @@ struct IbisApplication {
 
 @MainActor
 private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private enum LibraryChoice {
+        case file(URL)
+        case zotero(restoreNightly: Bool)
+    }
+
     private struct Launch {
         let file: URL?
         let show: Bool
@@ -42,10 +47,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var store = PickerStore(engine: engine, file: launch.file)
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
-            self?.chooseLibrary(missing: missing)
+            self?.chooseLibrary(missing: missing, fromPicker: true)
         }, useLibrary: { [weak self] file in
             guard let self, !self.panel.choosingLibrary, !self.store.isDelivering else { return }
-            self.useLibrary(file, fromSettings: false)
+            self.useLibrary(.file(file), fromSettings: false)
         })
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openLibrary = { [weak self] in self?.showLibrary() }
@@ -246,32 +251,101 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func chooseLibraryItem() { chooseLibrary(missing: nil) }
 
-    private func chooseLibrary(missing: URL?, in window: NSWindow? = nil) {
+    private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
         guard !panel.choosingLibrary, !store.isDelivering else { return }
+        panel.choosingLibrary = true
+        if let missing {
+            chooseLibraryFile(missing: missing, in: window)
+            return
+        }
+        let opening = fromPicker ? store.openingGeneration : nil
+        Task {
+            let sources = try? await engine.discoverZotero()
+            guard window?.isVisible != false, opening == nil || opening == store.openingGeneration else {
+                panel.choosingLibrary = false
+                return
+            }
+            if let sources, sources.previousNightlyZotero != nil || sources.zoteroPresence != .absent {
+                offerLibrarySources(sources, in: window)
+            } else {
+                chooseLibraryFile(missing: nil, in: window, extensions: sources?.libraryExtensions)
+            }
+        }
+    }
+
+    private func offerLibrarySources(_ sources: SettingsResult, in window: NSWindow?) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = PickerWords.text(.chooseTitle)
+        let hint: PickerWord = switch (sources.previousNightlyZotero, sources.zoteroPresence) {
+        case (.unreadable, _): .previousZoteroUnreadable
+        case (_, nil): .zoteroPresenceUnknown
+        default: .zoteroLibraryHint
+        }
+        alert.informativeText = PickerWords.text(hint)
+        var zoteroChoices: [LibraryChoice] = []
+        if sources.previousNightlyZotero == .available {
+            alert.addButton(withTitle: PickerWords.text(.usePreviousZotero))
+            zoteroChoices.append(.zotero(restoreNightly: true))
+        }
+        if sources.zoteroPresence != .absent {
+            alert.addButton(withTitle: PickerWords.text(.useZotero))
+            zoteroChoices.append(.zotero(restoreNightly: false))
+        }
+        alert.addButton(withTitle: PickerWords.text(.chooseLibraryFile))
+        alert.addButton(withTitle: PickerWords.text(.cancel)).keyEquivalent = "\u{1b}"
+        let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self else { return }
+            let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            if zoteroChoices.indices.contains(index) {
+                self.useLibrary(zoteroChoices[index], fromSettings: window != nil)
+            } else if index == zoteroChoices.count {
+                self.chooseLibraryFile(missing: nil, in: window, extensions: sources.libraryExtensions)
+            } else {
+                self.cancelLibraryChoice(in: window)
+            }
+        }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: finished)
+        } else {
+            activateTitledWindow()
+            finished(alert.runModal())
+        }
+    }
+
+    private func cancelLibraryChoice(in window: NSWindow?) {
+        if let window {
+            if window.isVisible { window.makeKey() }
+        } else if panel.pickerIsOpen {
+            panel.focusSearch()
+        }
+        panel.choosingLibrary = false
+    }
+
+    private func chooseLibraryFile(missing: URL?, in window: NSWindow?, extensions: [String]? = nil) {
         let chooser = NSOpenPanel()
         chooser.prompt = PickerWords.text(.openLibrary)
         chooser.canChooseDirectories = false
         chooser.allowsMultipleSelection = false
         chooser.directoryURL = missing?.deletingLastPathComponent()
-        let extensions = window == nil ? store.catalog?.libraryExtensions ?? [] : settings.libraryExtensions
-        chooser.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0) }
-        panel.choosingLibrary = true
+        let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions ?? [] : settings.libraryExtensions)
+        chooser.allowedContentTypes = supported.compactMap { UTType(filenameExtension: $0) }
         if window == nil { activateTitledWindow() }
         let fromSettings = window != nil
         let finished: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
             guard response == .OK, let file = chooser.url?.standardizedFileURL else {
-                self.panel.choosingLibrary = false
+                self.cancelLibraryChoice(in: window)
                 return
             }
-            self.useLibrary(file, fromSettings: fromSettings)
+            self.useLibrary(.file(file), fromSettings: fromSettings)
         }
         if let window { chooser.beginSheetModal(for: window, completionHandler: finished) }
         else { chooser.begin(completionHandler: finished) }
     }
 
-    /// A library file chosen in the chooser or dropped on the picker becomes the saved library.
-    private func useLibrary(_ file: URL, fromSettings: Bool) {
+    /// The engine validates a chosen source before saving it.
+    private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
         panel.choosingLibrary = true
         if fromSettings { settings.setLibraryBusy(true) }
         Task {
@@ -280,7 +354,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if fromSettings { settings.setLibraryBusy(false) }
             }
             do {
-                let saved = try await engine.chooseLibrary(file)
+                let saved: SettingsResult
+                switch choice {
+                case .file(let file): saved = try await engine.chooseLibrary(file)
+                case .zotero(let restoreNightly): saved = try await engine.chooseZotero(restoreNightly: restoreNightly)
+                }
                 store.useSavedLibrary()
                 if fromSettings {
                     settings.didSelectLibrary(saved)

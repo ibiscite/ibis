@@ -79,6 +79,35 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testLostZoteroChoiceReplyDoesNotConfirmAnExistingZoteroLibrary() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("lost-reply-engine")
+        try #"""
+        #!/bin/sh
+        [ "$1" = __picker_stdio ] || exit 69
+        IFS= read -r header || exit 1
+        IFS= read -r separator || exit 1
+        count=$(printf '%s' "$header" | tr -dc '0-9')
+        request=$(dd bs=1 count="$count" 2>/dev/null)
+        case "$request" in *restore-nightly*) exit 0;; esac
+        reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","library":{"name":"Existing Zotero","missing":false},"library_extensions":[],"version":"fixture"}}'
+        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let client = fixture.client(binary: helper)
+
+        do {
+            _ = try await client.chooseZotero(restoreNightly: true)
+            XCTFail("Reading a different Zotero choice cannot confirm the lost write.")
+            return
+        } catch let error as DaemonError {
+            XCTAssertEqual(error, .disconnected)
+        }
+        let actual = try await client.settings(.readOnly)
+        XCTAssertEqual(actual.library?.name, "Existing Zotero")
+    }
+
+    @MainActor
     func testFormatChoicesStayWithTheCapturedAppOrSite() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
