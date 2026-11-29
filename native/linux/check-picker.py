@@ -56,14 +56,14 @@ def type_text(text):
 
 
 def clipboard():
-    return output("xclip", "-selection", "clipboard", "-out")
+    return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=10)
 
 
 def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
 
-def exercise(binary, fixture, drive):
+def exercise(binary, fixture, drive, close_key):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         runtime = Path(profile) / "run"
         runtime.mkdir(mode=0o700)
@@ -91,12 +91,16 @@ def exercise(binary, fixture, drive):
                     "the search field did not receive initial keyboard focus",
                 )
                 child, = wait(lambda: engine_child(app), "the adjacent picker engine did not start")
+                subprocess.run([binary], env=environment, check=True, timeout=5)
+                windows = output("xdotool", "search", "--onlyvisible", "--name", "^Ibis$").splitlines()
+                assert windows == [window], "a second launch opened another Ibis window"
+                assert engine_child(app) == [child], "a second launch started another picker engine"
 
                 def citation(citekey):
                     return output(binary.with_name("ibis"), "cite", citekey, "--file", str(fixture), "--style", "apa", env=environment)
 
                 drive(frame, citation)
-                key("Alt+F4")
+                key(close_key)
                 assert app.wait(timeout=5) == 0
                 wait(lambda: not Path(f"/proc/{child}").exists(), "closing the window left the picker engine running")
             finally:
@@ -115,7 +119,7 @@ def single_result(frame, citation):
     type_text("zz-no-such-reference")
     key("Return")
     wait(lambda: named(frame, "No matching references"), "the empty result state was not visible")
-    assert clipboard() == "clipboard sentinel", "Return copied the preceding query's citation"
+    assert clipboard() == b"clipboard sentinel", "Return copied the preceding query's citation"
 
     key("ctrl+a")
     type_text("Synthetic signals")
@@ -126,7 +130,7 @@ def single_result(frame, citation):
         "Copy Citation did not become available",
     )
     assert copy.queryAction().doAction(0)
-    wait(lambda: clipboard() == expected, "the Copy Citation button did not copy the engine citation")
+    wait(lambda: clipboard() == expected.encode(), "the Copy Citation button did not copy the engine citation")
     print(f"Copy button and preview matched the engine: {expected}")
 
 
@@ -139,7 +143,7 @@ def move_then_copy(frame, citation):
     assert len(rank) == 2 and selected(frame, rank[0]), "the first ranked result was not selected"
     expected = citation("reed2025maps" if rank[1] == second else "vale2024lanterns")
     key("Down", "Return")
-    wait(lambda: clipboard() == expected, "Down then Return did not copy the next result")
+    wait(lambda: clipboard() == expected.encode(), "Down then Return did not copy the next result")
     print(f"Down then Return copied the next result: {expected}")
 
 
@@ -154,9 +158,9 @@ if __name__ == "__main__":
                 ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             )
-            exercise(build, "formatted/citation-review.bib", single_result)
-            exercise(build, "website/sample.bib", move_then_copy)
-            print("No stale clipboard write. Both engine children exited on close.")
+            exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4")
+            exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
+            print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)

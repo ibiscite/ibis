@@ -140,6 +140,10 @@ enum Signal {
     Closed,
 }
 
+fn focus_token(token: Option<String>) -> Option<String> {
+    token.filter(|value| !value.is_empty() && value.len() <= 4096 && !value.contains('\0'))
+}
+
 fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
     let header = message.header();
     if header.interface()?.as_str() == "org.freedesktop.portal.Session"
@@ -157,9 +161,11 @@ fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
             let (handle, id, _, mut options): (OwnedObjectPath, String, u64, Dict) =
                 message.body().deserialize().ok()?;
             (handle == *session && id == ID).then(|| {
-                let token = options
-                    .remove("activation_token")
-                    .and_then(|value| String::try_from(value).ok());
+                let token = focus_token(
+                    options
+                        .remove("activation_token")
+                        .and_then(|value| String::try_from(value).ok()),
+                );
                 Signal::Event(Event::Activated(token))
             })
         }
@@ -450,12 +456,28 @@ mod tests {
     }
 
     #[test]
+    fn focus_tokens_reject_empty_oversized_and_nul_values_before_ffi() {
+        assert_eq!(
+            focus_token(Some("synthetic-研究-<opaque>".into())),
+            Some("synthetic-研究-<opaque>".into())
+        );
+        for token in [
+            None,
+            Some(String::new()),
+            Some("x".repeat(4097)),
+            Some("bad\0token".into()),
+        ] {
+            assert_eq!(focus_token(token), None);
+        }
+    }
+
+    #[test]
     fn activation_tokens_stay_native_and_debug_is_redacted() -> Result<(), Box<dyn std::error::Error>> {
         let session = OwnedObjectPath::try_from(format!("{ROOT}/session/one"))?;
         let token = "synthetic-token-研究-<opaque>";
         for (options, expected) in [
             (dict("activation_token", token), Some(token.to_string())),
-            (dict("activation_token", ""), Some(String::new())),
+            (dict("activation_token", ""), None),
             (Dict::new(), None),
             (HashMap::from([("activation_token".into(), 4u32.into())]), None),
         ] {

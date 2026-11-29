@@ -95,11 +95,6 @@ fn reported_status(
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn focus_token(token: Option<String>) -> Option<String> {
-    token.filter(|value| !value.is_empty() && value.len() <= 4096 && !value.contains('\0'))
-}
-
-#[cfg(any(target_os = "linux", test))]
 pub(super) fn x11_state(wayland: bool, read: impl FnOnce() -> Result<Option<bool>, ()>) -> Result<Option<bool>, ()> {
     if wayland { Ok(None) } else { read() }
 }
@@ -200,7 +195,7 @@ mod linux {
                             report(
                                 app.run_on_main_thread(move || {
                                     super::super::toggle_picker_with(&handle, || {
-                                        if let Some(token) = focus_token(token)
+                                        if let Some(token) = token
                                             && let Some(window) = handle.get_webview_window("main")
                                             && let Ok(window) = window.gtk_window()
                                         {
@@ -286,22 +281,6 @@ mod tests {
         );
         assert_eq!(x11_state(false, || Ok(Some(false))), Ok(Some(false)));
         assert_eq!(x11_state(false, || Err(())), Err(()));
-    }
-
-    #[test]
-    fn focus_tokens_reject_empty_oversized_and_nul_values_before_ffi() {
-        assert_eq!(
-            focus_token(Some("synthetic-研究-<opaque>".into())),
-            Some("synthetic-研究-<opaque>".into())
-        );
-        for token in [
-            None,
-            Some(String::new()),
-            Some("x".repeat(4097)),
-            Some("bad\0token".into()),
-        ] {
-            assert_eq!(focus_token(token), None);
-        }
     }
 
     #[test]

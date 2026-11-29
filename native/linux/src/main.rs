@@ -1,4 +1,5 @@
 mod engine;
+mod shortcut;
 
 use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
@@ -6,6 +7,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::ItemRef;
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
+use ibis_native::shortcut_portal::Event;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -35,10 +37,182 @@ fn main() -> ExitCode {
     };
     let app = adw::Application::builder()
         .application_id("org.ibiscite.Ibis.Development")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .flags(gio::ApplicationFlags::HANDLES_OPEN)
         .build();
-    app.connect_activate(move |app| Picker::open(app, file.clone()));
-    app.run_with_args(&["ibis-gtk"]).into()
+    let picker = Rc::new(PickerApplication::default());
+    app.connect_startup(glib::clone!(
+        #[strong]
+        picker,
+        move |app| picker.start(app)
+    ));
+    app.connect_activate(glib::clone!(
+        #[strong]
+        picker,
+        move |app| picker.show(app, None, None)
+    ));
+    app.connect_open(move |app, files, _| {
+        if let [file] = files
+            && let Some(path) = file.path()
+            && let Ok(file) = engine::absolute_filename(path.as_os_str())
+        {
+            picker.show(app, Some(file), None);
+        }
+    });
+    let mut arguments = vec!["ibis-gtk".to_string()];
+    arguments.extend(file);
+    app.run_with_args(&arguments).into()
+}
+
+#[derive(Default)]
+struct PickerApplication {
+    window: RefCell<Option<Rc<PickerWindow>>>,
+    hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+    shortcut_status: RefCell<Option<String>>,
+}
+
+impl PickerApplication {
+    fn start(self: &Rc<Self>, app: &adw::Application) {
+        let quit = gio::SimpleAction::new("quit", None);
+        quit.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                state.close();
+                state.hold.take();
+                app.quit();
+            }
+        ));
+        app.add_action(&quit);
+        app.set_accels_for_action("app.quit", &["<Primary>q"]);
+
+        let dismiss = gio::SimpleAction::new("dismiss", None);
+        dismiss.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            move |_, _| {
+                if let Some(window) = app.active_window() {
+                    window.close();
+                }
+            }
+        ));
+        app.add_action(&dismiss);
+        app.set_accels_for_action("app.dismiss", &["Escape"]);
+
+        if !shortcut::is_wayland() {
+            return;
+        }
+        let Ok(mut updates) = shortcut::start() else {
+            self.update_shortcut(app, false, word("shortcuts-refusal-unavailable"));
+            return;
+        };
+        let state = Rc::downgrade(self);
+        let app = app.downgrade();
+        glib::spawn_future_local(async move {
+            while let Some(update) = updates.recv().await {
+                let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) else {
+                    break;
+                };
+                match update {
+                    Ok(Event::Trigger(Some(trigger))) => {
+                        let status = catalogue::text("app-tray-open-shortcut", None, &[("shortcut", &trigger)])
+                            .unwrap_or(trigger);
+                        state.update_shortcut(&app, true, status);
+                    }
+                    Ok(Event::Trigger(None)) => state.update_shortcut(&app, false, word("shortcuts-not-assigned")),
+                    Ok(Event::Activated(token)) if state.hold.borrow().is_some() => {
+                        state.show(&app, None, token.as_deref());
+                    }
+                    Ok(Event::Activated(_)) => {}
+                    Err(_) => state.update_shortcut(&app, false, word("shortcuts-refusal-unavailable")),
+                }
+            }
+        });
+    }
+
+    fn show(self: &Rc<Self>, app: &adw::Application, file: Option<String>, token: Option<&str>) {
+        let current = self.window.borrow().clone();
+        match current {
+            Some(window) if file.as_ref().is_none_or(|file| window.file.as_ref() == Some(file)) => {
+                window.present(token);
+            }
+            _ => {
+                self.close();
+                let window = Rc::new(Picker::new_window(app, file));
+                window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
+                let picker = Rc::clone(&window.picker);
+                let state = Rc::downgrade(self);
+                window.window.connect_close_request(move |window| {
+                    if let Some(state) = state.upgrade() {
+                        if state.hold.borrow().is_some() {
+                            picker.hide();
+                            window.set_visible(false);
+                            return glib::Propagation::Stop;
+                        }
+                        state.window.take();
+                    }
+                    picker.close();
+                    glib::Propagation::Proceed
+                });
+                self.window.replace(Some(window.clone()));
+                window.present(token);
+                window.picker.start(window.file.clone());
+            }
+        }
+    }
+
+    fn update_shortcut(&self, app: &adw::Application, assigned: bool, status: String) {
+        if assigned {
+            if self.hold.borrow().is_none() {
+                self.hold.replace(Some(app.hold()));
+            }
+        } else {
+            self.hold.take();
+            let hidden = self
+                .window
+                .borrow()
+                .as_ref()
+                .is_some_and(|window| !window.window.is_visible());
+            if hidden {
+                self.close();
+            }
+        }
+        if let Some(window) = self.window.borrow().as_ref() {
+            window.set_shortcut_status(Some(&status));
+        }
+        self.shortcut_status.replace(Some(status));
+    }
+
+    fn close(&self) {
+        if let Some(window) = self.window.take() {
+            window.picker.close();
+            window.window.destroy();
+        }
+    }
+}
+
+struct PickerWindow {
+    window: adw::ApplicationWindow,
+    picker: Rc<Picker>,
+    file: Option<String>,
+    shortcut_status: gtk::Label,
+}
+
+impl PickerWindow {
+    fn present(&self, token: Option<&str>) {
+        if let Some(token) = token {
+            self.window.set_startup_id(token);
+        }
+        gtk::prelude::GtkWindowExt::set_focus(&self.window, Some(&self.picker.search));
+        self.window.present();
+        self.picker.search.grab_focus();
+    }
+
+    fn set_shortcut_status(&self, status: Option<&str>) {
+        self.shortcut_status.set_text(status.unwrap_or_default());
+        self.shortcut_status.set_visible(status.is_some());
+    }
 }
 
 enum Input {
@@ -63,10 +237,11 @@ struct Picker {
     library_status: RefCell<String>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
+    presentation: Cell<u64>,
 }
 
 impl Picker {
-    fn open(app: &adw::Application, file: Option<String>) {
+    fn new_window(app: &adw::Application, file: Option<String>) -> PickerWindow {
         let search_label = word("picker-search-label");
         let search = gtk::Entry::builder().placeholder_text(&search_label).build();
         search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
@@ -121,9 +296,25 @@ impl Picker {
         content.append(&scrolled);
         content.append(&status);
         content.append(&delivery);
+        let shortcut_status = gtk::Label::builder()
+            .wrap(true)
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["dim-label"])
+            .build();
+        content.append(&shortcut_status);
 
+        let menu = gio::Menu::new();
+        menu.append(Some(&word("shortcuts-command-quit")), Some("app.quit"));
+        let menu_button = gtk::MenuButton::builder()
+            .icon_name("open-menu-symbolic")
+            .tooltip_text(word("shortcuts-command-more"))
+            .menu_model(&menu)
+            .build();
+        let header = adw::HeaderBar::new();
+        header.pack_end(&menu_button);
         let toolbar = adw::ToolbarView::new();
-        toolbar.add_top_bar(&adw::HeaderBar::new());
+        toolbar.add_top_bar(&header);
         toolbar.set_content(Some(&content));
         let toast = adw::ToastOverlay::new();
         toast.set_child(Some(&toolbar));
@@ -149,21 +340,28 @@ impl Picker {
             library_status: RefCell::new(String::new()),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
+            presentation: Cell::new(0),
         });
-        picker.bind(&window);
-        window.present();
-        picker.search.grab_focus();
-
-        match Process::start() {
-            Ok((process, stream)) => {
-                picker.process.replace(Some(process));
-                picker.request(Turn::Open(file), stream);
-            }
-            Err(_) => picker.disconnected(),
+        picker.bind();
+        PickerWindow {
+            window,
+            picker,
+            file,
+            shortcut_status,
         }
     }
 
-    fn bind(self: &Rc<Self>, window: &adw::ApplicationWindow) {
+    fn start(self: &Rc<Self>, file: Option<String>) {
+        match Process::start() {
+            Ok((process, stream)) => {
+                self.process.replace(Some(process));
+                self.request(Turn::Open(file), stream);
+            }
+            Err(_) => self.disconnected(),
+        }
+    }
+
+    fn bind(self: &Rc<Self>) {
         self.search.connect_changed(glib::clone!(
             #[weak(rename_to = picker)]
             self,
@@ -226,16 +424,19 @@ impl Picker {
             }
         ));
         self.search.add_controller(arrows);
+    }
 
-        let picker = Rc::clone(self);
-        window.connect_close_request(move |_| {
-            picker.closed.set(true);
-            drop(picker.stream.take());
-            if let Some(process) = picker.process.take() {
-                process.close();
-            }
-            glib::Propagation::Proceed
-        });
+    fn close(&self) {
+        self.closed.set(true);
+        drop(self.stream.take());
+        if let Some(process) = self.process.take() {
+            process.close();
+        }
+    }
+
+    fn hide(&self) {
+        self.presentation.set(self.presentation.get().wrapping_add(1));
+        self.pending.borrow_mut().retain(|input| !matches!(input, Input::Copy));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -283,6 +484,7 @@ impl Picker {
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.search.text();
         let copying = matches!(turn, Turn::Copy(..));
+        let presentation = self.presentation.get();
         self.ticket.take();
         self.copy.set_sensitive(false);
         let picker = Rc::downgrade(self);
@@ -303,7 +505,8 @@ impl Picker {
             match reply {
                 Ok(Reply::Copy(text)) => {
                     // The engine holds its checked delivery only through the ack deadline.
-                    let copied = picker.search.text() == submitted_query
+                    let copied = picker.presentation.get() == presentation
+                        && picker.search.text() == submitted_query
                         && started.elapsed() < Duration::from_millis(PASTE_DEADLINE_MS)
                         && !text.contains('\0')
                         && picker
@@ -315,22 +518,23 @@ impl Picker {
                     if picker.closed.get() {
                         return;
                     }
-                    if copied {
-                        picker.toast.add_toast(adw::Toast::new(&word("picker-copied")));
-                        if picker.search.text() == submitted_query {
-                            if submitted_query.is_empty() {
-                                picker.search_changed();
-                            } else {
-                                picker.search.set_text("");
-                            }
-                            picker.search.grab_focus();
-                        }
-                    } else {
-                        picker
-                            .toast
-                            .add_toast(adw::Toast::new(&word("picker-native-request-failed")));
-                        if picker.search.text() == submitted_query {
+                    let same_presentation = picker.presentation.get() == presentation;
+                    if same_presentation {
+                        let message = if copied {
+                            "picker-copied"
+                        } else {
+                            "picker-native-request-failed"
+                        };
+                        picker.toast.add_toast(adw::Toast::new(&word(message)));
+                    }
+                    if picker.search.text() == submitted_query {
+                        if copied && !submitted_query.is_empty() {
+                            picker.search.set_text("");
+                        } else {
                             picker.search_changed();
+                        }
+                        if copied && same_presentation {
+                            picker.search.grab_focus();
                         }
                     }
                     if let Ok(Ok(stream)) = ack {
@@ -339,7 +543,6 @@ impl Picker {
                     } else {
                         picker.disconnected();
                     }
-                    return;
                 }
                 Ok(Reply::Opened(opened)) => {
                     if let Some(status) = opened.status.into_iter().next() {

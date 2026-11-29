@@ -18,6 +18,13 @@ cargo build --locked --manifest-path native/linux/Cargo.toml
 IBIS_CONFIG_DIR="$(mktemp -d)" target/debug/ibis-gtk fixtures/formatted/citation-review.bib
 ```
 
+On a Wayland desktop with the GlobalShortcuts portal, approve **Open Ibis** in
+the desktop prompt. Ibis shows the binding the desktop reports. Once a binding
+is assigned, Escape or the window close button hides the picker, and the
+assigned shortcut opens it again with focus in Search. Choose **Quit Ibis** in
+the header menu or press Ctrl+Q to end the shortcut session. If the portal is
+unavailable or the prompt is declined, open Ibis from the application launcher.
+
 The shell launches the adjacent `ibis` executable and uses the existing
 private picker stream. The engine owns the library, results, highlighted item,
 preview and copy ticket. GTK owns the window, focus and clipboard.
@@ -29,7 +36,10 @@ xclip and the distribution's `python3-pyatspi` installed:
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
-The repository build covers search, selection and copy. The Linux Nightly
-continues to use the packaged desktop app. The warm socket connection, global
-shortcut, Wayland and paste qualification, and packages have separate
-verification.
+The X11 check covers search, selection and copy. For the Wayland shortcut,
+use an active Wayland desktop session, allow the shortcut, and activate it with
+another native Wayland app focused. Type in Search immediately and compare the
+copied citation with the adjacent CLI's output from the same invented library.
+
+The Linux Nightly continues to use the packaged desktop app. The warm socket
+connection, automatic paste and packages have separate verification.
