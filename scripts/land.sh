@@ -36,13 +36,36 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     exit
   fi
 
-  # Ignore ordinary build outputs, but preserve personal data even if ignored by Git.
-  has_local_data() { [ -e "$1/.local" ] || [ -L "$1/.local" ]; }
-  retire() {
-    local worktree=$1 name=$2 status current head filter merged
-    if has_local_data "$worktree"; then printf 'Preserving %s because .local exists.\n' "$name" >&2; return 1; fi
+  cd -- "$root"
+  clean_worktree() {
+    local worktree=$1 name=$2 git_dir state status
+    if [ -e "$worktree/.local" ] || [ -L "$worktree/.local" ]; then
+      printf 'Preserving %s because .local exists.\n' "$name" >&2
+      return 1
+    fi
+    git_dir=$(git -C "$worktree" rev-parse --absolute-git-dir) || return 2
+    for state in MERGE_HEAD REBASE_HEAD CHERRY_PICK_HEAD REVERT_HEAD BISECT_LOG rebase-apply rebase-merge sequencer; do
+      if [ -e "$git_dir/$state" ]; then
+        printf 'Preserving %s because a Git operation is in progress.\n' "$name" >&2
+        return 1
+      fi
+    done
     status=$(git -C "$worktree" status --porcelain --untracked-files=all) || return 2
     [ -z "$status" ] || { printf 'Preserving %s because it has uncommitted changes.\n' "$name" >&2; return 1; }
+  }
+
+  move_contents() (
+    shopt -s dotglob nullglob
+    for entry in "$1"/*; do
+      [ "${entry##*/}" != .local ] || continue
+      mv -n -- "$entry" "$2/" || return 1
+      [ ! -e "$entry" ] && [ ! -L "$entry" ] || return 1
+    done
+  )
+
+  retire() {
+    local worktree=$1 name=$2 current head filter merged staging parked
+    clean_worktree "$worktree" "$name" || return "$?"
     current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD) || return 2
     head=$(git -C "$worktree" rev-parse HEAD) || return 2
     if [ "$current" = "$name" ]; then
@@ -56,17 +79,35 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     fi
     merged=$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter") || return 2
     [ -n "$merged" ] || { printf 'Preserving %s because its head has no merged PR.\n' "$name" >&2; return 1; }
-    if has_local_data "$worktree" || [ "$(git -C "$worktree" rev-parse --abbrev-ref HEAD)" != "$current" ] ||
-       [ "$(git -C "$worktree" rev-parse HEAD)" != "$head" ]; then
-      printf 'Preserving %s because the worktree changed during cleanup.\n' "$name" >&2
-      return 1
+    staging=$(mktemp -d "$managed/.retire-$name.XXXXXX") || return 2
+    parked="$staging/checkout"
+    mkdir "$staging/files" || return 2
+    if ! git worktree move -- "$worktree" "$parked"; then
+      rmdir "$staging/files" "$staging"
+      return 2
     fi
-    git worktree remove -- "$worktree" || return 2
-    if [ "$current" = "$name" ]; then
-      [ "$(git rev-parse "refs/heads/$name")" = "$head" ] ||
-        { printf 'Preserving branch %s because its head changed during cleanup.\n' "$name" >&2; return 2; }
-      git branch -D -- "$name" || return 2
+    # Detach the original path before removal. An atomic rmdir refuses local data
+    # even if it arrived after the check. Git then removes only the registration.
+    if ! { move_contents "$parked" "$staging/files" &&
+           clean_worktree "$staging/files" "$name" &&
+           [ "$(git -C "$staging/files" rev-parse --abbrev-ref HEAD)" = "$current" ] &&
+           [ "$(git -C "$staging/files" rev-parse HEAD)" = "$head" ] &&
+           rmdir "$parked"; }; then
+      if move_contents "$staging/files" "$parked" && git worktree move -- "$parked" "$worktree"; then
+        rmdir "$staging/files" "$staging"
+        printf 'Preserving %s because the worktree changed during cleanup.\n' "$name" >&2
+        return 1
+      fi
+      printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      return 2
     fi
+    if ! git worktree remove -- "$parked" ||
+       { [ "$current" = "$name" ] && ! git update-ref --no-deref -d "refs/heads/$name" "$head"; }; then
+      printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      return 2
+    fi
+    rm -r -- "$staging/files" && rmdir "$staging" || return 2
+    printf 'Retired %s.\n' "$name"
   }
 
   found=false result=0

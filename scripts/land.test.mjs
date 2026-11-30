@@ -32,6 +32,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       worktree) case "$2" in
         list) printf 'worktree %s\\0\\0worktree %s\\0\\0' "$ROOT/checkout" "$ROOT/ibis-work/fix-shelf";;
         add) mkdir -p "$5";;
+        move) mv -- "$4" "$5";;
         remove) rm -rf "$4";;
       esac;;
       push) exit "$PUSH_STATUS";;
@@ -112,16 +113,16 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   for (const env of [{ DIRTY: "1" }, { MERGED: "0" }, { BRANCH: "other" }]) {
     const result = run({ BRANCH: "fix-shelf", ...env }, ["end", "fix-shelf"]);
     assert.notEqual(result.status, 0);
-    assert.doesNotMatch(result.calls, /worktree remove|branch -D/);
+    assert.doesNotMatch(result.calls, /worktree move|worktree remove|update-ref/);
   }
   const ended = run({ BRANCH: "fix-shelf" }, ["end", "fix-shelf"]);
   assert.equal(ended.status, 0, ended.stdout + ended.stderr);
-  assert.match(ended.calls, /worktree remove .*\/ibis-work\/fix-shelf/);
-  assert.match(ended.calls, /branch -D -- fix-shelf/);
+  assert.match(ended.calls, /worktree remove -- .*\/ibis-work\/\.retire-fix-shelf\.[^/]+\/checkout/);
+  assert.match(ended.calls, new RegExp(`update-ref --no-deref -d refs/heads/fix-shelf ${sha}`));
   assert.equal(run({}, ["start", "fix-shelf"]).status, 0);
   const alreadyDeleted = run({ BRANCH: "main", BRANCH_EXISTS: "0" }, ["end", "fix-shelf"]);
   assert.equal(alreadyDeleted.status, 0, alreadyDeleted.stdout + alreadyDeleted.stderr);
-  assert.doesNotMatch(alreadyDeleted.calls, /branch -D/);
+  assert.doesNotMatch(alreadyDeleted.calls, /update-ref/);
   assert.notEqual(run({}, ["start", "../bad"]).status, 0);
 });
 
@@ -137,12 +138,17 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   writeFileSync(join(primary, ".gitignore"), "/.local/\n");
   git(primary, "add", ".gitignore");
   git(primary, "commit", "-qm", "synthetic base");
-  const paths = Object.fromEntries(["merged", "stale", "dirty", "private", "locked"].map((name) => [name, join(managed, name)]));
+  const paths = Object.fromEntries(
+    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced"].map((name) => [name, join(managed, name)]),
+  );
   paths.external = join(root, "external");
   paths.nested = join(managed, "other", "nested");
   for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
   const merged = git(primary, "rev-parse", "HEAD").trim();
   git(paths.stale, "commit", "--allow-empty", "-qm", "unpublished change");
+  const advanced = git(paths.stale, "rev-parse", "HEAD").trim();
+  git(paths.paused, "merge", "-q", "--no-commit", "--no-ff", "stale");
+  assert.equal(git(paths.paused, "status", "--porcelain"), "");
   git(primary, "worktree", "lock", "--reason", "synthetic", paths.locked);
   writeFileSync(join(paths.dirty, "untracked"), "local work");
   mkdirSync(join(paths.private, ".local"));
@@ -156,19 +162,43 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
       shift
     done
   `, { mode: 0o755 });
+  writeFileSync(join(bin, "rmdir"), `#!/usr/bin/env bash
+    case "$1" in
+      */.retire-racing-data.*/checkout)
+        mkdir "$1/.local"
+        printf 'late local data' > "$1/.local/record"
+        ;;
+    esac
+    exec /bin/rmdir "$@"
+  `, { mode: 0o755 });
+  writeFileSync(join(bin, "git"), `#!/usr/bin/env bash
+    if [ "$1" = update-ref ] && [ "$4" = refs/heads/advanced ]; then
+      "$REAL_GIT" update-ref refs/heads/advanced "$ADVANCED_SHA"
+    fi
+    exec "$REAL_GIT" "$@"
+  `, { mode: 0o755 });
   const script = fileURLToPath(new URL("./land.sh", import.meta.url));
   const result = spawnSync("bash", [script, "end", "--merged"], {
-    cwd: paths.external, encoding: "utf8", timeout: 15000,
-    env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged },
+    cwd: paths.merged, encoding: "utf8", timeout: 15000,
+    env: {
+      ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged, ADVANCED_SHA: advanced,
+      REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
+    },
   });
-  assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.equal(existsSync(paths.merged), false);
-  assert.equal(git(primary, "branch", "--list", "merged"), "");
-  for (const path of [...Object.values(paths).filter((path) => path !== paths.merged), join(managed, "alias"), join(managed, "unregistered")]) {
-    assert.ok(existsSync(path), path);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  for (const name of ["merged", "also-merged"]) {
+    assert.equal(existsSync(paths[name]), false, name);
+    assert.equal(git(primary, "branch", "--list", name), "");
   }
+  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "nested", "external"]) assert.ok(existsSync(paths[name]), name);
+  assert.ok(existsSync(join(managed, "alias")));
+  assert.ok(existsSync(join(managed, "unregistered")));
   assert.match(result.stderr, /Preserving private because \.local exists/);
+  assert.match(result.stderr, /Preserving paused because a Git operation is in progress/);
   assert.equal(readFileSync(join(paths.private, ".local/private"), "utf8"), "invented private data");
+  assert.equal(readFileSync(join(paths["racing-data"], ".local/record"), "utf8"), "late local data");
+  assert.equal(git(paths.paused, "rev-parse", "MERGE_HEAD").trim(), advanced);
+  assert.equal(git(primary, "rev-parse", "refs/heads/advanced").trim(), advanced);
 });
 
 test("each failed local check stops before push or PR changes", posix, (t) => {

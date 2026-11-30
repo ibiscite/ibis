@@ -42,8 +42,8 @@ test("documentation alone runs no Rust or picture job", () => {
   assert.deepEqual(selected(["docs/testing.md", "README.md", "docs/design/picker.md", "docs/decisions/0049-local-gate.md", ".agents/skills/verify/SKILL.md", ".claude/skills", ".github/pull_request_template.md"]), none);
 });
 
-test("known prose edits and removals skip Cargo and canvas discovery", async () => {
-  const paths = ["docs/testing.md", "docs/design/picker.md", "README.md", "CONTRIBUTING.md"];
+test("known prose and website copy skip Cargo and canvas discovery", async () => {
+  const paths = ["docs/testing.md", "docs/design/picker.md", "README.md", "CONTRIBUTING.md", "website/pages/home.html", "website/content/status.json"];
   let metadataReads = 0, discoveries = 0;
   const read = {
     treePaths: () => paths,
@@ -63,6 +63,17 @@ test("known prose edits and removals skip Cargo and canvas discovery", async () 
     assert.equal(result.full, true, path);
   }
   assert.equal(discoveries, 0);
+});
+
+test("a CLI source edit runs Rust and skips canvas discovery", async () => {
+  const path = "crates/ibis-cli/tests/human_output.rs";
+  const { reason, ...jobs } = await decide({ EVENT: "pull_request" }, {
+    treePaths: () => [path],
+    changedPaths: () => [path],
+    workspaceCrates: () => workspace,
+    pictureInputs: async () => { throw new Error("unexpected canvas discovery"); },
+  });
+  assert.deepEqual(jobs, { ...none, rust: true, workspace: true, winui: true }, reason);
 });
 
 test("local portability checks staged and untracked paths and ignores working-tree deletions", {

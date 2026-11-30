@@ -20,18 +20,18 @@ const ALWAYS_FULL = [
   /^docs\/cli\.md$/,
   /^apps\/desktop\/src\/bindings\.ts$/,
 ];
-// These prose files are outside the canvas graph. Generated files take the
+// These content files are outside the canvas graph. Generated files take the
 // ALWAYS_FULL path before this classification is used.
-const PROSE = [
+const CONTENT = [
   /^docs\/.+\.md$/,
   /^(AGENTS|CHANGELOG|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|NOTICE|PRIVACY|README|RELEASING|ROADMAP|SECURITY|TRADEMARKS)\.md$/,
   /^\.github\/pull_request_template\.md$/,
+  /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
 // The web job tests links, site page templates and the generated status page.
 const DOCS = [
-  ...PROSE,
+  ...CONTENT,
   /^\.(agents|claude)\/skills(\/|$)/,
-  /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
 // Pandoc filter and the Obsidian plugin.
@@ -275,15 +275,16 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();
-    // Markdown in these paths is outside the desktop and canvas builds.
     if (Array.isArray(paths) && paths.length && paths.every((path) =>
-      typeof path === "string" && !ALWAYS_FULL.some((rule) => rule.test(path)) && PROSE.some((rule) => rule.test(path))
-    )) return { ...NONE, full: false, reason: "documentation only" };
+      typeof path === "string" && !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path))
+    )) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
     // A deletion can remove a member of a glob from the new build's graph.
     const removed = paths.find((path) => !tracked.has(path));
     if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
+    // Rust source outside the desktop is not a canvas input.
+    if (paths.every((path) => /^crates\/.+\.rs$/.test(path))) return chosen;
     const input = (await read.pictureInputs(paths)).values().next().value;
     return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
   } catch (error) {

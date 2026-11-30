@@ -173,9 +173,11 @@ when only the engine, MCP or CLI files can change. When selected, `Rust and desk
 on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
 cancels its superseded run. PR edits rerun the title check as part of the
 required CI workflow. **Plan the checks** (`scripts/ci-plan.mjs`) checks
-checkout portability for every PR. Known Markdown prose runs the link,
-decision index, and website content checks without installing or building
-the desktop or discovering canvas inputs. The plan skips the workspace lint and tests for a change to the app alone,
+checkout portability for every PR. Known Markdown prose and website copy run
+the link, decision index, and website content checks without installing or
+building the desktop or discovering canvas inputs. Edits confined to Rust
+source in `crates/` skip canvas discovery. The plan skips workspace lint and
+tests for a change to the app alone,
 the pictures without an interface change, and [CSL conformance](../crates/ibis-csl/CONFORMANCE.md)
 unless the formatter or one of its workspace dependencies changes. Linux release
 checks (release mode, minimum Rust, performance) run if a workspace crate can
