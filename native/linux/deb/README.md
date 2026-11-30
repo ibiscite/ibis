@@ -45,15 +45,23 @@ bash native/linux/deb/check.sh /tmp/Ibis-Linux-native-Nightly.deb /tmp/ibis-gtk-
 
 The archive uses the `ibis-nightly` Debian package name. Test installation in
 a disposable machine to keep the currently installed package available. The
-installed desktop file and GTK application use the same Nightly ID. Launch
-**Ibis Nightly**, choose **Choose Library…**, and select a BibTeX file. Ibis
-saves the choice in its native Nightly profile for the next launch. If a saved
-library is missing, choose a replacement in the picker. The copy action
-writes the selected citation to the desktop clipboard.
+installed desktop file and GTK application use the same Nightly ID. **Ibis
+Nightly** opens the BibTeX library and default citation format already saved for
+Linux Nightly. On a new profile or when a library file is missing, use
+**Choose Library…** to select a BibTeX file. Choosing a replacement saves it in
+the same Nightly settings. The copy action writes the selected citation to the
+desktop clipboard.
+
+Open **Settings** from the picker menu or press Ctrl+, and choose **Library**.
+The saved library appears beside **Choose Library…**. Ibis checks the selected
+file before replacing the saved source. A cancelled or unreadable choice keeps
+the current library. If the saved file moves, use **Find…** to locate it.
+**General** shows the available desktop shortcut and how Enter copies a
+citation.
 
 To qualify an upgrade, install the published Linux Nightly Debian package in
-the disposable environment, then install the candidate over it. The upgrade
-preserves the previous Nightly settings file. Choose the library on the first
-native launch, copy a reference, then quit and relaunch to verify the choice
-was saved. Reusing the web package’s existing library, format and login
-setting is a separate requirement for the public Nightly switch.
+the disposable environment and save an invented library and a non-default
+format. Install the candidate over it, then verify that opening Ibis Nightly
+uses both choices on the first launch. Compare the displayed and copied
+citation and verify that the settings file is unchanged. Open at Login and
+CLI toggle support are separate requirements for the public Nightly switch.

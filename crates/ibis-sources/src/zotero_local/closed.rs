@@ -322,7 +322,9 @@ const LOCAL_FILE_BUDGET: Duration = Duration::from_secs(10);
 
 /// Use an opened regular, resident local file without following any link in
 /// its path. Opening and the operation share a bounded I/O slot and one
-/// deadline; cancelled or late results are dropped, never published.
+/// deadline; cancelled or late results are dropped, never published. On macOS
+/// dataless materialization is disabled for the worker that opens the file
+/// and runs the operation.
 pub fn with_local_file<T: Send + 'static>(
     path: &Path,
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -331,7 +333,7 @@ pub fn with_local_file<T: Send + 'static>(
 ) -> Result<Option<T>, ClosedError> {
     let control = Control::within(cancelled, budget.min(LOCAL_FILE_BUDGET));
     let path = path.to_owned();
-    control.io(move |control| {
+    control.local_io(move |control| {
         let file = platform::local_file(&path, control)?;
         control.check()?;
         Ok(file.map(operation))
@@ -350,7 +352,7 @@ pub fn same_local_file(
     let control = Control::within(cancelled, budget.min(LOCAL_FILE_BUDGET));
     let first = first.to_owned();
     let second = second.to_owned();
-    control.io(move |control| {
+    control.local_io(move |control| {
         let first = platform::local_file(&first, control)?.ok_or(ClosedError::NotFound)?;
         let Some(second) = platform::local_file(&second, control)? else {
             return Ok(None);
@@ -379,6 +381,19 @@ struct Control {
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 impl Control {
+    fn local_io<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&Control) -> Result<T, ClosedError> + Send + 'static,
+    ) -> Result<T, ClosedError> {
+        self.io(move |control| {
+            // The pool starts a fresh thread for each operation. Its policy
+            // covers path traversal and reads and ends with that worker.
+            #[cfg(target_os = "macos")]
+            crate::dataless::disable().map_err(|_| ClosedError::UnsafeSource)?;
+            operation(control)
+        })
+    }
+
     /// Filesystem calls may stall in the kernel. Bound both the caller's wait
     /// and detached jobs; a late result can only be dropped, never published.
     fn io<T: Send + 'static>(

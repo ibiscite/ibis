@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 
 mod draft;
 mod format_scope;
+mod practice;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
+pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
 pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
 pub use words::shell_words;
 
@@ -130,6 +132,22 @@ pub struct PickerFormat {
     pub forms: Vec<CitationForm>,
     /// A style can use the writer's order instead of its own.
     pub can_keep_order: bool,
+}
+
+/// Load the same source for a picker opening or a proposed settings choice.
+pub fn open_library(
+    engine: &Engine,
+    source: &settings::LibrarySetting,
+    reload: bool,
+    cancel: &Cancellation,
+) -> Result<(), EngineError> {
+    use settings::LibrarySetting;
+    match source {
+        LibrarySetting::Bibtex(path) => engine.open_file_id(path, cancel).map(|_| ()),
+        LibrarySetting::Zotero(libraries) => engine
+            .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
+            .and_then(|prepared| engine.accept_zotero_reload(prepared)),
+    }
 }
 
 #[derive(Serialize, JsonSchema)]

@@ -262,7 +262,10 @@ mod tests {
 
     #[test]
     fn a_public_socket_directory_is_refused() {
-        let root = tempfile::tempdir_in("/tmp").unwrap();
+        let root = tempfile::Builder::new()
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in("/tmp")
+            .unwrap();
         let address = Address::new("invented", Some(root.path())).unwrap();
         address.prepare().unwrap();
         let _lock = address.lock("engine").unwrap().unwrap();
