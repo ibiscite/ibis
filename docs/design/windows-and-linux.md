@@ -43,6 +43,25 @@ these from A/B mock-ups on 2026-11-29.
     once the Store package ships, the GNOME Shell search provider and KRunner.
     Launcher plugins come after.
 
+## Linux paste, packages and shortcut help
+
+Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
+first run ([choice screens](choice-screens.md)) and updates
+([0019](../decisions/0019-updates.md)), which hold on all three systems.
+
+- **Paste on Linux:** the RemoteDesktop portal, asked once. Ibis puts the
+  citation on the clipboard and sends Ctrl+V, as on the Mac and Windows; the
+  desktop asks once and keeps the answer. Refused, Ibis copies and says why.
+  Works on GNOME and Plasma; an input method that types the citation stays a
+  later trial. [#2284](https://github.com/ibiscite/ibis/issues/2284)
+- **Linux packages:** Flathub once the GTK app pastes. It updates with the
+  system, and the Zotero and `.bib` folders are granted through the file
+  chooser portal. [#47](https://github.com/ibiscite/ibis/issues/47)
+- **Shortcut help:** each system's own way. Keys in every menu on the Mac, the
+  shortcuts dialog on GNOME (Ctrl+?, `AdwShortcutsDialog`), accelerators in
+  menus and tooltips on Windows. No Ibis cheat sheet; one tip at a time
+  ([#1496](https://github.com/ibiscite/ibis/issues/1496)) teaches the rest.
+
 ## Parts by surface
 
 | Surface | Windows 11 | GNOME |

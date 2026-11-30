@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Try a citation in the native Mac picker",
+      "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
+    },
+    {
       "text": "Dates line up in the native Mac picker",
       "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
     },
