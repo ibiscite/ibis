@@ -91,7 +91,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
     private var restoringFocus = true
 
     static var bundledAssets: URL? {
-        guard let assets = Bundle.main.resourceURL?.appendingPathComponent("Reader", isDirectory: true),
+        guard Bundle.main.object(forInfoDictionaryKey: "IbisReaderQualification") as? Bool == true,
+              let assets = Bundle.main.resourceURL?.appendingPathComponent("Reader", isDirectory: true),
               FileManager.default.fileExists(atPath: assets.appendingPathComponent("index.html").path) else { return nil }
         return assets
     }

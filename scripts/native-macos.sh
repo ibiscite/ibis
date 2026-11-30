@@ -108,6 +108,10 @@ cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package ]]; then
   plist="$app/Contents/Info.plist"
+  if [[ "${IBIS_PACKAGE_READER_QUALIFICATION:-false}" == true ]]; then
+    bash "$package/Reader/stage-assets.sh" "$app/Contents/Resources/Reader"
+    plutil -insert IbisReaderQualification -bool true "$plist"
+  fi
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
   plutil -insert CFBundleShortVersionString -string "$version" "$plist"

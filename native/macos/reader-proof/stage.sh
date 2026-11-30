@@ -16,6 +16,7 @@ ditto "$root/target/native-macos/Ibis.app" "$product"
 if [[ ! -d "$assets" ]]; then
   bash "$source_dir/../Reader/stage-assets.sh" "$assets"
 fi
+plutil -insert IbisReaderQualification -bool true "$product/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string 'org.ibiscite.ibis.reader-check' "$product/Contents/Info.plist"
 plutil -replace CFBundleName -string 'Ibis Reader Check' "$product/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string 'Ibis Reader Check' "$product/Contents/Info.plist"

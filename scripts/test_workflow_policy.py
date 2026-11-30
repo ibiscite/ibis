@@ -219,14 +219,38 @@ class CiResultTest(unittest.TestCase):
         nightly_checks = PREVIEW_BUILDS + PREVIEW_VERIFIERS + ["sbom", "install"]
         self.assertEqual(jobs["nightly"]["needs"], nightly_checks)
         self.assertEqual(jobs["nightly"]["if"],
-                         "${{ !cancelled() && github.ref == 'refs/heads/main' "
+                         "${{ !cancelled() && !inputs.macos_reader_qualification && github.ref == 'refs/heads/main' "
                          "&& (github.event_name == 'schedule' || inputs.publish) && "
                          + " && ".join(f"needs.{name}.result == 'success'" for name in nightly_checks) + " }}")
         # build needs the nightly choice, which a tag skips; anything after build that
         # relied on the implicit success() check would be skipped with it.
         for name in PREVIEW_SIGNERS + PREVIEW_VERIFIERS + ["sbom", "install", "publish", "stable-feed", "nightly"]:
             self.assertTrue(jobs[name]["if"].startswith("${{ !cancelled() && "), name)
-        self.assertEqual(jobs["update-e2e"]["if"], "github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)")
+        self.assertEqual(jobs["update-e2e"]["if"], "!inputs.macos_reader_qualification && github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)")
+
+    def test_reader_qualification_requires_main_pinned_signing_and_no_publication(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        option = events["workflow_dispatch"]["inputs"]["macos_reader_qualification"]
+        self.assertEqual((option["type"], option["default"]), ("boolean", False))
+        jobs = workflow["jobs"]
+        guard = jobs["inputs"]["if"]
+        self.assertTrue(guard.startswith("github.event_name == 'workflow_dispatch' &&"))
+        self.assertIn(
+            "(inputs.macos_reader_qualification && (github.ref != 'refs/heads/main' || inputs.publish || inputs.update_test "
+            "|| inputs.macos_installed_journey || vars.MACOS_SIGNING_LEAF == ''))",
+            guard,
+        )
+        for name in ("publish", "stable-feed", "nightly", "update-e2e"):
+            self.assertIn("!inputs.macos_reader_qualification", jobs[name]["if"], name)
+        for target in ("macos-intel", "apple-silicon"):
+            build = jobs[f"build-{target}"]
+            self.assertIn("needs.inputs.result == 'skipped'", build["if"])
+            package = next(step for step in build["steps"] if step.get("name") == "Build the native Mac app, bundled CLI and disk image")
+            self.assertEqual(package["env"]["IBIS_PACKAGE_READER_QUALIFICATION"], "${{ inputs.macos_reader_qualification }}")
+            signing = next(step for step in jobs[f"verify-{target}"]["steps"] if step.get("name") == "Require the signed macOS packages")
+            self.assertIn('[ "$SIGNING" != success ] || [ -z "$LEAF" ]', signing["run"])
+
 
     def test_preview_targets_build_sign_and_verify_independently(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))

@@ -2,7 +2,7 @@
 """Write the CycloneDX SBOMs for one target's packages (#50).
 
     python3 scripts/sbom.py npm OUT.json
-    python3 scripts/sbom.py OUT TARGET CLI_TARGET VERSION NPM.json|--native-macos
+    python3 scripts/sbom.py OUT TARGET CLI_TARGET VERSION NPM.json|--native-macos|--native-macos-reader
     python3 scripts/sbom.py --check VERSION FILE...
 
 The notices job lists the interface's npm packages once (`npm`, from pnpm's
@@ -168,6 +168,19 @@ def npm_packages():
     return components
 
 
+def native_reader_packages():
+    pin = json.loads((ROOT / "native/macos/Reader/pdfjs.json").read_text(encoding="utf-8"))
+    name, version = pin["name"], pin["version"]
+    return [{
+        "type": "library",
+        "name": name,
+        "version": version,
+        "purl": f"pkg:npm/{name}@{version}",
+        "licenses": [{"expression": pin["license"]}],
+        "hashes": [{"alg": "SHA-512", "content": pin["sha512"]}],
+    }]
+
+
 def bom(name, version, description, components):
     unique = {component["purl"]: component for component in components}
     ordered = [unique[purl] | {"bom-ref": purl} for purl in sorted(unique)]
@@ -223,8 +236,13 @@ def main():
         sys.exit(2)
     out, target, cli_target, version, components = Path(args[0]), *args[1:]
     platform = PLATFORMS.get(target, (None,))[0] or fail(f"no packages are known for {target}")
-    native = components == "--native-macos"
-    npm = [] if native else json.loads(Path(components).read_text(encoding="utf-8"))
+    native = components in ("--native-macos", "--native-macos-reader")
+    if components == "--native-macos-reader":
+        npm = native_reader_packages()
+    elif native:
+        npm = []
+    else:
+        npm = json.loads(Path(components).read_text(encoding="utf-8"))
     if not native and not npm:
         fail("the npm list is empty")
     WORKSPACE.update(workspace_crates())

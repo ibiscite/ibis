@@ -45,6 +45,10 @@ on:
         description: Run the native installed Mac journey on a branch with publication disabled
         type: boolean
         default: false
+      macos_reader_qualification:
+        description: Build the native PDF reader for signed qualification on main with publication disabled
+        type: boolean
+        default: false
       zotero_capture_version:
         description: "Exact Zotero release for an opt-in synthetic capture (empty keeps the ordinary smoke test)"
         required: false
@@ -62,7 +66,7 @@ permissions:
 # runs, only the newest waiting run for the same ref is kept.
 # The update test has its own group, so a waiting nightly never replaces it.
 concurrency:
-  group: preview-${{ github.ref_name }}${{ (github.event.schedule == '37 4 * * *' || inputs.update_test) && '-update-test' || '' }}
+  group: preview-${{ github.ref_name }}${{ (github.event.schedule == '37 4 * * *' || inputs.update_test) && '-update-test' || '' }}${{ inputs.macos_reader_qualification && '-reader-qualification' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -72,15 +76,20 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' &&
       ((inputs.update_test && (github.ref != 'refs/heads/main' || inputs.publish)) ||
-      (inputs.macos_installed_journey && (github.ref_type != 'branch' || github.ref_name == 'main' || inputs.publish || inputs.update_test)))
+      (inputs.macos_installed_journey && (github.ref_type != 'branch' || github.ref_name == 'main' || inputs.publish || inputs.update_test)) ||
+      (inputs.macos_reader_qualification && (github.ref != 'refs/heads/main' || inputs.publish || inputs.update_test ||
+      inputs.macos_installed_journey || vars.MACOS_SIGNING_LEAF == '')))
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Refuse conflicting options
         env:
           MACOS_INSTALLED_JOURNEY: ${{ inputs.macos_installed_journey }}
+          MACOS_READER_QUALIFICATION: ${{ inputs.macos_reader_qualification }}
         run: |
-          if [ "$MACOS_INSTALLED_JOURNEY" = true ]; then
+          if [ "$MACOS_READER_QUALIFICATION" = true ]; then
+            echo "::error::PDF reader qualification requires main, the existing macOS signing pin, and publication and other journey options disabled."
+          elif [ "$MACOS_INSTALLED_JOURNEY" = true ]; then
             echo "::error::The native installed Mac journey requires a branch with publication and update testing disabled."
           else
             echo "::error::\"Only rerun the update test\" runs only on main and cannot be combined with publishing. Run it on main with publishing unchecked."
@@ -348,6 +357,7 @@ jobs:
         if: env.NATIVE_MACOS == 'true'
         env:
           TARGET: ${{ matrix.target }}
+          IBIS_PACKAGE_READER_QUALIFICATION: ${{ inputs.macos_reader_qualification }}
         run: |
           bash scripts/native-macos.sh package "$TARGET" apps/desktop/src-tauri/notices
           echo "CLI_TARGET=$TARGET" >> "$GITHUB_ENV"
@@ -441,12 +451,16 @@ jobs:
           TARGET: ${{ matrix.target }}
           REF: ${{ github.ref }}
           NPM: ${{ runner.temp }}/npm/npm-packages.json
+          MACOS_READER_QUALIFICATION: ${{ inputs.macos_reader_qualification }}
         run: |
           cargo fetch --locked
           python=python3
           if [ "$RUNNER_OS" = Windows ]; then python=python; fi
           components=$NPM
-          if [ "$NATIVE_MACOS" = true ]; then components=--native-macos; fi
+          case "$NATIVE_MACOS:$MACOS_READER_QUALIFICATION" in
+            true:true) components=--native-macos-reader ;;
+            true:*) components=--native-macos ;;
+          esac
           "$python" scripts/sbom.py sbom "$TARGET" "$CLI_TARGET" "$(node scripts/update-feed.mjs expected "$REF")" "$components"
 
       - name: Keep the SBOMs
@@ -471,9 +485,13 @@ jobs:
           SOURCE_REF: ${{ github.ref }}
           TARGET: ${{ matrix.target }}
           BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          MACOS_READER_QUALIFICATION: ${{ inputs.macos_reader_qualification }}
         run: |
           mkdir proof
           printf 'source_sha=%s\nsource_ref=%s\ntarget=%s\n' "$SOURCE_SHA" "$SOURCE_REF" "$TARGET" > proof/source.txt
+          if [ "$NATIVE_MACOS:$MACOS_READER_QUALIFICATION" = true:true ]; then
+            printf 'macos_reader_qualification=true\n' >> proof/source.txt
+          fi
           cp dist/SHA256SUMS-* proof/
           cp "$BUNDLE" proof/build-provenance.json
 
@@ -804,7 +822,14 @@ jobs:
       # A signing failure leaves unsigned macOS packages, which must not pass.
       - name: Require the signed macOS packages
         if: contains(matrix.target, 'apple')
+        env:
+          MACOS_READER_QUALIFICATION: ${{ inputs.macos_reader_qualification }}
+          LEAF: ${{ vars.MACOS_SIGNING_LEAF }}
         run: |
+          if [ "$MACOS_READER_QUALIFICATION" = true ] && { [ "$SIGNING" != success ] || [ -z "$LEAF" ]; }; then
+            echo "::error::The reader qualification package must be signed with the existing pinned identity."
+            exit 1
+          fi
           if [ "$SIGNING" != success ] && [ "$SIGNING" != skipped ]; then
             echo "::error::macOS signing ended with $SIGNING; its packages are not verified."
             exit 1
@@ -1037,7 +1062,7 @@ jobs:
   publish:
     name: Publish release
     if: >-
-      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+      ${{ !cancelled() && !inputs.macos_reader_qualification && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
       && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
@@ -1145,7 +1170,7 @@ jobs:
 
   stable-feed:
     name: Move the stable update feed
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) && needs.publish.result == 'success' }}
+    if: ${{ !cancelled() && !inputs.macos_reader_qualification && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) && needs.publish.result == 'success' }}
     needs: publish
     # The version check and uploads must not interleave.
     concurrency:
@@ -1192,7 +1217,7 @@ jobs:
   nightly:
     name: Publish nightly pre-release
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+      ${{ !cancelled() && !inputs.macos_reader_qualification && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
       && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
@@ -1303,7 +1328,7 @@ jobs:
     # Runs separately from the nightly until #493 is fixed. It reuses the files
     # the newest nightly's own run kept, so it tests
     # the same update that run would have tested.
-    if: github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)
+    if: "!inputs.macos_reader_qualification && github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:

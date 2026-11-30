@@ -7,9 +7,8 @@ if [[ $# != 1 || -e "$1" ]]; then
 fi
 destination=$1
 source_dir=$(cd "$(dirname "$0")" && pwd)
-version=6.5.438
+read -r version sha512 < <(node -p 'const p = require(process.argv[1]); p.version + " " + p.sha512' "$source_dir/pdfjs.json")
 package="pdfjs-dist-$version.tgz"
-sha512=be0f0fc35c7e0052b2e00303be1b9697970e615f1debdf14a0400da0516173bf61a970e7650aa7397a31c371c6f74ed61ce8352583af2e13fbe7a6e875d171a4
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 npm pack --silent --prefer-offline --ignore-scripts --pack-destination "$scratch" "pdfjs-dist@$version" >/dev/null

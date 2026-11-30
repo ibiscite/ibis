@@ -29,6 +29,24 @@ open -n --env "IBIS_CONFIG_DIR=$stage/profile" "$app" --args --file "$stage/fixt
 
 Find Invented Field Atlas in the picker and choose **Open Library** in Actions. Search for `brass lantern` and preview the two results. Check that South Quay and its footer render while Library cites printed page 2. Change results during a load, then close the reader and confirm that Library keeps its selected passage. Close Library while the reader is open and confirm both windows close. Stop only the staged executable.
 
+## Decoder regression
+
+Run the bundled PDF.js worker with an invented normal image, two PDFs whose
+codec dimensions are larger than their PDF image dictionary, and a 16-bit
+RGB image. Each file keeps its real text. The three over-budget images should
+be omitted, while the ordinary image should decode.
+
+```sh
+xcrun swiftc -parse-as-library native/macos/reader-proof/decoder-controls.swift -o "$stage/decoder-controls"
+assets="$app/Contents/Resources/Reader"
+policy=$(sed -n 's/^    static let policy = "\(.*\)"$/\1/p' native/macos/Sources/IbisNative/Library/ReaderWindow.swift)
+worker_policy=$(sed -n 's/^    static let workerPolicy = "\(.*\)"$/\1/p' native/macos/Sources/IbisNative/Library/ReaderWindow.swift)
+"$stage/decoder-controls" "$assets" "$stage/fixtures/decoder-control.pdf" "$policy" "$worker_policy" keep
+for fixture in jpeg-geometry jpx-geometry wide-samples; do
+  "$stage/decoder-controls" "$assets" "$stage/fixtures/$fixture.pdf" "$policy" "$worker_policy" omit
+done
+```
+
 ## Worker policy and 300-page close
 
 The windowless worker check compares the actual reader policy with an open-policy control. The control uses the same worker script and invented response.
@@ -57,8 +75,14 @@ accessible text layer returned the exact invented sentence. VoiceOver ran
 while the accessible text was present. Its starting state was restored.
 Narration and worker exit were not observed independently.
 
-The staging procedure uses an ad hoc signature and its own bundle ID.
-Qualification on the pinned distribution identity and a live File Provider
-placeholder remain pending. The staged PDF.js distribution carries its Apache
+The local staging procedure uses an ad hoc signature and its own bundle ID.
+Ordinary installs omit the renderer and the activation marker. For the
+pinned-signature run, use the artifact of the exact main commit built via
+`macos_reader_qualification` with publication off. Verify the package
+attestation, checksum and pinned signature before installing it in a
+disposable Mac session. The signed app must carry `IbisReaderQualification`
+and the renderer resources. Run the same Library journey from that installed
+bundle. Live File Provider behavior, VoiceOver narration and worker exit
+remain separate qualification checks. The staged PDF.js distribution carries its Apache
 and BSD notices. The chosen external viewer route is owned by
 [#359](https://github.com/ibiscite/ibis/issues/359).

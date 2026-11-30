@@ -101,6 +101,16 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
+The PDF reader qualification is a separate manual Preview option on main.
+With publication disabled and the existing macOS signing pin configured,
+`macos_reader_qualification` assembles the reader before signing, includes
+PDF.js in the app SBOM, and keeps the signed package in Actions artifacts.
+Ordinary packages omit the renderer and its activation marker. Use a
+disposable Mac session, verify the downloaded package against the exact main
+commit and pinned signature, then follow the
+[reader qualification](native/macos/reader-proof/README.md). The option
+cannot publish a release or feed.
+
 The daily installed-update check uses the previous Windows and Linux Nightly.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
