@@ -6,12 +6,14 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The argument that names the receipt file, after `toggle`.
 pub const RECEIPT_ARG: &str = "--receipt";
 const RECEIPT: &[u8] = b"ibis toggle\n";
 const REQUEST_PREFIX: &str = "ibis-toggle-";
+static RECEIPT_SEQUENCE: AtomicU32 = AtomicU32::new(0);
 // The shell and Launch Services can have different TMPDIR values. macOS's
 // sticky temporary directory is shared; each request file is private.
 #[cfg(target_os = "macos")]
@@ -41,8 +43,15 @@ impl Receipt {
     }
 
     fn create_in(root: &Path) -> io::Result<Self> {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).map_err(io::Error::other)?;
-        let path = root.join(format!("{REQUEST_PREFIX}{}-{}", std::process::id(), nonce.as_nanos()));
+        Self::create_at(root, SystemTime::now())
+    }
+
+    fn create_at(root: &Path, now: SystemTime) -> io::Result<Self> {
+        let elapsed = now.duration_since(UNIX_EPOCH).map_err(io::Error::other)?;
+        // Several requests can read the same clock tick. Reserve the low bits for their sequence.
+        let sequence = RECEIPT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let nonce = (elapsed.as_nanos() << u32::BITS) | u128::from(sequence);
+        let path = root.join(format!("{REQUEST_PREFIX}{}-{nonce}", std::process::id()));
         crate::atomic_file::create_private(&path)?;
         Ok(Self(path))
     }
@@ -156,6 +165,26 @@ mod tests {
         assert!(sign_receipt(&missing).is_err());
         assert!(!missing.exists());
         assert!(sign_receipt(dir.path()).is_err());
+    }
+
+    #[test]
+    fn receipts_created_in_the_same_clock_tick_are_independent() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = SystemTime::now();
+        let first = Receipt::create_at(dir.path(), now).unwrap();
+        let second = Receipt::create_at(dir.path(), now).unwrap();
+
+        assert_ne!(first.path(), second.path());
+        sign_receipt(first.path()).unwrap();
+        assert!(first.answered());
+        assert!(!second.answered());
+        sign_receipt(second.path()).unwrap();
+        assert!(second.answered());
+
+        let first_path = first.path().to_owned();
+        drop(first);
+        assert!(!first_path.exists());
+        assert!(second.answered());
     }
 
     #[cfg(target_os = "macos")]

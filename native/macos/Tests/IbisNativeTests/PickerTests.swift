@@ -10,7 +10,7 @@ final class PickerTests: XCTestCase {
     func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
         let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
                             bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
-                            citationKey: "aster-report", cite: "fixture", firstAuthor: "Aster",
+                            citationKey: "aster-report", cite: "fixture", dateText: nil, firstAuthor: "Aster",
                             fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
                             id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
                             journal: "Estuary Institute", kind: .report, kindLabel: "Report",
@@ -137,6 +137,7 @@ final class PickerTests: XCTestCase {
         let settledCitation = store.state?.preview?.text
         store.pasteTargetActivated(43)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        try await eventually { store.settled }
         XCTAssertEqual(store.problem?.text, PickerWords.text(.pasteTargetChanged))
         XCTAssertEqual(store.state?.preview?.text, settledCitation)
         XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
@@ -549,6 +550,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(numbered.number(for: eighth), 8)
 
         store.setOptionHeld(false)
+        try await eventually { store.settled }
         XCTAssertNotNil(store.problem)
         let clipped = store.resultsLayout
         XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
@@ -557,6 +559,7 @@ final class PickerTests: XCTestCase {
         XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
 
         store.setOptionHeld(true)
+        try await eventually { store.settled }
         XCTAssertNil(store.problem)
         XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
         XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
@@ -565,6 +568,7 @@ final class PickerTests: XCTestCase {
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
         let before = store.resultsLayout.viewport
         store.setOptionHeld(false)
+        try await eventually { store.settled }
         let after = store.resultsLayout.viewport
         XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
         XCTAssertEqual(after.minY, grid.header + 1)

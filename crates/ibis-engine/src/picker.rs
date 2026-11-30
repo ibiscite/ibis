@@ -4,7 +4,8 @@ use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::*;
 use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
-use ibis_core::summary::Author;
+use ibis_core::model::strip_markup;
+use ibis_core::summary::{Author, full_date_text, website_host};
 use ibis_sources::LibraryKind;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,10 @@ mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
-pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
+pub use session::{
+    NoticeFeedback, NoticeMemory, NoticePrompt, PickerDetails, PickerEntry, PickerIntent, PickerNotice,
+    PickerNoticeAction, PickerNoticeCopyReason, PickerNoticeKind, PickerSession, PickerState,
+};
 pub use words::shell_words;
 
 #[derive(Deserialize, JsonSchema)]
@@ -362,6 +366,8 @@ pub struct PickerRow {
     pub first_author: Option<String>,
     pub author_count: usize,
     pub year: Option<String>,
+    /// Text for the native date column, including the date precision and read label of a web page.
+    pub date_text: Option<String>,
     pub journal: Option<String>,
     pub item_type: Option<String>,
     pub kind: PickerRowKind,
@@ -403,7 +409,13 @@ fn kind(item_type: &str) -> PickerRowKind {
 const SHORT_NAME_CUTS: usize = 6;
 const SHORT_NAME_BYTES: usize = 160;
 
-fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: Language) -> (String, Vec<String>) {
+fn bylines(
+    authors: &[Author],
+    date: Option<&str>,
+    venue: Option<&str>,
+    site: Option<&str>,
+    language: Language,
+) -> (String, Vec<String>) {
     let join = |authors: &str, date, venue| {
         [(!authors.is_empty()).then_some(authors), date, venue]
             .into_iter()
@@ -411,12 +423,22 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             .collect::<Vec<_>>()
             .join(" · ")
     };
+    if let Some(site) = site {
+        let full = join(site, date, venue);
+        let best = join(site, None, venue);
+        let choices = if best == site {
+            vec![best]
+        } else {
+            vec![best, site.to_owned()]
+        };
+        return (full, choices);
+    }
     let names = authors
         .iter()
         .map(|author| author.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let full = join(&names, Some(year), container);
+    let full = join(&names, date, venue);
     let first = authors.first();
     let and_others = first.map_or_else(String::new, |author| {
         word(language, "picker-native-author-others", &[("author", &author.short)])
@@ -432,8 +454,8 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
             .join(", ")
     };
     let mut choices = vec![
-        join(main, None, container),
-        join(&short, None, container),
+        join(main, None, venue),
+        join(&short, None, venue),
         join(main, None, None),
         join(&short, None, None),
     ];
@@ -460,6 +482,31 @@ fn bylines(authors: &[Author], year: &str, container: Option<&str>, language: La
     (full, choices)
 }
 
+fn csl_text(csl: &Csl, field: &str) -> Option<String> {
+    csl.get(field)
+        .and_then(serde_json::Value::as_str)
+        .map(strip_markup)
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+fn journal_details(csl: &Csl, journal: Option<&str>) -> Option<String> {
+    let number = |field| match csl.get(field) {
+        Some(serde_json::Value::Number(value)) => Some(value.to_string()),
+        _ => csl_text(csl, field),
+    };
+    let volume_issue = match (number("volume"), number("issue")) {
+        (Some(volume), Some(issue)) => Some(format!("{volume}({issue})")),
+        (None, Some(issue)) => Some(format!("({issue})")),
+        (volume, None) => volume,
+    };
+    match (journal, volume_issue) {
+        (Some(journal), Some(details)) => Some(format!("{journal} {details}")),
+        (Some(journal), None) => Some(journal.to_owned()),
+        (None, details) => details,
+    }
+}
+
 fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
     let LibraryObject::Record(record) = &item.object else {
         return None;
@@ -470,14 +517,37 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         author.name = label.clone();
         author.short = label;
     }
-    let no_date = word(language, "picker-no-date", &[]);
-    let (full_byline, bylines) = bylines(
-        &summary.authors,
-        summary.year.as_deref().unwrap_or(&no_date),
-        summary.container.as_deref(),
-        language,
-    );
     let item_type = summary.item_type.as_deref().unwrap_or_default();
+    let csl = &record.csl;
+    let journal = match item_type {
+        "article-journal" | "webpage" => csl_text(csl, "container-title"),
+        _ => summary.container,
+    };
+    let detail = match item_type {
+        "article-journal" => journal_details(csl, journal.as_deref()),
+        "webpage" => csl
+            .get("URL")
+            .and_then(serde_json::Value::as_str)
+            .and_then(website_host),
+        _ => None,
+    };
+    let (venue, site) = if item_type == "webpage" {
+        let host = detail
+            .as_deref()
+            .filter(|host| !journal.as_deref().is_some_and(|site| site.eq_ignore_ascii_case(host)));
+        (host, journal.as_deref())
+    } else {
+        (detail.as_deref().or(journal.as_deref()), None)
+    };
+    let date_text = if item_type == "webpage" {
+        full_date_text(csl.get("issued")).or_else(|| {
+            full_date_text(csl.get("accessed"))
+                .map(|date| word(language, "picker-native-read-date", &[("date", &date)]))
+        })
+    } else {
+        summary.year.clone()
+    };
+    let (full_byline, bylines) = bylines(&summary.authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         word(language, "picker-native-journal-article", &[])
     } else {
@@ -496,7 +566,8 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         author_count: summary.authors.len(),
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
         year: summary.year,
-        journal: summary.container,
+        date_text,
+        journal,
         kind: kind(item_type),
         kind_label,
         item_type: summary.item_type,
