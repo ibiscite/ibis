@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub(crate) mod mcp;
 pub(crate) mod picker;
+mod reader;
 
 #[cfg(unix)]
 #[path = "daemon/unix.rs"]
@@ -83,6 +84,7 @@ enum Mode {
     Rpc,
     Cli,
     PickerPreview,
+    Reader,
     #[cfg(target_os = "macos")]
     Picker,
 }
@@ -584,6 +586,7 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
+        Mode::Reader => reader::serve(framed, host),
         Mode::PickerPreview => picker::serve(
             &mut framed,
             host,
@@ -612,14 +615,15 @@ fn serve(
 /// Start or join the daemon using the normal locks and skew policy. The app
 /// opens its own authenticated socket with the same build identity.
 #[cfg(target_os = "macos")]
-pub fn picker_endpoint() -> io::Result<()> {
+pub fn native_endpoint(reader: bool) -> io::Result<()> {
     let endpoint = Endpoint::current()?;
     let _connection = endpoint.connect_or_start(Mode::Rpc)?;
     let socket = endpoint.0.socket_path();
+    let mode = if reader { Mode::Reader } else { Mode::Picker };
     let result = serde_json::json!({
         "socket": socket,
         "delivery_lock": socket.with_extension("delivery"),
-        "hello": Hello { build: Build::here().clone(), mode: Mode::Picker },
+        "hello": Hello { build: Build::here().clone(), mode },
     });
     serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
 }

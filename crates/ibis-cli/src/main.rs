@@ -48,8 +48,8 @@ fn main() -> std::process::ExitCode {
         Err(_) => return std::process::ExitCode::from(70),
     };
     #[cfg(target_os = "macos")]
-    if arguments.len() == 2 && arguments[1] == "__picker_endpoint" {
-        let status = match ibis::daemon::picker_endpoint() {
+    if arguments.len() == 2 && (arguments[1] == "__picker_endpoint" || arguments[1] == "__reader_endpoint") {
+        let status = match ibis::daemon::native_endpoint(arguments[1] == "__reader_endpoint") {
             Ok(()) => 0,
             Err(error) if error.kind() == std::io::ErrorKind::Unsupported => 6,
             // A runtime directory or socket that is not the person's own.

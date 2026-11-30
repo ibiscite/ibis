@@ -25,11 +25,11 @@ struct DaemonEndpoint {
     let deliveryLock: String
     let hello: Data
 
-    init(binary: URL, configuration: URL?) throws {
+    init(binary: URL, configuration: URL?, reader: Bool = false) throws {
         let output = Pipe()
         let process = Process()
         process.executableURL = binary
-        process.arguments = ["__picker_endpoint"]
+        process.arguments = [reader ? "__reader_endpoint" : "__picker_endpoint"]
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         if let configuration {
@@ -137,6 +137,24 @@ final class Frames {
         buffer.removeFirst(length)
         return body
     }
+
+    func receiveBytes(count: Int) throws -> Data {
+        guard (1...256 * 1024 * 1024).contains(count), buffer.count <= count else {
+            throw DaemonError.invalidFrame
+        }
+        var bytes = buffer
+        buffer.removeAll()
+        bytes.reserveCapacity(count)
+        var chunk = [UInt8](repeating: 0, count: 128 * 1024)
+        while bytes.count < count {
+            let wanted = min(chunk.count, count - bytes.count)
+            var received: Int
+            repeat { received = Darwin.read(input, &chunk, wanted) } while received < 0 && errno == EINTR
+            guard received > 0 else { throw DaemonError.disconnected }
+            bytes.append(contentsOf: chunk.prefix(received))
+        }
+        return bytes
+    }
 }
 
 /// One authenticated fd to the daemon.
@@ -170,6 +188,11 @@ final class DaemonSocket: EngineLink {
     func send(_ body: Data) throws { try frames.send(body) }
 
     func receive() throws -> Data { try frames.receive() }
+
+    func receiveBytes(count: Int) throws -> Data { try frames.receiveBytes(count: count) }
+
+    /// Wake a blocked reader without closing a descriptor another thread is using.
+    func cancel() { _ = Darwin.shutdown(fd, SHUT_RDWR) }
 
     private static func connect(_ path: String) throws -> Int32 {
         var info = stat()
