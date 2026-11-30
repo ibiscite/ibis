@@ -52,8 +52,19 @@ final class PermissionHelper {
         panel?.window.orderOut(nil)
     }
 
-    private func makePanel() -> (window: NSPanel, naturalSize: NSSize) {
-        let host = NSHostingView(rootView: PermissionCard(close: { [weak self] in self?.close() }))
+    /// Shows the real card for a review capture without requesting access.
+    func showForReview(on screen: NSScreen) -> NSWindow {
+        let card = makePanel(appURL: URL(fileURLWithPath: "/Applications/Ibis.app"))
+        panel = card
+        let area = screen.visibleFrame
+        card.window.setFrameOrigin(NSPoint(x: area.midX - card.naturalSize.width / 2,
+                                           y: area.midY - card.naturalSize.height / 2))
+        card.window.orderFrontRegardless()
+        return card.window
+    }
+
+    private func makePanel(appURL: URL = Bundle.main.bundleURL) -> (window: NSPanel, naturalSize: NSSize) {
+        let host = NSHostingView(rootView: PermissionCard(appURL: appURL, close: { [weak self] in self?.close() }))
         host.safeAreaRegions = []
         let size = host.fittingSize
         let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -124,23 +135,22 @@ struct PermissionCard: View {
 
     var body: some View {
         let path = displayFolderPath
+        let grid = PickerGrid(s: 1)
         VStack(alignment: .leading, spacing: 10) {
             Text(PickerWords.text(.accessTitle, Self.appName))
-                .font(.headline)
+                .pickerText(.panelTitle, grid)
                 .padding(.trailing, 20)
             Text(PickerWords.text(.accessAdd, appFile))
-                .font(.callout)
+                .pickerText(.body, grid)
             Text(verbatim: path)
-                .font(.callout.monospaced())
-                .foregroundStyle(.secondary)
+                .pickerText(.quiet, grid)
+                .monospaced()
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .help(path)
-            Button(PickerWords.text(.showInFinder), action: showAppInFinder)
-                .controlSize(.small)
+            PickerTextAction(PickerWords.text(.showInFinder), grid: grid, perform: showAppInFinder)
             Text(PickerWords.text(.accessWait, Self.appName))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .pickerText(.quiet, grid)
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: 252, alignment: .leading)

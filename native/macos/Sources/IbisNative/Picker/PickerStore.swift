@@ -20,13 +20,6 @@ final class PickerStore: ObservableObject {
     /// row's icon and title let review shots check the grid.
     enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status, delivery }
 
-    /// The line above the footer: what went wrong, or what just happened.
-    struct Problem {
-        let text: String
-        let status: PickerStatus?
-        var symbol: String? = nil
-    }
-
     // From the engine.
     @Published private(set) var catalog: PickerOpenResult?
     @Published private(set) var state: PickerState?
@@ -64,6 +57,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
+    private var previousResultsHeight: CGFloat?
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -236,7 +230,8 @@ final class PickerStore: ObservableObject {
     }
 
     var showsList: Bool { !rows.isEmpty }
-    var showsFooter: Bool { libraryReady && !isOpening && (showsList || !citation.isEmpty) }
+    var showsFooter: Bool { libraryReady }
+    var searchNeedsLibrary: Bool { !isOpening && !practicing && !libraryReady }
 
     var emptyState: EmptyState? {
         guard rows.isEmpty, !isOpening else { return nil }
@@ -255,10 +250,7 @@ final class PickerStore: ObservableObject {
     }
 
     /// Native failures that cannot be included in an engine reply.
-    var clientProblem: Problem? {
-        if let text = failure?.text { return Problem(text: text, status: nil) }
-        return nil
-    }
+    var clientProblem: String? { failure?.text }
 
     var engineNotice: PickerNotice? {
         guard let notice = state?.notice, failure == nil || notice.kind == .problem else { return nil }
@@ -266,13 +258,7 @@ final class PickerStore: ObservableObject {
         return optionHeld && notice.kind == .copy ? nil : notice
     }
 
-    var problem: Problem? {
-        if let engineNotice {
-            return Problem(text: engineNotice.text, status: nil,
-                           symbol: engineNotice.kind == .removal ? "arrow.uturn.backward" : nil)
-        }
-        return clientProblem
-    }
+    var hasNotice: Bool { engineNotice != nil || clientProblem != nil }
 
     func noticeActionTitle(_ notice: PickerNotice) -> String? {
         switch notice.action {
@@ -280,6 +266,15 @@ final class PickerStore: ObservableObject {
         case .startOver: PickerWords.text(.startOver)
         case .respond: PickerWords.text(notice.prompt == .openAtLogin ? .loginOfferTurnOn : .noticeRestartAction)
         case nil: nil
+        }
+    }
+
+    func noticeActionKey(_ notice: PickerNotice) -> String? {
+        switch notice.action {
+        case .startOver: PickerCommand.startOver.keyGlyph
+        case .fix where notice.status?.fix == .chooseLibrary: PickerCommand.chooseLibrary.keyGlyph
+        case .fix where notice.status?.fix == .chooseFormat: PickerCommand.format.keyGlyph
+        default: nil
         }
     }
 
@@ -345,15 +340,24 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (problem == nil ? 0 : grid.status) + (showsFooter || practicing ? 1 + grid.footer : 0)
+        (hasNotice ? grid.status : 0) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
     /// The panel's height follows its content, as Spotlight's does.
     func height(_ grid: PickerGrid) -> CGFloat {
         var height = upperBands(grid) + lowerBands(grid)
-        if emptyState != nil { height += 1 + grid.empty }
+        if let emptyState { height += 1 + emptyHeight(emptyState, grid: grid) }
         else if showsList { height += 1 + resultsLayout(in: .zero, grid: grid).preferredHeight }
         return ceil(height)
+    }
+
+    private func emptyHeight(_ state: EmptyState, grid: PickerGrid) -> CGFloat {
+        if state == .noMatches, let previousResultsHeight { return previousResultsHeight * grid.s }
+        return grid.empty
+    }
+
+    func emptyViewport(_ state: EmptyState, in size: CGSize, grid: PickerGrid) -> CGFloat {
+        min(emptyHeight(state, grid: grid), max(0, size.height - upperBands(grid) - 1 - lowerBands(grid)))
     }
 
     func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
@@ -382,6 +386,7 @@ final class PickerStore: ObservableObject {
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
+        previousResultsHeight = nil
         let (site, selection) = capture()
         if let loginOffer {
             availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
@@ -438,7 +443,8 @@ final class PickerStore: ObservableObject {
                 chosenKind = [:]
                 let opened = try await engine.open(request)
                 try Task.checkCancellation()
-                let sources = opened.library == nil ? try? await engine.discoverZotero() : nil
+                let sources = opened.library == nil && ReviewState.requested == nil
+                    ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
                 offersPractice = sources?.zoteroPresence == .absent && sources?.previousNightlyZotero == nil
                 catalog = opened
@@ -459,8 +465,8 @@ final class PickerStore: ObservableObject {
                 updateNoticeContext(force: true)
                 if resumed { revealHighlight() }
                 if let text = typed {
-                    type(text)
-                } else if let selection, !resumed {
+                    searchInput(text)
+                } else if let selection, !resumed, libraryReady {
                     type(selection, selectionSeed: true)
                 } else {
                     consumePendingReturn()
@@ -552,7 +558,17 @@ final class PickerStore: ObservableObject {
     // MARK: Practice
 
     func startPractice() {
-        guard emptyState == .practiceOffer, let opening else { return }
+        guard emptyState == .practiceOffer else { return }
+        beginPractice()
+    }
+
+    func startReviewPractice() {
+        guard ReviewState.requested == .practice, emptyState == .choose else { return }
+        beginPractice()
+    }
+
+    private func beginPractice() {
+        guard let opening else { return }
         practicing = true
         query = ""
         state = nil
@@ -650,6 +666,16 @@ final class PickerStore: ObservableObject {
 
     // MARK: Intents
 
+    func searchInput(_ text: String) {
+        guard searchNeedsLibrary, !text.isEmpty else {
+            type(text)
+            return
+        }
+        searchField?.currentEditor()?.string = query
+        searchField?.stringValue = query
+        choosePickerLibrary()
+    }
+
     func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
         if isOpening { editedDuringOpen = true }
@@ -740,6 +766,11 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState) {
         let countChanged = next.countLabel != state?.countLabel || next.query != state?.query
+        if showsList, next.sections.allSatisfy({ $0.rows.isEmpty }) {
+            let layout = resultsLayout
+            let height = layout.viewport.height > 0 ? layout.viewport.height : layout.preferredHeight
+            previousResultsHeight = height / scale
+        }
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }

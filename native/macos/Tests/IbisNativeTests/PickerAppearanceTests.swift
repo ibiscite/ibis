@@ -1,0 +1,95 @@
+import AppKit
+import CoreGraphics
+import SwiftUI
+import XCTest
+@testable import IbisNative
+
+final class PickerAppearanceTests: XCTestCase {
+    func testPickerTextRolesHaveAPointFloor() {
+        let grid = PickerGrid(s: 0.5)
+        for style in PickerGrid.TextStyle.allCases {
+            XCTAssertEqual(grid.fieldFont(style).pointSize, 12, "\(style)")
+        }
+    }
+
+    @MainActor
+    func testTitleFrameStaysSteadyWhenRowActionsAppear() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
+                            cite: "fixture", dateText: nil, firstAuthor: nil, fullByline: "",
+                            id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
+                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
+                            title: "Shorelines in motion: sediment, memory and the invented coast during summer",
+                            year: nil)
+
+        func titleFrame(scale: CGFloat, hovered: Bool, selected: Bool) async throws -> CGRect {
+            let grid = PickerGrid(s: scale)
+            let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
+                                   note: nil, number: nil, density: .compact, grid: grid,
+                                   marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
+            var frame: CGRect?
+            let width = grid.width - grid.title - 20 * grid.s
+            let content = result.titleLine(hovered: hovered)
+                .frame(width: width)
+                .onPreferenceChange(AnchorFrames.self) { frame = $0[.rowTitle] }
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: 40 * scale),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: content)
+            window.orderBack(nil)
+            defer { window.orderOut(nil) }
+            window.contentView?.layoutSubtreeIfNeeded()
+            try await eventually { frame != nil }
+            return try XCTUnwrap(frame)
+        }
+
+        for scale in [1, 1.5] as [CGFloat] {
+            let resting = try await titleFrame(scale: scale, hovered: false, selected: false)
+            XCTAssertGreaterThan(resting.width, 0)
+            let selected = try await titleFrame(scale: scale, hovered: false, selected: true)
+            let hovered = try await titleFrame(scale: scale, hovered: true, selected: true)
+            XCTAssertEqual(selected, resting)
+            XCTAssertEqual(hovered, resting)
+        }
+    }
+
+    @MainActor
+    func testNoMatchesKeepsTheResultsBandAndFooter() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        defer { store.dismiss() }
+
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("lantern")
+        try await eventually { store.settled && store.showsList }
+        let grid = PickerGrid(s: store.scale)
+        let size = CGSize(width: grid.width, height: store.height(grid))
+        let height = store.resultsLayout(in: size, grid: grid).viewport.height
+
+        store.type("zzqxv")
+        try await eventually { store.settled && store.emptyState == .noMatches }
+        XCTAssertTrue(store.showsFooter)
+        XCTAssertFalse(store.canDeliver)
+        XCTAssertEqual(store.emptyViewport(.noMatches, in: size, grid: grid), height)
+    }
+
+    @MainActor
+    func testTypingWhileOpeningWithoutALibraryStartsTheChooser() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client())
+        var chooserCalls = 0
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in })
+        defer { withExtendedLifetime(panel) { store.dismiss() } }
+
+        store.present(app: "com.example.invented-writer")
+        store.searchInput("L")
+        try await eventually { store.settled && chooserCalls == 1 }
+        XCTAssertTrue(store.searchNeedsLibrary)
+        XCTAssertTrue(store.query.isEmpty)
+    }
+}
