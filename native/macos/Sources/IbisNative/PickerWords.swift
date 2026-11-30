@@ -204,8 +204,8 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
-            .accessAdd: "إذا لم يظهر في القائمة، اضغط على + في تسهيلات الاستخدام، وحدّد هذه النسخة من {IBIS_VALUE}، ثم اضغط على «فتح».",
-            .accessTitle: "شغّل {IBIS_VALUE}",
+            .accessAdd: "فعّل {IBIS_VALUE} في قائمة التطبيقات. إذا لم يظهر في القائمة، اضغط على + أسفلها. اختر التطبيق من المجلد المعروض هنا، ثم اضغط على «فتح».",
+            .accessTitle: "السماح لـ {IBIS_VALUE} باللصق",
             .accessWait: "إذا كانت الصلاحية مفعّلة، أغلق {IBIS_VALUE} وافتحه مجددًا. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
             .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
             .actionWordsText: "تكبير النص أو تصغيره",
@@ -392,8 +392,8 @@ enum PickerWords {
         ],
         .de: [
             .about: "Über Ibis",
-            .accessAdd: "Falls die App fehlt, klicken Sie in „Bedienungshilfen“ auf +, wählen Sie diese Kopie von {IBIS_VALUE} aus und klicken Sie auf „Öffnen“.",
-            .accessTitle: "{IBIS_VALUE} einschalten",
+            .accessAdd: "Aktivieren Sie {IBIS_VALUE} in der App-Liste. Falls die App fehlt, klicken Sie unter der Liste auf +. Wählen Sie die App im hier angezeigten Ordner aus und klicken Sie dann auf „Öffnen“.",
+            .accessTitle: "{IBIS_VALUE} das Einfügen erlauben",
             .accessWait: "Wenn der Schalter schon an ist, beenden Sie {IBIS_VALUE} und öffnen Sie es erneut. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
             .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
             .actionWordsText: "Text vergrößern oder verkleinern",
@@ -580,8 +580,8 @@ enum PickerWords {
         ],
         .enUS: [
             .about: "About Ibis",
-            .accessAdd: "If it’s missing, click + in Accessibility, select this copy of {IBIS_VALUE}, and click Open.",
-            .accessTitle: "Switch on {IBIS_VALUE}",
+            .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
+            .accessTitle: "Allow {IBIS_VALUE} to paste",
             .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
             .actionWordsChoose: "library file bib zotero open switch change",
             .actionWordsText: "Make text larger or smaller",
