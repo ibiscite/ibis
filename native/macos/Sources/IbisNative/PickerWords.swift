@@ -98,6 +98,7 @@ enum PickerWord {
     case openLibrary
     case openSource
     case openSystemSettings
+    case ownLibrary
     case page
     case panel
     case paste
@@ -118,6 +119,8 @@ enum PickerWord {
     case pasted
     case peek
     case pickerPreferences
+    case practiceConfirm
+    case practiceResult
     case previousZoteroGroupUnavailable
     case previousZoteroUnreadable
     case quit
@@ -132,6 +135,9 @@ enum PickerWord {
     case requestFailed
     case restoreShortcut
     case returnKey
+    case sampleIntro
+    case sampleReferences
+    case sampleSearchHint
     case search
     case searchGlyph
     case searchGlyphBird
@@ -165,6 +171,7 @@ enum PickerWord {
     case textSmaller
     case token
     case tryAgain
+    case trySamples
     case undo
     case untitled
     case usePreviousZotero
@@ -289,6 +296,7 @@ enum PickerWords {
             .openLibrary: "فتح المكتبة",
             .openSource: "فتح المصدر",
             .openSystemSettings: "فتح إعدادات النظام",
+            .ownLibrary: "استخدام مكتبتك",
             .page: "صفحة",
             .panel: "Ibis، منتقي الاستشهادات",
             .paste: "لصق في {IBIS_VALUE}",
@@ -309,6 +317,8 @@ enum PickerWords {
             .pasted: "القائمة الملصقة",
             .peek: "لمحة عن المرجع",
             .pickerPreferences: "منتقي الاستشهادات",
+            .practiceConfirm: "جرّب الاقتباس",
+            .practiceResult: "اقتباسك التجريبي",
             .previousZoteroGroupUnavailable: "إحدى مجموعات Zotero من إصدار Nightly السابق غير متاحة. اختر مكتبة أخرى.",
             .previousZoteroUnreadable: "تعذّر على Ibis قراءة إعدادات المكتبة من إصدار Nightly السابق. اختر مكتبة للبحث فيها.",
             .quit: "إنهاء Ibis",
@@ -323,6 +333,9 @@ enum PickerWords {
             .requestFailed: "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
             .restoreShortcut: "استخدام الافتراضي",
             .returnKey: "مفتاح الإدخال",
+            .sampleIntro: "جرّب اقتباسًا هنا قبل اختيار مكتبة.",
+            .sampleReferences: "مراجع نموذجية",
+            .sampleSearchHint: "ابحث عن «lantern»، واختر مرجع «Lantern gardens»، ثم اضغط Enter.",
             .search: "البحث في المراجع",
             .searchGlyph: "رمز حقل البحث",
             .searchGlyphBird: "طائر Ibis",
@@ -356,6 +369,7 @@ enum PickerWords {
             .textSmaller: "تصغير النص",
             .token: "استشهاد: {IBIS_VALUE}",
             .tryAgain: "إعادة المحاولة",
+            .trySamples: "تجربة مراجع نموذجية",
             .undo: "تراجع",
             .untitled: "بلا عنوان",
             .usePreviousZotero: "استخدام Zotero من إصدار Nightly السابق",
@@ -467,6 +481,7 @@ enum PickerWords {
             .openLibrary: "Bibliothek öffnen",
             .openSource: "Quelle öffnen",
             .openSystemSettings: "Systemeinstellungen öffnen",
+            .ownLibrary: "Eigene Bibliothek verwenden",
             .page: "Seite",
             .panel: "Ibis, Zitationsauswahl",
             .paste: "In {IBIS_VALUE} einfügen",
@@ -487,6 +502,8 @@ enum PickerWords {
             .pasted: "Eingefügte Liste",
             .peek: "Kurzansicht der Referenz",
             .pickerPreferences: "Auswahlfenster",
+            .practiceConfirm: "Zitat ausprobieren",
+            .practiceResult: "Dein Übungszitat",
             .previousZoteroGroupUnavailable: "Eine Zotero-Gruppe aus der vorherigen Nightly ist nicht verfügbar. Wählen Sie eine andere Bibliothek.",
             .previousZoteroUnreadable: "Ibis konnte die Bibliothekseinstellungen der vorherigen Nightly nicht lesen. Wählen Sie eine Bibliothek zum Durchsuchen.",
             .quit: "Ibis beenden",
@@ -501,6 +518,9 @@ enum PickerWords {
             .requestFailed: "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
             .restoreShortcut: "Standard verwenden",
             .returnKey: "Eingabetaste",
+            .sampleIntro: "Probiere hier ein Zitat aus, bevor du eine Bibliothek wählst.",
+            .sampleReferences: "Beispielreferenzen",
+            .sampleSearchHint: "Suchen Sie nach „lantern“, wählen Sie die Referenz „Lantern gardens“ und drücken Sie Enter.",
             .search: "Referenzen suchen",
             .searchGlyph: "Symbol im Suchfeld",
             .searchGlyphBird: "Ibis-Vogel",
@@ -534,6 +554,7 @@ enum PickerWords {
             .textSmaller: "Kleinere Schrift",
             .token: "Zitat: {IBIS_VALUE}",
             .tryAgain: "Erneut versuchen",
+            .trySamples: "Beispielreferenzen ausprobieren",
             .undo: "Rückgängig",
             .untitled: "Ohne Titel",
             .usePreviousZotero: "Zotero aus der vorherigen Nightly verwenden",
@@ -645,6 +666,7 @@ enum PickerWords {
             .openLibrary: "Open Library",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
+            .ownLibrary: "Use Your Own Library",
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
@@ -665,6 +687,8 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .pickerPreferences: "Picker",
+            .practiceConfirm: "Practice Citation",
+            .practiceResult: "Your practice citation",
             .previousZoteroGroupUnavailable: "A Zotero group from the previous Nightly is unavailable. Choose another library.",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
@@ -679,6 +703,9 @@ enum PickerWords {
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
+            .sampleIntro: "Try one citation here before choosing a library.",
+            .sampleReferences: "Sample references",
+            .sampleSearchHint: "Search for “lantern”, choose the lantern gardens reference, then press Enter.",
             .search: "Search references",
             .searchGlyph: "Search field symbol",
             .searchGlyphBird: "Ibis bird",
@@ -712,6 +739,7 @@ enum PickerWords {
             .textSmaller: "Smaller Text",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
+            .trySamples: "Try Sample References",
             .undo: "Undo",
             .untitled: "Untitled",
             .usePreviousZotero: "Use Zotero from Previous Nightly",

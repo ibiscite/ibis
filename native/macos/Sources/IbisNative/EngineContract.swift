@@ -18,6 +18,12 @@ enum PickerOpenMethod: PickerRPC {
     typealias Reply = PickerOpenResult
 }
 
+enum PickerPracticeMethod: PickerRPC {
+    static let name = "picker/practice"
+    typealias Parameters = PickerPracticeRequest
+    typealias Reply = PickerPracticeResult
+}
+
 enum PickerActMethod: PickerRPC {
     static let name = "picker/act"
     typealias Parameters = PickerIntent
@@ -455,6 +461,53 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case state = "state"
         case status = "status"
     }
+}
+
+struct PickerPracticePreview: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let text: String
+}
+
+enum PickerPracticeRequest: Encodable, Hashable, Sendable {
+    case open(language: Language)
+    case type(query: String)
+    case move(step: Int64)
+    case highlight(item: ItemRef)
+    case complete
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case language = "language"
+        case query = "query"
+        case step = "step"
+        case item = "item"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .open(language):
+            try container.encode("open", forKey: .action)
+            try container.encode(language, forKey: .language)
+        case let .type(query):
+            try container.encode("type", forKey: .action)
+            try container.encode(query, forKey: .query)
+        case let .move(step):
+            try container.encode("move", forKey: .action)
+            try container.encode(step, forKey: .step)
+        case let .highlight(item):
+            try container.encode("highlight", forKey: .action)
+            try container.encode(item, forKey: .item)
+        case .complete:
+            try container.encode("complete", forKey: .action)
+        }
+    }
+}
+
+struct PickerPracticeResult: Codable, Hashable, Sendable {
+    let completed: String?
+    let preview: PickerPracticePreview?
+    let state: PickerState
 }
 
 struct PickerPreviewResult: Codable, Hashable, Sendable {
