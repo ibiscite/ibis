@@ -172,12 +172,12 @@ lint and app tests are selected together when the Tauri code or its Rust
 dependencies can change. Generated-file checks use the headless generator
 when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
 on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
-cancels its superseded build. Adding `ci:full` replaces a running build with
-a full run. Routine labels leave build checks in place.
+cancels its superseded build. Label edits leave build checks in place.
+Add `ci:full` before the next push to request the full suite.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
 for every author. Handoff edits update the In flight list while the build
-continues. After retargeting a PR onto `main`, add `ci:full` or push a commit
-to run builds for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
+continues. After retargeting a PR onto `main`, push a commit to run builds
+for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks
 when Git verifies identical trees. Known Markdown prose and website copy run
 the link, decision index, and website content checks without installing or
@@ -190,8 +190,8 @@ checks (release mode, minimum Rust, performance) run if a workspace crate can
 change. Any other, generated or shared
 path (Cargo files, toolchain, `build.rs`, `fixtures/`, `.github/`, `scripts/`,
 `locales/`, `website/`, the other `plugins/`, `brand/`) and anything it cannot
-read runs the full suite, as do main, schedules, manual runs, the `ci:full`
-label and the repository variable `CI_SELECTION=full`. The
+read runs the full suite, as do main, schedules, manual runs, pushes to PRs
+carrying `ci:full`, and the repository variable `CI_SELECTION=full`. The
 GTK compile and WinUI build steps run for changes to their shell or shared
 engine inputs. The Pandoc and Obsidian plugins run the command line's checks, whose tests drive
 them. **CI result** checks each

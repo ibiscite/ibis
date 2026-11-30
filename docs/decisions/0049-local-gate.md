@@ -25,9 +25,10 @@ for speed and native checks.
   whenever they are selected. Pull request checks use GitHub-hosted runners.
   `RUNNERS` can select the optional macOS runner for pushes, schedules and
   manual dispatches on `main`. See the [runner setup](../testing.md#where-checks-run).
-- **Main and schedules run everything**, as do manual runs, the `ci:full` label
-  and the repository variable `CI_SELECTION=full`. Daily and manual runs add
-  the heavy qualification jobs.
+- **Main and schedules run everything**, as do manual runs and the repository
+  variable `CI_SELECTION=full`. The next push to a pull request carrying
+  `ci:full` runs the full suite. Daily and manual runs add the heavy
+  qualification jobs.
 - **A red main is repaired first.** While main's latest push CI failed,
   `land.sh` lands only `fix` or `revert` titles. One nightly a day is built from
   main's head once its push CI passed; pushes to main publish nothing, and a red

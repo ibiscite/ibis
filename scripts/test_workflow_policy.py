@@ -35,15 +35,12 @@ PREVIEW_VERIFIERS = [f"verify-{target}" for target in PREVIEW_TARGETS]
 PREVIEW_SIGNERS = ["sign-macos-intel", "sign-apple-silicon"]
 
 
-BUILD_EVENT = "github.event.action != 'labeled' || github.event.label.name == 'ci:full'"
-
-
 def result_job(workflow):
     jobs = workflow["jobs"]
-    name = f"${{{{ ({BUILD_EVENT}) && 'CI result' || 'Routine label' }}}}"
-    if jobs["result"]["name"] != name:
-        raise AssertionError("routine labels must not report the required CI result")
-    return "result", jobs
+    named = [key for key, job in jobs.items() if job.get("name") == "CI result"]
+    if len(named) != 1:
+        raise AssertionError(f"expected one job named 'CI result', found {named}")
+    return named[0], jobs
 
 
 class CiResultTest(unittest.TestCase):
@@ -57,7 +54,7 @@ class CiResultTest(unittest.TestCase):
 
     def test_runs_whatever_its_needs_did(self):
         key, jobs = result_job(self.workflow)
-        self.assertEqual(jobs[key]["if"], f"always() && ({BUILD_EVENT})")
+        self.assertEqual(jobs[key]["if"], "always()")
 
     def test_needs_every_other_job(self):
         key, jobs = result_job(self.workflow)
@@ -88,11 +85,10 @@ class CiResultTest(unittest.TestCase):
         events = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(events), {"push", "pull_request", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
-        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened", "labeled"]})
+        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened"]})
         jobs = self.workflow["jobs"]
-        for name in ["plan", "dependencies"]:
-            self.assertEqual(jobs[name]["if"], f"({BUILD_EVENT}) && ({FORK_GUARD})")
-        self.assertEqual(jobs["web"]["if"], FORK_GUARD)
+        for name in ["plan", "web", "dependencies"]:
+            self.assertEqual(jobs[name]["if"], FORK_GUARD)
         # Planned jobs need the plan, which a fork's run skips, so they skip too.
         for condition in [
             "needs.plan.result == 'success'",
@@ -115,12 +111,11 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["release-checks"]["needs"], "plan")
         self.assertEqual(jobs["release-checks"]["if"], "needs.plan.outputs.workspace == 'true'")
 
-    def test_routine_labels_do_not_cancel_or_replace_pull_request_builds(self):
+    def test_build_concurrency_replaces_superseded_pull_request_runs(self):
         concurrency = self.workflow["concurrency"]
         self.assertEqual(
             concurrency["group"],
-            "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}"
-            "${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full' && '-routine-label' || '' }}",
+            "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}",
         )
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
 
@@ -128,7 +123,7 @@ class CiResultTest(unittest.TestCase):
         text = (ROOT / ".github/workflows/conventions.yml").read_text(encoding="utf-8")
         workflow = yaml.safe_load(text)
         events = workflow.get("on", workflow.get(True))
-        self.assertEqual(set(events["pull_request"]["types"]), {"opened", "edited", "synchronize", "reopened", "labeled"})
+        self.assertEqual(set(events["pull_request"]["types"]), {"opened", "edited", "synchronize", "reopened"})
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         job = workflow["jobs"]["conventions"]
         self.assertEqual(job["name"], "Pull request conventions")

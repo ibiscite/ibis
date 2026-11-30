@@ -2,7 +2,7 @@ name: Pull request conventions
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened, labeled]
+    types: [opened, edited, synchronize, reopened]
 
 permissions:
   contents: read

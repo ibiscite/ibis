@@ -5,15 +5,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   schedule:
     - cron: "17 5 * * *"
     - cron: "43 5 * * 1" # Weekly full advisory check and one issue on failure.
   workflow_dispatch:
 
-# Routine label events use a separate group so they cannot displace pending builds.
+# A newer pull request push replaces its superseded run.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full' && '-routine-label' || '' }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -29,7 +29,7 @@ jobs:
   # Which jobs this change can affect (scripts/ci-plan.mjs); anything uncertain,
   # and every main, scheduled or manual run, selects the full suite.
   plan:
-    if: (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Plan the checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -452,7 +452,7 @@ jobs:
         run: bash scripts/ci-flake-hunt.sh
 
   dependencies:
-    if: (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Dependency policy and commit identities
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -720,11 +720,9 @@ jobs:
 
   # The required merge check and publication evidence; daily/manual runs add
   # qualification. A fork's PR skips every job above, so its result fails.
-  # A skipped check is successful in branch protection. Routine label events
-  # leave a differently named check so they cannot supply a passing CI result.
   result:
-    name: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ci:full') && 'CI result' || 'Routine label' }}
-    if: always() && (github.event.action != 'labeled' || github.event.label.name == 'ci:full')
+    name: CI result
+    if: always()
     needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, installed, conformance]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
