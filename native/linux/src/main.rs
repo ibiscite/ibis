@@ -306,7 +306,11 @@ struct Picker {
 impl Picker {
     fn new_window(app: &adw::Application, file: Option<String>) -> PickerWindow {
         let search_label = word("picker-search-label");
-        let search = gtk::Entry::builder().placeholder_text(&search_label).build();
+        let search = gtk::Entry::builder()
+            .placeholder_text(&search_label)
+            .hexpand(true)
+            .build();
+        search.set_max_width_chars(64);
         search.update_property(&[gtk::accessible::Property::Label(&search_label)]);
         search.set_icon_activatable(gtk::EntryIconPosition::Primary, false);
         search.set_icon_tooltip_text(gtk::EntryIconPosition::Secondary, Some(&word("picker-clear-search")));
@@ -327,8 +331,8 @@ impl Picker {
             .activate_on_single_click(false)
             .focusable(false)
             .selection_mode(gtk::SelectionMode::Browse)
-            .css_classes(["boxed-list"])
             .build();
+        search.update_relation(&[gtk::accessible::Relation::Controls(&[results.upcast_ref()])]);
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -365,7 +369,6 @@ impl Picker {
             .margin_start(12)
             .margin_end(12)
             .build();
-        content.append(&search);
         content.append(&scrolled);
         content.append(&status);
         content.append(&choose_library);
@@ -387,6 +390,8 @@ impl Picker {
             .menu_model(&menu)
             .build();
         let header = adw::HeaderBar::new();
+        header.set_title_widget(Some(&search));
+        header.set_decoration_layout(Some(":close"));
         header.pack_end(&menu_button);
         let toolbar = adw::ToolbarView::new();
         toolbar.add_top_bar(&header);
@@ -815,17 +820,19 @@ impl Picker {
                 self.results.remove(&child);
             }
             for row in &rows {
-                let row = gtk::ListBoxRow::builder()
-                    .focusable(false)
-                    .child(&make_row(row))
-                    .build();
-                self.results.append(&row);
+                self.results.append(&make_row(row));
             }
             self.rows.replace(rows);
         }
         let row = highlight.and_then(|index| self.results.row_at_index(index as i32));
         self.results.select_row(row.as_ref());
         self.accept_row_input.set(true);
+        if let Some(row) = &row {
+            self.search
+                .update_relation(&[gtk::accessible::Relation::ActiveDescendant(row.upcast_ref())]);
+        } else {
+            self.search.reset_relation(gtk::AccessibleRelation::ActiveDescendant);
+        }
         if let Some((bounds, adjustment)) = row
             .and_then(|row| row.compute_bounds(&self.results))
             .zip(self.results.adjustment())
@@ -883,16 +890,39 @@ impl Picker {
     }
 }
 
-fn make_row(row: &Row) -> gtk::Box {
-    let title = row.title.clone().unwrap_or_else(|| word("picker-native-untitled"));
-    let title = gtk::Label::builder().label(title).wrap(true).xalign(0.0).build();
-    let byline = gtk::Label::builder()
-        .label(&row.full_byline)
+fn make_row(row: &Row) -> gtk::ListBoxRow {
+    let byline = row.bylines.first().map_or("", String::as_str);
+    let year = row.year.as_deref().map_or("", str::trim);
+    let title = row.title.as_deref().unwrap_or_default();
+    let title = if title.is_empty() && byline.is_empty() && year.is_empty() {
+        word("picker-native-untitled")
+    } else {
+        title.to_owned()
+    };
+    let title = gtk::Label::builder()
+        .label(&title)
         .wrap(true)
         .xalign(0.0)
-        .css_classes(["dim-label"])
-        .visible(!row.full_byline.is_empty())
+        .visible(!title.is_empty())
         .build();
+    let byline_label = gtk::Label::builder()
+        .label(byline)
+        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .xalign(0.0)
+        .hexpand(true)
+        .css_classes(["dim-label"])
+        .build();
+    let year_label = gtk::Label::builder()
+        .label(year)
+        .visible(!year.is_empty())
+        .css_classes(["dim-label", "numeric"])
+        .build();
+    let metadata = gtk::Box::builder()
+        .spacing(12)
+        .visible(!byline.is_empty() || !year.is_empty())
+        .build();
+    metadata.append(&byline_label);
+    metadata.append(&year_label);
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .margin_top(8)
@@ -901,8 +931,14 @@ fn make_row(row: &Row) -> gtk::Box {
         .margin_end(12)
         .build();
     content.append(&title);
-    content.append(&byline);
-    content
+    content.append(&metadata);
+    let row = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
+    row.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
+        title.upcast_ref(),
+        byline_label.upcast_ref(),
+        year_label.upcast_ref(),
+    ])]);
+    row
 }
 
 fn set_search_mark(search: &gtk::Entry, dark: bool) {

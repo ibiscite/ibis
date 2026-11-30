@@ -129,7 +129,8 @@ pub struct Section {
 pub struct Row {
     pub id: ItemRef,
     pub title: Option<String>,
-    pub full_byline: String,
+    pub bylines: Vec<String>,
+    pub year: Option<String>,
 }
 
 #[derive(Clone, Deserialize)]

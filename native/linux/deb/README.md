@@ -52,6 +52,10 @@ Linux Nightly. On a new profile or when a library file is missing, use
 the same Nightly settings. The copy action writes the selected citation to the
 desktop clipboard.
 
+Start typing in the header search field. Use Up and Down to choose a result.
+The result shows its author and source when available, with the date at the
+trailing edge. Undated references leave that space blank.
+
 Open **Settings** from the picker menu or press Ctrl+, and choose **Library**.
 The saved library appears beside **Choose Library…**. Ibis checks the selected
 file before replacing the saved source. A cancelled or unreadable choice keeps
