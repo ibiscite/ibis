@@ -21,12 +21,15 @@ def request(request_id, method, params=None):
 
 
 class StdioProof(unittest.TestCase):
-    def exchange(self, data, exit_code=0):
+    def exchange(self, data, exit_code=0, *, library=None):
+        command = [self.ibis, "serve", "--stdio"]
+        if library is not None:
+            command.extend(["--file", str(library)])
         # Passing input to run closes stdin, drains both output pipes, and
         # kills and reaps the server if it does not exit by the deadline.
         with tempfile.TemporaryDirectory() as config:
             process = subprocess.run(
-                [self.ibis, "serve", "--stdio"],
+                command,
                 input=data,
                 capture_output=True,
                 timeout=15,
@@ -75,6 +78,34 @@ class StdioProof(unittest.TestCase):
         self.assertNotIn("error", by_id[1])
         self.assertEqual(by_id[1]["result"]["text"], case["expected"]["data"]["text"])
         self.assert_rpc_error(by_id[2], -32601, "Method not found", "usage")
+
+    def test_check_reports_the_missing_citation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            # The document reader refuses symlinked paths, including macOS's
+            # usual temporary directory alias.
+            root = Path(directory).resolve()
+            manuscript = root / "invented.md"
+            manuscript.write_text(
+                "The atlas [@lantern2024] and the missing chart [@unlisted2025].\n",
+                encoding="utf-8",
+            )
+            library = root / "invented.bib"
+            library.write_text(
+                "@book{lantern2024, title={Invented Lantern Atlas}, author={Vale, Ada}, year={2024}}\n",
+                encoding="utf-8",
+            )
+            (reply,) = self.exchange(
+                request(6, "check", {"document": str(manuscript)}), library=library
+            )
+        self.assertEqual(reply["id"], 6)
+        self.assertNotIn("error", reply)
+        checked = reply["result"]
+        self.assertEqual(checked["outcome"], "checked", checked)
+        self.assertIs(checked["complete"], True)
+        self.assertEqual((checked["citations"], checked["keys"]), (2, 2))
+        (finding,) = checked["findings"]
+        self.assertEqual((finding["key"], finding["problem"]), ("unlisted2025", "missing"))
+        self.assertEqual((finding["place"]["line"], finding["place"]["column"]), (1, 48))
 
     def test_search_rejects_zero_limit(self):
         replies = self.exchange(
