@@ -37,11 +37,15 @@ part_scripts() {
   node --test --test-concurrency=2 scripts/*.test.mjs
   for test in scripts/test_*.py scripts/*.test.py; do "$python" -B "$test"; done
 }
-part_build() { (cd apps/desktop && pnpm exec vite build && node ../../scripts/picker-budget.mjs dist); }
+part_desktop_deps() {
+  command -v pnpm >/dev/null || { echo 'Install Node and pnpm as described in docs/development.md.' >&2; return 2; }
+  pnpm -C apps/desktop install --frozen-lockfile
+}
 part_web() { (cd apps/desktop && pnpm typecheck && pnpm lint && pnpm test); }
 part_interface() {
-  part_web
-  part_build
+  [ -f apps/desktop/node_modules/vite/package.json ] ||
+    { echo 'Run bash scripts/check.sh desktop-deps before building the interface.' >&2; return 2; }
+  (cd apps/desktop && pnpm exec vite build && node ../../scripts/picker-budget.mjs dist)
 }
 part_format() { cargo fmt --all --check; }
 part_brand() { "$python" brand/build.py --check; }
@@ -57,25 +61,32 @@ part_test_app() {
 # Needs Pandoc: without it the comparisons would be skipped and still pass.
 part_fidelity() { IBIS_REQUIRE_PANDOC=1 cargo test -p ibis --test fidelity --locked; }
 part_generated() { node scripts/gen.mjs --check; }
+part_generated_headless() { node scripts/gen.mjs --check --headless; }
 part_csl() {
   node scripts/csl-suite.mjs
   cargo test --locked -p ibis-csl --lib conformance -- --ignored
 }
 
-ALL=(identities scripts interface format brand lint lint-app test test-app fidelity generated csl)
+ALL=(identities desktop-deps scripts web interface format brand lint lint-app test test-app fidelity generated csl)
 if [ "$#" -eq 0 ]; then
   plan=$(node scripts/ci-plan.mjs --local)
   echo "$plan"
-  parts=(identities scripts interface)
+  parts=(identities)
+  case "$plan" in *desktop=true*) parts+=(desktop-deps);; esac
+  parts+=(scripts)
+  case "$plan" in *desktop=true*) parts+=(web interface);; esac
   case "$plan" in *rust=true*) parts+=(format);; esac
   case "$plan" in *rust=true*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
   case "$plan" in *workspace=true*) parts+=(lint);; esac
-  case "$plan" in *rust=true*) parts+=(lint-app);; esac
+  case "$plan" in *desktop=true*) parts+=(lint-app);; esac
   case "$plan" in *workspace=true*) parts+=(test);; esac
-  case "$plan" in *rust=true*) parts+=(test-app);; esac
+  case "$plan" in *desktop=true*) parts+=(test-app);; esac
   # Linux only, as on CI, where Pandoc is installed for it.
   case "$plan" in *workspace=true*) [ "$(uname -s)" != Linux ] || parts+=(fidelity);; esac
-  case "$plan" in *rust=true*) parts+=(generated);; esac
+  case "$plan" in
+    *desktop=true*) parts+=(generated);;
+    *rust=true*) parts+=(generated-headless);;
+  esac
   case "$plan" in *csl=true*) parts+=(csl);; esac
   case "$plan" in *pictures=true*) echo "The picture gate runs on CI; render locally with: pnpm -C apps/desktop canvas";; esac
 elif [ "$*" = all ]; then
@@ -84,7 +95,7 @@ else
   parts=("$@")
 fi
 for part in "${parts[@]}"; do
-  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: build web ${ALL[*]})"; exit 2; }
+  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: ${ALL[*]} generated-headless)"; exit 2; }
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done

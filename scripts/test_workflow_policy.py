@@ -87,10 +87,19 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(events["push"], {"branches": ["main"]})
         self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened", "edited"]})
         jobs = self.workflow["jobs"]
-        for name in ["plan", "interface", "web", "dependencies"]:
+        for name in ["plan", "web", "dependencies"]:
             self.assertEqual(jobs[name]["if"], FORK_GUARD)
         # Planned jobs need the plan, which a fork's run skips, so they skip too.
-        self.assertEqual(jobs["rust"]["if"], "needs.plan.outputs.rust == 'true'")
+        for condition in [
+            "needs.plan.result == 'success'",
+            "needs.plan.outputs.rust == 'true'",
+            "(needs.plan.outputs.desktop == 'true' && needs.interface.result == 'success')",
+            "(needs.plan.outputs.desktop == 'false' && needs.interface.result == 'skipped')",
+        ]:
+            self.assertIn(condition, jobs["rust"]["if"])
+        self.assertEqual(jobs["interface"]["if"], "needs.plan.outputs.desktop == 'true'")
+        self.assertEqual(jobs["interface"]["needs"], "plan")
+        self.assertEqual(jobs["web"]["needs"], "plan")
         self.assertEqual(jobs["pictures"]["if"], "needs.plan.outputs.pictures == 'true'")
         self.assertEqual(jobs["conformance"]["if"], "needs.plan.outputs.csl == 'true'")
         self.assertEqual(jobs["rust"]["strategy"]["matrix"]["os"], ["ubuntu-24.04", "macos-15", "windows-2025"])
@@ -111,7 +120,7 @@ class CiResultTest(unittest.TestCase):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
         self.assertEqual(plan["outputs"], {
-            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "winui"]},
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "winui", "desktop"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
@@ -124,13 +133,13 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["SELECTION"], "${{ vars.CI_SELECTION }}")
         self.assertFalse(choose.get("continue-on-error", False))
         result = next(step for step in jobs["result"]["steps"] if step.get("run") == "scripts/ci-result.sh")
-        self.assertEqual(result["env"]["SELECTED"], "rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}")
+        self.assertEqual(result["env"]["SELECTED"], "rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}")
         self.assertEqual(result["env"]["WORKSPACE"], "${{ needs.plan.outputs.workspace }}")
-        self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "interface", "web", "dependencies"]))
+        self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "web", "dependencies"]))
         # Every job the result needs is either always required, planned or qualification.
-        planned = {"rust", "pictures", "conformance", "release-checks"}
+        planned = {"rust", "interface", "pictures", "conformance", "release-checks"}
         qualification = {"webkit", "fuzz", "installed"}
-        self.assertEqual(set(jobs["result"]["needs"]), {"plan", "interface", "web", "dependencies"} | planned | qualification)
+        self.assertEqual(set(jobs["result"]["needs"]), {"plan", "web", "dependencies"} | planned | qualification)
         for name, job in jobs.items():
             if "needs.plan.outputs" in str(job.get("if", "")):
                 self.assertIn(name, planned)
@@ -140,7 +149,7 @@ class CiResultTest(unittest.TestCase):
         conditional = {step["name"] for step in steps if "needs.plan.outputs.workspace" in str(step.get("if", ""))}
         self.assertEqual(conditional, {"Lint the workspace", "Test", "Install Pandoc", "Compare rendering from BibTeX and from CSL export"})
         by_name = {step.get("name"): step for step in steps}
-        for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format"]:
+        for name in ["Check generated files (Linux)", "Format"]:
             self.assertNotIn("needs.plan", str(by_name[name].get("if", "")), name)
         for name, system, flag in [
             ("Install GTK picker libraries (Linux)", "Linux", "gtk"),
@@ -149,6 +158,24 @@ class CiResultTest(unittest.TestCase):
         ]:
             self.assertEqual(by_name[name]["if"], f"runner.os == '{system}' && needs.plan.outputs.{flag} == 'true'")
             self.assertFalse(by_name[name].get("continue-on-error", False))
+
+    def test_prose_keeps_script_checks_without_installing_the_desktop(self):
+        jobs = self.workflow["jobs"]
+        steps = {step["name"]: step for step in jobs["web"]["steps"]}
+        for name in ["Set up pnpm", "Install web dependencies", "Type check and test the interface"]:
+            self.assertEqual(steps[name]["if"], "needs.plan.outputs.desktop == 'true'")
+        self.assertNotIn("if", steps["Script tests"])
+        self.assertIn("bash scripts/check.sh scripts", steps["Script tests"]["run"])
+        self.assertEqual(steps["Type check and test the interface"]["run"], "bash scripts/check.sh web")
+        bundle = next(step for step in jobs["interface"]["steps"] if "bash scripts/check.sh" in step.get("run", ""))
+        self.assertEqual(bundle["run"], "bash scripts/check.sh desktop-deps interface")
+
+    def test_rust_uses_the_tauri_bundle_and_checks_only_when_selected(self):
+        steps = {step["name"]: step for step in self.workflow["jobs"]["rust"]["steps"]}
+        for name in ["Download the web interface", "Lint the app", "Test and build the app"]:
+            self.assertEqual(steps[name]["if"], "needs.plan.outputs.desktop == 'true'")
+        self.assertEqual(steps["Paste into Notepad (Windows)"]["if"], "runner.os == 'Windows' && needs.plan.outputs.desktop == 'true'")
+        self.assertIn("'generated' || 'generated-headless'", steps["Check generated files (Linux)"]["run"])
 
     def test_selected_conformance_job_runs_the_suite(self):
         steps = self.workflow["jobs"]["conformance"]["steps"]

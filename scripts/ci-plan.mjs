@@ -9,8 +9,9 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui"];
+export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
+const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
 // Build inputs and generated files can affect jobs outside their own folder.
 const ALWAYS_FULL = [
@@ -19,18 +20,18 @@ const ALWAYS_FULL = [
   /^docs\/cli\.md$/,
   /^apps\/desktop\/src\/bindings\.ts$/,
 ];
-// These prose files are outside the canvas graph. Generated files take the
+// These content files are outside the canvas graph. Generated files take the
 // ALWAYS_FULL path before this classification is used.
-const PROSE = [
+const CONTENT = [
   /^docs\/.+\.md$/,
   /^(AGENTS|CHANGELOG|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|NOTICE|PRIVACY|README|RELEASING|ROADMAP|SECURITY|TRADEMARKS)\.md$/,
   /^\.github\/pull_request_template\.md$/,
+  /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
 // The web job tests links, site page templates and the generated status page.
 const DOCS = [
-  ...PROSE,
+  ...CONTENT,
   /^\.(agents|claude)\/skills(\/|$)/,
-  /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
 // Pandoc filter and the Obsidian plugin.
@@ -165,6 +166,7 @@ export function plan(paths, workspace) {
     csl: affected.has("ibis-csl"),
     gtk,
     winui,
+    desktop: interfaceChanged || affected.has("ibis-desktop"),
     full: false,
     reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };
@@ -273,13 +275,18 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();
+    const isContent = (path) => typeof path === "string" &&
+      !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path));
+    if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
-    // A deletion can remove a member of a glob from the new build's graph.
-    const removed = paths.find((path) => !tracked.has(path));
+    // Website copy, prose, and workspace Rust source are outside the canvas graph.
+    const possibleInputs = paths.filter((path) => !isContent(path) && !/^crates\/.+\.rs$/.test(path));
+    if (!possibleInputs.length) return chosen;
+    // Deleting a possible input can remove a member of a glob from the new graph.
+    const removed = possibleInputs.find((path) => !tracked.has(path));
     if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
-    if (paths.every((path) => PROSE.some((rule) => rule.test(path)))) return chosen;
-    const input = (await read.pictureInputs(paths)).values().next().value;
+    const input = (await read.pictureInputs(possibleInputs)).values().next().value;
     return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
   } catch (error) {
     return { ...FULL, full: true, reason: `${error.message}` };
