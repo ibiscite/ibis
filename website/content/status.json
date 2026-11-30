@@ -67,8 +67,8 @@
   ],
   "nightly": [
     {
-      "text": "Search in the GTK picker header",
-      "note": "In the native Linux development build, search sits beside the menu and close button. Dates line up at the end of the results where available."
+      "text": "Try a citation in the native Mac picker",
+      "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
     },
     {
       "text": "Dates line up in the native Mac picker",

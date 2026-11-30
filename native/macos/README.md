@@ -41,6 +41,11 @@ In Settings › General, **Open at login** keeps the shortcut ready after
 you log in. Ibis starts in the menu bar. If approval is needed, open
 Login Items in System Settings from the same card.
 
+With no detected library, open the picker and press Return to try sample
+references. Type `lantern` and press Return to show the citation in Ibis.
+**Use Your Own Library** (⇧⌘O) opens the chooser. The exercise leaves the
+system clipboard and saved library untouched.
+
 Choose a library in the picker or in Settings › Library. When Ibis detects
 Zotero, choose **Use Zotero** to search your library while Zotero is open or
 closed. If the previous Nightly had a Zotero library and the native app still

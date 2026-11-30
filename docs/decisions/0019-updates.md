@@ -27,3 +27,10 @@ the release-hardening series lands. Every file, SBOMs included, is attached
 while a release is a draft. The rolling `nightly` and `stable` releases
 predate the setting and stay replaceable; they must never be recreated
 ([RELEASING.md](../../RELEASING.md#immutable-releases)).
+
+2026-11-29 (maintainer): the native apps update quietly. On the Mac, Sparkle
+downloads and verifies an update in the background; the menu bar menu then shows
+one Restart to Update item, and the update applies only when no citation is in
+progress ([#2135](https://github.com/ibiscite/ibis/issues/2135)). No update
+window interrupts an opening. About shows two lines of what is new. Store and
+Flathub installs update through their store.
