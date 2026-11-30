@@ -159,8 +159,8 @@ ask() {
 }
 
 manual_check() {
-  if pgrep -x IbisNative >/dev/null; then
-    fail "Quit the running native Ibis before testing its shortcut."
+  if pgrep -x IbisNative >/dev/null || pgrep -x ibis-desktop >/dev/null; then
+    fail "Quit all running Ibis apps before testing the shortcut."
     return
   fi
   launch_fixture --file "$dir/real-world.bib" --show
