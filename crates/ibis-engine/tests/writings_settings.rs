@@ -35,15 +35,15 @@ fn invalid_or_duplicate_names_leave_all_definitions_unchanged() {
 
 #[test]
 fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_changes() {
-    use std::io::{BufRead, Read, Write};
+    use std::io::{BufRead, Read};
     use std::process::{Child, Command, Stdio};
     use std::time::Duration;
     const CHILD: &str = "IBIS_SETTINGS_EXTERNAL_WRITER";
     if let Some(path) = std::env::var_os(CHILD) {
         let lock = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
         lock.try_lock().unwrap();
-        println!("ibis-writer-ready");
-        std::io::stdout().flush().unwrap();
+        // The serial test harness writes its progress prefix to stdout.
+        eprintln!("ibis-writer-ready");
         std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
         return;
     }
@@ -69,11 +69,12 @@ fn another_process_refuses_immediately_with_recovery_and_retry_preserves_its_cha
             ])
             .env(CHILD, path.with_extension("json.lock"))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
     );
-    let child_output = child.0.stdout.take().unwrap();
+    let child_output = child.0.stderr.take().unwrap();
     let (ready, waiting) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         for line in std::io::BufReader::new(child_output).lines().map_while(Result::ok) {
