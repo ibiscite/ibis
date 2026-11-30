@@ -7,8 +7,8 @@
     },
     "styles": {
       "repo": "citation-style-language/styles",
-      "tag": "v1.0.30",
-      "commit": "edc263cf0e4b09ed184f8a9e1e1de23deb2a7a9e"
+      "tag": "v1.0.34",
+      "commit": "2af1e5307375f5471e6c20a4050af5f5e41aacf2"
     },
     "locales": {
       "repo": "citation-style-language/locales",

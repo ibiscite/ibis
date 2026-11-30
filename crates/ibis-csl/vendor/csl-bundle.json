@@ -2,8 +2,8 @@
  "releases": {
   "styles": {
    "repo": "citation-style-language/styles",
-   "tag": "v1.0.30",
-   "commit": "edc263cf0e4b09ed184f8a9e1e1de23deb2a7a9e"
+   "tag": "v1.0.34",
+   "commit": "2af1e5307375f5471e6c20a4050af5f5e41aacf2"
   },
   "locales": {
    "repo": "citation-style-language/locales",
@@ -13,8 +13,8 @@
  },
  "bundle": {
   "path": "csl-bundle.bin",
-  "bytes": 3070425,
-  "sha256": "4ae257ff17bee72823c9cc77b8bd2c9254fc8df0b30bc61406524b1b238efc8f"
+  "bytes": 3069876,
+  "sha256": "a4120078313c010aab11251d571f1697d6c40dececd1c8baa1bb7f504d0eee82"
  },
  "renames": {
   "aaa": "american-anthropological-association",
@@ -1008,8 +1008,8 @@
   "styles/asian-myrmecology.csl": "1794655659505af6672e1e29749e133cb4568d38ddd10d9bd9fe2dd7841f2f9e",
   "styles/asian-studies-review.csl": "d233a1e45b045fa5da8c209fb80acf728e25f8d596528efd3bd4a62379e1f454",
   "styles/associacao-brasileira-de-normas-tecnicas-ipea.csl": "545e76d10436043017390b97b01a49be7507a5d7ae7256920d55fa1d43fd33c3",
-  "styles/associacao-brasileira-de-normas-tecnicas-note.csl": "efc72827082cff18708fce385f3cd7a82cc93517651b9b60c2c5a29dadc6811d",
-  "styles/associacao-brasileira-de-normas-tecnicas-numerico.csl": "6f46defbeec4d94c1ba31f402f08dc0eb267f8d347f22436ceb9e976df526def",
+  "styles/associacao-brasileira-de-normas-tecnicas-note.csl": "2e33eafed947bde74d9cf5e2a58b76221023bfd43cf78f18e14f8aeac85f3bea",
+  "styles/associacao-brasileira-de-normas-tecnicas-numerico.csl": "c42fcacf5d24d4edee564d5ceee45bfad35a015531d29184de1f512494f176cf",
   "styles/associacao-brasileira-de-normas-tecnicas-ufmg-face-full.csl": "646f0db4cf797e5543f1ad62925c3c1f5d07107c08f21d855b2d4afe4bb5b64a",
   "styles/associacao-brasileira-de-normas-tecnicas-ufmg-face-initials.csl": "05521b4c2f2c6a0f660807d55745ffafd88fdad4ad64243ad4a34206bebbe1f8",
   "styles/associacao-brasileira-de-normas-tecnicas-ufpr.csl": "bb420e8c812dd13f28bc5d2f7c376713f936cd69551258572a939d8138042a91",
@@ -1019,7 +1019,7 @@
   "styles/associacao-brasileira-de-normas-tecnicas-ufs.csl": "6b497bf14d351c5dc24ea767ce1267a450a81b860e8899bd640ff8e726aac5ab",
   "styles/associacao-brasileira-de-normas-tecnicas-unirio-eipp.csl": "20902cc0c0a1e1b42a7b97953eb4a62f3b9630fc109ab5369edb90a2c0775606",
   "styles/associacao-brasileira-de-normas-tecnicas-usp-fmvz.csl": "edec972ce3e7c29f9f6945905efa43de452c9d33d3d447a565ff7c7a0bb01a87",
-  "styles/associacao-brasileira-de-normas-tecnicas.csl": "4f3f2eadb94c314476608e070acb889253f7007fbbe3e2c251ffc90e2163eaae",
+  "styles/associacao-brasileira-de-normas-tecnicas.csl": "e413903ffb16b73dcfb8e5b1d8c56cb8182528b9f447e4500b5bac6651a737c4",
   "styles/associacao-nacional-de-pesquisa-e-ensino-em-transportes.csl": "c570c8e98be9c5df0339db31ee6614d3d60d7330982f0a10cea9bbd27a7f6412",
   "styles/association-de-science-regionale-de-langue-francaise.csl": "e6051966090b82c2986f27b6f08f1fbb734e5bc56521327f72be93ebac411c00",
   "styles/association-for-computational-linguistics.csl": "c3c99de2f114d45d2514e1121ea6a7632d7f174e7822e99a079ff3ecb59cfb64",
@@ -9917,7 +9917,7 @@
   "styles/indian-dermatology-online-journal.csl": "bc00cf1be5e5bc7be01e96a1ccf81c00967f69b068621b5e1e1c02737ae8be37",
   "styles/indian-journal-of-agricultural-sciences.csl": "4e22230e11083f8cdd76b3fc7d5d37347db8e8ce9ffce019adff5d70b07c50fd",
   "styles/indian-journal-of-medical-research.csl": "aa8bbc2f97e02d6f19a41db06fd1905acea3bbc4f1768a47601c4d25572dbd26",
-  "styles/indian-journal-of-orthopaedics.csl": "a9990c02762cb860a28dbd8d45ce1938b47e304229dc4d2bb1b6a3a128afd8f1",
+  "styles/indian-journal-of-orthopaedics.csl": "fc2ab7e3ea308a81a92ae0f1967a91775ef734f62db26057ad603501aa11812e",
   "styles/indian-journal-of-physics.csl": "bfb00ae177b9a16a0c5a6f3638e184d9d420b0f4f1af2b950b11057aefba4741",
   "styles/indian-journal-of-traditional-knowledge.csl": "16cbe100c6442cab89d7dd875ab26893fb9c7c4e03764a2733d443921d242703",
   "styles/indian-journal-of-veterinary-and-animal-sciences-research.csl": "ace1a197b1541945dd95204c0c2e54b6fa3af13842706743893f3506103204cb",
@@ -11310,6 +11310,7 @@
   "styles/the-open-university-s390.csl": "6ad5b1e1c6c715b310b25a0c072fd27f2619ea23ec7bf5f3093e72e313162ab6",
   "styles/the-optical-society.csl": "0cbf7a7874da9cc912700d391a16dcf46dcb94762c4a6970b218ec5040686c0b",
   "styles/the-pan-african-medical-journal.csl": "63589bb68dab3d2dc30faf4010a46993718a59273fa203e8ef8338820ae244d9",
+  "styles/the-physics-teacher.csl": "4b1b973353c7830ddcff60752b6c44be435469a76d0f86e6dec88f31b2b3cfd8",
   "styles/the-plant-cell.csl": "493a80d28cf7af47935b4ed802f239330d6ca87575c3322447d18209e439ba72",
   "styles/the-plant-genome.csl": "db1191fbb1f6cdbb14631a34e1983c24c41ac074758ec9e2d7879574be00c2c0",
   "styles/the-plant-journal.csl": "de18d37a578ef64c9270200143ec45dec18fa0d269f174af9c2488c72b765050",
@@ -11479,7 +11480,7 @@
   "styles/university-of-gothenburg-apa-7th-edition-swedish-legislations.csl": "c20fd0c061592e1594f3c00747a513e8ef92fc48dea707854e1586a35d68de53",
   "styles/university-of-gothenburg-apa-swedish-legislations.csl": "5ccbc0056722a394dbc7661f589fb7e992144df717a3239154741409b9df3cbd",
   "styles/university-of-helsinki-faculty-of-theology.csl": "96cf32ccaf5c99d4d15f47a2ac6ce1b72b761e5982ccd5a90d59824d3352a592",
-  "styles/university-of-hull-harvard.csl": "afd16f9d9fcf54f92789c28a32e1e20cad512f551495238bf453565738fe174f",
+  "styles/university-of-hull-harvard.csl": "678e28e7f7c68844857fefbbaf90c2bee904f5f09a755650286f602393c53d46",
   "styles/university-of-lincoln-harvard.csl": "d8a1581f95e2b51c5d17482aed14d32934ce04aa57f1bd35b4f7837751706b2e",
   "styles/university-of-new-england-australia-note.csl": "e94cb2962903a486230f5c7498a554f43da018f4d8ff9717194fa96d7815f238",
   "styles/university-of-new-south-wales-notes.csl": "e842632815571779d0428b8e127ae31dbbb4a9eb9efaad2aa657dbfdf7b75ee0",
