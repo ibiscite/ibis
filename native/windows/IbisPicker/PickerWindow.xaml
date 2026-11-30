@@ -34,8 +34,8 @@
                 <TextBox x:Name="Search"
                          MinHeight="36"
                          Padding="40,6,10,6"
-                         PlaceholderText="Search sample library"
-                         AutomationProperties.Name="Search sample library"
+                         PlaceholderText="Search library"
+                         AutomationProperties.Name="Search library"
                          IsEnabled="False"
                          TextChanged="QueryChanged" />
                 <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"

@@ -52,6 +52,13 @@ Linux Nightly. On a new profile or when a library file is missing, use
 the same Nightly settings. The copy action writes the selected citation to the
 desktop clipboard.
 
+Open **Settings** from the picker menu or press Ctrl+, and choose **Library**.
+The saved library appears beside **Choose Library…**. Ibis checks the selected
+file before replacing the saved source. A cancelled or unreadable choice keeps
+the current library. If the saved file moves, use **Find…** to locate it.
+**General** shows the available desktop shortcut and how Enter copies a
+citation.
+
 To qualify an upgrade, install the published Linux Nightly Debian package in
 the disposable environment and save an invented library and a non-default
 format. Install the candidate over it, then verify that opening Ibis Nightly

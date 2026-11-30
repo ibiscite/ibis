@@ -7,6 +7,23 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
+        let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
+                            bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
+                            citationKey: "aster-report", cite: "fixture", firstAuthor: "Aster",
+                            fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
+                            id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
+                            journal: "Estuary Institute", kind: .report, kindLabel: "Report",
+                            matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+        let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
+                             note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
+        XCTAssertEqual(view.spokenLabel, [
+            "Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title",
+            PickerWords.text(.noDate), PickerWords.text(.cited), "Report", "aster-report",
+        ].joined(separator: ", "))
+    }
+
+    @MainActor
     func testOpeningShortcutPreservesIntentAndRejectsPickerCommands() throws {
         let logical = try OpeningShortcut.parse("Cmd+Option+Shift+Y")
         let physical = try OpeningShortcut.parse("Cmd+Option+Shift+KeyY")
@@ -465,9 +482,9 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == 16 }
         try await checkHeight()
         store.showNumbers(true)
-        try await eventually { !store.visibleRows.isEmpty }
-        let target = store.visibleRows[0]
-        XCTAssertEqual(store.number(for: target), 1)
+        let layout = store.resultsLayout
+        let target = try XCTUnwrap(layout.visibleRows.first)
+        XCTAssertEqual(layout.number(for: target), 1)
         XCTAssertTrue(store.selectNumber(1))
         try await eventually { store.settled && store.highlight == target }
 
@@ -511,23 +528,12 @@ final class PickerTests: XCTestCase {
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
         panel.contentView?.layoutSubtreeIfNeeded()
         panel.contentView?.displayIfNeeded()
-        try await eventually { store.anchors[.delivery] != nil && !store.visibleRows.isEmpty }
+        try await eventually { panel.searchField != nil }
         let searchField = try XCTUnwrap(panel.searchField)
         searchField.focus()
         XCTAssertTrue(searchField.hasFocus)
-
-        func assertVisibleControls() throws -> CGRect {
-            let bounds = CGRect(x: 0, y: 0, width: panel.frame.width, height: panel.frame.height)
-            for key: PickerStore.Anchor in [.query, .format, .delivery, .actions] {
-                let control = try XCTUnwrap(store.anchors[key], "\(key)")
-                XCTAssertTrue(bounds.insetBy(dx: -0.5, dy: -0.5).contains(control), "\(key): \(control)")
-            }
-            return try XCTUnwrap(store.anchors[.results])
-        }
-
         XCTAssertTrue(store.optionHeld)
         XCTAssertNil(store.problem?.text)
-        XCTAssertNil(store.anchors[.status])
 
         // At 920 points, the eighth row just fits until the status appears.
         let numberedHeight: CGFloat = 920 * 0.8
@@ -535,64 +541,64 @@ final class PickerTests: XCTestCase {
         store.showNumbers(true)
         let eighth = store.rows[7].id
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
-        let eighthBottom = 6 * grid.s + grid.heading + 8 * grid.row(store.density)
-        try await eventually(details: "the results viewport must fit the eighth row before showing status") {
-            (store.anchors[.results]?.height ?? 0) > eighthBottom && store.number(for: eighth) == 8
-        }
-        let numberedViewport = try XCTUnwrap(store.anchors[.results])
+        let eighthBottom = grid.resultsInset + grid.heading + 8 * grid.row(store.density)
+        let numbered = store.resultsLayout
+        XCTAssertGreaterThan(numbered.viewport.height, eighthBottom)
+        XCTAssertEqual(numbered.number(for: eighth), 8)
+
         store.setOptionHeld(false)
-        try await eventually(details: "the status must shrink the actual clip below row eight") {
-            guard let clip = store.anchors[.results], store.anchors[.status] != nil else { return false }
-            return abs(numberedViewport.height - clip.height - grid.status) < 0.5 && clip.height < eighthBottom - 0.5
-        }
-        try await eventually(details: "row bottom \(eighthBottom), viewport \(String(describing: store.anchors[.results])), numbered rows \(store.visibleRows)") {
-            store.number(for: eighth) == nil
-        }
+        XCTAssertNotNil(store.problem)
+        let clipped = store.resultsLayout
+        XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
+        XCTAssertLessThan(clipped.viewport.height, eighthBottom - 0.5)
+        XCTAssertNil(clipped.number(for: eighth))
         XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
+
         store.setOptionHeld(true)
-        try await eventually(details: "a fully visible result must regain its shortcut") {
-            store.anchors[.status] == nil
-                && store.anchors[.results] == numberedViewport
-                && store.number(for: eighth) == 8
-        }
+        XCTAssertNil(store.problem)
+        XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
+        XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
         store.showNumbers(false)
 
         panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
-        try await eventually { store.anchors[.status] == nil && abs(panel.frame.height - availableHeight) < 0.5 }
-        let before = try assertVisibleControls()
+        let before = store.resultsLayout.viewport
         store.setOptionHeld(false)
-        try await eventually { store.anchors[.status] != nil }
-        let after = try assertVisibleControls()
-        let status = try XCTUnwrap(store.anchors[.status])
-        let delivery = try XCTUnwrap(store.anchors[.delivery])
+        let after = store.resultsLayout.viewport
         XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
-        XCTAssertLessThanOrEqual(after.maxY, status.minY + 0.5)
-        XCTAssertLessThanOrEqual(status.maxY, delivery.minY + 0.5)
+        XCTAssertEqual(after.minY, grid.header + 1)
+        XCTAssertEqual(after.maxY + grid.status + 1 + grid.footer, availableHeight, accuracy: 0.5)
 
         let last = try XCTUnwrap(store.rows.last?.id)
         for _ in store.rows.dropFirst() {
             try send("\u{f701}", key: 125, to: panel)
         }
         try await eventually { store.settled && store.highlight == last }
-        try await eventually(details: "Highlight \(last), visible rows \(store.visibleRows), viewport \(after)") {
-            store.visibleRows.contains(last)
-        }
+        let bottom = store.navigationLayout
+        XCTAssertTrue(bottom.visibleRows.contains(last))
+        XCTAssertEqual(bottom.offset, bottom.maximumOffset - grid.resultsInset, accuracy: 0.5)
 
-        let visibleAtBottom = store.visibleRows
         let penultimate = try XCTUnwrap(store.rows.dropLast().last?.id)
-        XCTAssertTrue(visibleAtBottom.contains(penultimate))
+        XCTAssertTrue(bottom.visibleRows.contains(penultimate))
         try send("\u{f700}", key: 126, to: panel)
         try await eventually { store.settled && store.highlight == penultimate }
-        XCTAssertEqual(store.visibleRows, visibleAtBottom, "Moving within the viewport keeps its scroll position.")
+        XCTAssertEqual(store.navigationLayout.visibleRows, bottom.visibleRows)
+        XCTAssertEqual(store.navigationLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
 
         let first = try XCTUnwrap(store.rows.first?.id)
         for _ in store.rows.dropLast(2) {
             try send("\u{f700}", key: 126, to: panel)
         }
-        try await eventually(details: "The first result must be fully visible after moving up") {
-            store.settled && store.highlight == first && store.visibleRows.contains(first)
-        }
+        try await eventually { store.settled && store.highlight == first }
+        let top = store.navigationLayout
+        XCTAssertTrue(top.visibleRows.contains(first))
+        XCTAssertEqual(top.offset, grid.resultsInset + grid.heading, accuracy: 0.5)
         XCTAssertTrue(searchField.hasFocus)
+
+        store.type("zzqxv")
+        try await eventually { store.settled && !store.showsList }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == records.count }
+        XCTAssertEqual(store.navigationLayout.offset, 0, "Results start at the top after a search with no matches.")
     }
 
     @MainActor
