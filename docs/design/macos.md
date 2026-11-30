@@ -80,11 +80,12 @@ The maintainer chose these from A/B mock-ups on 2026-11-28 (round four). Each
 item below is an issue in the tracking issue's **Backlog**, built in that
 order; this page stays the design they follow.
 
-- **Settings are pages for what you have:** General holds the few global
-  choices; then one page per library and one per app you have cited into,
-  found as you use them. An app's page holds its format, paste and text
-  rules, a library's page its location and keys. Depth sits behind each
-  row's **Details…**, and search finds every option.
+- **Settings are pages for what you have.** Start Here shows readiness, and
+  Opening & Pasting groups the shortcut, access and startup choices. One page
+  per library and one per writing app appear as you use them. An app's page
+  holds its format, paste and text rules, and a library's page holds its
+  location and keys. Depth sits behind each row's **Details…**, and search
+  finds every option.
 - **Your clipboard comes back:** after a paste Ibis restores what you had
   copied, marks the citation as transient so clipboard managers skip it, and
   leaves the clipboard alone if you copied something in between.

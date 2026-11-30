@@ -17,6 +17,9 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(search.highlighted, .library)
         XCTAssertEqual(search.highlighted?.pane, .library)
 
+        search.update(PickerWords.text(.settingsReplaceLibrary))
+        XCTAssertEqual(search.highlighted, .library)
+
         search.update(SettingsPane.general.title)
         XCTAssertTrue(search.matches.contains(.shortcut))
         XCTAssertTrue(search.matches.contains(.paste))
@@ -49,11 +52,12 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
         let window = try XCTUnwrap(settings.window)
         let field = settings.searchField
         let editor = NSTextView()
         let originalFrame = window.frame
+        XCTAssertEqual(window.title, SettingsPane.start.title)
 
         field.stringValue = PickerWords.text(.compact)
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
@@ -91,7 +95,7 @@ final class SettingsSearchTests: XCTestCase {
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 160, height: 80),
                              styleMask: [.titled], backing: .buffered, defer: false)
         var requested = 0
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, chooseLibrary: { window, missing in
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), chooseLibrary: { window, missing in
             XCTAssertNil(missing)
             requested += 1
             if requested == 2 { window.beginSheet(sheet) }
@@ -112,7 +116,9 @@ final class SettingsSearchTests: XCTestCase {
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         func libraryActionHasFocus() -> Bool {
-            (window.firstResponder as? NSButton)?.title == PickerWords.text(.choose)
+            guard let action = window.firstResponder as? NSButton else { return false }
+            return action.accessibilityIdentifier() == "ibis.settings.library"
+                && action.title == PickerWords.text(.settingsReplaceLibrary)
         }
         try await eventually(details: "Settings search should focus the native Library button.") {
             libraryActionHasFocus()

@@ -61,16 +61,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         store.didCopy = { NoticeHUD.shared.show($0) }
         return panel
     }()
-    private lazy var settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: loginItem, chooseLibrary: {
-        [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window)
-    }, libraryInUse: { [weak self] in
-        self?.store.catalog?.library?.file.map(URL.init(fileURLWithPath:)) ?? self?.store.file
-    }, applied: { [weak self] saved, resetText in
-        guard let self else { return }
-        store.applySettings(saved, resetTextSize: resetText)
-        menuState.appliedSettings(saved)
-        statusMenu.update()
-    })
+    private var settingsWindow: NativeSettingsWindow?
+
+    private var settings: NativeSettingsWindow {
+        if let settingsWindow { return settingsWindow }
+        let window = NativeSettingsWindow(
+            engine: engine, shortcuts: shortcuts, loginItem: loginItem,
+            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
+            sessionLibrary: { [weak self] in
+                guard let store = self?.store, let file = store.file else { return nil }
+                let opened = store.catalog?.library
+                let openedURL = opened?.file.map { URL(fileURLWithPath: $0).standardizedFileURL }
+                return SettingsSessionLibrary(file: file, library: openedURL == file.standardizedFileURL ? opened : nil)
+            },
+            applied: { [weak self] saved, resetText in
+                guard let self else { return }
+                store.applySettings(saved, resetTextSize: resetText)
+                menuState.appliedSettings(saved)
+                statusMenu.update()
+            }
+        )
+        settingsWindow = window
+        return window
+    }
     #if canImport(Sparkle)
     private lazy var updater = NightlyUpdater.make { [weak self] in
         guard let self else { return false }
@@ -400,12 +413,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                 menuState.choseLibrary(saved)
                 statusMenu.update()
                 store.useSavedLibrary()
-                if fromSettings {
-                    settings.didSelectLibrary(saved)
-                } else if panel.pickerIsOpen {
-                    panel.focusSearch()
-                } else {
-                    panel.summon()
+                settingsWindow?.didSelectLibrary(saved)
+                if !fromSettings {
+                    if panel.pickerIsOpen { panel.focusSearch() }
+                    else { panel.summon() }
                 }
             } catch {
                 if fromSettings {

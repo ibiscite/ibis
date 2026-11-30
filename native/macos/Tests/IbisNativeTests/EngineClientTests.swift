@@ -103,12 +103,16 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNotNil(reply.sections.first?.rows.first)
         let preview = try XCTUnwrap(reply.preview)
         let missing = fixture.root.appendingPathComponent("Missing.csljson")
-        do {
-            _ = try await picker.chooseLibrary(missing)
-            XCTFail("A missing replacement must not become the saved library.")
-        } catch {
-            let after = try await picker.settings(.readOnly)
-            XCTAssertEqual(after.library, saved.library)
+        let malformed = fixture.root.appendingPathComponent("Malformed.csljson")
+        try Data("[{".utf8).write(to: malformed)
+        for replacement in [missing, malformed] {
+            do {
+                _ = try await picker.chooseLibrary(replacement)
+                XCTFail("An invalid replacement must not become the saved library.")
+            } catch {
+                let after = try await picker.settings(.readOnly)
+                XCTAssertEqual(after.library, saved.library)
+            }
         }
         let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: freshDelivery(), paste: false, ticket: preview.ticket)
         let delivered = try await picker.deliver(request) { grant in
@@ -167,6 +171,55 @@ final class EngineClientTests: XCTestCase {
             }
         }
         XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "write\nread\nwrite\nread\nwrite\n")
+    }
+
+    @MainActor
+    func testSettingsFormConfirmsLostPreferenceReplyBeforeResettingZoom() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("preferences-engine")
+        let calls = fixture.root.appendingPathComponent("calls")
+        try #"""
+        #!/bin/sh
+        [ "$1" = __picker_stdio ] || exit 69
+        while IFS= read -r header && IFS= read -r separator; do
+          count=$(printf '%s' "$header" | tr -dc '0-9')
+          request=$(dd bs=1 count="$count" 2>/dev/null)
+          case "$request" in
+            *larger_text*) echo write >> "$(dirname "$0")/calls"; exit 0 ;;
+          esac
+          calls="$(dirname "$0")/calls"
+          if grep -q write "$calls" 2>/dev/null; then
+            preferences='"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"search_glyph":"magnifier"'
+          else
+            preferences='"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird"'
+          fi
+          echo read >> "$calls"
+          id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+          reply='{"jsonrpc":"2.0","id":'"$id"',"result":{'"$preferences"',"library_extensions":[],"version":"fixture"}}'
+          printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+        done
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        var textResets: [Bool] = []
+        let preferences = NativePreferences(engine: fixture.client(binary: helper)) { _, resetText in
+            textResets.append(resetText)
+        }
+        preferences.read()
+        try await eventually { !preferences.busy }
+        XCTAssertEqual(preferences.saved?.largerText, false)
+
+        preferences.change(appearance: .dark, density: .comfortable, largerText: true, paste: false, searchGlyph: .magnifier)
+        try await eventually { !preferences.busy }
+        XCTAssertNil(preferences.problem)
+        XCTAssertEqual(textResets, [false, true])
+
+        // Even though Larger Text matches, a different requested field does not.
+        preferences.change(largerText: true, paste: true)
+        try await eventually { !preferences.busy }
+        XCTAssertEqual(preferences.problem, PickerWords.text(.settingsSaveFailed))
+        XCTAssertEqual(preferences.saved?.paste, false)
+        XCTAssertEqual(textResets, [false, true, false])
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\nread\nwrite\nread\nread\n")
     }
 
     @MainActor

@@ -3,7 +3,7 @@ import SwiftUI
 /// A launch override and the library that will open next time can coexist.
 struct SettingsLibrarySources: View {
     let saved: SettingsLibrary?
-    let session: URL?
+    let session: SettingsSessionLibrary?
     let problem: String?
     let savedTitle: String
     let sessionTitle: String
@@ -11,7 +11,7 @@ struct SettingsLibrarySources: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let session {
-                source(sessionTitle, name: session.lastPathComponent)
+                source(sessionTitle, name: session.name, detail: session.detail)
             }
             if let saved {
                 source(savedTitle, name: saved.name, detail: savedDetail(saved))
@@ -24,7 +24,7 @@ struct SettingsLibrarySources: View {
     }
 
     private func savedDetail(_ library: SettingsLibrary) -> String? {
-        if library.missing { return PickerWords.text(.libraryMissing, library.name) }
+        if library.missing { return PickerWords.text(.settingsSourceMissing) }
         return library.file.map { ($0 as NSString).abbreviatingWithTildeInPath }
     }
 
@@ -41,5 +41,26 @@ struct SettingsLibrarySources: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// The picker projects a condition only after it has opened this file.
+struct SettingsSessionLibrary {
+    let file: URL
+    let library: PickerLibrary?
+
+    var name: String { library?.name ?? file.lastPathComponent }
+
+    var detail: String? {
+        switch library?.condition {
+        case .ready?: nil
+        case .missing?: PickerWords.text(.settingsSourceMissing)
+        case .unreadable?: PickerWords.text(.settingsSourceUnreadable)
+        case nil: PickerWords.text(.settingsSourceUnchecked)
+        }
+    }
+
+    var summary: String {
+        detail.map { "\(name) · \($0)" } ?? name
     }
 }

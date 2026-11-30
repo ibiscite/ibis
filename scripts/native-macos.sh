@@ -213,7 +213,7 @@ if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   config=$(mktemp -d)
   states=(results search draft details peek no-matches larger choose
-          settings-general settings-appearance settings-library)
+          settings-start settings-opening settings-appearance settings-library)
   # The picker takes keys without activating, so wait while someone is typing.
   idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000); exit}'; }
   for appearance in light dark; do

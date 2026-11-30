@@ -10,18 +10,25 @@ struct SettingsOverview: View {
 
     var body: some View {
         Section {
-            destination(.shortcut, detail: paste.map { "\(shortcut) · \($0)" } ?? shortcut)
+            destination(.shortcut, title: PickerWords.text(.open), detail: shortcut)
+            destination(.paste, title: PickerWords.text(.pasteSettings), detail: paste)
             destination(.library, detail: library)
             destination(.appearance, detail: appearance)
         }
     }
 
-    private func destination(_ row: SettingsSearchRow, detail: String?) -> some View {
-        let title = row.pane.title
+    private func destination(_ row: SettingsSearchRow, title: String? = nil, detail: String?) -> some View {
+        let title = title ?? row.pane.title
         return Button { reveal(row) } label: {
             HStack(spacing: 12) {
-                SettingsPaneIcon(pane: row.pane)
-                    .foregroundStyle(Color.accentColor)
+                if row == .paste {
+                    Image(systemName: "doc.on.clipboard")
+                        .frame(width: 20)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityHidden(true)
+                } else {
+                    SettingsPaneIcon(pane: row.pane).foregroundStyle(Color.accentColor)
+                }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).fontWeight(.medium)
                     if let detail {

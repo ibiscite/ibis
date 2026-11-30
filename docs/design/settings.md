@@ -12,7 +12,7 @@ An open Peek follows the picker’s text size as it changes through Larger text 
 
 **Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. The picker shows which source it is searching. The source name and status are readable separately from the action.
 
-Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. In Library, Return focuses **Choose Library** or **Find**. Space opens the chooser, and Escape returns focus to the same action.
+Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. In Library, Return focuses **Choose Library**, **Replace Library**, or **Find**. Space opens the chooser, and Escape returns focus to the same action.
 
 Shortcuts shows the working key for Open Ibis. Activate the button and type a new shortcut in the Settings window. Escape, Tab and leaving the recorder cancel. Ibis keeps the working shortcut until macOS has registered the replacement and the daemon has confirmed the saved choice. Use Default restores ⌥⇧⌘Y. The menu-bar item follows the active registration.
 

@@ -11,7 +11,8 @@ enum ReviewState: String, CaseIterable {
     case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
     case larger, choose
-    case settingsGeneral = "settings-general"
+    case settingsStart = "settings-start"
+    case settingsOpening = "settings-opening"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
 
@@ -22,17 +23,26 @@ enum ReviewState: String, CaseIterable {
         }
     }()
 
+    private var settingsPane: SettingsPane? {
+        switch self {
+        case .settingsStart: .start
+        case .settingsOpening: .general
+        case .settingsAppearance: .appearance
+        case .settingsLibrary: .library
+        default: nil
+        }
+    }
+
     func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
             (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
                 .map { CGDisplayIsBuiltin($0) != 0 } ?? false
         } ?? NSScreen.main
-        switch self {
-        case .settingsGeneral, .settingsAppearance, .settingsLibrary:
+        if let settingsPane {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
-            settings.show(self == .settingsGeneral ? .general : self == .settingsAppearance ? .appearance : .library)
+            settings.show(settingsPane)
             if let window = settings.window, let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
@@ -41,7 +51,6 @@ enum ReviewState: String, CaseIterable {
             guard let window = settings.window else { return }
             report("\(window.windowNumber)")
             return
-        default: break
         }
         let store = panel.store
         trace("start")

@@ -1,20 +1,11 @@
 import SwiftUI
 
-struct SettingsPaneHeading: View {
-    let pane: SettingsPane
-
-    var body: some View {
-        Text(pane.title)
-            .font(.title2.bold())
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 struct SettingsPaneIcon: View {
     let pane: SettingsPane
 
     private var symbol: String {
         switch pane {
+        case .start: "house"
         case .general: "command"
         case .library: "books.vertical"
         case .appearance: "circle.lefthalf.filled"
@@ -30,6 +21,15 @@ struct SettingsPaneIcon: View {
 
 enum SettingsPasteReadiness {
     case unknown, copyOnly, accessNeeded, ready
+
+    var wording: PickerWord? {
+        switch self {
+        case .unknown: nil
+        case .copyOnly: .settingsCopyOnly
+        case .accessNeeded: .settingsPasteAccessNeeded
+        case .ready: .settingsPasteReady
+        }
+    }
 
     init(savedPaste: Bool?, pasteGranted: Bool) {
         switch savedPaste {
