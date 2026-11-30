@@ -107,33 +107,43 @@ struct PermissionCard: View {
     static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
         ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? PickerWords.text(.app)
+    var appURL = Bundle.main.bundleURL
+    var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
     let close: () -> Void
 
-    var addText: Text { Text(PickerWords.text(.accessAdd, Self.appName)) }
-    var recoveryText: Text { Text(PickerWords.text(.accessWait, Self.appName)) }
+    var appFile: String { appURL.lastPathComponent }
+
+    var displayFolderPath: String {
+        let path = appURL.deletingLastPathComponent().path
+        // Keep the slash-separated components in left-to-right order while each
+        // folder name follows its own writing direction.
+        let components = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? "" : "\u{2068}\(String($0))\u{2069}" }
+        return "\u{2066}\(components.joined(separator: "/"))\u{2069}"
+    }
 
     var body: some View {
-        VStack(spacing: 10) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))
-                .resizable()
-                .frame(width: 64, height: 64)
-                .accessibilityHidden(true)
+        let path = displayFolderPath
+        VStack(alignment: .leading, spacing: 10) {
             Text(PickerWords.text(.accessTitle, Self.appName))
                 .font(.headline)
-            addText
+                .padding(.trailing, 20)
+            Text(PickerWords.text(.accessAdd, appFile))
                 .font(.callout)
+            Text(verbatim: path)
+                .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
-            Button(PickerWords.text(.showInFinder)) {
-                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-            }
-            .controlSize(.small)
-            recoveryText
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .help(path)
+            Button(PickerWords.text(.showInFinder), action: showAppInFinder)
+                .controlSize(.small)
+            Text(PickerWords.text(.accessWait, Self.appName))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
-        .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 220)
+        .frame(width: 252, alignment: .leading)
         .padding(.horizontal, 16)
         .padding(.vertical, 18)
         .overlay(alignment: .topTrailing) {
@@ -145,4 +155,6 @@ struct PermissionCard: View {
                 .accessibilityLabel(PickerWords.text(.closeWindow))
         }
     }
+
+    func showAppInFinder() { reveal(appURL) }
 }

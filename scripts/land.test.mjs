@@ -31,6 +31,8 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) if [ "$2" = add ]; then mkdir -p "$5"; else rm -rf "$3"; fi;;
       push) exit "$PUSH_STATUS";;
+      -c) printf '%s\\n' "$CHANGED_PATHS";;
+      diff) printf '%s\\0' "$CHANGED_PATHS";;
       ls-remote) [ -n "$PUBLISHED_SHA" ] || exit 2; printf '%s\\trefs/heads/%s\\n' "$PUBLISHED_SHA" "$BRANCH";;
     esac`,
     sleep: `exit 0`,
@@ -45,7 +47,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       'repo view') echo example/ibis;;
       'api repos/example/ibis/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1') case "$MAIN_CI" in failure) echo https://example.invalid/actions/runs/9;; error) exit 1;; esac;;
       'pr list') if [[ "$*" == *'--state merged'* ]]; then [ "$MERGED" = 0 ] || echo "$SHA"; elif [ "$HAS_PR" = 1 ]; then printf '42\\t%s\\t%s\\t%s\\n' "$AUTHOR" "$FORK" "$DRAFT"; fi;;
-      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
+      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *--json\\ comments*) echo "$REVIEW_COMMENT";; *) echo https://example.invalid/pull/42;; esac;;
       'pr create'|'pr edit') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/body"; fi; shift; done; echo https://example.invalid/pull/42;;
       'pr ready') exit "$READY_STATUS";;
       'pr merge') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/merge-body"; fi; shift; done; exit "$MERGE_STATUS";;
@@ -125,6 +127,38 @@ test("each failed local check stops before push or PR changes", posix, (t) => {
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.calls, /git push|gh pr (create|edit|ready|merge)/);
   assert.equal(run({}, ["--skip", "mac"]).status, 2);
+});
+
+test("native updater, bundle metadata and packaging changes require review of the published head", posix, (t) => {
+  const run = fixture(t);
+  const marker = "Independent review: no P1 or P2 at ";
+  for (const CHANGED_PATHS of [
+    "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
+    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerPanel.swift",
+    "native/macos/PackageUpdaterChecks.swift",
+    "native/macos/Resources/Info.plist",
+    "native/macos/Ibis.entitlements",
+    "native/windows/package/package.py",
+    "native/linux/deb/control",
+  ]) {
+    const refused = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + "b".repeat(40) });
+    assert.equal(refused.status, 1, CHANGED_PATHS);
+    assert.ok(refused.stdout.includes(marker + sha), refused.stdout);
+    assert.doesNotMatch(refused.calls, /gh pr merge/);
+    const reviewed = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + sha });
+    assert.equal(reviewed.status, 0, reviewed.stdout + reviewed.stderr);
+    assert.match(reviewed.calls, /gh pr merge/);
+  }
+  assert.equal(run({ CHANGED_PATHS: "native/macos/Sources/IbisNative/App/Main.swift" }).status, 0);
+});
+
+test("landing a Tauri feature is refused before checks or push", posix, (t) => {
+  const result = fixture(t)({ PR_TITLE: "feat(picker): add a shelf", CHANGED_PATHS: "apps/desktop/src/Picker.tsx" });
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /Tauri is on life support/);
+  assert.doesNotMatch(result.calls, /^check |git push|gh pr merge/m);
 });
 
 test("existing PR text survives caller overrides; drafts become ready for auto-merge", posix, (t) => {

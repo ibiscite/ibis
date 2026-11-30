@@ -18,7 +18,7 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Actions (⌘K):** a real `NSMenu` of every command that can run now, grouped, with its key equivalent and toggle state.
 - **Peek (⌘Y):** its own non-activating glass panel, as Quick Look shows a file, with the kind, title, every author, journal, year and citation key. It tries the picker's trailing side first, then the other side, below or above. It stays within the display’s visible area. Typing goes on while it is open.
 - **Copy before Return:** when Ibis knows the captured target cannot receive a paste, the footer shows Copy and one line explains why. If the target changes during delivery, Ibis keeps the citation on the clipboard and explains the fallback. The menu bar reports when Secure Keyboard Entry may block the shortcut.
-- **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the switch, and its app icon can be dragged into the list. It closes itself once access is on; until then citations are copied for ⌘V.
+- **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the app and its folder. If the app is missing from the Accessibility list, click **+**, select that app in the system file chooser and click **Open**. **Show in Finder** reveals the same installed copy. The card closes when access is on. Until then, citations are copied for ⌘V.
 - **Empty states:** `ContentUnavailableView` with one primary action.
 
 ### Rows by reference type
