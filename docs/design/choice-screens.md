@@ -16,6 +16,12 @@ GNOME and Plasma, nothing on Windows); Open at Login offered once after the
 third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
 and Linux follow the same order.
 
+The Mac picker shows **Open Ibis at login?** in the notice slot after the
+third successful real paste or intentional copy. **Turn On** uses the same
+login item as Settings. Either answer retires the offer on this Mac. The
+search field keeps focus and Return keeps its delivery action. The offer
+waits while Open at login is enabled or pending approval.
+
 ## Library choices
 
 [C12] First run, no library, an empty library and a library that could not be opened share one pattern: one calm group centred in the steady frame, a title and one line, then result-style rows (tile, title, one line of help) in a column, and any note below.

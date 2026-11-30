@@ -39,7 +39,10 @@ Quit this build before running a rebuilt bundle or supplying a new
 
 In Settings › General, **Open at login** keeps the shortcut ready after
 you log in. Ibis starts in the menu bar. If approval is needed, open
-Login Items in System Settings from the same card.
+Login Items in System Settings from the same card. After three successfully
+pasted or copied citations, the picker offers **Open at login** the next time
+you open it. **Turn On** and **Not Now** both dismiss the offer for good.
+Sample practice and copies made when a paste fails leave the count unchanged.
 
 With no detected library, open the picker and press Return to try sample
 references. Type `lantern` and press Return to show the citation in Ibis.
