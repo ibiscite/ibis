@@ -31,18 +31,21 @@ Find Invented Field Atlas in the picker and choose **Open Library** in Actions. 
 
 ## Decoder regression
 
-Run the bundled PDF.js worker with an invented normal image, two PDFs whose
-codec dimensions are larger than their PDF image dictionary, and a 16-bit
-RGB image. Each file keeps its real text. The three over-budget images should
-be omitted, while the ordinary image should decode.
+Run the bundled PDF.js worker with invented PDFs. Valid RGB images, including
+a Flate image with a predictor, should decode. Images that exceed the budget
+for intrinsic dimensions, wide samples or Flate output should be omitted,
+including inline images and standalone JPEG 2000 masks. Every fixture should
+retain its page text.
 
 ```sh
 xcrun swiftc -parse-as-library native/macos/reader-proof/decoder-controls.swift -o "$stage/decoder-controls"
 assets="$app/Contents/Resources/Reader"
 policy=$(sed -n 's/^    static let policy = "\(.*\)"$/\1/p' native/macos/Sources/IbisNative/Library/ReaderWindow.swift)
 worker_policy=$(sed -n 's/^    static let workerPolicy = "\(.*\)"$/\1/p' native/macos/Sources/IbisNative/Library/ReaderWindow.swift)
-"$stage/decoder-controls" "$assets" "$stage/fixtures/decoder-control.pdf" "$policy" "$worker_policy" keep
-for fixture in jpeg-geometry jpx-geometry wide-samples; do
+for fixture in decoder-control flate-predictor; do
+  "$stage/decoder-controls" "$assets" "$stage/fixtures/$fixture.pdf" "$policy" "$worker_policy" keep
+done
+for fixture in jpeg-geometry jpx-geometry jpx-mask jp2-mask wide-samples flate-short flate-long flate-inline; do
   "$stage/decoder-controls" "$assets" "$stage/fixtures/$fixture.pdf" "$policy" "$worker_policy" omit
 done
 ```

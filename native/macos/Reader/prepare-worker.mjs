@@ -31,9 +31,11 @@ function reserveReaderBytes(bytes) {
   return true;
 }
 
+class ReaderImageLimit extends Error {}
+
 function readerImageOmitted() {
   globalThis.postMessage({ readerOmittedImage: true });
-  return new Error("Image exceeded the preview limit");
+  return new ReaderImageLimit("Image exceeded the preview limit");
 }
 
 function readerSampleStorage(bits) {
@@ -49,13 +51,21 @@ function reserveReaderSampleBuffer({ width, height, bpc, numComps }) {
   return reserveReaderBytes(expanded + packed);
 }
 
+function bindReaderImageStream(image) {
+  for (let stream = image; stream instanceof DecodeStream; stream = stream.stream) {
+    if (stream instanceof Jbig2Stream || stream instanceof BrotliStream) return false;
+    stream.readerImageStream = true;
+  }
+  return true;
+}
+
 function reservePageImage(image, width, height, maxPixels) {
-  if (image instanceof Jbig2Stream) return false;
+  if (!bindReaderImageStream(image)) return false;
   const dimensions = [[width, height]];
   for (const key of ["SMask", "Mask"]) {
     const mask = image.dict.get(key);
     if (mask instanceof BaseStream) {
-      if (mask instanceof Jbig2Stream) return false;
+      if (!bindReaderImageStream(mask)) return false;
       dimensions.push([mask.dict.get("W", "Width"), mask.dict.get("H", "Height")]);
     }
   }
@@ -69,6 +79,35 @@ function reservePageImage(image, width, height, maxPixels) {
   if (!Number.isFinite(output)) return false;
   // Image masks bypass createImageData and expand from the declared geometry.
   return !image.dict.get("IM", "ImageMask") || reserveReaderBytes(4 * output);
+}
+
+function readerJpxCodestream(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let start = 0;
+  let end = view.byteLength;
+  if (end >= 12 && view.getUint32(0) === 12 && view.getUint32(4) === 0x6a502020 &&
+      view.getUint32(8) === 0x0d0a870a) {
+    let found = false;
+    for (let offset = 12; offset < view.byteLength;) {
+      if (view.byteLength - offset < 8) return null;
+      const size = view.getUint32(offset);
+      if (size < 8 || size > view.byteLength - offset) return null;
+      if (view.getUint32(offset + 4) === 0x6a703263) {
+        if (found) return null;
+        found = true;
+        start = offset + 8;
+        end = offset + size;
+      }
+      offset += size;
+    }
+    if (!found) return null;
+  }
+  // JPEG 2000 codestreams begin with SOC, immediately followed by SIZ.
+  if (end - start < 45 || view.getUint32(start) !== 0xff4fff51) return null;
+  const size = view.getUint16(start + 4);
+  const components = view.getUint16(start + 40);
+  if (size !== 38 + 3 * components || size > end - start - 4) return null;
+  return bytes.subarray(start, end);
 }
 
 `;
@@ -100,15 +139,65 @@ replaceOnce(jpegBlocks, `    if (!reserveReaderBytes(blocksBufferSize * Int16Arr
     }
 ${jpegBlocks}`);
 
-// OpenJPEG's intrinsic samples exist before any display-size reduction.
-const jpxHeader = "        image.stream.reset();\n        const reducePower = ImageResizer.getReducePowerForJPX";
-replaceOnce(jpxHeader, `        image.stream.reset();
-        const nativeSamples = readerImagePixels(image.width, image.height) * image.numComps;
-        if (!Number.isSafeInteger(image.numComps) || image.numComps < 1 ||
-            !reserveReaderBytes(nativeSamples * Int32Array.BYTES_PER_ELEMENT)) {
-          throw readerImageOmitted();
-        }
-        const reducePower = ImageResizer.getReducePowerForJPX`);
+// Use the pinned incremental inflater for image streams, including Flate
+// below predictors. A native whole-stream decode can expand before it yields.
+const flateDecode = "  async asyncGetBytes(decodedLength = 0) {";
+replaceOnce(flateDecode, `${flateDecode}
+    if (this.readerImageStream) {
+      this.reset();
+      return this.getBytes(decodedLength);
+    }`);
+const flateImage = "    const data = await this.asyncGetBytes(length);";
+replaceOnce(flateImage, `    this.readerPackedImageLength = length;
+${flateImage}`);
+replaceOnce(`    if (requested <= buffer.byteLength) {
+      return buffer;
+    }
+    let size = this.minBufferLength;`, `    if (this.readerPackedImageLength !== undefined &&
+        (!Number.isSafeInteger(requested) || requested > this.readerPackedImageLength)) {
+      throw readerImageOmitted();
+    }
+    if (requested <= buffer.byteLength) {
+      return buffer;
+    }
+    if (this.readerPackedImageLength !== undefined) {
+      const next = new Uint8Array(this.readerPackedImageLength);
+      next.set(buffer);
+      return this.buffer = next;
+    }
+    let size = this.minBufferLength;`);
+const decodedBuffer = "    const buffer2 = new Uint8Array(size);";
+replaceOnce(decodedBuffer, `    if (this.readerImageStream && !reserveReaderBytes(size)) throw readerImageOmitted();
+${decodedBuffer}`);
+
+// The decoder can be reached through standalone masks as well as PDFImage.
+// Inspect the exact raw codestream or the single codestream in a JP2 container.
+const jpxDecode = "    this.buffer = await JpxImage.instance.decode(bytes, decoderOptions);";
+replaceOnce(jpxDecode, `    const codestream = readerJpxCodestream(bytes);
+    if (!codestream) throw readerImageOmitted();
+    const { width, height, componentsCount } = JpxImage.parseImageProperties(new Stream(codestream));
+    if (!componentsCount ||
+        !reserveReaderBytes(readerImagePixels(width, height) * componentsCount * Int32Array.BYTES_PER_ELEMENT)) {
+      throw readerImageOmitted();
+    }
+${jpxDecode}`);
+
+const standaloneMask = `      imgData = await PDFImage.createMask({
+        image,
+        isOffscreenCanvasSupported: isOffscreenCanvasSupported && !this.parsingType3Font
+      });`;
+replaceOnce(standaloneMask, `      try {
+        imgData = await PDFImage.createMask({
+          image,
+          isOffscreenCanvasSupported: isOffscreenCanvasSupported && !this.parsingType3Font
+        });
+      } catch (reason) {
+        if (reason instanceof ReaderImageLimit) return;
+        throw reason;
+      }`);
+const inlineImage = '        const msg = `Unable to decode inline image: "${reason}".`;';
+replaceOnce(inlineImage, `        if (reason instanceof ReaderImageLimit) return;
+${inlineImage}`);
 
 // Charge the sample buffers from resolved PDF color spaces, not dictionary
 // guesses. Pixel output and the codec's intrinsic working storage are separate.

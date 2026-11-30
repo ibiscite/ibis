@@ -1,4 +1,5 @@
 """Write invented PDFs and a BibTeX library for the private reader proof."""
+from hashlib import shake_256
 from pathlib import Path
 import struct
 import sys
@@ -121,3 +122,36 @@ wide_samples = b"".join(compressor.compress(sample_row) for _ in range(4096)) + 
 metadata = fields + b"/Width 4096 /Height 4096 /BitsPerComponent 16 /Filter /FlateDecode"
 pdf(root / "wide-samples.pdf", [details + paint], image_object=stream(wide_samples, metadata))
 pdf(root / "decoder-control.pdf", [details + paint], raster=(200, 240, tiles, True))
+
+
+# Exercise both small and larger compressed inputs and the standalone mask
+# route. Earlier PDF.js paths disagreed on how much of a Flate block to decode.
+tiny_rgb = fields + b"/Width 1 /Height 1 /BitsPerComponent 8 /Filter /FlateDecode"
+for variant, pixels in (("short", bytes(4096)), ("long", shake_256(b"invented decoder control").digest(4096))):
+    pdf(root / ("flate-" + variant + ".pdf"), [details + paint],
+        image_object=stream(zlib.compress(pixels), tiny_rgb))
+
+predicted_pixels = bytes((0, 29, 66, 73, 232, 219, 182)) * 2
+prediction = (fields + b"/Width 2 /Height 2 /BitsPerComponent 8 /Filter /FlateDecode "
+              b"/DecodeParms << /Predictor 15 /Colors 3 /BitsPerComponent 8 /Columns 2 >>")
+pdf(root / "flate-predictor.pdf", [details + paint],
+    image_object=stream(zlib.compress(predicted_pixels), prediction))
+
+inline = b"q 320 0 0 320 36 60 cm BI /W 1 /H 1 /BPC 8 /CS /RGB /F /Fl ID "
+pdf(root / "flate-inline.pdf", [details + inline + zlib.compress(bytes(4096)) + b" EI Q"])
+
+mask = b"/Type /XObject /Subtype /Image /Width 1 /Height 1 /ImageMask true /Filter /JPXDecode"
+pdf(root / "jpx-mask.pdf", [details + paint], image_object=stream(jpx, mask))
+
+# The free box has a smaller size marker. Only the actual codestream counts.
+def box(name, body):
+    return struct.pack(">I4s", len(body) + 8, name) + body
+
+
+small_jpx = (
+    b"\xff\x4f\xff\x51"
+    + struct.pack(">HHIIIIIIIIHBBB", 41, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 7, 1, 1)
+    + b"\xff\xd9"
+)
+jp2 = box(b"jP  ", b"\r\n\x87\n") + box(b"free", small_jpx) + box(b"jp2c", jpx)
+pdf(root / "jp2-mask.pdf", [details + paint], image_object=stream(jp2, mask))

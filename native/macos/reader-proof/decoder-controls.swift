@@ -102,7 +102,9 @@ private final class DecoderCheck: NSObject, WKURLSchemeHandler, WKScriptMessageH
       const text = await page.getTextContent();
       webkit.messageHandlers.decoderEvidence.postMessage({
         textPresent: text.items.some(item => item.str === "The glowing indicator marks the decoder test."),
-        omitted, decoded: images.some(image => image?.data != null)
+        omitted, decoded: images.some(image => image?.data != null) ||
+          operations.fnArray.some(op => op === OPS.paintInlineImageXObject ||
+            op === OPS.paintImageMaskXObject || op === OPS.paintSolidColorImageMask)
       });
       worker.terminate();
     } catch (error) {
