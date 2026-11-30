@@ -19,9 +19,11 @@ internal sealed record PickerNotice(string Kind, string Text);
 internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Ticket, string ContentHash, string Text)
+internal sealed record PickerPreview(string Ticket, string ContentHash, string Text,
+    [property: JsonPropertyName("problem")] PickerStatus? Problem)
 {
-    public bool IsReady => !string.IsNullOrEmpty(Ticket) && !string.IsNullOrEmpty(ContentHash) && !string.IsNullOrEmpty(Text);
+    public bool IsReady => Problem is null &&
+        !string.IsNullOrEmpty(Ticket) && !string.IsNullOrEmpty(ContentHash) && !string.IsNullOrEmpty(Text);
 }
 internal sealed record PickerState(
     string Query, string? Format, bool FormatHeld, PickerSection[] Sections, JsonElement Highlight,

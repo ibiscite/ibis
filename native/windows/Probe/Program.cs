@@ -1,3 +1,4 @@
+using System.Text.Json;
 using IbisPicker;
 
 if (args.Length != 2 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable("IBIS_CONFIG_DIR")))
@@ -8,14 +9,67 @@ if (args.Length != 2 || string.IsNullOrEmpty(Environment.GetEnvironmentVariable(
 
 string cli = Path.GetFullPath(args[0]);
 string library = Path.GetFullPath(args[1]);
+CheckPreviewReadiness();
 var daemon = await ReadPicker(useDaemon: true);
 var stdio = await ReadPicker(useDaemon: false);
 if (daemon != stdio)
     throw new InvalidOperationException("The daemon and private engine displayed different results.");
+await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
 Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("A citation problem blocks Copy and Return. A library warning can appear with a copy-only notice and a ready preview.");
 return 0;
+
+static void CheckPreviewReadiness()
+{
+    var wire = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    var ready = JsonSerializer.Deserialize<PickerPreview>("""
+        {"ticket":"test-ticket","content_hash":"test-hash","text":"(Vale, 2026)","problem":null}
+        """, wire);
+    var refused = JsonSerializer.Deserialize<PickerPreview>("""
+        {
+            "ticket":"test-ticket","content_hash":"test-hash","text":"(Vale, 2026)",
+            "problem":{"kind":"citation","text":"This format cannot write the selected citation form."}
+        }
+        """, wire);
+    if (ready is not { IsReady: true } || refused is not { IsReady: false })
+        throw new InvalidOperationException("A preview is ready for Copy and Return only if it has no citation problem.");
+}
+
+async Task CheckLibraryWarning()
+{
+    var directory = Directory.CreateTempSubdirectory("ibis-picker-warning-");
+    try
+    {
+        string file = Path.Combine(directory.FullName, "warning.bib");
+        await File.WriteAllTextAsync(file, """
+            @misc{lantern,
+              author = {Vale, Imani},
+              title = {Invented Lantern},
+              year = {2026},
+            }
+
+            @misc{unfinished,
+              title = {Missing closing brace}
+            """);
+
+        using var engine = new PickerEngine(cli, useDaemon: false);
+        var opened = await engine.OpenAsync(file, CancellationToken.None);
+        if (opened.Library?.Condition != "ready")
+            throw new InvalidOperationException("The library with a damaged entry did not open.");
+
+        await engine.SetCopyNoticeContextAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
+        var state = await engine.ActAsync(new { intent = "type", query = "lantern" }, CancellationToken.None);
+        if (state.Rows.Length != 1 || state.Preview is not { IsReady: true } ||
+            state.Notice is not { Kind: "copy" } || state.Status.FirstOrDefault()?.Text != "1 entry to check")
+            throw new InvalidOperationException("Expected a ready match, copy-only notice, and library warning together.");
+    }
+    finally
+    {
+        directory.Delete(recursive: true);
+    }
+}
 
 async Task<(string First, string FirstCitation, string Second, string SecondCitation)> ReadPicker(bool useDaemon)
 {
