@@ -10,12 +10,17 @@ import Sparkle
 final class UpdateRestartTests: XCTestCase {
     #if canImport(Sparkle)
     @MainActor
-    func testStagedRestartRechecksTheDraftAndHasNoKeyEquivalent() throws {
+    func testStagedRestartRechecksTheDraftAndHasNoKeyEquivalent() async throws {
         _ = NSApplication.shared
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".app")
+        let fixture = try Fixture()
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(#"{"schema_version":2,"recent_citations":false}"#.utf8).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
+        let directory = fixture.root.appendingPathComponent("UpdateFixture.app")
         let contents = directory.appendingPathComponent("Contents")
         try FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
         let info: [String: Any] = [
             "CFBundleIdentifier": "com.ibiscite.ibis.native",
             "CFBundlePackageType": "APPL",
@@ -33,8 +38,7 @@ final class UpdateRestartTests: XCTestCase {
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
         try plist.write(to: contents.appendingPathComponent("Info.plist"))
         let bundle = try XCTUnwrap(Bundle(url: directory))
-        var canRestart = true
-        let subject = try XCTUnwrap(NightlyUpdater.make(bundle: bundle) { canRestart })
+        let subject = try XCTUnwrap(NightlyUpdater.make(bundle: bundle) { store.canRestartForUpdate })
         let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
         XCTAssertNil(subject.restartItem)
         XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")
@@ -50,13 +54,24 @@ final class UpdateRestartTests: XCTestCase {
         XCTAssertTrue(item.keyEquivalent.isEmpty)
         XCTAssertTrue(item.isEnabled)
 
-        canRestart = false
+        store.present(app: nil)
+        try await eventually { store.settled && store.libraryReady }
+        store.type("north")
+        try await eventually { store.settled && store.highlight != nil }
+        store.add()
+        store.dismiss()
+        await store.dismissal?.value
         XCTAssertFalse(subject.canTerminate)
         XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
         XCTAssertEqual(installs, 0)
         XCTAssertFalse(try XCTUnwrap(subject.restartItem).isEnabled)
 
-        canRestart = true
+        store.present(app: nil)
+        try await eventually { store.settled && store.resumed != nil && store.added.count == 1 }
+        store.startOver()
+        try await eventually { store.settled && store.query.isEmpty && store.added.isEmpty }
+        store.dismiss()
+        await store.dismissal?.value
         XCTAssertTrue(subject.canTerminate)
         XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
         XCTAssertTrue(subject.restarting)

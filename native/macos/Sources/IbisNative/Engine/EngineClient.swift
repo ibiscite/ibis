@@ -32,6 +32,7 @@ final class EngineClient: @unchecked Sendable {
     private let decoder = JSONDecoder()
     private var socket: (any EngineLink)?
     private var lastOpening: PickerOpenRequest?
+    private var practicing = false
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
     private var nextID: UInt64 = 0
@@ -41,6 +42,11 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
+    /// The same daemon, with a private picker session for the sample exercise.
+    func practiceConnection() -> EngineClient {
+        EngineClient(binary: binary, configuration: configuration)
+    }
+
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
         try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }
@@ -48,9 +54,42 @@ final class EngineClient: @unchecked Sendable {
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
         try await onQueue {
             self.lastOpening = request
+            self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
             self.restoredSession = false
             return opened
+        }
+    }
+
+    /// A practice opening is safe to retry. The sample lives on that connection,
+    /// so subsequent turns fail on a lost link and never recreate or replay it.
+    func practice(_ request: PickerPracticeRequest) async throws -> PickerPracticeResult {
+        try await onQueue {
+            if case .open = request {
+                let opened = try self.read(PickerPracticeMethod.self, request, restoring: false)
+                self.lastOpening = nil
+                self.practicing = true
+                self.restoredSession = false
+                return opened
+            }
+            guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            do {
+                return try self.exchange(PickerPracticeMethod.self, request, on: socket)
+            } catch let error as Rejected {
+                throw error
+            } catch {
+                self.socket = nil
+                throw DaemonError.changed
+            }
+        }
+    }
+
+    /// End the transient connection before the next ordinary capture or opening.
+    func leavePractice() async throws {
+        try await onQueue {
+            guard self.practicing else { return }
+            self.socket = nil
+            self.practicing = false
         }
     }
 
