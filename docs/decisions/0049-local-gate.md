@@ -33,5 +33,6 @@ for speed and native checks.
   main's head once its push CI passed; pushes to main publish nothing, and a red
   main keeps the previous nightly.
 - **Guarded paths need an independent review.** `land.sh` will not request the
-  merge of a change to workflows, gate or release scripts, packaging, updaters
-  or app permissions without a recorded review of its exact head.
+  merge of a change to workflows, scripts, packaging code, updaters or app
+  permissions without a recorded review of its exact head. Package jobs call
+  helpers transitively, so new files under `scripts/` inherit the review guard.

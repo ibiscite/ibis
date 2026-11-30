@@ -283,7 +283,7 @@ test("a checked head skips the local gate and still needs independent review", p
   assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
 });
 
-test("CI gates, release tools and native trust boundaries require review of the published head", posix, (t) => {
+test("workflow scripts and native trust boundaries require review of the published head", posix, (t) => {
   const run = fixture(t);
   const marker = "Independent review: no P1 or P2 at ";
   for (const CHANGED_PATHS of [
@@ -293,6 +293,16 @@ test("CI gates, release tools and native trust boundaries require review of the 
     "scripts/publication-guard.mjs",
     "scripts/native-macos.sh",
     "scripts/test-msix.ps1",
+    "scripts/capture-picker.sh",
+    "scripts/capture-picker.ps1",
+    "scripts/check-offline.py",
+    "scripts/check-offline.ps1",
+    "scripts/check-offline.tests.ps1",
+    "scripts/smoke-native.py",
+    "scripts/hands-on-macos.sh",
+    "scripts/windows-journey.ps1",
+    "scripts/macos-journey.swift",
+    "scripts/new-helper.mjs",
     "scripts/install-and-start.sh",
     "scripts/stays-up.py",
     "scripts/update-e2e.py",
@@ -319,9 +329,8 @@ test("CI gates, release tools and native trust boundaries require review of the 
   }
   for (const CHANGED_PATHS of [
     "native/macos/Sources/IbisNative/App/Main.swift",
-    "scripts/smoke-native.py",
-    "scripts/hands-on-macos.sh",
     "native/linux/deb/README.md",
+    "native/windows/package/README.md",
   ]) assert.equal(run({ CHANGED_PATHS }).status, 0, CHANGED_PATHS);
 });
 

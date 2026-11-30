@@ -176,7 +176,8 @@ cancels its superseded build. Adding `ci:full` replaces a running build with
 a full run. Routine labels leave build checks in place.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
 for every author. Handoff edits update the In flight list while the build
-continues. **Plan the checks** (`scripts/ci-plan.mjs`) checks
+continues. After retargeting a PR onto `main`, add `ci:full` or push a commit
+to run builds for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks
 when Git verifies identical trees. Known Markdown prose and website copy run
 the link, decision index, and website content checks without installing or

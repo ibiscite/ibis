@@ -280,21 +280,12 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-# Workflows, their gate and write-capable helpers, release assembly and app
-# update or permission code require a review of the published head.
+# Jobs with publishing permissions call scripts transitively, including through
+# globs. Guard the whole directory so new helpers inherit the same boundary.
 requires_review() {
   case "$1" in
-    native/windows/package/*.md|native/linux/deb/*.md|scripts/native-macos-dmg/*.md) return 1;;
-    .github/*|scripts/land.sh|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/pr-lint.mjs|\
-    scripts/ci-*.sh|scripts/ci-plan.mjs|scripts/ci-main.mjs|scripts/inflight.mjs|scripts/style-sweep.mjs) return 0;;
-    scripts/publish-*|scripts/publication-guard.mjs|scripts/sign-*|scripts/macos-sign*|scripts/verify-*|\
-    scripts/update-feed.mjs|scripts/keep-previous-nightly.sh|scripts/release-notes.mjs|scripts/release-counts.mjs) return 0;;
-    scripts/build-cli.sh|scripts/build-windows-packages.sh|scripts/build-msix.ps1|scripts/test-msix.ps1|scripts/collect-packages.sh|\
-    scripts/native-macos.sh|scripts/native-macos-dmg.sh|scripts/native-macos-dmg/*|scripts/macos-icon.sh|\
-    scripts/install-and-start.sh|scripts/stays-up.py|scripts/third-party-notices.py|scripts/sbom.py|\
-    native/windows/package/*|native/linux/deb/*) return 0;;
-    scripts/update-test-decision.sh|scripts/update-e2e.py|scripts/native_test_settings.py|\
-    scripts/update-gtk-probe.c|scripts/update-macos.js) return 0;;
+    native/windows/package/README.md|native/linux/deb/README.md) return 1;;
+    .github/*|scripts/*|native/windows/package/*|native/linux/deb/*) return 0;;
     apps/desktop/src-tauri/src/updater*|apps/desktop/src-tauri/capabilities/*|\
     apps/desktop/src-tauri/permissions/*|apps/desktop/src-tauri/tauri.*|apps/desktop/src-tauri/Info.plist|\
     apps/desktop/src-tauri/*.entitlements|native/windows/IbisPicker/app.manifest|\
