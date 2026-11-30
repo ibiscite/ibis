@@ -130,6 +130,46 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testShortcutWriteConfirmsOnlyMatchingReadbackAndNeverReplays() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("settings-engine")
+        let calls = fixture.root.appendingPathComponent("calls")
+        let binding = "Control+F18"
+        try #"""
+        #!/bin/sh
+        [ "$1" = __picker_stdio ] || exit 69
+        IFS= read -r header && IFS= read -r separator || exit 1
+        count=$(printf '%s' "$header" | tr -dc '0-9')
+        request=$(dd bs=1 count="$count" 2>/dev/null)
+        case "$request" in
+          *shortcut*)
+            echo write >> "$(dirname "$0")/calls"
+            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
+          *)
+            echo read >> "$(dirname "$0")/calls"
+            reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","shortcut":"Control+F18","library_extensions":[],"version":"fixture"}}' ;;
+        esac
+        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        for requested in [binding, "Control+F17", "Rejected"] {
+            let client = fixture.client(binary: helper)
+            let request = SettingsRequest.patch(shortcut: ShortcutSetting(binding: requested))
+            do {
+                let saved = try await client.settings(request, confirming: { $0.shortcut == requested })
+                XCTAssertEqual(requested, binding)
+                XCTAssertEqual(saved.shortcut, binding)
+            } catch is EngineClient.Rejected {
+                XCTAssertEqual(requested, "Rejected")
+            } catch let error as DaemonError {
+                XCTAssertEqual(requested, "Control+F17")
+                XCTAssertEqual(error, .disconnected)
+            }
+        }
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "write\nread\nwrite\nread\nwrite\n")
+    }
+
+    @MainActor
     func testLostZoteroChoiceReplyDoesNotConfirmAnExistingZoteroLibrary() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("lost-reply-engine")

@@ -1,12 +1,9 @@
-import { useEffect, useState, type Ref } from "react";
-import { Reader } from "../reader/Reader";
-import { usePageSource } from "../reader/source";
+import { createContext, useContext, useEffect, useState, type ComponentType, type KeyboardEventHandler, type ReactNode, type Ref } from "react";
 import { citationDetails, isCancelled } from "../../api";
 import type { CitedWarning, Preview, FormDetails } from "../../bindings";
 import { composing } from "../../composition";
 import { Icon } from "../../icons";
 import { say, warningText } from "../../i18n";
-import { Button } from "../../ui/Button";
 import { CitationDetails } from "../../ui/CitationDetails";
 import { Inspector } from "../../ui/Inspector";
 import { Drawer } from "../../ui/Drawer";
@@ -18,12 +15,41 @@ import type { InspectorPanel } from "./useCitationInspector";
  * The warnings are the output's and the closest matches, each about the reference at its item. */
 export type CitationNotes = { entry: { short: string; text: string } | null; output: readonly CitedWarning[]; closest: readonly CitedWarning[] };
 
+export type CitationEditorProps = {
+  ref: Ref<HTMLElement>; id: string; label: string; heading: string; byline?: string;
+  reference: CitationReference | undefined;
+  keepOrder: { checked: boolean; onChange: (on: boolean) => void } | null;
+  renderFields: (locatorAction?: ReactNode) => ReactNode;
+  notes: ReactNode;
+  onChange?: (reference: CitationReference, change: CitationDetailsChange) => void;
+  onKeyDown: KeyboardEventHandler<HTMLElement>;
+  onClose: () => void;
+};
+
+export function CitationDrawer({ ref, id, label, heading, byline, keepOrder, renderFields, notes, onKeyDown, onClose }: CitationEditorProps) {
+  return <Drawer ref={ref} id={id} label={label} className="citation-drawer" onClose={onClose} onKeyDown={onKeyDown}
+    lead={<>
+      <header className="ui-drawer-heading">
+        <h2><bdi dir="auto">{heading}</bdi></h2>
+        {byline && <p><bdi dir="auto">{byline}</bdi></p>}
+      </header>
+      {notes}
+    </>}>
+    {renderFields()}
+    {keepOrder && <label className="ui-drawer-foot"><span>{say("picker-keep-my-order")}</span>
+      <Switch aria-label={say("picker-keep-my-order")} isSelected={keepOrder.checked} onChange={keepOrder.onChange} /></label>}
+  </Drawer>;
+}
+
+/** The canvas can supply a prototype layout for the live citation fields. */
+export const CitationEditorLayout = createContext<ComponentType<CitationEditorProps>>(CitationDrawer);
+
 /** The details of one reference, or the notes on its citation. The column's
  * controls never move: everything that grows with the output sits beside them. */
 export function CitationInspector({ ref, id, panel, keepOrder, heading, reference, index, selected, previewReceipt, output, failure, notes, onChange, onSubmit, onRemove, onClose }: {
   ref: Ref<HTMLElement>; id: string; panel: InspectorPanel; heading: string;
   /** Keep My Order, at the foot only where the style may sort. */
-  keepOrder: { checked: boolean; onChange: (on: boolean) => void } | null;
+  keepOrder: CitationEditorProps["keepOrder"];
   reference: CitationReference | undefined; index: number; selected: boolean; previewReceipt?: Preview;
   /** Which output the citation is in; a page edit leaves it the same. */
   output: string;
@@ -34,9 +60,7 @@ export function CitationInspector({ ref, id, panel, keepOrder, heading, referenc
 }) {
   const [details, setDetails] = useState<{ receipt: Preview; output: string; value: FormDetails | "failed" }>();
   const editing = panel.kind !== "warnings";
-  const pdf = usePageSource(editing ? reference : undefined);
-  // Reading belongs to this opening of these details: closing them ends it.
-  const [reading, setReading] = useState(false);
+  const Editor = useContext(CitationEditorLayout);
   useEffect(() => {
     if (!editing || !previewReceipt || index < 0) return;
     let live = true;
@@ -66,8 +90,8 @@ export function CitationInspector({ ref, id, panel, keepOrder, heading, referenc
     || details.output === output && details.value.forms.every((choice) => choice.reason) ? details?.value
     : { current_form: form, forms: details.value.forms.map((choice) => ({ ...choice, reason: null })) };
   const byline = reference ? [reference.authors, reference.container, reference.year].filter(Boolean).join(" · ") : undefined;
-  const fields = reference && onChange && <CitationDetails autoFocus locator={reference.locator ?? null} form={form} choices={choices}
-    choosePage={pdf && !reading ? () => setReading(true) : undefined}
+  const renderFields = (locatorAction?: ReactNode) => reference && onChange && <CitationDetails autoFocus locator={reference.locator ?? null} form={form} choices={choices}
+    locatorAction={locatorAction}
     onLocatorChange={(locator) => onChange(reference, { locator: locator && { ...locator, input: "editor" } })}
     onFormChange={(form) => onChange(reference, { form })}
     prefix={reference.prefix ?? ""} suffix={reference.suffix ?? ""}
@@ -81,27 +105,7 @@ export function CitationInspector({ ref, id, panel, keepOrder, heading, referenc
     if (event.key !== "Delete" || event.repeat || composing(event) || target.matches("input, textarea, [contenteditable]") || !reference || !selected) return;
     event.preventDefault(); onRemove(reference);
   };
-  // The Reader keeps the side panel: a source's pages need its room.
-  if (reading && pdf && reference && onChange) {
-    return <Inspector ref={ref} id={id} label={say("citation-details-details", { reference: reference.title || reference.key })}
-      heading={reference.title || heading} byline={byline || undefined} closeLabel={say("key-close")} onClose={onClose} reading
-      footer={<div className="inspector-actions"><hr /><Button variant="quiet" className="inspector-action" aria-expanded onPress={() => setReading(false)}><span>{say("reader-hide")}</span></Button></div>}
-      document={<Reader key={pdf.id} source={pdf} title={reference.title || reference.key} page={reference.locator?.term === "page" ? reference.locator.value : ""}
-        onPageChange={(value) => onChange(reference, { locator: value ? { term: "page", value, input: "editor" } : null })} />}
-      onKeyDown={removeKeys}>{fields}{problem}{notesShown}</Inspector>;
-  }
-  return <Drawer ref={ref} id={id} label={reference ? say("citation-details-details", { reference: reference.title || reference.key }) : say("picker-citation-details")}
-    className="citation-drawer" onClose={onClose} onKeyDown={removeKeys}
-    lead={<>
-      <header className="ui-drawer-heading">
-        <h2><bdi dir="auto">{reference ? reference.title || heading : heading}</bdi></h2>
-        {byline && <p><bdi dir="auto">{byline}</bdi></p>}
-      </header>
-      {problem}
-      {notesShown}
-    </>}>
-    {fields}
-    {keepOrder && <label className="ui-drawer-foot"><span>{say("picker-keep-my-order")}</span>
-      <Switch aria-label={say("picker-keep-my-order")} isSelected={keepOrder.checked} onChange={keepOrder.onChange} /></label>}
-  </Drawer>;
+  return <Editor ref={ref} id={id} label={reference ? say("citation-details-details", { reference: reference.title || reference.key }) : say("picker-citation-details")}
+    heading={reference?.title || heading} byline={byline || undefined} reference={reference} keepOrder={keepOrder} renderFields={renderFields}
+    notes={<>{problem}{notesShown}</>} onChange={onChange} onKeyDown={removeKeys} onClose={onClose} />;
 }

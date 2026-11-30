@@ -20,7 +20,10 @@ mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
-pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
+pub use session::{
+    NoticeFeedback, NoticeMemory, NoticePrompt, PickerDetails, PickerEntry, PickerIntent, PickerNotice,
+    PickerNoticeAction, PickerNoticeCopyReason, PickerNoticeKind, PickerSession, PickerState,
+};
 pub use words::shell_words;
 
 #[derive(Deserialize, JsonSchema)]
@@ -936,7 +939,7 @@ pub fn deliver<T>(
         let guard = checked.check(engine)?;
         let content = guard.content();
         let lease = target
-            .filter(|_| request.paste && paste_at_opening && enabled)
+            .filter(|(app, _)| app.system != System::Web && request.paste && paste_at_opening && enabled)
             .and_then(|(app, identity)| {
                 crate::grants::Grants::beside(settings_path)
                     .paste_lease(app, identity)
@@ -946,7 +949,7 @@ pub fn deliver<T>(
         let paste = lease.as_ref().is_some_and(|(app, lease)| {
             decide(
                 &Target {
-                    system: System::Macos,
+                    system: app.system,
                     app: Some((*app).clone()),
                     secure_field: false,
                     elevated: false,
@@ -975,3 +978,50 @@ pub fn deliver<T>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn delivery_uses_the_destination_platform() {
+    use ibis_core::destination::AppPaste;
+    use serde_json::json;
+
+    for (system, id, explicit_approval, expected_paste) in [
+        (System::Macos, "com.apple.TextEdit", false, true),
+        (System::Windows, "winword.exe", false, true),
+        (System::Windows, "cmd.exe", false, false),
+        (System::Linux, "org.example.InventedEditor", true, false),
+        (System::Web, "docs.google.com", false, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        let app = AppId { system, id: id.into() };
+        let identity = explicit_approval.then(|| "1".repeat(64));
+        if let Some(identity) = &identity {
+            crate::grants::Grants::beside(&settings_path)
+                .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
+                .unwrap();
+        }
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste: true,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, identity.as_deref())),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        assert_eq!(grant.text, "(Vale, 2024)");
+        assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
+    }
+}

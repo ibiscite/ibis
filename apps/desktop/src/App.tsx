@@ -220,13 +220,13 @@ export function App({ preview }: { preview?: PickerPreview } = {}) {
   // The citation line's tokens, for ⌘↓ in Search and the citation's commands in More.
   const citationLine = useRef<CitationLineActions | null>(null);
   // ⌘1–9 picks a row in view, as a double-click on it does, only while the list is shown.
-  const numbered = useShownRows(resultArea, results);
+  const { numbered, listRef } = useShownRows(resultArea, results);
   const keys = usePickerKeys({
     api, pickerSession, menus, source, results, showCitations, copyChosen, actions, pointer, followKeyboard,
     quitAfterSaving, commandKeys, citationLine, findOpen: destination.findOpen,
     pick: (number) => {
       const index = numbered.first + number - 1, record = results[index];
-      // The list must be drawn: reading a PDF folds it away.
+      // The list must be drawn for its shortcuts to act.
       const drawn = resultArea.current?.checkVisibility?.() ?? true;
       return ready && showCitations && drawn && number <= numbered.count && record ? () => {
         if (destination.findOpen) source.openReference(record.id, false);
@@ -315,7 +315,7 @@ export function App({ preview }: { preview?: PickerPreview } = {}) {
             if (destination.findOpen && action === "copy" && searchState.ready) source.openReference(reference.id, false);
             else rows.onChoose(index, reference, action);
           } }}
-          density={density} resultArea={resultArea} setQuery={setQuery} peck={delights.peck}
+          density={density} resultArea={resultArea} listRef={listRef} setQuery={setQuery} peck={delights.peck}
           project={styleOf(format) === null ? project.status : null} numbered={numbered} referenceList={actions.referenceList} />
       </PickerScroll>
       {/* Keep the selection live region mounted when choices remove citation controls. */}

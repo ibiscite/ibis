@@ -3,7 +3,7 @@
 
     python3 scripts/verify-packages.py DIST TARGET NOTICES --version V
         --product NAME [--build V+SHA] [--identifier ID] [--signing-leaf SHA1]
-        [--self-test]
+        [--self-test] [--native-updater [--previous-build NUMBER]]
 
 DIST is the folder of collected packages (scripts/collect-packages.sh),
 TARGET the app's Rust target, NOTICES the folder scripts/third-party-notices.py
@@ -46,8 +46,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import unicodedata
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
 # A notices folder that is the generator's output, not a stand-in.
@@ -64,6 +65,8 @@ PLATFORMS = {
     "x86_64-unknown-linux-gnu": ("Linux", "x86_64", "ELF"),
 }
 CLI_NAMES = ("ibis", "ibis.exe")
+NATIVE_IDENTIFIER = "com.ibiscite.ibis.native"
+SPARKLE_NOTICE_SHA256 = "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
 # The command line holds the notices at its archive's top. An app holds them
 # in its own resource folder: beside the `resources/samples.csljson` every app
 # package carries (tauri.bundle.conf.json), which names the one app in it.
@@ -170,6 +173,80 @@ def untar(data, into):
                 raise Failure(f"an archive entry leaves its folder: {member.name}")
 
 
+def untar_macos_updater(path, into, product):
+    """Only the dormant native app archive may carry framework symlinks."""
+    app = f"{product}.app"
+    framework = f"{app}/Contents/Frameworks/Sparkle.framework/"
+    with tarfile.open(path) as archive:
+        entries = {}
+        for member in archive.getmembers():
+            member_path = PurePosixPath(member.name)
+            name = member_path.as_posix()
+            if (not inside(member.name) or "\\" in member.name or
+                    (name != app and not name.startswith(app + "/"))):
+                raise Failure(f"an updater archive entry leaves {app}: {member.name}")
+            # APFS can treat composed and decomposed names as the same path.
+            key = tuple(unicodedata.normalize("NFD", part).casefold() for part in member_path.parts)
+            if key in entries:
+                raise Failure(f"the updater archive holds {name} twice")
+            if member.issym():
+                link = member.linkname
+                # The pinned framework uses links that descend from their parent.
+                # Colons also allow Windows drive-relative paths and stream names.
+                if not name.startswith(framework) or ":" in link or "\\" in link or not inside(link):
+                    raise Failure(f"the updater archive holds a link outside the Sparkle framework: {name}")
+            elif not (member.isfile() or member.isdir()):
+                raise Failure(f"the updater archive holds a hard link or special file: {name}")
+            entries[key] = member
+        links = {key for key, member in entries.items() if member.issym()}
+        for key, member in entries.items():
+            if any(key[:depth] in links for depth in range(1, len(key))):
+                raise Failure(f"the updater archive writes through a link: {member.name}")
+
+        def updater_filter(member, destination):
+            # Also check the paths as the destination filesystem resolves them.
+            name = PurePosixPath(member.name)
+            if any(Path(destination, *candidate.parts).is_symlink() for candidate in (name, *name.parents)):
+                raise Failure(f"the updater archive writes through a link: {member.name}")
+            # Older tarfile versions pass relative targets verbatim to os.symlink.
+            # Windows needs native separators inside the stored link target.
+            if member.issym() and os.sep != "/":
+                member = member.replace(linkname=member.linkname.replace("/", os.sep))
+            return tarfile.data_filter(member, destination)
+
+        archive.extractall(into, filter=updater_filter)
+
+
+def bundle_files(app):
+    """Content, owner execute bits and link destinations sealed into the app."""
+    result = {}
+    for path in app.rglob("*"):
+        name = path.relative_to(app).as_posix()
+        if path.is_symlink():
+            result[name] = ("link", os.readlink(path))
+        elif path.is_dir():
+            result[name] = ("directory",)
+        elif path.is_file():
+            with path.open("rb") as stream:
+                result[name] = ("file", bool(path.stat().st_mode & 0o100), hashlib.file_digest(stream, "sha256").hexdigest())
+        else:
+            raise Failure(f"the app holds a special file: {name}")
+    return result
+
+
+def updater_build(version, previous):
+    match = re.fullmatch(r"\d+\.\d+\.\d+-nightly\.([1-9][0-9]{13})", version)
+    if not match:
+        raise Failure("the native updater needs a Nightly version with its numeric build timestamp")
+    build = match[1]
+    if previous is not None:
+        if not re.fullmatch(r"[1-9][0-9]{0,13}", previous):
+            raise Failure("the previous Mac build must be a numeric bundle version")
+        if int(build) <= int(previous):
+            raise Failure(f"native updater build {build} is not newer than {previous}")
+    return build
+
+
 def ar_members(data):
     if not data.startswith(b"!<arch>\n"):
         raise Failure("not an ar archive")
@@ -255,11 +332,14 @@ def unpack_deb(path, into):
     return fields
 
 
-def unpack(path, into, mounts):
+def unpack(path, into, mounts, updater_product=None):
     """Unpack PATH into the empty folder INTO; returns (root folder, metadata)."""
     name = path.name
     if name.endswith(".tar.gz"):
-        untar(path.read_bytes(), into)
+        if updater_product and name.endswith(".app.tar.gz"):
+            untar_macos_updater(path, into, updater_product)
+        else:
+            untar(path.read_bytes(), into)
         return into, {}
     if name.endswith(".zip"):
         with zipfile.ZipFile(path) as archive:
@@ -376,6 +456,7 @@ class Check:
         self.notices, self.options = notices, options
         _, self.arch, self.format = PLATFORMS[target]
         self.problems = []
+        self.app_files = None
 
 
     def require(self, condition, problem):
@@ -390,7 +471,7 @@ class Check:
             root, where = "", "at the archive's top"
         else:
             anchor = ANCHOR
-            if kind == "macOS app" and self.options.identifier == "com.ibiscite.ibis.native":
+            if kind == "macOS app" and self.options.identifier == NATIVE_IDENTIFIER:
                 anchor = "ibis-menu-bar.png"
             anchors = [rel[:-len(anchor)] for rel, _ in tree if rel == anchor or rel.endswith("/" + anchor)]
             roots = [root for root in anchors if resource_root(kind, self.options.product).fullmatch(root)]
@@ -469,9 +550,10 @@ class Check:
             self.require(info.get("CFBundleIdentifier") == options.identifier,
                          f"Info.plist names {info.get('CFBundleIdentifier')!r}, not {options.identifier}")
         executable = info.get("CFBundleExecutable", "?")
-        if options.identifier == "com.ibiscite.ibis.native":
+        if options.identifier == NATIVE_IDENTIFIER:
             self.require(executable == "IbisNative", f"Info.plist names the executable {executable!r}, not 'IbisNative'")
-        self.executable([app / "Contents/MacOS" / str(executable)], "app")
+        binary = app / "Contents/MacOS" / str(executable)
+        self.executable([binary], "app")
         # Beside the app's executable, where Settings installs it from.
         self.bundled_command_line(root, (app / "Contents/MacOS/ibis").relative_to(root).as_posix())
         if shutil.which("codesign") is None:
@@ -486,6 +568,37 @@ class Check:
                 leaf = Path(f"{prefix}0")
                 digest = hashlib.sha1(leaf.read_bytes()).hexdigest() if leaf.is_file() else "nothing"
             self.require(digest.lower() == options.signing_leaf.lower(), f"the app is signed by {digest}, not the pinned certificate")
+        if options.native_updater:
+            self.native_updater(app, info, binary)
+
+    def native_updater(self, app, info, binary):
+        expected = updater_build(self.options.version, self.options.previous_build)
+        found = info.get("CFBundleVersion")
+        self.require(found == expected, f"Info.plist says Mac build {found!r}, not {expected}")
+        self.require("SUFeedURL" not in info and "SUPublicEDKey" not in info,
+                     "the disposable native updater package must have no feed or update key")
+        framework = app / "Contents/Frameworks/Sparkle.framework"
+        manifest = framework / "Resources/Info.plist"
+        self.require(manifest.is_file() and plistlib.loads(manifest.read_bytes()).get("CFBundleShortVersionString") == "2.10.1",
+                     "the app does not embed Sparkle 2.10.1")
+        self.require((framework / "Sparkle").is_symlink() and (framework / "Versions/Current").is_symlink(),
+                     "the Sparkle framework layout lost its symlinks")
+        notice = app / "Contents/Resources/notices/Sparkle-LICENSE"
+        self.require(notice.is_file() and hashlib.sha256(notice.read_bytes()).hexdigest() == SPARKLE_NOTICE_SHA256,
+                     "the app lacks the pinned Sparkle license notice")
+        libraries = subprocess.run(["otool", "-L", str(binary)], check=True, capture_output=True, text=True).stdout
+        self.require(any(line.strip().startswith("@rpath/Sparkle.framework/Versions/") for line in libraries.splitlines()),
+                     "the app does not load the embedded Sparkle framework")
+        commands = subprocess.run(["otool", "-l", str(binary)], check=True, capture_output=True, text=True).stdout
+        self.require(any(line.strip().startswith("path @executable_path/../Frameworks (offset ")
+                         for line in commands.splitlines()), "the app cannot locate its embedded frameworks")
+        for relative, path in files(framework):
+            with path.open("rb") as stream:
+                magic = stream.read(4)
+            if executable_format(magic) == "Mach-O":
+                arches = subprocess.run(["lipo", "-archs", str(path)], check=True, capture_output=True, text=True).stdout.split()
+                self.require(self.arch in arches, f"Sparkle {relative} has no {self.arch} slice")
+        self.app_files = bundle_files(app)
 
     def linux_app(self, root):
         self.executable([full for rel, full in files(root) if rel.startswith("usr/bin/") and Path(rel).name not in CLI_NAMES], "app")
@@ -508,7 +621,7 @@ def check_package(path, notices, options, target):
     with tempfile.TemporaryDirectory() as work:
         try:
             try:
-                root, meta = unpack(path, Path(work), mounts)
+                root, meta = unpack(path, Path(work), mounts, options.product if options.native_updater else None)
             except OPEN_ERRORS as error:
                 raise Failure(f"{path.name} could not be opened: {error}") from error
             name = path.name
@@ -539,6 +652,7 @@ def check_package(path, notices, options, target):
                 subprocess.run(["hdiutil", "detach", str(mount), "-force"], capture_output=True)
     if check.problems:
         raise Failure(f"{path.name}: " + "; ".join(check.problems))
+    return check.app_files
 
 
 def load_notices(folder):
@@ -573,15 +687,22 @@ def verify(dist, target, notices_folder, options):
     packages = expected_packages(target, sorted(p.name for p in dist.iterdir()), options.version)
     check_sums(dist, target, packages)
     failures = []
+    app_files = []
     for name in packages:
         try:
-            check_package(dist / name, notices, options, target)
+            bundle = check_package(dist / name, notices, options, target)
+            if bundle is not None:
+                app_files.append(bundle)
             print(f"ok   {name}")
         except Failure as failure:
             failures.append(str(failure))
             print(f"FAIL {failure}")
     if failures:
         raise Failure(f"{len(failures)} of {len(packages)} packages failed")
+    if options.native_updater:
+        if len(app_files) != 2 or app_files[0] != app_files[1]:
+            raise Failure("the disk image and native update archive do not hold the same signed app")
+        print(f"ok   matching dormant Sparkle packages, Mac build {updater_build(options.version, options.previous_build)}")
 
 
 
@@ -642,9 +763,18 @@ def main():
     parser.add_argument("--product", required=True, help='the app\'s name, "Ibis" or "Ibis Nightly"')
     parser.add_argument("--signing-leaf")
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--native-updater", action="store_true", help="verify disposable Sparkle packages without a feed")
+    parser.add_argument("--previous-build", help="require a Mac build greater than this numeric version")
     options = parser.parse_args()
     options.build = options.build or options.version
+    if options.previous_build is not None and not options.native_updater:
+        parser.error("--previous-build requires --native-updater")
     try:
+        if options.native_updater:
+            if (options.target not in ("aarch64-apple-darwin", "x86_64-apple-darwin") or
+                    options.product != "Ibis Nightly" or options.identifier != NATIVE_IDENTIFIER):
+                raise Failure("--native-updater requires the native Mac Nightly identity and target")
+            updater_build(options.version, options.previous_build)
         if options.self_test:
             self_test(options.dist, options.target, options.notices, options)
         verify(options.dist, options.target, options.notices, options)

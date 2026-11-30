@@ -228,17 +228,7 @@ impl Engine {
         self.project_checks_checked(&read, &project_name(&request.path), &request.keys)
     }
 
-    /// `keys` are compared exactly; a loaded record with that key adds its fields.
-    pub fn project_checks(
-        &self,
-        read: &ProjectRead,
-        name: &str,
-        keys: &[String],
-    ) -> Result<ProjectResult, EngineError> {
-        Ok(self.project_checks_checked(read, name, keys)?.value)
-    }
-
-    /// The same, with the health of every library: the keys are looked up in all of them.
+    /// Check exact keys across all loaded libraries and report their health.
     fn project_checks_checked(
         &self,
         read: &ProjectRead,

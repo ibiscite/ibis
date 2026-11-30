@@ -27,7 +27,8 @@ import "./board.css";
 import { Parts } from "./parts";
 import { WritingsDialog } from "../src/features/picker/Writings";
 import { SessionReferencesDialog } from "../src/features/picker/SessionReferences";
-import { inventedSource, PageSources } from "../src/features/reader/source";
+import { CitationEditorLayout } from "../src/features/picker/CitationInspector";
+import { ReaderEditor } from "./ReaderEditor";
 import type { WritingsView } from "../src/api";
 import { renderNotice } from "../src/copyFeedback";
 import { currentPlatform } from "../src/platform";
@@ -350,10 +351,6 @@ function Notice({ theme }: { theme: Theme }) {
   return <div ref={root} />;
 }
 
-/** The invented book, the same for every reference: the reader's shell needs no PDF (decision 0038). */
-const book = inventedSource();
-const invented = () => book;
-
 function Canvas({ host, scenario, settings, theme }: { host: HTMLElement; scenario: Scenario; settings: SettingsApi; theme: Theme }) {
   useEffect(() => {
     const fixed = fixtures[scenario];
@@ -390,9 +387,9 @@ function Canvas({ host, scenario, settings, theme }: { host: HTMLElement; scenar
   if (scenario === "parts") return <ThemedParts theme={theme} />;
   if (scenario.startsWith("writings")) return <WritingsBoard variant={scenario} />;
   if (scenario === "cited-since-opening") return <CitedSinceOpeningBoard />;
-  return scenario.startsWith("settings-")
-    ? <SettingsApp api={settings} initialPage={scenario.slice(9)} />
-    : <PageSources.Provider value={scenario === "reader" ? invented : null}><style>{pickerStyles}</style><App preview={{ query: fixtures[scenario]?.query ?? (["first-run", "empty", "file-drag", "error", "loading"].includes(scenario) ? "" : "invented") }} /></PageSources.Provider>;
+  if (scenario.startsWith("settings-")) return <SettingsApp api={settings} initialPage={scenario.slice(9)} />;
+  const picker = <><style>{pickerStyles}</style><App preview={{ query: fixtures[scenario]?.query ?? (["first-run", "empty", "file-drag", "error", "loading"].includes(scenario) ? "" : "invented") }} /></>;
+  return scenario === "reader" ? <CitationEditorLayout.Provider value={ReaderEditor}>{picker}</CitationEditorLayout.Provider> : picker;
 }
 
 const inventedProject = { id: "thesis", name: "Thesis", output: "autocite", bibliography: "thesis.bib" };
