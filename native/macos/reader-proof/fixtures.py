@@ -1,5 +1,6 @@
 """Write invented PDFs and a BibTeX library for the private reader proof."""
 from pathlib import Path
+import struct
 import sys
 import zlib
 
@@ -8,7 +9,7 @@ def stream(body, fields=b""):
     return b"<< /Length %d %s >>\nstream\n" % (len(body), fields) + body + b"\nendstream"
 
 
-def pdf(path, pages, *, labels=b"", raster=None):
+def pdf(path, pages, *, labels=b"", raster=None, image_object=None):
     objects = [b"", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
     if raster is not None:
         width, height, pixels, compress = raster
@@ -19,12 +20,14 @@ def pdf(path, pages, *, labels=b"", raster=None):
         if compress:
             pixels = zlib.compress(pixels)
             fields += b" /Filter /FlateDecode"
-        objects.append(stream(pixels, fields))
+        image_object = stream(pixels, fields)
+    if image_object is not None:
+        objects.append(image_object)
     kids = []
     for content in pages:
         page = len(objects) + 1
         kids.append(b"%d 0 R" % page)
-        xobjects = b"/XObject << /Scan 4 0 R >>" if raster is not None else b""
+        xobjects = b"/XObject << /Scan 4 0 R >>" if image_object is not None else b""
         objects.extend([
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 480 580] "
             b"/Resources << /Font << /F1 3 0 R >> %s >> /Contents %d 0 R >>" % (xobjects, page + 1),
@@ -88,3 +91,33 @@ pdf(root / "large.pdf", [image], raster=(4096, 4096, large_image, False))
                               '@book{large, author={Rowan, Elin}, title={Invented Large Raster}, year={2026}, file={large.pdf}}\n'
                               '@book{long, author={Rowan, Elin}, title={Invented Long Atlas}, year={2026}, file={long.pdf}}\n',
                               encoding="utf-8")
+
+
+# These PDF image objects keep their encoded data small. The JPEG and JPX
+# codestream headers advertise intrinsic geometry that disagrees with the PDF.
+# The valid Flate stream exercises the cost of unpacking 16-bit RGB samples.
+large_dimension = 12_000
+jpeg = (
+    b"\xff\xd8\xff\xc0"
+    + struct.pack(">HBHHB", 11, 8, large_dimension, large_dimension, 1)
+    + b"\x01\x11\x00\xff\xd9"
+)
+jpx = (
+    b"\xff\x4f\xff\x51"
+    + struct.pack(">HHIIIIIIIIHBBB", 41, 0, large_dimension, large_dimension,
+                  0, 0, large_dimension, large_dimension, 0, 0, 1, 7, 1, 1)
+    + b"\xff\xd9"
+)
+fields = b"/Type /XObject /Subtype /Image /ColorSpace /DeviceRGB "
+details = b"BT /F1 18 Tf 36 440 Td (The glowing indicator marks the decoder test.) Tj ET "
+paint = b"q 320 0 0 320 36 60 cm /Scan Do Q"
+for name, encoded, filter_name in (("jpeg", jpeg, b"DCTDecode"), ("jpx", jpx, b"JPXDecode")):
+    metadata = fields + b"/Width 1 /Height 1 /BitsPerComponent 8 /Filter /" + filter_name
+    pdf(root / (name + "-geometry.pdf"), [details + paint], image_object=stream(encoded, metadata))
+
+compressor = zlib.compressobj()
+sample_row = bytes(4096 * 3 * 2)
+wide_samples = b"".join(compressor.compress(sample_row) for _ in range(4096)) + compressor.flush()
+metadata = fields + b"/Width 4096 /Height 4096 /BitsPerComponent 16 /Filter /FlateDecode"
+pdf(root / "wide-samples.pdf", [details + paint], image_object=stream(wide_samples, metadata))
+pdf(root / "decoder-control.pdf", [details + paint], raster=(200, 240, tiles, True))
