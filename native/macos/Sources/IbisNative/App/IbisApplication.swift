@@ -70,6 +70,21 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         menuState.appliedSettings(saved)
         statusMenu.update()
     })
+    #if canImport(Sparkle)
+    private lazy var updater = NightlyUpdater.make { [weak self] in
+        guard let self else { return false }
+        return !panel.pickerIsOpen && store.canRestartForUpdate
+    }
+    #endif
+
+    private var restartingForUpdate: Bool {
+        #if canImport(Sparkle)
+        updater?.restarting == true
+        #else
+        false
+        #endif
+    }
+
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -79,6 +94,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: ibis_native_secure_input_enabled(),
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
               pasteGranted: ibis_native_paste_granted())
+    }, restartItem: { [weak self] in
+        #if canImport(Sparkle)
+        self?.updater?.restartItem
+        #else
+        nil
+        #endif
     }, perform: { [weak self] action in self?.runStatusAction(action) })
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
@@ -130,6 +151,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         let requests = launchToggleRequests
         launchToggleRequests = nil
         requests?.forEach { _ = answerToggle($0) }
+        #if canImport(Sparkle)
+        updater?.start()
+        #endif
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
@@ -143,9 +167,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     private func answerToggle(_ receipt: OpaquePointer) -> Bool {
-        let current = ibis_native_toggle_is_current(receipt)
-        if current { toggle() }
-        return ibis_native_answer_toggle(receipt, current)
+        let toggled = ibis_native_toggle_is_current(receipt) && !restartingForUpdate
+        if toggled { toggle() }
+        return ibis_native_answer_toggle(receipt, toggled)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        #if canImport(Sparkle)
+        if updater?.canTerminate == false { return .terminateCancel }
+        #endif
+        return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -237,6 +268,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             let saved = try? await engine.settings(.readOnly)
             var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
             if let saved { options[.applicationVersion] = saved.version }
+            #if canImport(Sparkle)
+            if let notes = updater?.releaseNotes { options[.credits] = notes }
+            #endif
             activateAppWindow()
             NSApp.orderFrontStandardAboutPanel(options: options)
         }
@@ -249,11 +283,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggle() {
+        guard !restartingForUpdate else { return }
         if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
-        guard !panel.choosingLibrary, !store.isDelivering else { return }
+        guard !restartingForUpdate, !panel.choosingLibrary, !store.isDelivering else { return }
         panel.choosingLibrary = true
         if let missing {
             chooseLibraryFile(missing: missing, in: window)
@@ -347,6 +382,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     /// The engine validates a chosen source before saving it.
     private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
+        guard !restartingForUpdate else { return }
         panel.choosingLibrary = true
         if fromSettings { settings.setLibraryBusy(true) }
         Task {

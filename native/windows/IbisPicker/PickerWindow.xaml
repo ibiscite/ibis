@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker"
     Title="Ibis Picker">
-    <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown">
+    <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown" KeyDown="PopupKeyDown">
         <Grid.Resources>
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
@@ -69,16 +69,32 @@
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:PickerRow">
-                    <StackPanel Margin="0,4">
-                        <TextBlock Text="{x:Bind Title}"
-                                   TextTrimming="CharacterEllipsis"
-                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock Text="{x:Bind FullByline}"
-                                   TextTrimming="CharacterEllipsis"
+                    <Grid Margin="0,4" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind DisplayTitle}"
+                                       Visibility="{x:Bind TitleVisibility}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="{x:Bind Byline}"
+                                       Visibility="{x:Bind BylineVisibility}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Year}"
+                                   VerticalAlignment="Bottom" HorizontalAlignment="Right"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
-                    </StackPanel>
+                    </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

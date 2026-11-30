@@ -122,14 +122,8 @@ codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 
 if [[ "$mode" == package ]]; then
-  staging=$(mktemp -d)
-  trap 'rm -rf "$staging"' EXIT
-  mkdir "$staging/image"
-  ditto "$app" "$staging/image/$product.app"
-  ln -s /Applications "$staging/image/Applications"
-  hdiutil create -quiet -fs HFS+ -format UDZO -volname "$product" -srcfolder "$staging/image" "$staging/package.dmg"
   mkdir -p "$bundle/dmg"
-  mv "$staging/package.dmg" "$bundle/dmg/$product.dmg"
+  bash scripts/native-macos-dmg.sh "$app" "$bundle/dmg/$product.dmg"
   exit
 fi
 

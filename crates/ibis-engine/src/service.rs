@@ -5,6 +5,7 @@ use ibis_core::{
     contract::*,
     search::{MatchField, SnapshotIndex},
 };
+use ibis_csl::CitationRepresentations;
 pub use ibis_csl::{
     LocaleEntry as LocaleInfo, Release as UpstreamRelease, StyleEntry as StyleInfo, StylePage as StylesResult,
 };
@@ -911,13 +912,20 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<CitationResult, EngineError> {
         let resolved = crate::outputs::resolve_request(request)?;
-        self.cite_resolved(context, &resolved, CitableFields::new, cancel)
+        self.cite_resolved(
+            context,
+            &resolved,
+            CitableFields::new,
+            CitationRepresentations::Clipboard,
+            cancel,
+        )
     }
     fn cite_resolved(
         &self,
         context: &receipt::CitationContext,
         resolved: &crate::outputs::ResolvedRequest,
         project_fields: FieldProjection,
+        representations: CitationRepresentations,
         cancel: &Cancellation,
     ) -> Result<CitationResult, EngineError> {
         let request = &resolved.request;
@@ -960,6 +968,7 @@ impl Engine {
                 cancel,
                 resolved.formatted.as_ref().ok_or_else(|| error(ErrorCode::Internal))?,
                 project_fields,
+                representations,
             )?,
             OutputSpec::Preset { .. } => return Err(error(ErrorCode::Internal)),
         };
@@ -975,7 +984,9 @@ impl Engine {
         }) {
             return Err(key_error(CitationError::UnsupportedTimestamp));
         }
-        receipt::attach(&mut result, request, context)?;
+        if representations == CitationRepresentations::Clipboard {
+            receipt::attach(&mut result, request, context)?;
+        }
         ensure_budget(&result)?;
         Ok(result)
     }

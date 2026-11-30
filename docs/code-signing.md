@@ -68,3 +68,18 @@ permission on N, update through Ibis to N+1, relaunch and paste into an invented
 blank document without another grant. Record OS, versions/source SHAs and
 outcomes. Equal requirements or a fresh install cannot replace this check.
 Paid signing and outstanding qualification are in [ROADMAP.md](../ROADMAP.md).
+
+## Native Mac Nightly updates
+
+The native updater needs an approved HTTPS appcast and its own Sparkle EdDSA
+key. The signed appcast and update archive must describe the same build as
+the matching manual disk image. Put two short release notes in the signed
+bundle’s `IbisReleaseNotes` array for About Ibis.
+
+Back up the native Nightly update key offline. Installed copies keep refusing
+invalid feed signatures indefinitely. If the key and its backups are lost, use
+the verified Nightly disk image to deliver a build with a replacement public key. Tell
+users to quit Ibis and replace it with the app from the disk image for their
+Mac. Keep the existing bundle identifier and signing requirement through
+that recovery. See [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+and [Sparkle’s signing options](https://sparkle-project.org/documentation/customization/#security-settings).

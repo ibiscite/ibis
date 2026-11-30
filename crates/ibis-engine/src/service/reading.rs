@@ -17,6 +17,9 @@ use ibis_sources::pdf::{PdfReader, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 use unicode_normalization::UnicodeNormalization;
 
+mod reader;
+pub use reader::{ReaderPage, ReaderPageRequest};
+
 /// Pages one `read` returns at most.
 pub const MAX_READ_PAGES: u32 = 5;
 /// Bytes of text one `read` returns at most.
@@ -264,10 +267,7 @@ impl Engine {
         request: &FindInRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<FindInResult>, EngineError> {
-        let query = fold(request.query.trim()).0;
-        if query.trim().is_empty() || request.query.chars().count() > MAX_QUERY_CHARS {
-            return Err(error(ErrorCode::BadInput));
-        }
+        let query = passage_query(&request.query)?;
         let (state, parent, text) = self.attachment_text(&request.attachment, cancel)?;
         let (passages, complete) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
@@ -422,24 +422,8 @@ impl Engine {
             },
             Owner::Snapshot => Ok(TextState::NotYet),
         }?;
-        if let TextState::Text(text) = &mut text
-            && let LibraryObject::Record(record) = &parent.object
-            && let Some(pages) = record.csl.get("page")
-            && !pages.as_str().is_some_and(|pages| pages.trim().is_empty())
-        {
-            // All three methods see the same filtered labels. Unconfirmed or
-            // unrecognized ranges cannot authorize a citation (0036).
-            text.cite_pages = text.cite_pages.take().and_then(|mut labels| {
-                for label in &mut labels {
-                    if label
-                        .as_ref()
-                        .is_some_and(|label| !label_in_reference_pages(label, pages))
-                    {
-                        *label = None;
-                    }
-                }
-                labels.iter().any(Option::is_some).then_some(labels)
-            });
+        if let TextState::Text(text) = &mut text {
+            restrict_printed_pages(parent, text);
         }
         Ok(text)
     }
@@ -485,6 +469,35 @@ impl Engine {
     }
 }
 
+fn passage_query(query: &str) -> Result<String, EngineError> {
+    let folded = fold(query.trim()).0;
+    if folded.trim().is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+        return Err(error(ErrorCode::BadInput));
+    }
+    Ok(folded)
+}
+
+fn restrict_printed_pages(parent: &SnapshotObject, text: &mut DocumentText) {
+    if let LibraryObject::Record(record) = &parent.object
+        && let Some(pages) = record.csl.get("page")
+        && !pages.as_str().is_some_and(|pages| pages.trim().is_empty())
+    {
+        // All three methods see the same filtered labels. Unconfirmed or
+        // unrecognized ranges cannot authorize a citation (0036).
+        text.cite_pages = text.cite_pages.take().and_then(|mut labels| {
+            for label in &mut labels {
+                if label
+                    .as_ref()
+                    .is_some_and(|label| !label_in_reference_pages(label, pages))
+                {
+                    *label = None;
+                }
+            }
+            labels.iter().any(Option::is_some).then_some(labels)
+        });
+    }
+}
+
 /// Only prove membership: exact labels or fully written decimal ranges.
 /// Abbreviated, Roman or prefixed ranges stay unknown pending confirmation.
 fn label_in_reference_pages(label: &str, pages: &Value) -> bool {
@@ -524,7 +537,27 @@ fn file_text(
     outside_library: bool,
     cancel: &Cancellation,
 ) -> Result<TextState, EngineError> {
-    let file = ibis_sources::attachment_file(
+    let file = file_attachment(library, parent, attachment, outside_library, cancel)?;
+    cancel.check()?;
+    let cancelled = cancel.clone();
+    let text = match file {
+        Some(file) => {
+            ibis_sources::reading::text_of(None, Some((reader, &file)), Arc::new(move || cancelled.is_cancelled()))
+        }
+        None => TextState::Refused(Refusal::Missing),
+    };
+    cancel.check()?;
+    Ok(text)
+}
+
+fn file_attachment(
+    library: &std::path::Path,
+    parent: &SnapshotObject,
+    attachment: &SourceAttachment,
+    outside_library: bool,
+    cancel: &Cancellation,
+) -> Result<Option<std::path::PathBuf>, EngineError> {
+    ibis_sources::attachment_file(
         library,
         parent.object.id(),
         &parent.fingerprints.full,
@@ -536,17 +569,7 @@ fn file_text(
         // The reference changed since the library was read: the id is stale.
         ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
         failure => sources::source_error(failure),
-    })?;
-    cancel.check()?;
-    let cancelled = cancel.clone();
-    let text = match file {
-        Some(file) => {
-            ibis_sources::reading::text_of(None, Some((reader, &file)), Arc::new(move || cancelled.is_cancelled()))
-        }
-        None => TextState::Refused(Refusal::Missing),
-    };
-    cancel.check()?;
-    Ok(text)
+    })
 }
 
 /// The health of the one library an attachment came from.
