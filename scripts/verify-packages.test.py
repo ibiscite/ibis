@@ -364,16 +364,22 @@ class NativeUpdaterTest(unittest.TestCase):
             probe = Path(work)
             (probe / "file").touch()
             (probe / "directory").mkdir()
+            file_link = probe / "file-link"
+            directory_link = probe / "directory-link"
             try:
-                (probe / "file-link").symlink_to("file")
-                (probe / "directory-link").symlink_to("directory", target_is_directory=True)
+                file_link.symlink_to("file")
+                directory_link.symlink_to("directory", target_is_directory=True)
             except (OSError, NotImplementedError) as error:
-                # Windows reports ERROR_PRIVILEGE_NOT_HELD as 1314.
+                # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_PRIVILEGE_NOT_HELD.
                 if sys.platform == "win32" and (
-                    isinstance(error, NotImplementedError) or getattr(error, "winerror", None) == 1314
+                    isinstance(error, (PermissionError, NotImplementedError))
+                    or getattr(error, "winerror", None) in (1, 50, 1314)
                 ):
-                    self.skipTest("Windows symlink creation requires Developer Mode or symlink privileges")
+                    self.skipTest("Windows symlink creation is unavailable on this temporary volume")
                 raise
+            finally:
+                directory_link.unlink(missing_ok=True)
+                file_link.unlink(missing_ok=True)
 
     def archive(self, root, target, link="Versions/Current/Sparkle", extra=None, current="Current"):
         with tarfile.open(target, "w:gz") as archive:
