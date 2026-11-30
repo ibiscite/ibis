@@ -37,6 +37,7 @@ impl Engine {
         let query = passage_query(query)?;
         let (library, text, bytes) = self.reader_document(attachment, generation, cancel)?;
         let attachment = reader_attachment_id(attachment, &bytes);
+        drop(bytes);
         let (passages, complete) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
             attachment,

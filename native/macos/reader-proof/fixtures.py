@@ -65,6 +65,16 @@ atlas = [
     leaf(b"South Quay", b"The brass lantern marks the south quay.", b"2", b"0.23 0.15 0.10"),
 ]
 pdf(root / "atlas.pdf", atlas, labels=b"/PageLabels << /Nums [0 << /S /r >> 1 << /S /D >>] >>")
+long_atlas = [leaf(b"Survey preface", b"An invented catalogue of tidal marks.", b"i", b"0.1 0.24 0.23")]
+for number in range(1, 300):
+    final = number == 299
+    long_atlas.append(leaf(
+        b"Outer Inlet" if final else b"Invented tidal mark %d" % number,
+        b"The winter beacon marks the outer inlet." if final else b"The survey records a synthetic tide.",
+        str(number).encode(),
+        b"0.1 0.24 0.23",
+    ))
+pdf(root / "long.pdf", long_atlas, labels=b"/PageLabels << /Nums [0 << /S /r >> 1 << /S /D >>] >>")
 image = b"q 408 0 0 508 36 36 cm /Scan Do Q"
 palette = ((29, 66, 73), (232, 219, 182))
 tiles = bytes(channel for y in range(240) for x in range(200)
@@ -75,5 +85,6 @@ large_image = bytes((146, 181, 177)) * (4096 * 4096)
 pdf(root / "large.pdf", [image], raster=(4096, 4096, large_image, False))
 (root / "atlas.bib").write_text('@book{atlas, author={Rowan, Elin}, title={Invented Field Atlas}, year={2026}, file={atlas.pdf}}\n'
                               '@book{scan, author={Rowan, Elin}, title={Invented Raster Leaf}, year={2026}, file={scan.pdf}}\n'
-                              '@book{large, author={Rowan, Elin}, title={Invented Large Raster}, year={2026}, file={large.pdf}}\n',
+                              '@book{large, author={Rowan, Elin}, title={Invented Large Raster}, year={2026}, file={large.pdf}}\n'
+                              '@book{long, author={Rowan, Elin}, title={Invented Long Atlas}, year={2026}, file={long.pdf}}\n',
                               encoding="utf-8")
