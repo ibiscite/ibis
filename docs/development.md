@@ -8,8 +8,9 @@ in [testing](testing.md).
 ## Set up once
 
 Use `rust-toolchain.toml`, Node 26 and the pnpm version in
-`apps/desktop/package.json`, then run
-`pnpm -C apps/desktop install --frozen-lockfile`. System packages per platform
+`apps/desktop/package.json`. The local gate installs the locked desktop
+dependencies when the change affects the desktop. For Tauri development, run
+`bash scripts/check.sh desktop-deps` in the worktree. System packages per platform
 are in [CONTRIBUTING.md](../CONTRIBUTING.md#setup). In a Linux cloud session,
 `bash scripts/cloud-setup.sh` installs what the desktop crate needs.
 
@@ -43,8 +44,10 @@ resume where another stopped.
    machine or a review.
 5. **Finish.** After the merge, `bash scripts/land.sh end NAME` removes the
    worktree and local branch; GitHub deletes the merged branch and closes the
-   issue. Close a superseded pull request with a link to the one that replaces
-   it. Work that turned out larger than its issue lands the part that is right;
+   issue. Run `bash scripts/land.sh end --merged` to retire clean worktrees
+   under `../ibis-work` whose exact heads have merged. Worktrees with `.local/`
+   data are preserved. Close a superseded pull request with a link to its
+   replacement. Work that turned out larger than its issue lands the part that is right;
    the rest becomes a new issue in the Backlog.
 
 ## Working in parallel
@@ -139,6 +142,7 @@ and is never waited on.
 | Run the checks CI would run for this branch | `bash scripts/check.sh` |
 | Land: those checks, push, squash auto-merge | `bash scripts/land.sh` |
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
+| Remove clean, merged sessions together | `bash scripts/land.sh end --merged` |
 
 While working, run one focused check for what you changed. Before pushing,
 run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation

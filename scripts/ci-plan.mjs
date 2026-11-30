@@ -9,8 +9,9 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui"];
+export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
+const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
 // Build inputs and generated files can affect jobs outside their own folder.
 const ALWAYS_FULL = [
@@ -165,6 +166,7 @@ export function plan(paths, workspace) {
     csl: affected.has("ibis-csl"),
     gtk,
     winui,
+    desktop: interfaceChanged || affected.has("ibis-desktop"),
     full: false,
     reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };
@@ -273,12 +275,15 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();
+    // Markdown in these paths is outside the desktop and canvas builds.
+    if (Array.isArray(paths) && paths.length && paths.every((path) =>
+      typeof path === "string" && !ALWAYS_FULL.some((rule) => rule.test(path)) && PROSE.some((rule) => rule.test(path))
+    )) return { ...NONE, full: false, reason: "documentation only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
     // A deletion can remove a member of a glob from the new build's graph.
     const removed = paths.find((path) => !tracked.has(path));
     if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
-    if (paths.every((path) => PROSE.some((rule) => rule.test(path)))) return chosen;
     const input = (await read.pictureInputs(paths)).values().next().value;
     return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
   } catch (error) {

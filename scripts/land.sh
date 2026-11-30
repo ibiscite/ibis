@@ -4,40 +4,94 @@ set -euo pipefail
 if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   action=$1 name=${2:-} issue=${3:-}
   if [ "$#" -lt 2 ] || { [ "$action" = start ] && [ "$#" -gt 3 ]; } || { [ "$action" = end ] && [ "$#" -ne 2 ]; }; then
-    echo 'Usage: land.sh start NAME [ISSUE] | end NAME'; exit 2
+    echo 'Usage: land.sh start NAME [ISSUE] | end NAME | end --merged'; exit 2
   fi
-  [[ "$name" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] && [ "$name" != main ] || { echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2; }
+  valid_name() { [[ "$1" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$1" != main ]]; }
+  bulk=false
+  if [ "$action:$name" = end:--merged ]; then bulk=true
+  elif ! valid_name "$name"; then echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2
+  fi
   [[ -z "$issue" || "$issue" =~ ^[0-9]+$ ]] || { echo 'ISSUE must be a number.'; exit 2; }
-  root=$(git rev-parse --show-toplevel)
-  worktree="$root/../ibis-work/$name"
+  # Git lists the primary checkout first, even when invoked from a linked worktree.
+  checkouts=()
+  locked=()
+  while IFS= read -r -d '' field; do
+    case "$field" in
+      'worktree '*) checkouts+=("${field#worktree }"); locked+=(false);;
+      locked|locked\ *) locked[${#checkouts[@]}-1]=true;;
+    esac
+  done < <(git worktree list --porcelain -z)
+  root=${checkouts[0]:?Git reported no primary checkout}
+  managed="${root%/*}/ibis-work"
   if [ "$action" = start ]; then
     title="chore: ${name//-/ }"
     node "$root/scripts/pr-lint.mjs" --title "$title" --branch "$name"
     git fetch -q origin main
+    worktree="$managed/$name"
     git worktree add -b "$name" "$worktree" origin/main
-    (cd "$worktree"; pnpm -C apps/desktop install --frozen-lockfile --offline; git commit --allow-empty -s -m "$title"; git push -u origin "$name")
+    (cd "$worktree"; git commit --allow-empty -s -m "$title"; git push -u origin "$name")
     body='Handoff: implement the change; next run the focused check; blockers: none.'
     [ -z "$issue" ] || body=$(printf 'Closes #%s\n\n%s' "$issue" "$body")
     gh pr create --draft --base main --head "$name" --title "$title" --body "$body"
-  else
-    [ -d "$worktree" ] || { echo 'Worktree not found.'; exit 1; }
-    status=$(git -C "$worktree" status --porcelain --untracked-files=all)
-    [ -z "$status" ] || { echo 'Worktree has uncommitted changes.'; exit 1; }
-    current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD)
-    head=$(git -C "$worktree" rev-parse HEAD)
+    exit
+  fi
+
+  # Ignore ordinary build outputs, but preserve personal data even if ignored by Git.
+  has_local_data() { [ -e "$1/.local" ] || [ -L "$1/.local" ]; }
+  retire() {
+    local worktree=$1 name=$2 status current head filter merged
+    if has_local_data "$worktree"; then printf 'Preserving %s because .local exists.\n' "$name" >&2; return 1; fi
+    status=$(git -C "$worktree" status --porcelain --untracked-files=all) || return 2
+    [ -z "$status" ] || { printf 'Preserving %s because it has uncommitted changes.\n' "$name" >&2; return 1; }
+    current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD) || return 2
+    head=$(git -C "$worktree" rev-parse HEAD) || return 2
     if [ "$current" = "$name" ]; then
       filter=".[] | select(.headRefOid == \"$head\") | .headRefOid"
-    elif [ "$current" = main ] && ! git show-ref --verify --quiet "refs/heads/$name"; then
+    elif [ "$bulk" = false ] && [ "$current" = main ] && ! git show-ref --verify --quiet "refs/heads/$name"; then
       # gh --delete-branch may already have checked out main and deleted the branch.
       filter='.[0].headRefOid // empty'
     else
-      echo 'Worktree branch does not match NAME.'; exit 1
+      printf 'Preserving %s because its worktree has branch %s.\n' "$name" "$current" >&2
+      return 1
     fi
-    [ -n "$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter")" ] || { echo 'No merged PR for this worktree head.'; exit 1; }
-    git worktree remove "$worktree"
-    if git show-ref --verify --quiet "refs/heads/$name"; then git branch -D "$name"; fi
+    merged=$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter") || return 2
+    [ -n "$merged" ] || { printf 'Preserving %s because its head has no merged PR.\n' "$name" >&2; return 1; }
+    if has_local_data "$worktree" || [ "$(git -C "$worktree" rev-parse --abbrev-ref HEAD)" != "$current" ] ||
+       [ "$(git -C "$worktree" rev-parse HEAD)" != "$head" ]; then
+      printf 'Preserving %s because the worktree changed during cleanup.\n' "$name" >&2
+      return 1
+    fi
+    git worktree remove -- "$worktree" || return 2
+    if [ "$current" = "$name" ]; then
+      [ "$(git rev-parse "refs/heads/$name")" = "$head" ] ||
+        { printf 'Preserving branch %s because its head changed during cleanup.\n' "$name" >&2; return 2; }
+      git branch -D -- "$name" || return 2
+    fi
+  }
+
+  found=false result=0
+  if [ -d "$managed" ]; then
+    managed=$(cd -P -- "$managed" && pwd -P)
+    for index in "${!checkouts[@]}"; do
+      worktree=${checkouts[$index]}
+      [ -d "$worktree" ] && [ ! -L "$worktree" ] || continue
+      worktree=$(cd -P -- "$worktree" && pwd -P) || { result=2; continue; }
+      candidate=${worktree##*/}
+      [ "${worktree%/*}" = "$managed" ] && valid_name "$candidate" || continue
+      [ "$bulk" = true ] || [ "$candidate" = "$name" ] || continue
+      found=true
+      if [ "${locked[$index]}" = true ]; then
+        printf 'Preserving %s because its worktree is locked.\n' "$candidate" >&2
+        [ "$bulk" = true ] || exit 1
+        continue
+      fi
+      if retire "$worktree" "$candidate"; then continue; else status=$?; fi
+      if [ "$bulk" = false ]; then exit "$status"; fi
+      if [ "$status" -ne 1 ]; then result=$status; fi
+    done
   fi
-  exit
+  [ "$bulk" = true ] || [ "$found" = true ] || { echo 'Worktree not found.'; exit 1; }
+  exit "$result"
 fi
 title_arg='' body_file=''
 while [ "$#" -gt 0 ]; do
