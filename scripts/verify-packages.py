@@ -46,6 +46,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import unicodedata
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -178,30 +179,35 @@ def untar_macos_updater(path, into, product):
     framework = f"{app}/Contents/Frameworks/Sparkle.framework/"
     with tarfile.open(path) as archive:
         entries = {}
-        names = set()
         for member in archive.getmembers():
-            name = PurePosixPath(member.name).as_posix()
+            member_path = PurePosixPath(member.name)
+            name = member_path.as_posix()
             if (not inside(member.name) or "\\" in member.name or
                     (name != app and not name.startswith(app + "/"))):
                 raise Failure(f"an updater archive entry leaves {app}: {member.name}")
-            if name.casefold() in names:
+            # APFS can treat composed and decomposed names as the same path.
+            key = tuple(unicodedata.normalize("NFD", part).casefold() for part in member_path.parts)
+            if key in entries:
                 raise Failure(f"the updater archive holds {name} twice")
-            names.add(name.casefold())
             if member.issym():
                 link = member.linkname
                 # The pinned framework uses links that descend from their parent.
-                # A parent step could escape through a chain of individually safe links.
-                if not name.startswith(framework) or not inside(link) or '\\' in link:
+                # Colons also allow Windows drive-relative paths and stream names.
+                if not name.startswith(framework) or ":" in link or "\\" in link or not inside(link):
                     raise Failure(f"the updater archive holds a link outside the Sparkle framework: {name}")
             elif not (member.isfile() or member.isdir()):
                 raise Failure(f"the updater archive holds a hard link or special file: {name}")
-            entries[name] = member
-        links = {name.casefold() for name, member in entries.items() if member.issym()}
-        for name in entries:
-            if any(parent.as_posix().casefold() in links for parent in PurePosixPath(name).parents):
-                raise Failure(f"the updater archive writes through a link: {name}")
+            entries[key] = member
+        links = {key for key, member in entries.items() if member.issym()}
+        for key, member in entries.items():
+            if any(key[:depth] in links for depth in range(1, len(key))):
+                raise Failure(f"the updater archive writes through a link: {member.name}")
 
         def updater_filter(member, destination):
+            # Also check the paths as the destination filesystem resolves them.
+            name = PurePosixPath(member.name)
+            if any(Path(destination, *candidate.parts).is_symlink() for candidate in (name, *name.parents)):
+                raise Failure(f"the updater archive writes through a link: {member.name}")
             # Older tarfile versions pass relative targets verbatim to os.symlink.
             # Windows needs native separators inside the stored link target.
             if member.issym() and os.sep != "/":

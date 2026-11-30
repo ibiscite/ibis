@@ -359,13 +359,13 @@ class NativeUpdaterTest(unittest.TestCase):
     app = "Ibis Nightly.app"
     framework = app + "/Contents/Frameworks/Sparkle.framework"
 
-    def archive(self, root, target, link="Versions/Current/Sparkle", extra=None):
+    def archive(self, root, target, link="Versions/Current/Sparkle", extra=None, current="Current"):
         with tarfile.open(target, "w:gz") as archive:
             payload = root / "Sparkle"
             payload.write_bytes(b"fixture")
             archive.add(payload, arcname=self.framework + "/Versions/B/Sparkle")
             for name, dest in [(self.framework + "/Sparkle", link),
-                               (self.framework + "/Versions/Current", "B")]:
+                               (f"{self.framework}/Versions/{current}", "B")]:
                 info = tarfile.TarInfo(name)
                 info.type = tarfile.SYMTYPE
                 info.linkname = dest
@@ -401,6 +401,43 @@ class NativeUpdaterTest(unittest.TestCase):
             self.archive(root, archive, extra=self.framework + "/Versions/Current/extra")
             with self.assertRaisesRegex(verify.Failure, "writes through a link"):
                 verify.untar_macos_updater(archive, root, "Ibis Nightly")
+
+    def test_native_archive_refuses_drive_qualified_link_targets(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            for link in ("C:Versions/Current/Sparkle", "C:/Versions/Current/Sparkle",
+                         "Versions/B/Sparkle:stream"):
+                with self.subTest(link=link), mock.patch.object(tarfile.TarFile, "extractall") as extract:
+                    self.archive(root, archive, link)
+                    with self.assertRaisesRegex(verify.Failure, "outside the Sparkle framework"):
+                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                    extract.assert_not_called()
+
+    def test_native_archive_refuses_canonically_equivalent_link_paths(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            alias = self.framework + "/Versions/\u00e9"
+            for extra, error in [(alias + "/extra", "writes through a link"), (alias, "holds .* twice")]:
+                with self.subTest(extra=extra), mock.patch.object(tarfile.TarFile, "extractall") as extract:
+                    self.archive(root, archive, extra=extra, current="e\u0301")
+                    with self.assertRaisesRegex(verify.Failure, error):
+                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                    extract.assert_not_called()
+
+    def test_native_archive_refuses_a_symlink_parent_on_disk(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            destination = root / "unpacked"
+            real_directory = destination / self.app / "Real"
+            real_directory.mkdir(parents=True)
+            (real_directory.parent / "Alias").symlink_to("Real", target_is_directory=True)
+            self.archive(root, archive, extra=f"{self.app}/Alias/extra")
+            with self.assertRaisesRegex(verify.Failure, "writes through a link"):
+                verify.untar_macos_updater(archive, destination, "Ibis Nightly")
+            self.assertFalse((real_directory / "extra").exists())
 
     def test_build_timestamp_rejects_equal_and_backward_versions(self):
         self.assertEqual(verify.updater_build(VERSION, "20261124235959"), "20261125000000")
