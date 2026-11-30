@@ -7,13 +7,13 @@ use ibis_engine::{Cancellation, FindInResult, ReaderPage, ReaderPageRequest};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const PAGE_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_TRANSFERS: usize = 2;
-static ACTIVE_TRANSFERS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_TRANSFERS: Mutex<usize> = Mutex::new(0);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,18 +43,18 @@ struct Permit;
 
 impl Permit {
     fn take() -> Result<Self, EngineError> {
-        ACTIVE_TRANSFERS
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
-                (active < MAX_TRANSFERS).then_some(active + 1)
-            })
-            .map(|_| Self)
-            .map_err(|_| EngineError::new(ErrorCode::ResourceLimit))
+        let mut active = ACTIVE_TRANSFERS.lock().unwrap_or_else(PoisonError::into_inner);
+        if *active >= MAX_TRANSFERS {
+            return Err(EngineError::new(ErrorCode::ResourceLimit));
+        }
+        *active += 1;
+        Ok(Self)
     }
 }
 
 impl Drop for Permit {
     fn drop(&mut self) {
-        ACTIVE_TRANSFERS.fetch_sub(1, Ordering::Release);
+        *ACTIVE_TRANSFERS.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
     }
 }
 
