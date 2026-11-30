@@ -134,16 +134,25 @@ impl PendingReceipt {
         std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
         let file = options.open(path)?;
         crate::atomic_file::lock_within(&file, std::time::Duration::ZERO)?;
-        let metadata = file.metadata()?;
+        let pending = Self(file);
+        let metadata = pending.0.metadata()?;
         if !metadata.is_file() || metadata.len() != 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        Ok(Self(file))
+        Ok(pending)
     }
 
     pub fn acknowledge(mut self) -> io::Result<()> {
         self.0.write_all(RECEIPT)?;
         self.0.sync_all()
+    }
+}
+
+impl Drop for PendingReceipt {
+    fn drop(&mut self) {
+        // A concurrent subprocess launch can retain this open file description
+        // until exec, even with close-on-exec set. Release the lock here.
+        let _ = self.0.unlock();
     }
 }
 
@@ -165,6 +174,21 @@ mod tests {
         assert!(sign_receipt(&missing).is_err());
         assert!(!missing.exists());
         assert!(sign_receipt(dir.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dropping_a_pending_receipt_releases_its_lock_before_an_inherited_descriptor_closes() {
+        let dir = tempfile::tempdir().unwrap();
+        let receipt = Receipt::create_in(dir.path()).unwrap();
+        let pending = PendingReceipt::open(receipt.path()).unwrap();
+        // Model a child keeping the same open file description before exec.
+        let inherited = pending.0.try_clone().unwrap();
+
+        drop(pending);
+        sign_receipt(receipt.path()).unwrap();
+        assert!(receipt.answered());
+        drop(inherited);
     }
 
     #[test]
