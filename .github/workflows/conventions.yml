@@ -2,7 +2,7 @@ name: Pull request conventions
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   conventions:
-    # land.sh checks trusted branches; outside contributors still get title feedback.
-    if: github.event.pull_request.head.repo.full_name != github.repository || (github.event.pull_request.user.login != 'diyanko' && github.event.pull_request.user.login != 'ibis-release[bot]')
+    # GitHub sends title and body edits as the same event. Always revalidate
+    # the title so an edited event leaves a current required check.
     name: Pull request conventions
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -23,5 +23,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # The pull request merge and its base.
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
       - name: Check the pull request title
-        run: node scripts/pr-lint.mjs
+        run: node scripts/pr-lint.mjs --base HEAD^1

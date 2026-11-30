@@ -1,15 +1,17 @@
 # 0049 Hosted CI gates merges
 
-Decided by the maintainer on 2026-11-14 and last changed on 2026-11-29.
+Decided by the maintainer on 2026-11-14 and last changed on 2026-11-30.
 
-Hosted **CI result** is the required check on main, with no merge queue.
+Hosted **CI result** and **Pull request conventions** are required on main,
+with no merge queue.
 Development is local first (2026-11-28): work is built and proved on the
 machine in front of the agent, pushed in batches, and CI is never waited on.
 `scripts/check.sh` holds the commands of CI's checks; CI's jobs call it, and on
 a machine it runs the parts CI would select for the branch. `scripts/land.sh`
-runs it, pushes the branch and requests squash auto-merge; a pull request merges once **CI result** passes, without being up to
-date with main, and main's push CI checks the combined commit. Local machines
-are for speed and native checks, never the gate.
+runs or reuses the check, pushes the branch and requests squash auto-merge.
+A pull request merges once both required checks pass without an up-to-date
+requirement. Main's push CI checks the combined commit. Local machines are
+for speed and native checks.
 
 - **What a pull request runs.** `scripts/ci-plan.mjs` maps each changed path to
   a crate (and every crate that depends on it, from `cargo metadata`), the
@@ -17,7 +19,8 @@ are for speed and native checks, never the gate.
   it cannot read selects the full suite. **CI result** passes only if every
   selected job passed and every other planned job was skipped. Release checks
   run on a pull request only when a workspace crate changes. A newer push
-  cancels the pull request's superseded run.
+  cancels the pull request’s superseded build. The conventions workflow
+  revalidates edited titles independently of the build.
 - **Every system, every time.** The Rust tests run on macOS, Windows and Linux
   whenever they are selected. Pull request checks use GitHub-hosted runners.
   `RUNNERS` can select the optional macOS runner for pushes, schedules and
@@ -30,5 +33,5 @@ are for speed and native checks, never the gate.
   main's head once its push CI passed; pushes to main publish nothing, and a red
   main keeps the previous nightly.
 - **Guarded paths need an independent review.** `land.sh` will not request the
-  merge of a change to workflows, scripts, the updater or app permissions
-  without a recorded review of its exact head.
+  merge of a change to workflows, gate or release scripts, packaging, updaters
+  or app permissions without a recorded review of its exact head.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs CI's checks locally, pushes and requests squash auto-merge; hosted CI result decides the merge.
+# Runs local checks and pushes before requesting squash auto-merge.
 set -euo pipefail
 if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   action=$1 name=${2:-} issue=${3:-}
@@ -188,6 +188,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   exit "$result"
 fi
 title_arg='' body_file=''
+source "$(dirname "${BASH_SOURCE[0]}")/ci-checked-head.sh"
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --title|--body-file)
@@ -199,15 +200,10 @@ while [ "$#" -gt 0 ]; do
 done
 branch=$(git rev-parse --abbrev-ref HEAD)
 [ "$branch" != main ] && [ "$branch" != HEAD ] || { echo 'Land a named branch, not main or detached HEAD.'; exit 2; }
-clean() {
-  local status
-  status=$(git status --porcelain --untracked-files=all) || return 1
-  [ -z "$status" ]
-}
-clean || { echo 'A clean HEAD is required: commit or remove outstanding work, then rerun.'; exit 2; }
+working_tree_clean || { echo 'A clean HEAD is required: commit or remove outstanding work, then rerun.'; exit 2; }
 sha=$(git rev-parse HEAD)
 unchanged() {
-  if [ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] && clean; then return; fi
+  if [ "$(git rev-parse HEAD)" = "$sha" ] && [ "$(git rev-parse --abbrev-ref HEAD)" = "$branch" ] && working_tree_clean; then return; fi
   echo 'HEAD or working files changed during landing. Rerun on a clean commit.'; return 1
 }
 [ "$(gh api user --jq .login)" = diyanko ] || { echo "Landing requires the maintainer's GitHub account."; exit 1; }
@@ -243,7 +239,12 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 # Empty values override wrappers set in Cargo's config too.
 export RUSTC_WRAPPER='' RUSTC_WORKSPACE_WRAPPER=''
 # The same checks CI selects for this branch (scripts/check.sh).
-bash "$root/scripts/check.sh"
+if checked_key=$(checked_gate_key) && checked_file=$(checked_gate_file) &&
+   [ -f "$checked_file" ] && [ "$(cat -- "$checked_file")" = "$checked_key" ]; then
+  printf 'Local checks already passed at %s.\n' "$sha"
+else
+  bash "$root/scripts/check.sh"
+fi
 unchanged
 git push -q -u origin "$sha:refs/heads/$branch"
 body=$(mktemp)
@@ -279,19 +280,41 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-# Workflow, script, updater and app-permission changes merge only after another
-# session records its review of this exact head on the PR. Scripts call one another,
-# so every file under scripts/ counts.
-# The application, picker panel and picker store decide when a restart is safe.
-guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.)|native/windows/package/|native/linux/deb/|native/macos/(.*/)?([^/]*Updater[^/]*\.swift|[^/]*\.entitlements|Info\.plist|IbisApplication\.swift|Picker(Store|Panel)\.swift)$)'
-changed=$(git -c core.quotePath=false diff --no-renames --name-only "origin/main...$sha")
-if grep -Eq "$guarded" <<< "$changed"; then
+# Workflows, their gate and write-capable helpers, release assembly and app
+# update or permission code require a review of the published head.
+requires_review() {
+  case "$1" in
+    native/windows/package/*.md|native/linux/deb/*.md|scripts/native-macos-dmg/*.md) return 1;;
+    .github/*|scripts/land.sh|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/pr-lint.mjs|\
+    scripts/ci-*.sh|scripts/ci-plan.mjs|scripts/ci-main.mjs|scripts/inflight.mjs|scripts/style-sweep.mjs) return 0;;
+    scripts/publish-*|scripts/publication-guard.mjs|scripts/sign-*|scripts/macos-sign*|scripts/verify-*|\
+    scripts/update-feed.mjs|scripts/keep-previous-nightly.sh|scripts/release-notes.mjs|scripts/release-counts.mjs) return 0;;
+    scripts/build-cli.sh|scripts/build-windows-packages.sh|scripts/build-msix.ps1|scripts/test-msix.ps1|scripts/collect-packages.sh|\
+    scripts/native-macos.sh|scripts/native-macos-dmg.sh|scripts/native-macos-dmg/*|scripts/macos-icon.sh|\
+    scripts/third-party-notices.py|scripts/sbom.py|native/windows/package/*|native/linux/deb/*) return 0;;
+    scripts/update-test-decision.sh|scripts/update-e2e.py|scripts/native_test_settings.py|\
+    scripts/update-gtk-probe.c|scripts/update-macos.js) return 0;;
+    apps/desktop/src-tauri/src/updater*|apps/desktop/src-tauri/capabilities/*|\
+    apps/desktop/src-tauri/permissions/*|apps/desktop/src-tauri/tauri.*|apps/desktop/src-tauri/Info.plist|\
+    apps/desktop/src-tauri/*.entitlements|native/windows/IbisPicker/app.manifest|\
+    native/macos/Package.swift|native/macos/Package.resolved|native/macos/*Updater*.swift|\
+    native/macos/*.entitlements|native/macos/Info.plist|native/macos/*/Info.plist|\
+    native/macos/*/IbisApplication.swift|native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift) return 0;;
+    *) return 1;;
+  esac
+}
+changed=$(mktemp)
+trap 'rm -f -- "$body" "$changed"' EXIT
+git diff --no-renames --name-only -z "origin/main...$sha" > "$changed"
+while IFS= read -r -d '' path; do
+  requires_review "$path" || continue
   marker="Independent review: no P1 or P2 at $sha"
   if ! gh pr view "$number" --repo "$repo" --json comments \
-    --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fq "$marker"; then
+    --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fx "$marker" >/dev/null; then
     echo "Guarded paths changed. A session that did not write this reviews $sha and comments \"$marker\" on the PR; then rerun."
     exit 1
   fi
-fi
+  break
+done < "$changed"
 gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
-printf 'Auto-merge requested for %s; it merges once hosted CI result passes.\n' "$number"
+printf 'Auto-merge requested for %s; it merges once the required checks pass.\n' "$number"

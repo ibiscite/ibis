@@ -144,6 +144,7 @@ check requires Pandoc, and `lint` and `lint-app`
 fail on warnings, as CI does.
 
 [`land.sh`](../scripts/land.sh) runs `check.sh` from a clean, named branch.
+It reuses a successful check for the same clean head and merge base in that worktree.
 While main's latest finished push CI failed, it refuses any title but `fix` or
 `revert` and names the red run. Rust uses this worktree's `target` without
 sccache ([decision 0049](decisions/0049-local-gate.md)).
@@ -152,8 +153,8 @@ After passing, it pushes the checked head, preserves existing PR text or creates
 a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
 ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
 carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges as soon as **CI result** passes; the script neither waits for CI
-nor reports a status. Keep the worktree until the PR merges, then run
+GitHub merges once **CI result** and **Pull request conventions** pass.
+Keep the worktree until the PR merges, then run
 `land.sh end NAME` or `land.sh end --merged`.
 
 [CI](../.github/workflows/ci.yml) runs on in-repository PRs and pushes to main.
@@ -165,15 +166,19 @@ the focused local check is:
 node --test --test-name-pattern='Release Please bumps every workspace crate' scripts/release-config.test.mjs
 ```
 
-**CI result** is the required merge check. Script tests, dependency policy
+**CI result** is the required build check. Script tests, dependency policy
 and commit identities always run. The desktop bundle, frontend tests, app
 lint and app tests are selected together when the Tauri code or its Rust
 dependencies can change. Generated-file checks use the headless generator
 when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
 on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
-cancels its superseded run. PR edits rerun the title check as part of the
-required CI workflow. **Plan the checks** (`scripts/ci-plan.mjs`) checks
-checkout portability for every PR. Known Markdown prose and website copy run
+cancels its superseded build. Adding `ci:full` replaces a running build with
+a full run. Routine labels can queue a build while the current one continues.
+**Pull request conventions** checks the title and the Tauri freeze on PR edits
+for every author. Handoff edits update the In flight list while the build
+continues. **Plan the checks** (`scripts/ci-plan.mjs`) checks
+checkout portability for every PR. An empty claim runs the always-on checks
+when Git verifies identical trees. Known Markdown prose and website copy run
 the link, decision index, and website content checks without installing or
 building the desktop or discovering canvas inputs. Edits confined to Rust
 source in `crates/` skip canvas discovery. The plan skips workspace lint and
@@ -185,7 +190,7 @@ change. Any other, generated or shared
 path (Cargo files, toolchain, `build.rs`, `fixtures/`, `.github/`, `scripts/`,
 `locales/`, `website/`, the other `plugins/`, `brand/`) and anything it cannot
 read runs the full suite, as do main, schedules, manual runs, the `ci:full`
-label (then push again) and the repository variable `CI_SELECTION=full`. The
+label and the repository variable `CI_SELECTION=full`. The
 GTK compile and WinUI build steps run for changes to their shell or shared
 engine inputs. The Pandoc and Obsidian plugins run the command line's checks, whose tests drive
 them. **CI result** checks each

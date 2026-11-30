@@ -5,16 +5,16 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened, labeled]
   schedule:
     - cron: "17 5 * * *"
     - cron: "43 5 * * 1" # Weekly full advisory check and one issue on failure.
   workflow_dispatch:
 
-# A newer push replaces a pull request's running check.
+# New commits and requests for full CI replace a pull request’s running check.
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && (github.event.action != 'labeled' || github.event.label.name == 'ci:full') }}
 
 permissions:
   contents: read
@@ -81,10 +81,6 @@ jobs:
           package_json_file: apps/desktop/package.json
           cache: true
           cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Check pull request conventions
-        if: github.event_name == 'pull_request'
-        run: node scripts/pr-lint.mjs --base HEAD^1
 
       - name: Choose the checks
         id: plan
