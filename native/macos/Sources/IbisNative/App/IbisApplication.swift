@@ -45,7 +45,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private let launch = Launch()
     private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
     private lazy var engine = EngineClient(binary: engineBinary)
-    private lazy var store = PickerStore(engine: engine, file: launch.file)
+    private lazy var loginItem = LoginItem()
+    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem))
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
@@ -60,7 +61,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         store.didCopy = { NoticeHUD.shared.show($0) }
         return panel
     }()
-    private lazy var settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, chooseLibrary: {
+    private lazy var settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: loginItem, chooseLibrary: {
         [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window)
     }, libraryInUse: { [weak self] in
         self?.store.catalog?.library?.file.map(URL.init(fileURLWithPath:)) ?? self?.store.file

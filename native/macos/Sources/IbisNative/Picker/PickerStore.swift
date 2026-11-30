@@ -40,6 +40,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var isDelivering = false
     @Published private(set) var isChangingFormat = false
     @Published private(set) var notice: String?
+    @Published private var loginOfferAvailable = false
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
@@ -80,6 +81,8 @@ final class PickerStore: ObservableObject {
     }
 
     private let engine: EngineClient
+    private let loginOffer: LoginOffer?
+    private let nativeWriteCitation: (UInt32, PickerDeliverResult) -> UInt32
     private let now: () -> Date
     private lazy var practiceEngine = engine.practiceConnection()
     private var offersPractice = false
@@ -113,10 +116,13 @@ final class PickerStore: ObservableObject {
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
-    init(engine: EngineClient, file: URL? = nil,
+    init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
+         nativeWriteCitation: ((UInt32, PickerDeliverResult) -> UInt32)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
+        self.loginOffer = loginOffer
+        self.nativeWriteCitation = nativeWriteCitation ?? Self.writeCitation
         self.now = now
         self.file = file
         self.nativePasteDecision = nativePasteDecision
@@ -211,6 +217,16 @@ final class PickerStore: ObservableObject {
     }
 
     var showsList: Bool { !rows.isEmpty }
+    var showsLoginOffer: Bool {
+        loginOfferAvailable && opening != nil && libraryReady && !isOpening && !isDelivering && !practicing
+            && notice == nil && removal == nil && formatScope?.requiresBibliography != true
+    }
+
+    func answerLoginOffer(_ answer: LoginOffer.Answer) {
+        guard showsLoginOffer else { return }
+        loginOffer?.answer(answer)
+        loginOfferAvailable = false
+    }
     var showsFooter: Bool { libraryReady && !isOpening && (showsList || !citation.isEmpty) }
 
     var emptyState: EmptyState? {
@@ -290,6 +306,7 @@ final class PickerStore: ObservableObject {
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
+        loginOfferAvailable = loginOffer?.refreshAvailability() ?? false
         selectionSearch = selection
         copyPreservingSelection = false
         query = ""
@@ -810,15 +827,12 @@ final class PickerStore: ObservableObject {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = withUtf8(grant.text) { text in
-                        withUtf8(grant.html) { html in
-                            withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
-                        }
-                    }
+                    let receipt = self.nativeWriteCitation(token, grant)
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
                 guard delivery == attempt else { return }
+                loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
                 switch result {
                 case IbisPasted: didDeliver?()
                 case nil:
@@ -847,6 +861,14 @@ final class PickerStore: ObservableObject {
             if delivery == attempt {
                 delivery = nil
                 isDelivering = false
+            }
+        }
+    }
+
+    private static func writeCitation(_ token: UInt32, _ grant: PickerDeliverResult) -> UInt32 {
+        withUtf8(grant.text) { text in
+            withUtf8(grant.html) { html in
+                withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
             }
         }
     }

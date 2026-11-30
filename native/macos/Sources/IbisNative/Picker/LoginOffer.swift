@@ -1,10 +1,9 @@
 import CIbisNative
-import Combine
 import Foundation
 
 /// Remembers the Mac picker's offer separately from the login item managed by macOS.
 @MainActor
-final class LoginOffer: ObservableObject {
+final class LoginOffer {
     enum Answer { case turnOn, notNow }
 
     private enum Progress: Int {
@@ -17,11 +16,13 @@ final class LoginOffer: ObservableObject {
 
     private static let progressKey = "openAtLoginOfferProgress"
     private let defaults: UserDefaults
-    @Published private var progress: Progress {
+    private let loginItem: LoginItem
+    private var progress: Progress {
         didSet { defaults.set(progress.rawValue, forKey: Self.progressKey) }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(loginItem: LoginItem, defaults: UserDefaults = .standard) {
+        self.loginItem = loginItem
         self.defaults = defaults
         progress = Progress(rawValue: defaults.integer(forKey: Self.progressKey)) ?? .noDeliveries
     }
@@ -51,7 +52,13 @@ final class LoginOffer: ObservableObject {
         progress == .eligible && status == .off
     }
 
-    func answer(_ answer: Answer, using loginItem: LoginItem) {
+    func refreshAvailability() -> Bool {
+        guard progress == .eligible else { return false }
+        loginItem.refresh()
+        return shouldShow(for: loginItem.status)
+    }
+
+    func answer(_ answer: Answer) {
         guard progress == .eligible else { return }
         progress = .retired
         if answer == .turnOn { loginItem.setEnabled(true) }
