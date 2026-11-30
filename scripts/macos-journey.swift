@@ -76,13 +76,14 @@ func strings(_ app: AXUIElement) -> [String: Any] {
 
 let keyCodes: [String: CGKeyCode] = ["a": 0, "y": 16, "return": 36, "escape": 53]
 
-func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = []) {
+func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
     for down in [true, false] {
         guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { fail("event") }
         event.flags = flags
         if !unicode.isEmpty { event.keyboardSetUnicodeString(stringLength: unicode.count, unicodeString: unicode) }
-        event.post(tap: .cghidEventTap)
+        if let target { event.postToPid(target) }
+        else { event.post(tap: .cghidEventTap) }
         usleep(2_000)  // The HID tap drops a key-up posted in the same instant.
     }
 }
@@ -156,6 +157,23 @@ case "key":
 case "type":
     guard arguments.count == 2 else { fail("usage") }
     for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
+    out(["posted": true])
+case "collector-key":
+    guard arguments.count == 3, let target = pid_t(arguments[1]),
+          arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }
+    let front = NSWorkspace.shared.frontmostApplication
+    let app = AXUIElementCreateApplication(target)
+    // Terminal can have app-level AX focus when the system-wide attribute is absent.
+    guard front?.processIdentifier == target, front?.bundleIdentifier == "com.apple.Terminal",
+          let focused = attribute(system, kAXFocusedUIElementAttribute)
+              ?? attribute(app, kAXFocusedUIElementAttribute),
+          pid(of: focused as! AXUIElement) == target,
+          let window = attribute(app, kAXFocusedWindowAttribute),
+          string(window as! AXUIElement, kAXTitleAttribute).contains(arguments[2]) else {
+        out(["posted": false])
+        break
+    }
+    post(0, [], unicode: Array("z".utf16), to: target)
     out(["posted": true])
 case "close":
     // close PID TITLE-PART: press the close button of that app's matching window.

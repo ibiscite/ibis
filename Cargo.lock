@@ -2155,6 +2155,9 @@ dependencies = [
  "insta",
  "jiff",
  "nix",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
  "serde",
  "serde_json",
  "tempfile",
@@ -2304,9 +2307,12 @@ dependencies = [
  "schemars 1.2.3",
  "serde",
  "serde_json",
+ "tempfile",
+ "tokio",
  "uiautomation",
  "windows",
  "winsafe",
+ "zbus",
 ]
 
 [[package]]
@@ -2316,6 +2322,7 @@ dependencies = [
  "dispatch2",
  "ibis-core",
  "ibis-native",
+ "ibis-os",
  "objc2",
  "objc2-app-kit",
  "objc2-core-graphics",

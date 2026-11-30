@@ -37,10 +37,22 @@ app's shortcut so both can run side by side.
 Quit this build before running a rebuilt bundle or supplying a new
 `--file` argument to a fresh launch.
 
-Choose a library in the picker or in Settings › Library. The engine checks
-the file before remembering it for future launches. The chooser accepts
-BibTeX, BibLaTeX, CSL JSON, RIS and CSV. The command-line `--file` argument
-sets a temporary library.
+In Settings › General, **Open at login** keeps the shortcut ready after
+you log in. Ibis starts in the menu bar. If approval is needed, open
+Login Items in System Settings from the same card.
+
+With no detected library, open the picker and press Return to try sample
+references. Type `lantern` and press Return to show the citation in Ibis.
+**Use Your Own Library** (⇧⌘O) opens the chooser. The exercise leaves the
+system clipboard and saved library untouched.
+
+Choose a library in the picker or in Settings › Library. When Ibis detects
+Zotero, choose **Use Zotero** to search your library while Zotero is open or
+closed. If the previous Nightly had a Zotero library and the native app still
+needs a library, choose **Use Zotero from Previous Nightly** to keep the
+libraries you selected there. Ibis reads the selected library before
+remembering it for future launches. The file chooser accepts BibTeX, BibLaTeX, CSL JSON,
+RIS and CSV. The command-line `--file` argument sets a temporary library.
 
 What the app does, and the keys, are specified in
 [Picker › Native macOS app](../../docs/design/picker.md#native-macos-app) and
@@ -49,9 +61,8 @@ the features still to build are issues labelled `area:mac-app`, in the
 tracking issue's Backlog. With the Pasting switch off or paste unavailable,
 Ibis copies the citation. Automatic paste needs this copy of **Ibis**
 (`com.ibiscite.ibis.native`) allowed in System Settings › Privacy & Security ›
-Accessibility, separately from the Tauri Ibis and Ibis Nightly. The app keeps
-its own settings profile in Application Support; its recent citation history
-holds reference identities.
+Accessibility. The app keeps its own settings profile in Application
+Support. Recent citation history holds reference identities.
 
 The bundled engine joins a daemon from the same build. If several builds
 use a profile, the newer build wins. Use an absolute `IBIS_CONFIG_DIR` for
@@ -59,5 +70,24 @@ a test run with its own daemon and settings profile. XCTest creates an
 isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs` after changing picker methods.
-The Mac nightly still ships the Tauri app; packaging this app for it is
-[#2127](https://github.com/ibiscite/ibis/issues/2127).
+
+## Install Ibis Nightly
+
+The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
+for Apple silicon and Intel now install the native app. The disk image contains
+Ibis Nightly.app (`com.ibiscite.ibis.native`), which replaces the Tauri Mac
+Nightly. Quit any local native build before opening Nightly. Both native
+builds use the same bundle ID and settings profile.
+
+Open each new Mac Nightly from its disk image and drag Ibis Nightly into
+Applications. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
+for verification and signing.
+
+## Build a local Nightly disk image
+
+Run `scripts/native-macos.sh package TARGET NOTICES` on macOS. Use
+`aarch64-apple-darwin` for Apple silicon or `x86_64-apple-darwin` for Intel.
+Install the Rust target with `rustup target add TARGET` and give the script
+the generated notices directory described in [Releasing](../../RELEASING.md).
+The release-mode app and its bundled `ibis` are built from this checkout.
+The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.

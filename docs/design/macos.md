@@ -49,7 +49,10 @@ nothing that macOS already draws.
   status symbol share the 30 pt icon column; the query, hint, titles and
   bylines start on `title` (58 pt); the selection fill keeps `rowInset` (8 pt).
   Review shots fail when the glyph and the first row's icon, or the query and
-  its title, differ by more than half a point.
+  its title, differ by more than half a point. On a short display, the
+  results viewport takes the space left after search, status and delivery.
+  After the engine accepts an arrow key move, a clipped row scrolls fully into
+  view at the nearest edge. Moving to a row already in view keeps the scroll position.
 - **Footer:** the citation in primary text on the panel's own glass; a
   match not yet added is drawn in secondary text, and the count names only
   added references. A click opens Details for one reference and the references
@@ -87,6 +90,9 @@ order; this page stays the design they follow.
   leaves the clipboard alone if you copied something in between.
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
+- **Selected words start the search:** in a Mac app that can receive Paste,
+  a short selection fills the picker's search when it opens. Type to replace
+  that query. If you leave it untouched, it clears when the picker closes.
 - **Shortcuts on from the start; Spotlight asked once per library**
   (the maintainer, 2026-11-28, after Sol and Astra noted that Spotlight makes
   unpublished titles findable outside Ibis): when a library is first added,
@@ -119,6 +125,13 @@ order; this page stays the design they follow.
   (This document, Reading now, Added this week, Needs a fix, Suggestions),
   then each manager's collections and files. Agent suggestions and document
   reports live there.
+
+The menu bar starts with **Open Ibis** and the working shortcut. It offers a
+route to Shortcuts when registration fails. Its Library section shows the
+confirmed source and offers Open Library when available, Choose Library for
+setup, or one recovery for an unavailable source. The menu bar button speaks
+the same source status. **Allow Paste…** appears when automatic paste is on and
+macOS still needs consent. Settings and About follow, and Quit is last.
 
 Quality-of-life choices (the maintainer, 2026-11-28, all twelve as proposed).
 The engine owns the citation and what it remembers; the app owns windows,

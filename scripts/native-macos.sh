@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repo-only native macOS build. The Swift package links the workspace's Rust archive.
+# Build the native macOS app. The Swift package links the workspace's Rust archive.
 set -euo pipefail
 if [[ "$(uname -s)" != Darwin ]]; then
   printf '%s\n' 'The Ibis native app requires macOS.' >&2
@@ -8,9 +8,10 @@ fi
 
 mode=${1:-}
 case "$mode" in
-  build|test|run|dev|install|shots) shift ;;
+  build|test|run|dev|install|shots|package) shift ;;
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|test|run [--file LIBRARY] [--show]' \
+      '       scripts/native-macos.sh package TARGET NOTICES  build the Nightly app and disk image' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
       '       scripts/native-macos.sh shots [DIR]  screenshot every review state in light and dark' >&2
@@ -38,17 +39,50 @@ fi
 # draw the pre-26 look. Record the SDK the app is really built with.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
 link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
+swift_build=(--package-path "$package")
+swift_package=("${swift_build[@]}")
+scratch="$package/.build"
+rust_build=()
+rust_bin="$CARGO_TARGET_DIR/debug"
+product=Ibis
+
+if [[ "$mode" == package ]]; then
+  [[ $# == 2 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES' >&2; exit 2; }
+  target=$1 notices=$2
+  case "$target" in
+    aarch64-apple-darwin) arch=arm64 ;;
+    x86_64-apple-darwin) arch=x86_64 ;;
+    *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
+  esac
+  product='Ibis Nightly'
+  version=$(node scripts/update-feed.mjs version)
+  commit=$(git rev-parse HEAD)
+  export IBIS_VERSION="$version+${commit:0:7}"
+  export MACOSX_DEPLOYMENT_TARGET=15.0
+  rust_build=(--release --target "$target")
+  rust_bin="$CARGO_TARGET_DIR/$target/release"
+  bundle="$rust_bin/bundle"
+  app="$bundle/macos/$product.app"
+  scratch="$CARGO_TARGET_DIR/native-macos/$target/swift"
+  swift_package+=(--scratch-path "$scratch")
+  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx15.0")
+  build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
+  mkdir -p "$(dirname "$build_mark")"
+  printf '\nIbis-Build: %s\n' "$IBIS_VERSION" > "$build_mark"
+  link_sdk+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ibis_build -Xlinker "$build_mark")
+fi
+export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
 export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
-cargo build --locked -p ibis -p ibis-native-ffi
-# SwiftPM treats the Rust archive path as a linker flag. Invalidate its
-# cached link when the archive changes without a Swift source change.
-fingerprint=$(shasum -a 256 "$CARGO_TARGET_DIR/debug/libibis_native_ffi.a")
-link_stamp="$package/.build/ibis-rust-archive.sha256"
+# The optional arrays are empty for the repo build (including Bash 3.2).
+cargo build --locked -p ibis -p ibis-native-ffi ${rust_build[@]+"${rust_build[@]}"}
+# SwiftPM treats both files as linker flags. Relink when their contents change.
+fingerprint=$(shasum -a 256 "$IBIS_NATIVE_RUST_ARCHIVE" ${build_mark:+"$build_mark"})
+link_stamp="$scratch/ibis-link-inputs.sha256"
 if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
-  swift package --package-path "$package" clean
-  mkdir -p "$package/.build"
+  swift package "${swift_package[@]}" clean
+  mkdir -p "$scratch"
   printf '%s\n' "$fingerprint" > "$link_stamp"
 fi
 if [[ "$mode" == test ]]; then
@@ -57,8 +91,8 @@ if [[ "$mode" == test ]]; then
   exit
 fi
 
-swift build --package-path "$package" --jobs 3 "${link_sdk[@]}"
-swift_bin=$(swift build --package-path "$package" --show-bin-path "${link_sdk[@]}")
+swift build "${swift_build[@]}" --jobs 3 "${link_sdk[@]}"
+swift_bin=$(swift build "${swift_build[@]}" --show-bin-path "${link_sdk[@]}")
 # Spotlight would register this build copy as a second app; keep it unindexed.
 mkdir -p "$(dirname "$app")"
 touch "$(dirname "$app")/.metadata_never_index"
@@ -68,13 +102,36 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$package/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
-cp -p "$CARGO_TARGET_DIR/debug/ibis" "$app/Contents/MacOS/ibis"
+cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
 cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
+if [[ "$mode" == package ]]; then
+  plist="$app/Contents/Info.plist"
+  plutil -replace CFBundleName -string "$product" "$plist"
+  plutil -replace CFBundleDisplayName -string "$product" "$plist"
+  plutil -insert CFBundleShortVersionString -string "$version" "$plist"
+  mkdir "$app/Contents/Resources/notices"
+  for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
+    cp "$notices/$file" "$app/Contents/Resources/notices/"
+  done
+  codesign --force --sign - "$app/Contents/MacOS/ibis"
+fi
 codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
+
+if [[ "$mode" == package ]]; then
+  staging=$(mktemp -d)
+  trap 'rm -rf "$staging"' EXIT
+  mkdir "$staging/image"
+  ditto "$app" "$staging/image/$product.app"
+  ln -s /Applications "$staging/image/Applications"
+  hdiutil create -quiet -fs HFS+ -format UDZO -volname "$product" -srcfolder "$staging/image" "$staging/package.dmg"
+  mkdir -p "$bundle/dmg"
+  mv "$staging/package.dmg" "$bundle/dmg/$product.dmg"
+  exit
+fi
 
 review="$package/Review.csljson"
 installed=/Applications/Ibis.app

@@ -1,6 +1,6 @@
 //! Explicit desktop launch utility; tested with constructed commands/fake binaries.
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
-use ibis_os::toggle::{RECEIPT, RECEIPT_ARG};
+use ibis_os::toggle::{RECEIPT_ARG, Receipt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 /// How long a starting app may take to confirm the toggle.
@@ -40,13 +40,22 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
             image.as_deref()
         }
     });
+    #[cfg(target_os = "macos")]
+    if let Some(bundle) = selected.filter(|path| path.join("Contents/MacOS/IbisNative").is_file()) {
+        return launch_native(bundle);
+    } else if selected.is_none()
+        && sibling.is_none()
+        && let Some(bundle) = installed_native_bundle()
+    {
+        return launch_native(&bundle);
+    }
     // Per-user first, then machine-wide.
     let install_roots: Vec<PathBuf> = ["LOCALAPPDATA", "ProgramFiles"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .collect();
-    let receipt = Receipt::create()?;
+    let receipt = Receipt::create().map_err(|_| EngineError::new(ErrorCode::Internal))?;
     let mut command = desktop_command(
         std::env::consts::OS,
         sibling.as_deref(),
@@ -54,8 +63,36 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
         &install_roots,
         Path::is_file,
     );
+    command.args([RECEIPT_ARG.as_ref(), receipt.path().as_os_str()]);
+    launch(command, &receipt)
+}
+
+#[cfg(target_os = "macos")]
+fn installed_native_bundle() -> Option<PathBuf> {
+    use objc2_app_kit::NSWorkspace;
+    use objc2_foundation::NSString;
+
+    // Select the installation before attempting delivery. A launch failure
+    // or missing receipt must never toggle a different build.
+    objc2::rc::autoreleasepool(|_| {
+        let identifier = NSString::from_str("com.ibiscite.ibis.native");
+        let bundle = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&identifier)?;
+        Some(PathBuf::from(bundle.path()?.to_string()))
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn launch_native(bundle: &Path) -> Result<(), EngineError> {
+    let receipt = Receipt::create_native().map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    let mut command = std::process::Command::new("open");
+    // A file-open event reaches the existing process and leaves the current
+    // app in front until Ibis opens the picker and captures its paste target.
+    command.args(["-g", "-a"]).arg(bundle).arg(receipt.path());
+    launch(command, &receipt)
+}
+
+fn launch(mut command: std::process::Command, receipt: &Receipt) -> Result<(), EngineError> {
     command
-        .args([RECEIPT_ARG.as_ref(), receipt.path.as_os_str()])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
@@ -68,7 +105,7 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
     })?;
     // macOS starts the app through `open`, which returns once Launch Services has it.
     let launcher = cfg!(target_os = "macos") && command.get_program() == "open";
-    wait_for_answer(&mut child, launcher, &receipt.path, ANSWER_TIMEOUT)
+    wait_for_answer(&mut child, launcher, receipt, ANSWER_TIMEOUT)
 }
 
 /// Resolve only known package layouts. Never search or execute arbitrary files.
@@ -102,14 +139,13 @@ fn bundled_app(exe: &Path, platform: &str, mut exists: impl FnMut(&Path) -> bool
 fn wait_for_answer(
     child: &mut std::process::Child,
     launcher: bool,
-    receipt: &Path,
+    receipt: &Receipt,
     timeout: Duration,
 ) -> Result<(), EngineError> {
-    let answered = || std::fs::read(receipt).is_ok_and(|bytes| bytes == RECEIPT);
     let deadline = Instant::now() + timeout;
     let mut exited = None;
     loop {
-        if answered() {
+        if receipt.answered() {
             return Ok(());
         }
         if exited.is_none() {
@@ -122,7 +158,7 @@ fn wait_for_answer(
             // Ibis signs before it exits, so a direct child that exited without
             // signing is some other program.
             Some(_) if !launcher => {
-                return if answered() {
+                return if receipt.answered() {
                     Ok(())
                 } else {
                     Err(EngineError::because(ErrorCode::BadInput, ErrorReason::NotIbis))
@@ -137,30 +173,6 @@ fn wait_for_answer(
             ));
         }
         std::thread::sleep(Duration::from_millis(25));
-    }
-}
-
-/// An empty file only this run knows, removed when the toggle is settled.
-struct Receipt {
-    path: PathBuf,
-}
-impl Receipt {
-    fn create() -> Result<Self, EngineError> {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |time| time.as_nanos());
-        let path = std::env::temp_dir().join(format!("ibis-toggle-{}-{nonce}", std::process::id()));
-        std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-        Ok(Self { path })
-    }
-}
-impl Drop for Receipt {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
     }
 }
 
@@ -209,7 +221,7 @@ mod toggle_tests {
             .spawn()
             .unwrap_or_else(|error| panic!("{error}"));
         let waited = Instant::now();
-        let outcome = wait_for_answer(&mut child, false, &receipt.path, Duration::from_millis(200));
+        let outcome = wait_for_answer(&mut child, false, &receipt, Duration::from_millis(200));
         assert_eq!(
             outcome,
             Err(EngineError::because(
@@ -219,7 +231,7 @@ mod toggle_tests {
         );
         assert!(waited.elapsed() < Duration::from_secs(2));
         let _ = (child.kill(), child.wait());
-        let path = receipt.path.clone();
+        let path = receipt.path().to_owned();
         drop(receipt);
         assert!(!path.exists(), "the receipt file is removed");
     }
@@ -231,10 +243,27 @@ mod toggle_tests {
         let mut child = std::process::Command::new("false")
             .spawn()
             .unwrap_or_else(|error| panic!("{error}"));
-        let outcome = wait_for_answer(&mut child, true, &receipt.path, Duration::from_secs(5));
+        let outcome = wait_for_answer(&mut child, true, &receipt, Duration::from_secs(5));
         assert_eq!(
             outcome,
             Err(EngineError::because(ErrorCode::NotFound, ErrorReason::AppMissing))
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_launcher_that_succeeds_without_a_receipt_did_not_answer() {
+        let receipt = Receipt::create().unwrap_or_else(|error| panic!("{error:?}"));
+        let mut child = std::process::Command::new("true")
+            .spawn()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let outcome = wait_for_answer(&mut child, true, &receipt, Duration::from_millis(100));
+        assert_eq!(
+            outcome,
+            Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::NoAnswer
+            ))
         );
     }
 

@@ -6,16 +6,20 @@ import SwiftUI
 final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
     private let preferences: NativePreferences
     private let shortcuts: OpeningShortcuts
+    private let loginItem = LoginItem()
     let searchField = NSSearchField()
+    private let libraryButton = SettingsLibraryButton()
     private weak var searchOpener: NSResponder?
     private var searchAnnouncement: Task<Void, Never>?
 
     private let libraryInUse: () -> URL?
+    private let openLibrary: (NSWindow, URL?) -> Void
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          libraryInUse: @escaping () -> URL? = { nil }, applied: @escaping (SettingsResult, Bool) -> Void) {
         self.shortcuts = shortcuts
         self.libraryInUse = libraryInUse
+        self.openLibrary = chooseLibrary
         let preferences = NativePreferences(engine: engine) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
             applied(saved, resetText)
@@ -29,13 +33,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             preferences: preferences, searchField: searchField,
             select: { [weak self] pane in self?.select(pane) },
             reveal: { [weak self] row in self?.reveal(row) }
-        ))
+        ).modifier(SettingsScale(preferences: preferences)))
         let detail = NSHostingController(rootView: NativeSettingsForm(
-            preferences: preferences, shortcuts: shortcuts,
-            chooseLibrary: { [weak window] file in
-                if let window { chooseLibrary(window, file) }
-            }
-        ))
+            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem, libraryButton: libraryButton
+        ).modifier(SettingsScale(preferences: preferences)))
         sidebar.sizingOptions = []
         detail.sizingOptions = []
         let split = NSSplitViewController()
@@ -57,6 +58,11 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         searchField.delegate = self
         searchField.target = self
         searchField.action = #selector(searchChanged)
+        libraryButton.bezelStyle = .rounded
+        libraryButton.target = self
+        libraryButton.action = #selector(requestLibraryChoice)
+        libraryButton.setAccessibilityIdentifier("ibis.settings.library")
+        libraryButton.focusIfRequested = { [weak self] in self?.focusRevealedLibraryAction() }
         window.find = { [weak self] in self?.beginSearch() }
         select(.general)
     }
@@ -72,12 +78,21 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             self.window?.makeFirstResponder(nil)
         }
         preferences.refreshPasteAccess()
+        loginItem.refresh()
         preferences.inUse = libraryInUse()
         preferences.read()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { preferences.refreshPasteAccess() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        preferences.refreshPasteAccess()
+        loginItem.refresh()
+        libraryButton.requestPendingFocus()
+    }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
+    func windowDidEndSheet(_ notification: Notification) {
+        guard window?.isVisible == true, preferences.pane == .library else { return }
+        preferences.revealed = .library
+    }
     func windowWillClose(_ notification: Notification) {
         clearSearch(endInteraction: true)
         preferences.revealed = nil
@@ -93,6 +108,20 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func setLibraryBusy(_ busy: Bool) { preferences.libraryBusy = busy }
     func didSelectLibrary(_ saved: SettingsResult) { preferences.useSaved(saved, resetText: false) }
     func didRejectLibrary(_ error: Error) { preferences.libraryProblem = pickerError(error) }
+
+    private func focusRevealedLibraryAction() {
+        guard preferences.pane == .library, preferences.revealed == .library,
+              let window, libraryButton.window === window, libraryButton.isEnabled else { return }
+        window.makeFirstResponder(libraryButton)
+        if window.firstResponder === libraryButton { preferences.revealed = nil }
+    }
+
+    @objc private func requestLibraryChoice() {
+        guard let window else { return }
+        let library = preferences.saved?.library
+        let missing = library?.missing == true ? library?.file.map(URL.init(fileURLWithPath:)) : nil
+        openLibrary(window, missing)
+    }
 
     private func select(_ pane: SettingsPane, revealing row: SettingsSearchRow? = nil) {
         shortcuts.cancelRecording()
@@ -284,11 +313,69 @@ private final class NativePreferences: ObservableObject {
     }
 }
 
+private struct SettingsScale: ViewModifier {
+    @ObservedObject var preferences: NativePreferences
+
+    func body(content: Content) -> some View {
+        let scale: CGFloat = preferences.saved?.largerText == true ? 1.25 : 1
+        GeometryReader { viewport in
+            // Lay out the controls in the space that will be visible after scaling.
+            content
+                .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+        .clipped()
+    }
+}
+
 private struct SettingsSearchHost: NSViewRepresentable {
     let field: NSSearchField
 
     func makeNSView(context: Context) -> NSSearchField { field }
     func updateNSView(_ field: NSSearchField, context: Context) {}
+}
+
+private struct SettingsLibraryButtonHost: NSViewRepresentable {
+    @Environment(\.isEnabled) private var enabled
+    let button: SettingsLibraryButton
+    let title: String
+
+    func makeNSView(context: Context) -> SettingsLibraryButton { button }
+    func updateNSView(_ button: SettingsLibraryButton, context: Context) {
+        if button.title != title { button.title = title }
+        if button.isEnabled != enabled { button.isEnabled = enabled }
+    }
+}
+
+private final class SettingsLibraryButton: NSButton {
+    var focusIfRequested: (() -> Void)?
+
+    override var isEnabled: Bool {
+        didSet { if isEnabled { requestPendingFocus() } }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        requestPendingFocus()
+    }
+
+    // The representable can be created before the window can accept its responder.
+    func requestPendingFocus() {
+        guard isEnabled, window != nil else { return }
+        Task { @MainActor [weak self] in self?.focusIfRequested?() }
+    }
+
+    // A Settings search can focus this action with Keyboard navigation off.
+    override var acceptsFirstResponder: Bool { isEnabled }
+
+    override func keyDown(with event: NSEvent) {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard event.charactersIgnoringModifiers == " ", modifiers.isEmpty else {
+            super.keyDown(with: event)
+            return
+        }
+        if !event.isARepeat { performClick(nil) }
+    }
 }
 
 /// The panes, or while searching the settings that match, under the search field.
@@ -341,9 +428,10 @@ private struct SettingsSidebar: View {
 private struct NativeSettingsForm: View {
     @ObservedObject var preferences: NativePreferences
     @ObservedObject var shortcuts: OpeningShortcuts
+    @ObservedObject var loginItem: LoginItem
     @FocusState private var focused: SettingsSearchRow?
     @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
-    let chooseLibrary: (URL?) -> Void
+    let libraryButton: SettingsLibraryButton
 
     var body: some View { detail }
 
@@ -357,6 +445,10 @@ private struct NativeSettingsForm: View {
                     guard !Task.isCancelled else { return }
                     scroll.scrollTo(target, anchor: .center)
                     preferences.flashed = target
+                    if target == .library {
+                        libraryButton.requestPendingFocus()
+                        return
+                    }
                     focused = target
                     spoken = target
                     preferences.revealed = nil
@@ -370,8 +462,10 @@ private struct NativeSettingsForm: View {
     }
 
     private var revealWhenAvailable: SettingsSearchRow? {
+        guard let target = preferences.revealed else { return nil }
+        if target == .loginItem { return target }
         guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !preferences.libraryBusy else { return nil }
-        return preferences.revealed
+        return target
     }
 
     private var settingsForm: some View {
@@ -387,7 +481,7 @@ private struct NativeSettingsForm: View {
                         pickerSection(saved)
                         Section {
                             AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                              largerText: saved.largerText, searchGlyph: saved.searchGlyph)
+                                              searchGlyph: saved.searchGlyph)
                                 .frame(maxWidth: 420)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
@@ -398,6 +492,7 @@ private struct NativeSettingsForm: View {
                 }
                 .disabled(preferences.busy || shortcuts.saving || preferences.libraryBusy)
             }
+            if preferences.pane == .general { loginItemSection }
 
             if let problem = preferences.problem {
                 Section {
@@ -418,6 +513,22 @@ private struct NativeSettingsForm: View {
         .formStyle(.grouped)
     }
 
+    private var loginItemSection: some View {
+        Section {
+            destination(.loginItem) {
+                control(.loginItem) {
+                    Toggle(isOn: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
+                        Text(SettingsSearchRow.loginItem.title)
+                        Text(PickerWords.text(.loginItemDescription))
+                    }
+                    .toggleStyle(.switch)
+                    .disabled(!loginItem.status.canToggle)
+                }
+            }
+            LoginItemNotice(item: loginItem)
+        }
+    }
+
     private func control(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
         content().focused($focused, equals: row)
             .accessibilityFocused($spoken, equals: row)
@@ -434,14 +545,7 @@ private struct NativeSettingsForm: View {
         let inUse = saved.library == nil ? preferences.inUse : nil
         return Section {
             destination(.library) {
-                LabeledContent {
-                    control(.library) {
-                        Button(PickerWords.text(saved.library?.missing == true ? .findSource : .choose)) {
-                            let missing = saved.library?.missing == true ? saved.library?.file.map(URL.init(fileURLWithPath:)) : nil
-                            chooseLibrary(missing)
-                        }
-                    }
-                } label: {
+                VStack(alignment: .leading, spacing: 8) {
                     Label {
                         Text(saved.library?.name ?? inUse?.lastPathComponent ?? PickerWords.text(.noLibrarySelected))
                         if let problem = preferences.libraryProblem {
@@ -458,6 +562,10 @@ private struct NativeSettingsForm: View {
                         Image(systemName: saved.library?.missing == true ? "questionmark.folder" : "books.vertical")
                             .foregroundStyle(.secondary)
                     }
+                    SettingsLibraryButtonHost(
+                        button: libraryButton, title: PickerWords.text(saved.library?.missing == true ? .findSource : .choose)
+                    )
+                    .fixedSize()
                 }
             }
             if preferences.libraryBusy { ProgressView().controlSize(.small) }
@@ -507,15 +615,17 @@ private struct NativeSettingsForm: View {
                 }
             }
             if saved.paste && !preferences.pasteGranted {
-                LabeledContent {
-                    Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
-                } label: {
+                VStack(alignment: .leading, spacing: 8) {
                     Label {
-                        Text(PickerWords.text(.pasteNeedsAccess))
-                        Text(PickerWords.text(.pasteTryAgain))
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(PickerWords.text(.pasteNeedsAccess))
+                            Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+                        }
                     } icon: {
                         Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
                     }
+                    Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }

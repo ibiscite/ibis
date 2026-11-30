@@ -5,7 +5,8 @@ import PackageDescription
 let rustTarget = ProcessInfo.processInfo.environment["CARGO_TARGET_DIR"]
     ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("target").path
-let rustLibrary = URL(fileURLWithPath: rustTarget).appendingPathComponent("debug/libibis_native_ffi.a").path
+let rustLibrary = ProcessInfo.processInfo.environment["IBIS_NATIVE_RUST_ARCHIVE"]
+    ?? URL(fileURLWithPath: rustTarget).appendingPathComponent("debug/libibis_native_ffi.a").path
 
 let package = Package(
     name: "IbisNative",

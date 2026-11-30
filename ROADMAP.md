@@ -201,6 +201,10 @@ co-authors on different managers working from one reference set.
   infers a BibTeX rename from matching titles or identifiers.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
+- **Google Docs:** direct insertion of an editable citation into an open
+  Google Doc is required for 1.0. Word-to-Docs transfer remains an
+  interoperability test for an editable manuscript and its citations.
+  [Direct editable insertion in Google Docs (#2196)](https://github.com/ibiscite/ibis/issues/2196).
 - **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Word,
   LibreOffice and Google Docs round trips; Zotero 10 ODF Scan with Ibis's own
   LibreOffice readback.
@@ -225,12 +229,12 @@ from any library or a folder of PDFs.
   whole-library read; Obsidian reference notes as the second adapter; EndNote
   in the app; collections, tags, saved searches, filters and Zotero's selection;
   Chinese, Japanese and Korean names by romanized reading.
-- **Passages:** quotes stay distinct from notes, and physical and printed pages
-  stay distinct, and whether passages unfold under references or have their own
-  view is decided after a walkthrough with reference-manager and file users; a
-  dropped PDF finds its reference; the evidence brief is a pack
-  of anchors; add a note instead of a citation; `ibid` recall; opt-in agent
-  access to passages per library.
+- **Passages:** the Library groups matches under one row per source, with
+  matching passages shown beneath it by default. Each passage keeps its own
+  anchor for opening and citing. Quotes stay distinct from notes, and physical
+  and printed pages stay distinct. A dropped PDF finds its reference; the
+  evidence brief is a pack of anchors; add a note instead of a citation;
+  `ibid` recall; opt-in agent access to passages per library.
 - **Opening:** open at an anchor in the person's chosen viewer or editor, with
   a menu when a reference has several PDFs. Open actions are named by their
   target, a failed open offers alternatives, and
@@ -279,16 +283,22 @@ is complete. From 1.0, an update keeps settings.
 1.0 serves both kinds of writer equally (the maintainer, 2026-11-26): people
 in Word and Google Docs, whose coauthors must be able to keep editing a
 manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
-The editable manuscript handoff is tested first: a coauthor round trip in Word
-and Google Docs through Zotero's own document transfer and refresh, run on the
-maintainer's Mac.
+Word qualifies direct editable citation insertion and bibliography refresh
+with both Zotero and BibTeX. Test reopening, locator edits and refresh across
+coauthors without a shared library. Google Docs qualifies direct editable
+insertion independently, with Word-to-Docs transfer as an interoperability
+check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
+[Google Docs](https://github.com/ibiscite/ibis/issues/2196).
 
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** macOS 15 and later in the native app
-  ([0066](docs/decisions/0066-native-shells-use-system-parts.md)); Windows 10 and 11;
-  Linux with automatic paste on X11 and on GNOME and KDE Wayland; ARM64 builds.
+- **Systems:** Native releases for macOS 15 and later, Windows 10 and 11, and
+  Linux reach feature parity across the required workflows and follow current
+  platform design guidance using system controls and conventions
+  ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux
+  supports automatic paste on X11 and on GNOME and KDE Wayland. ARM64 builds
+  are required.
 - **Sources:** Zotero 7 to 10, running and closed, with and without Better
   BibTeX; `.bib`, CSL-JSON, RIS, EndNote and a folder of PDFs; 10,000
   references enforced and 50,000 reported.
@@ -332,9 +342,6 @@ exact release.
 
 ## Do not build
 
-- **Live Word or Google Docs fields of our own, or an Office.js add-in.** At
-  1.0, Word and Google Docs get static citations plus `ibis format`; Zotero keeps
-  its managed copies live.
 - **An Ibis Zotero plugin before 1.0.** Exact selection comes from Better
   BibTeX where present.
 - **Reference storage, import or sync,** or a replacement reference manager.

@@ -69,6 +69,12 @@ fn main() {
     }
 }
 
+fn publish_pid(path: &str, pid: u32) {
+    let pending = Path::new(path).with_extension("tmp");
+    std::fs::write(&pending, pid.to_string()).unwrap();
+    std::fs::rename(pending, path).unwrap();
+}
+
 /// The fake adapter: the request's `library` is a scenario file.
 fn fake() -> i32 {
     let mut request = String::new();
@@ -90,9 +96,9 @@ fn fake() -> i32 {
                 .arg("--hold-pipe")
                 .spawn()
                 .unwrap();
-            std::fs::write(scenario["pid"].as_str().unwrap(), child.id().to_string()).unwrap();
+            publish_pid(scenario["pid"].as_str().unwrap(), child.id());
             if let Some(path) = scenario["adapter-pid"].as_str() {
-                std::fs::write(path, std::process::id().to_string()).unwrap();
+                publish_pid(path, std::process::id());
             }
             if mode == "exit-with-child" {
                 print!("{}", scenario["response"]);

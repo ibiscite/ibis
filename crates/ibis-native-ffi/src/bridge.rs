@@ -28,7 +28,20 @@ thread_local! {
 }
 
 #[derive(Clone)]
-struct Host;
+struct OpeningPolicy {
+    app: AppId,
+    identity: Option<String>,
+    enabled: bool,
+    preference: Option<AppPaste>,
+}
+
+type PeerOpen = extern "C" fn(*mut std::ffi::c_void) -> bool;
+
+#[derive(Clone, Default)]
+struct Host {
+    opening: Option<OpeningPolicy>,
+    peer: Option<(usize, PeerOpen)>,
+}
 impl macos::Host for Host {
     fn run_on_main(&self, work: impl FnOnce() + Send + 'static) -> bool {
         DispatchQueue::main().exec_async(work);
@@ -50,11 +63,41 @@ impl macos::Host for Host {
         command_key(0x09, b'v')
     }
 
-    fn paste_choice(&self, _id: &AppId, _identity: Option<&str>) -> Option<(Option<AppPaste>, bool)> {
-        // This picker only reads focus evidence. It has no UI for per-app
-        // consent or for enabling Chromium's optional AX provider.
-        None
+    fn delivery_active(&self) -> bool {
+        self.peer
+            .is_none_or(|(context, peer_open)| peer_open(std::ptr::with_exposed_provenance_mut(context)))
     }
+
+    fn paste_choice(&self, id: &AppId, identity: Option<&str>) -> Option<(Option<AppPaste>, bool)> {
+        let policy = self.opening.as_ref()?;
+        (policy.app == *id && policy.identity.as_deref() == identity).then_some((policy.preference, policy.enabled))
+    }
+}
+
+// SAFETY: The exported symbol takes only a process id.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_opening_focus(expected_pid: i32) -> u32 {
+    if MainThreadMarker::new().is_none() {
+        return 0;
+    }
+    macos::opening_focus(expected_pid).unwrap_or(0)
+}
+
+// SAFETY: The caller owns the writable output buffer for this call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_capture_identity(expected_pid: i32, out: *mut u8, capacity: usize) -> usize {
+    if MainThreadMarker::new().is_none() || out.is_null() {
+        return 0;
+    }
+    let Some(identity) = macos::active_app_identity(expected_pid) else {
+        return 0;
+    };
+    if identity.len() > capacity {
+        return 0;
+    }
+    // SAFETY: The caller owns a buffer large enough for the checked length.
+    unsafe { std::ptr::copy_nonoverlapping(identity.as_ptr(), out, identity.len()) };
+    identity.len()
 }
 
 fn command_key(preferred: u16, letter: u8) -> Option<u16> {
@@ -78,10 +121,17 @@ extern "C" fn ibis_native_command_key(preferred: u16, lower_ascii: u8) -> i32 {
     command_key(preferred, lower_ascii).map_or(-1, i32::from)
 }
 
-// SAFETY: The exported symbol has a unique name and takes a window number,
-// not an Objective-C object or caller-owned address.
+// SAFETY: The exported symbol has a unique name. The caller holds the UTF-8
+// input buffers live through this call.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_capture(window_number: isize, expected_pid: i32) -> IbisUtf8 {
+unsafe extern "C" fn ibis_native_capture(
+    window_number: isize,
+    expected_pid: i32,
+    opening: u32,
+    app_id: IbisUtf8,
+    identity: IbisUtf8,
+    choice: u32,
+) -> IbisUtf8 {
     let empty = IbisUtf8 {
         data: std::ptr::null(),
         len: 0,
@@ -93,15 +143,43 @@ extern "C" fn ibis_native_capture(window_number: isize, expected_pid: i32) -> Ib
     WINDOW.set(app.windowWithWindowNumber(window_number));
     cancel();
     let own = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
+    // SAFETY: The buffers are borrowed for this call only.
+    let host = Host {
+        opening: match (unsafe { app_id.borrow() }, unsafe { identity.borrow() }, choice) {
+            (Ok(Some(id)), Ok(identity), 1..=4) => Some(OpeningPolicy {
+                app: AppId {
+                    system: System::Macos,
+                    id: id.into(),
+                },
+                identity: identity.map(str::to_owned),
+                enabled: choice != 1,
+                preference: match choice {
+                    3 => Some(AppPaste::CopyOnly),
+                    4 => Some(AppPaste::Paste),
+                    _ => None,
+                },
+            }),
+            _ => None,
+        },
+        ..Host::default()
+    };
     let (front, ()) = site::read(own, || {
-        let mut front = macos::frontmost(&Host);
+        let mut front = macos::frontmost_for(&host, Some((expected_pid, opening)));
         SELECTED.set(
             front
                 .as_mut()
                 .and_then(|front| front.search.take())
                 .map(capture::SelectedText::into_search),
         );
-        let captured = capture::captured(System::Macos, front, own).unwrap_or_else(|| Captured::unknown(System::Macos));
+        let mut captured =
+            capture::captured(System::Macos, front, own).unwrap_or_else(|| Captured::unknown(System::Macos));
+        captured.paste = captured
+            .target
+            .app
+            .as_ref()
+            .and_then(|app| macos::Host::paste_choice(&host, app, captured.app_identity.as_deref()))
+            .ok_or(CopyReason::PasteUnavailable)
+            .and_then(|(choice, enabled)| if enabled { Ok(choice) } else { Err(CopyReason::PasteOff) });
         TARGET.begin_presentation(Some(captured));
         ((), TARGET.captured_window())
     });
@@ -171,7 +249,7 @@ extern "C" fn ibis_native_begin() -> u32 {
     }
     let Ok(request) = write_token() else { return 0 };
     let board = NSPasteboard::generalPasteboard();
-    let attempt = TARGET.begin_copy(|| 0, &[], |_| Ok(None));
+    let attempt = TARGET.begin_copy(|| 0, &[], |captured| captured.paste);
     PENDING.set(Some((request, board.changeCount(), attempt)));
     request
 }
@@ -281,14 +359,30 @@ impl From<CopyReason> for IbisDelivery {
     }
 }
 
-// SAFETY: This unique symbol consumes only an integer receipt. Native objects
-// are checked and used by ibis-native on the main queue.
+// SAFETY: The caller keeps the callback and context live for this call. A
+// queued native post is completed or cancelled before it returns, so it
+// cannot use this context afterwards.
 #[unsafe(no_mangle)]
-extern "C" fn ibis_native_paste(token: u32) -> IbisDelivery {
+extern "C" fn ibis_native_paste(
+    token: u32,
+    context: *mut std::ffi::c_void,
+    peer_open: Option<PeerOpen>,
+) -> IbisDelivery {
     if token == 0 || MainThreadMarker::new().is_some() {
         return IbisDelivery::Copied;
     }
-    match paste::deliver_copy(&Host, || Some(true), Some(token)) {
+    let Some(peer_open) = peer_open else {
+        return IbisDelivery::Copied;
+    };
+    let host = Host {
+        peer: Some((context.expose_provenance(), peer_open)),
+        ..Host::default()
+    };
+    match paste::deliver_copy(
+        &host,
+        || macos::Host::delivery_active(&host).then_some(true),
+        Some(token),
+    ) {
         Delivered::Pasted { .. } => IbisDelivery::Pasted,
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
@@ -314,7 +408,7 @@ extern "C" fn ibis_native_secure_input_enabled() -> bool {
 fn paste_decision(
     captured: Option<&Captured>,
     expected_pid: i32,
-    permission: PastePermission,
+    mut permission: PastePermission,
     preserving_selection: bool,
     secure_input: bool,
 ) -> IbisDelivery {
@@ -330,6 +424,7 @@ fn paste_decision(
     if captured.pid != Some(expected_pid) {
         return IbisDelivery::TargetChanged;
     }
+    permission.app = captured.paste.ok().flatten();
     match paste::delivery_decision(captured, permission) {
         Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::AccessibilityRequired)
             if secure_input =>
@@ -375,6 +470,36 @@ extern "C" fn ibis_native_request_paste_access() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_native::paste::macos::Host as _;
+
+    #[test]
+    fn native_opening_policy_is_bound_to_the_captured_app_and_location() {
+        let app = AppId {
+            system: System::Macos,
+            id: "org.example.InventedEditor".into(),
+        };
+        let identity = "a".repeat(64);
+        let policy = Host {
+            opening: Some(OpeningPolicy {
+                app: app.clone(),
+                identity: Some(identity.clone()),
+                enabled: true,
+                preference: Some(AppPaste::Paste),
+            }),
+            ..Host::default()
+        };
+        assert_eq!(
+            policy.paste_choice(&app, Some(&identity)),
+            Some((Some(AppPaste::Paste), true))
+        );
+        assert_eq!(policy.paste_choice(&app, Some(&"b".repeat(64))), None);
+        assert_eq!(policy.paste_choice(&app, None), None);
+        let other = AppId {
+            system: System::Macos,
+            id: "org.example.OtherEditor".into(),
+        };
+        assert_eq!(policy.paste_choice(&other, Some(&identity)), None);
+    }
 
     #[test]
     fn a_capture_explains_copy_before_a_keyboard_event_is_requested() {
@@ -422,6 +547,18 @@ mod tests {
             paste_decision(Some(&capture), 42, granted, false, false),
             IbisDelivery::Pasted
         );
+
+        capture.paste = Ok(Some(AppPaste::CopyOnly));
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, false, false),
+            IbisDelivery::CopyOnly
+        );
+        capture.paste = Err(CopyReason::PasteOff);
+        assert_eq!(
+            paste_decision(Some(&capture), 42, granted, false, false),
+            IbisDelivery::PasteOff
+        );
+        capture.paste = Ok(None);
 
         for id in ["com.apple.Finder", "com.apple.Preview"] {
             if let Some(app) = &mut capture.target.app {

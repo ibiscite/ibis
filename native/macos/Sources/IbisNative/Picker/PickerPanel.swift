@@ -16,26 +16,33 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let glass: SystemGlass
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
+    private let visibleFrame: (NSScreen) -> NSRect
     private var display: NSScreen?
+    private var placedScale: CGFloat
     private var shown = false
+    private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
     var openSettings: (() -> Void)?
+    var openLibrary: (() -> Void)?
     /// Review shots open on one display for an invented app, never the one in front.
     var pinned: (app: String, name: String, screen: NSScreen?)?
 
-    var pickerIsOpen: Bool { shown }
+    var pickerIsOpen: Bool { shown || opening != nil }
     var searchField: NSTextField? { store.searchField }
     var choosingLibrary: Bool {
         get { store.choosingLibrary }
         set { store.choosingLibrary = newValue }
     }
 
-    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void) {
+    init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+         visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
+        placedScale = store.scale
         chooser = chooseLibrary
         opener = useLibrary
+        self.visibleFrame = visibleFrame
         host = NSHostingView(rootView: PickerView(store: store))
         peek = PeekPanel()
         host.safeAreaRegions = []
@@ -81,23 +88,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             case .light: NSAppearance(named: .aqua)
             }
         }.store(in: &preferences)
-        store.$textPercent.removeDuplicates().dropFirst().sink { [weak self] _ in
-            DispatchQueue.main.async {
-                guard let self, let display = self.screen ?? self.display else { return }
-                self.place(on: display)
-            }
-        }.store(in: &preferences)
         store.objectWillChange.sink { [weak self] in
             DispatchQueue.main.async { self?.followStore() }
         }.store(in: &preferences)
     }
 
-    /// The window follows the content's height, and Peek follows its reference.
+    /// Size the picker before placing Peek against it.
     private func followStore() {
+        let grid = PickerGrid(s: store.scale)
+        if let display = screen ?? display, placedScale != grid.s {
+            place(on: display)
+        } else {
+            fitHeight()
+        }
         guard shown else { return }
-        fitHeight()
         peek.appearance = appearance
-        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame)
+        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
+                  grid: grid, visibleFrame: visibleFrame)
     }
 
     deinit {
@@ -108,6 +115,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     override var canBecomeMain: Bool { false }
 
     func summon() {
+        guard opening == nil else { return }
         if let pinned {
             display = pinned.screen ?? NSScreen.main
             if let display { place(on: display) }
@@ -116,16 +124,52 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             return
         }
         let target = NSWorkspace.shared.frontmostApplication
-        display = focusedDisplay(for: target)
-            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
-            ?? NSScreen.main
-        if let display { place(on: display) }
         let app = target.flatMap { app in
             app.processIdentifier == ProcessInfo.processInfo.processIdentifier || app.bundleIdentifier == "com.apple.loginwindow"
                 ? nil : app
         }
-        store.present(app: app?.bundleIdentifier, name: app?.localizedName, pid: app?.processIdentifier) {
-            let site = ibis_native_capture(windowNumber, app?.processIdentifier ?? 0)
+        guard let app, let id = app.bundleIdentifier else {
+            present(app, focus: 0, identity: nil, choice: nil)
+            return
+        }
+        let pid = app.processIdentifier
+        let focus = ibis_native_opening_focus(pid)
+        var bytes = [UInt8](repeating: 0, count: 64)
+        let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
+        let identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
+        let request = PickerCapturePolicyRequest(app: id, identity: identity)
+        opening = Task { [weak self] in
+            guard let self else { return }
+            let choice = await store.capturePolicy(request)
+            guard !Task.isCancelled else { return }
+            opening = nil
+            let current = NSWorkspace.shared.frontmostApplication
+            let sameApp = !app.isTerminated && current?.processIdentifier == pid
+            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
+        }
+    }
+
+    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
+        display = focusedDisplay(for: app)
+            ?? NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+            ?? NSScreen.main
+        if let display { place(on: display) }
+        let appID = app?.bundleIdentifier
+        let policy: IbisCaptureChoice = switch choice {
+        case .none: IbisCaptureUnavailable
+        case .some(let value) where !value.enabled: IbisCaptureOff
+        case .some(let value): switch value.preference {
+            case .copyOnly: IbisCaptureCopyOnly
+            case .paste: IbisCapturePaste
+            case .none: IbisCaptureDefault
+        }
+        }
+        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier, identity: identity) {
+            let site = withUtf8(appID) { id in
+                withUtf8(identity) { identity in
+                    ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
+                }
+            }
             var bytes = [UInt8](repeating: 0, count: 1024)
             let length = ibis_native_take_selection(&bytes, bytes.count)
             let selection = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
@@ -154,12 +198,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        opening?.cancel()
+        opening = nil
         guard shown else { return }
         shown = false
         commandHold?.cancel()
         commandHold = nil
         store.dismiss(forDelivery: forDelivery)
-        peek.show(nil, beside: frame)
+        peek.hide()
         if forDelivery || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             orderOut(nil)
         } else {
@@ -198,8 +244,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Spotlight's place: centred, a quarter down the screen, growing downward.
     private func place(on screen: NSScreen) {
-        let area = screen.visibleFrame
+        let area = visibleFrame(screen)
         let grid = PickerGrid(s: store.scale)
+        placedScale = grid.s
         let width = min(grid.width, area.width * 0.9)
         let height = min(store.height(grid), area.height * 0.8)
         let top = min(area.maxY - 8, area.maxY - area.height / 4 + grid.header)
@@ -208,7 +255,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Keeps the top edge still while the content grows or shrinks.
     func fitHeight() {
-        guard shown, let area = (screen ?? display)?.visibleFrame else { return }
+        guard shown, let area = (screen ?? display).map(visibleFrame) else { return }
         let height = min(store.height(PickerGrid(s: store.scale)), area.height * 0.8)
         guard abs(height - frame.height) > 0.5 else { return }
         setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: frame.width, height: height), display: true)

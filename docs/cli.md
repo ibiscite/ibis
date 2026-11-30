@@ -292,7 +292,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | `ATTACHMENT` | The attachment's id, as ibis outline prints it |
 | `WORDS` | The words to find, ignoring case; quote several words |
 
-**`ibis share`**: Make a pack of references to send: a reading list, a .bib file and, if asked, their PDFs
+**`ibis share`**: Make a pack of references to send: a reading list, BibTeX, RIS and optional PDFs
 
 | Option | Does |
 | --- | --- |
@@ -737,7 +737,10 @@ ibis share --keys-from keys.txt --style ieee --folder --to pack
 It includes `Reading list.html` for a browser and `Reading list.md` for
 Markdown editors. Both use APA unless `--style` names another style and
 link each reference to its DOI or address when available. Import the
-references into a manager using `References.bib`. Add `--pdfs` to include a
+references into a manager using `References.bib` or `References.ris`. RIS
+includes supported references without citation keys. Both reading lists flag
+entries omitted from RIS. Ibis omits an entry when RIS would change its
+reference type or split a contributor’s name. Add `--pdfs` to include a
 folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windows and Linux; two
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
 reference picked twice is packed once.
@@ -748,17 +751,18 @@ the app shows them before saving. `--to` names a new zip file, or with
 (`destination-exists`) and never replaced. The zip stores its files as they
 are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 
-The reading list, BibTeX metadata and filenames omit library notes, annotations,
+The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
 private links and file locations, including paths into named home directories.
 BibTeX preserves valid citation keys exactly as stored. Attached PDFs are copied
 as they are, including anything inside them. PDFs come only from inside the
 `.bib` library's folder or Zotero's storage, opened as `read`
 opens them (a regular local file, never a link) and at most 256 MiB each,
 whatever **Allow attachment text outside the library’s folder** says. A
-reference the style cannot write, one without a usable citation key for the
-`.bib`, or one whose PDFs cannot be added is named on stderr, with exit
-status 1; `--json` gives their places in the selection as `not_in_list`,
-`not_in_bibtex` and `without_pdf`. No answer holds the pack's location.
+reference the style cannot write, one without a usable citation key for
+BibTeX, one that could not be safely exported to RIS, or one whose PDFs cannot be added
+is named on stderr with exit status 1. The `--json` result gives their
+zero-based positions in the selection in `not_in_list`, `not_in_bibtex`,
+`not_in_ris` and `without_pdf`. The result lists files inside the pack.
 `ibis call share` and JSON-RPC take the same request, with an absolute
 `destination`; MCP has no share tool.
 

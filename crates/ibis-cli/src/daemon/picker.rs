@@ -8,7 +8,8 @@ use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{
-    self, Drafts, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition, PickerOpenRequest, PickerSession,
+    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
+    PickerOpenRequest, PickerPractice, PickerPracticeRequest, PickerPracticeResult, PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::settings::native::SettingsRequest;
@@ -188,8 +189,10 @@ struct Picker<'a> {
     engine: Engine,
     source: Option<settings::LibrarySetting>,
     target: Option<AppId>,
+    target_identity: Option<String>,
     site: Option<AppId>,
     session: PickerSession,
+    practice: Option<PickerPractice>,
     paste_at_opening: bool,
     /// The citation last saved to `picker-draft.json`, and when, so typing
     /// alone writes nothing until the saved copy nears its expiry. None
@@ -199,10 +202,12 @@ struct Picker<'a> {
 
 impl Picker<'_> {
     fn open(&mut self, request: PickerOpenRequest) -> Result<picker::PickerOpenResult, EngineError> {
+        self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
         self.site = request.site();
         self.target = request.destination();
+        self.target_identity = request.identity.clone();
         let source = request.library(&self.settings)?;
         let drafts = Drafts::beside(&self.settings);
         let resume = if self.session.scope().is_some() {
@@ -219,14 +224,9 @@ impl Picker<'_> {
             self.engine = self.host.cli_engine()?;
             self.source = None;
             let cancel = Cancellation::default();
-            let opened = match &source {
-                Some(settings::LibrarySetting::Bibtex(path)) => self.engine.open_file_id(path, &cancel).map(|_| ()),
-                Some(settings::LibrarySetting::Zotero(libraries)) => self
-                    .engine
-                    .prepare_zotero_reload(request.reload, Some(libraries.libraries()), None, &cancel)
-                    .and_then(|prepared| self.engine.accept_zotero_reload(prepared)),
-                None => Ok(()),
-            };
+            let opened = source.as_ref().map_or(Ok(()), |source| {
+                picker::open_library(&self.engine, source, request.reload, &cancel)
+            });
             match opened {
                 Ok(()) => self.source = source.clone(),
                 Err(failure) => error = Some(failure),
@@ -290,6 +290,18 @@ impl Picker<'_> {
     fn history(&self) -> &History {
         self.host.picker_history.get_or_init(|| History::open(&self.settings))
     }
+
+    fn practice(&mut self, request: PickerPracticeRequest) -> Result<PickerPracticeResult, EngineError> {
+        match request {
+            PickerPracticeRequest::Open { language } => {
+                let (practice, result) = PickerPractice::open(language)?;
+                self.engine.citations().invalidate(SessionId::PICKER);
+                self.practice = Some(practice);
+                Ok(result)
+            }
+            request => self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request),
+        }
+    }
 }
 
 /// The daemon's restart fence: a delivery turn holds its connection's lock,
@@ -299,21 +311,31 @@ pub(crate) struct Fence<'a> {
     pub(crate) endpoint: &'a Endpoint,
 }
 
+pub(crate) enum Access<'a> {
+    Preview,
+    Full(Option<Fence<'a>>),
+}
+
+pub(super) const PRIVATE_PROFILE: &str = "com.ibiscite.ibis.native";
+
 pub(crate) fn serve(
     wire: &mut impl Wire,
     host: &crate::headless::Host,
     draining: &AtomicBool,
-    fence: Option<Fence<'_>>,
+    access: Access<'_>,
+    profile: &str,
 ) -> io::Result<()> {
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
     let mut picker = Picker {
         host,
-        settings: config.join("com.ibiscite.ibis.native/settings.json"),
+        settings: config.join(profile).join("settings.json"),
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
+        target_identity: None,
         site: None,
         session: PickerSession::default(),
+        practice: None,
         paste_at_opening: false,
         saved: None,
     };
@@ -330,9 +352,22 @@ pub(crate) fn serve(
             _ => continue,
         };
         let Some(id) = request.id else { continue };
+        if (matches!(access, Access::Preview)
+            && !matches!(
+                request.method,
+                PickerMethod::Open | PickerMethod::Act | PickerMethod::Practice
+            ))
+            || (picker.practice.is_some() && !matches!(request.method, PickerMethod::Open | PickerMethod::Practice))
+        {
+            wire.send(&rpc::failure(Some(&id), ErrorCode::Usage.into()))?;
+            continue;
+        }
         let params = request.params;
         let result = match request.method {
+            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
+                .and_then(|request| encode(request.answer(&picker.settings)?)),
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
+            PickerMethod::Practice => decode(params).and_then(|params| encode(picker.practice(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = request.answer(&owner, picker.target.as_ref(), picker.site.as_ref())?;
@@ -350,11 +385,9 @@ pub(crate) fn serve(
             }),
             PickerMethod::Settings => decode::<Option<SettingsRequest>>(params).and_then(|params| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = params.unwrap_or_default().answer(&owner, |path| {
+                let saved = params.unwrap_or_default().answer(&owner, |library| {
                     // Validate a replacement off to the side so the current picker ticket stays usable.
-                    host.cli_engine()?
-                        .open_file_id(path, &Cancellation::default())
-                        .map(|_| ())
+                    picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;
                 encode(saved)
             }),
@@ -364,22 +397,22 @@ pub(crate) fn serve(
                 )
             }),
             PickerMethod::Deliver => {
-                let _turn = match &fence {
-                    Some(fence) => Some(
+                let _turn = match &access {
+                    Access::Full(Some(fence)) => Some(
                         fence
                             .turn
                             .lock()
                             .map_err(|_| io::Error::other("delivery unavailable"))?,
                     ),
-                    None => None,
+                    _ => None,
                 };
                 if draining.load(Ordering::Acquire) {
                     return Ok(());
                 }
                 // Over the socket the shell holds the fence for the whole turn.
-                let unfenced = match &fence {
-                    Some(fence) => fence.endpoint.0.lock("delivery")?.is_some(),
-                    None => false,
+                let unfenced = match &access {
+                    Access::Full(Some(fence)) => fence.endpoint.0.lock("delivery")?.is_some(),
+                    _ => false,
                 };
                 if unfenced {
                     Err(ErrorCode::BadInput.into())
@@ -390,6 +423,10 @@ pub(crate) fn serve(
                         &picker.settings,
                         params,
                         picker.paste_at_opening,
+                        picker
+                            .target
+                            .as_ref()
+                            .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
                             picker.session.scope().is_some_and(|scope| {
                                 scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())

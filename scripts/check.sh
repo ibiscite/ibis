@@ -12,6 +12,26 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 python=python3
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) python=python;; esac
 
+# The Linux web job installs PyYAML. Guarded local checks must exercise the
+# same assertions before building, even when the developer uses macOS.
+workflow_policy_changed() {
+  local base untracked
+  local paths=(.github/workflows scripts/check.sh scripts/test_workflow_policy.py)
+  base=$(git merge-base origin/main HEAD 2>/dev/null) || return 0
+  if ! git diff --quiet --no-renames "$base" -- "${paths[@]}"; then
+    return 0
+  fi
+  untracked=$(git ls-files --others --exclude-standard -- "${paths[@]}") || return 0
+  [ -n "$untracked" ]
+}
+
+if { [ "$#" -eq 0 ] && workflow_policy_changed; } || [ "$*" = all ]; then
+  if ! "$python" -c 'import yaml' >/dev/null 2>&1; then
+    echo "Workflow policy checks need PyYAML in $python. Activate a Python environment with PyYAML, then rerun." >&2
+    exit 2
+  fi
+fi
+
 part_identities() { node scripts/check-agent-identity.mjs; }
 part_scripts() {
   node --test --test-concurrency=2 scripts/*.test.mjs

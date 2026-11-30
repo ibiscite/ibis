@@ -212,26 +212,14 @@ impl Engine {
             issues.sort_by_key(|issue| (issue.place.part, issue.place.paragraph, issue.place.column));
             return refused(FormatRefusal::Markers(issues));
         }
-        let citation_request = CitationRequest {
-            strict: true,
-            items,
-            form: CitationForm::Normal,
-            keep_order: false,
-            output: OutputSpec::Csl {
-                style: request.style.clone(),
-            },
-            input_language: None,
-            output_locale: request.output_locale.clone(),
-        };
-        let formatter = self.formatting.formatter()?;
-        cancel.check()?;
-        let task = formatter
-            .submit_document(snapshot, &citation_request, &resolved, &clusters)
-            .map_err(formatter_error)?;
-        let _registration = cancel.track(task.cancellation())?;
-        let answer = task.wait_document();
-        cancel.check()?;
-        let formatted = match answer.map_err(formatter_error)? {
+        let answer = self.render_office(
+            snapshot,
+            &resolved,
+            office_request(&request.style, request.output_locale.as_deref(), items),
+            &clusters,
+            cancel,
+        )?;
+        let formatted = match answer {
             ibis_csl::DocumentAnswer::Formatted(formatted) => formatted,
             ibis_csl::DocumentAnswer::Refused(refused_items) if refused_items.is_empty() => {
                 return refused(FormatRefusal::StyleCannotWrite);
@@ -306,6 +294,36 @@ impl Engine {
             style: request.style.clone(),
             output_locale: request.output_locale.clone(),
         }))
+    }
+    pub(super) fn render_office(
+        &self,
+        snapshot: &ibis_core::contract::Snapshot,
+        resolved: &ibis_csl::ResolvedOutput,
+        request: CitationRequest,
+        clusters: &[Vec<usize>],
+        cancel: &Cancellation,
+    ) -> Result<ibis_csl::DocumentAnswer, EngineError> {
+        let formatter = self.formatting.formatter()?;
+        cancel.check()?;
+        let task = formatter
+            .submit_document(snapshot, &request, resolved, clusters)
+            .map_err(formatter_error)?;
+        let _registration = cancel.track(task.cancellation())?;
+        let answer = task.wait_document();
+        cancel.check()?;
+        answer.map_err(formatter_error)
+    }
+}
+
+pub(super) fn office_request(style: &str, locale: Option<&str>, items: Vec<CitationItem>) -> CitationRequest {
+    CitationRequest {
+        strict: true,
+        items,
+        form: CitationForm::Normal,
+        keep_order: false,
+        output: OutputSpec::Csl { style: style.into() },
+        input_language: None,
+        output_locale: locale.map(str::to_owned),
     }
 }
 

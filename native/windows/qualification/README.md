@@ -1,0 +1,67 @@
+# Qualify the native Windows picker
+
+The unpackaged x64 build uses the invented library bundled with
+[the WinUI development build](../README.md). Record the source commit and the
+tested build with each result. Keep a hosted result in its own row, even when
+it exercises the same steps as a Windows desktop.
+
+## Hosted and repeatable
+
+Build and stage the app using the development instructions. Run the command
+from the checkout on an unlocked Windows desktop with Python 3 on PATH.
+
+```powershell
+python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe"
+```
+
+The check creates a temporary profile, verifies that the library matches
+the repository fixture, and prints the Windows build and candidate hashes.
+It opens the actual app, checks the HWND and its owning PID, then checks
+search focus, `vale`, the two selections and APA previews, and Tab from
+search into results and Shift+Tab back. The check records whether the window
+was already foreground when first observed. It can foreground the window
+before typing. Exit status 2 means the check could not start in the given
+environment.
+
+| Evidence | System and source | Covered |
+| --- | --- | --- |
+| [First interactive proof](https://github.com/ibiscite/ibis/actions/runs/46223282099) | Windows Server 2025, `09e03a19` | WinUI launch, HWND owner, focus after foregrounding, real input, and UI Automation selection and preview. |
+| [Checked-copy proof](https://github.com/ibiscite/ibis/actions/runs/46229979300) | Windows Server 2025, `eacdb852` | Return, the Copy citation button, exact clipboard text, rapid Down then Return, no-match and busy-clipboard preservation, and readback after exit. |
+
+## Windows 10, Windows 11, and NVDA
+
+Record these in separate acceptance rows. On each desktop, note the source
+commit or candidate hashes, Windows edition and build from `winver`, keyboard
+layout, display scaling, and the outcome. For an NVDA run, also record the
+NVDA version and the spoken words for the invented references. Use the current
+[Windows design guidelines](https://learn.microsoft.com/en-us/windows/apps/design/guidelines-overview)
+and [Windows accessibility guidance](https://learn.microsoft.com/en-us/windows/apps/design/accessibility/accessibility-overview)
+when interpreting what the desktop shows and what NVDA reads.
+
+| Acceptance | Status | Evidence to record |
+| --- | --- | --- |
+| Windows 10 x64 | Open | The desktop journey below, including foreground on direct launch. |
+| Windows 11 x64 | Open | The desktop journey below, including foreground on direct launch. |
+| NVDA | Open | Speech for the search, results, preview, and Copy citation control and status on the systems tested. |
+
+1. Launch the staged picker directly in a signed-in test session. The picker
+   should come forward with search ready to type. Use Tab and Shift+Tab to
+   check the visible focus order. Type `vale`. Down and Up should change the
+   selected row and preview between `(Reed & Vale, 2025)` for *Maps of islands
+   that drift* and `(Vale, 2024)` for *Lantern gardens and the rhythm of
+   imaginary cities*. Repeat at the desktop's larger display scale.
+2. On a build with checked copy, replace the search with `vale` and highlight
+   the first result. Press Down then Return without pausing. Paste manually
+   into an invented Notepad document and check `(Vale, 2024)`. Search for
+   `vale`, highlight the first result again, and choose **Copy citation**.
+   Close the picker, then verify `(Reed & Vale, 2025)` by pasting it manually.
+   Reopen the picker, set an invented clipboard sentinel, search for
+   `zzznomatch`, and press Return. Manual paste should still give the sentinel.
+3. Run the same journey with NVDA. Confirm it identifies the search field,
+   the result titles and selection, and can read the citation preview. On a
+   build with checked copy, confirm the Copy citation button and successful
+   copy feedback are understandable without watching the window. Use
+   [NVDA Speech Viewer](https://download.nvaccess.org/documentation/userGuide.html#SpeechViewer)
+   to record only the invented fixture's spoken output.
+
+Installed MSIX and automated paste into other apps have their own acceptance.

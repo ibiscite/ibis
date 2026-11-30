@@ -1,4 +1,4 @@
-//! Local GlobalShortcuts wire client. The desktop owns the trigger, never settings.json.
+//! Linux XDG GlobalShortcuts client. The desktop owns the trigger and consent.
 
 use std::{
     collections::HashMap,
@@ -20,12 +20,13 @@ type Shortcuts = Vec<(String, Dict)>;
 const SERVICE: &str = "org.freedesktop.portal.Desktop";
 const ROOT: &str = "/org/freedesktop/portal/desktop";
 const INTERFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
+const REGISTRY: &str = "org.freedesktop.host.portal.Registry";
 const ID: &str = "open-ibis";
 const CALL: Duration = Duration::from_secs(10);
 const RESPONSE: Duration = Duration::from_secs(120);
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) enum Failure {
+pub enum Failure {
     Unavailable,
     Denied,
 }
@@ -118,7 +119,7 @@ async fn request(
 }
 
 #[derive(PartialEq, Eq)]
-pub(super) enum Event {
+pub enum Event {
     Trigger(Option<String>),
     Activated(Option<String>),
 }
@@ -140,6 +141,10 @@ enum Signal {
     Closed,
 }
 
+fn focus_token(token: Option<String>) -> Option<String> {
+    token.filter(|value| !value.is_empty() && value.len() <= 4096 && !value.contains('\0'))
+}
+
 fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
     let header = message.header();
     if header.interface()?.as_str() == "org.freedesktop.portal.Session"
@@ -157,9 +162,11 @@ fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
             let (handle, id, _, mut options): (OwnedObjectPath, String, u64, Dict) =
                 message.body().deserialize().ok()?;
             (handle == *session && id == ID).then(|| {
-                let token = options
-                    .remove("activation_token")
-                    .and_then(|value| String::try_from(value).ok());
+                let token = focus_token(
+                    options
+                        .remove("activation_token")
+                        .and_then(|value| String::try_from(value).ok()),
+                );
                 Signal::Event(Event::Activated(token))
             })
         }
@@ -173,25 +180,29 @@ fn signal(message: &Message, session: &OwnedObjectPath) -> Option<Signal> {
 
 /// Session setup is separate from binding so the activation listener can be
 /// installed and drained before BindShortcuts presents the consent dialog.
-pub(super) struct Portal {
-    pub(super) connection: Connection,
-    pub(super) owner: String,
-    pub(super) session: OwnedObjectPath,
-    owner_changes: MessageStream,
-    pub(super) configure: Configure,
-}
-
-#[derive(Clone)]
-pub(super) struct Configure {
+pub struct Portal {
     connection: Connection,
     owner: String,
     session: OwnedObjectPath,
-    pub(super) version: u32,
+    owner_changes: MessageStream,
+    configure: Configure,
+}
+
+#[derive(Clone)]
+pub struct Configure {
+    connection: Connection,
+    owner: String,
+    session: OwnedObjectPath,
+    version: u32,
 }
 
 impl Configure {
-    pub(super) async fn open(&self) -> Result<(), Failure> {
-        if self.version < 2 {
+    pub fn supported(&self) -> bool {
+        self.version >= 2
+    }
+
+    pub async fn open(&self) -> Result<(), Failure> {
+        if !self.supported() {
             return Err(Failure::Unavailable);
         }
         let proxy = bounded(Proxy::new(&self.connection, self.owner.as_str(), ROOT, INTERFACE)).await?;
@@ -202,7 +213,11 @@ impl Configure {
 }
 
 impl Portal {
-    pub(super) async fn connect() -> Result<Self, Failure> {
+    pub fn configure(&self) -> Configure {
+        self.configure.clone()
+    }
+
+    pub async fn connect(app_id: Option<&str>) -> Result<Self, Failure> {
         let connection = bounded(Connection::session()).await?;
         let bus = bounded(zbus::fdo::DBusProxy::new(&connection)).await?;
         // Subscribe before activation/owner resolution/session creation: even
@@ -222,12 +237,24 @@ impl Portal {
             .map_err(|_| ())?
             .build();
         let owner_changes = bounded(MessageStream::for_match_rule(rule, &connection, Some(64))).await?;
-        // Properties.Get activates the service and proves the interface exists.
-        let service = bounded(Proxy::new(&connection, SERVICE, ROOT, INTERFACE)).await?;
-        let _: u32 = bounded(service.get_property("version")).await?;
-        let owner = bounded(bus.get_name_owner(SERVICE.try_into().map_err(|_| ())?))
-            .await?
-            .to_string();
+        let registered_owner = if let Some(app_id) = app_id {
+            // Register is the first portal call on this peer and activates the service.
+            // A sandbox or launcher can already provide an identity if registration fails.
+            bounded(connection.call_method(Some(SERVICE), ROOT, Some(REGISTRY), "Register", &(app_id, Dict::new())))
+                .await
+                .ok()
+                .and_then(|reply| reply.header().sender().map(ToString::to_string))
+        } else {
+            let service = bounded(Proxy::new(&connection, SERVICE, ROOT, INTERFACE)).await?;
+            let _: u32 = bounded(service.get_property("version")).await?;
+            None
+        };
+        let owner = match registered_owner {
+            Some(owner) => owner,
+            None => bounded(bus.get_name_owner(SERVICE.try_into().map_err(|_| ())?))
+                .await?
+                .to_string(),
+        };
         let proxy = bounded(Proxy::new(&connection, owner.as_str(), ROOT, INTERFACE)).await?;
         // Configuration capability must belong to the same unique owner as
         // the session, even if the service changed hands during activation.
@@ -256,7 +283,7 @@ impl Portal {
     /// Activation is coalesced until consent succeeds; denial emits no events.
     /// Closed/owner loss/transport failure ends this session. App wiring and owner restart
     /// recovery remain separate; callbacks must not block this signal loop.
-    pub(super) async fn run(self, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
+    pub async fn run(self, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
         let Self {
             connection,
             owner,
@@ -442,12 +469,28 @@ mod tests {
     }
 
     #[test]
+    fn focus_tokens_reject_empty_oversized_and_nul_values_before_ffi() {
+        assert_eq!(
+            focus_token(Some("synthetic-研究-<opaque>".into())),
+            Some("synthetic-研究-<opaque>".into())
+        );
+        for token in [
+            None,
+            Some(String::new()),
+            Some("x".repeat(4097)),
+            Some("bad\0token".into()),
+        ] {
+            assert_eq!(focus_token(token), None);
+        }
+    }
+
+    #[test]
     fn activation_tokens_stay_native_and_debug_is_redacted() -> Result<(), Box<dyn std::error::Error>> {
         let session = OwnedObjectPath::try_from(format!("{ROOT}/session/one"))?;
         let token = "synthetic-token-研究-<opaque>";
         for (options, expected) in [
             (dict("activation_token", token), Some(token.to_string())),
-            (dict("activation_token", ""), Some(String::new())),
+            (dict("activation_token", ""), None),
             (Dict::new(), None),
             (HashMap::from([("activation_token".into(), 4u32.into())]), None),
         ] {
@@ -464,12 +507,25 @@ mod tests {
         Ok(())
     }
 
-    #[cfg(target_os = "linux")]
     mod private_bus {
         use super::*;
-        use std::sync::{Arc, atomic::AtomicU32};
+        use std::sync::{Arc, Mutex, atomic::AtomicU32};
 
-        struct Fake(Arc<AtomicU32>);
+        const APP_ID: &str = "org.example.Ibis";
+        type Registration = Arc<Mutex<Option<String>>>;
+
+        struct Fake(Arc<AtomicU32>, Option<Registration>);
+        struct Registry(Registration);
+
+        #[zbus::interface(name = "org.freedesktop.host.portal.Registry")]
+        impl Registry {
+            fn register(&self, app_id: &str, options: Dict, #[zbus(header)] header: zbus::message::Header<'_>) {
+                assert_eq!(app_id, APP_ID);
+                assert!(options.is_empty());
+                let sender = header.sender().expect("registration sender");
+                assert!(self.0.lock().unwrap().replace(sender.to_string()).is_none());
+            }
+        }
 
         async fn respond(
             code: u32,
@@ -512,6 +568,9 @@ mod tests {
         impl Fake {
             #[zbus(property, name = "version")]
             async fn version(&self, #[zbus(connection)] connection: &Connection) -> zbus::fdo::Result<u32> {
+                if let Some(registration) = &self.1 {
+                    assert!(registration.lock().unwrap().is_some(), "Register must precede version");
+                }
                 if self.0.load(Ordering::Relaxed) == 7 {
                     // Ownership changes before GetNameOwner or CreateSession.
                     connection.release_name(SERVICE).await?;
@@ -545,6 +604,13 @@ mod tests {
                 #[zbus(connection)] connection: &Connection,
                 #[zbus(header)] header: zbus::message::Header<'_>,
             ) -> zbus::fdo::Result<OwnedObjectPath> {
+                if let Some(registration) = &self.1 {
+                    assert_eq!(
+                        registration.lock().unwrap().as_deref(),
+                        header.sender().map(|sender| sender.as_str()),
+                        "Register and CreateSession must use the same D-Bus peer"
+                    );
+                }
                 let code = self.0.load(Ordering::Relaxed);
                 if code == 6 {
                     // The unique connection stays alive and responds, without Closed.
@@ -705,7 +771,7 @@ mod tests {
                     .arg(std::env::current_exe()?)
                     .args([
                         "--exact",
-                        "picker::portal::tests::private_bus::immediate_response_on_a_private_bus",
+                        "shortcut_portal::tests::private_bus::immediate_response_on_a_private_bus",
                     ])
                     .env("IBIS_PRIVATE_PORTAL_TEST", "1")
                     .status()?;
@@ -719,22 +785,24 @@ mod tests {
                     let code = Arc::new(AtomicU32::new(0));
                     let server = zbus::connection::Builder::session()?
                         .name(SERVICE)?
-                        .serve_at(ROOT, Fake(code.clone()))?
+                        .serve_at(ROOT, Fake(code.clone(), None))?
                         .build()
                         .await?;
-                    let portal = Portal::connect().await.map_err(|_| "session failed")?;
+                    let portal = Portal::connect(None).await.map_err(|_| "session failed")?;
                     assert_eq!(portal.session.as_str(), format!("{ROOT}/session/fake"));
                     assert_eq!(portal.configure.version, 2);
                     assert_eq!(portal.configure.open().await, Ok(()));
                     code.store(13, Ordering::Relaxed);
-                    let v1 = Portal::connect().await.map_err(|_| "version 1 session failed")?;
+                    let v1 = Portal::connect(Some(APP_ID))
+                        .await
+                        .map_err(|_| "version 1 session failed")?;
                     assert_eq!(v1.configure.version, 1);
                     assert_eq!(v1.configure.open().await, Err(Failure::Unavailable));
                     code.store(14, Ordering::Relaxed);
-                    assert!(matches!(Portal::connect().await, Err(Failure::Unavailable)));
+                    assert!(matches!(Portal::connect(None).await, Err(Failure::Unavailable)));
                     for response in [0, 1, 2, 3, 4, 5, 10, 11, 12, 15] {
                         code.store(0, Ordering::Relaxed);
-                        let portal = Portal::connect().await.map_err(|_| "session failed")?;
+                        let portal = Portal::connect(None).await.map_err(|_| "session failed")?;
                         code.store(response, Ordering::Relaxed);
                         let mut events = Vec::new();
                         let mut close_task = None;
@@ -789,12 +857,35 @@ mod tests {
                         );
                     }
                     code.store(1, Ordering::Relaxed);
-                    assert!(matches!(Portal::connect().await, Err(Failure::Denied)));
+                    assert!(matches!(Portal::connect(None).await, Err(Failure::Denied)));
                     code.store(2, Ordering::Relaxed);
-                    assert!(matches!(Portal::connect().await, Err(Failure::Unavailable)));
+                    assert!(matches!(Portal::connect(None).await, Err(Failure::Unavailable)));
                     ownership_changes_end_managed_sessions(&server, &code).await?;
+                    server.release_name(SERVICE).await?;
+                    registers_with_each_new_portal_owner().await?;
                     Ok(())
                 })
+        }
+
+        async fn registers_with_each_new_portal_owner() -> Result<(), Box<dyn std::error::Error>> {
+            for _ in 0..2 {
+                let registration = Arc::new(Mutex::new(None));
+                let service = zbus::connection::Builder::session()?
+                    .name(SERVICE)?
+                    .serve_at(ROOT, Registry(registration.clone()))?
+                    .serve_at(ROOT, Fake(Arc::new(AtomicU32::new(0)), Some(registration)))?
+                    .build()
+                    .await?;
+                let portal = Portal::connect(Some(APP_ID))
+                    .await
+                    .map_err(|_| "registered session failed")?;
+                assert_eq!(
+                    Some(portal.owner.as_str()),
+                    service.unique_name().map(|name| name.as_str())
+                );
+                service.release_name(SERVICE).await?;
+            }
+            Ok(())
         }
 
         async fn ownership_changes_end_managed_sessions(
@@ -802,7 +893,7 @@ mod tests {
             code: &Arc<AtomicU32>,
         ) -> Result<(), Box<dyn std::error::Error>> {
             let replacement = zbus::connection::Builder::session()?
-                .serve_at(ROOT, Fake(Arc::new(AtomicU32::new(0))))?
+                .serve_at(ROOT, Fake(Arc::new(AtomicU32::new(0)), None))?
                 .build()
                 .await?;
             for phase in [6, 7, 8, 9] {
@@ -811,7 +902,7 @@ mod tests {
                     .request_name_with_flags(SERVICE, zbus::fdo::RequestNameFlags::AllowReplacement.into())
                     .await?;
                 code.store(if phase <= 7 { phase } else { 0 }, Ordering::Relaxed);
-                let portal = Portal::connect().await.map_err(|_| "owner-loss setup failed")?;
+                let portal = Portal::connect(None).await.map_err(|_| "owner-loss setup failed")?;
                 code.store(0, Ordering::Relaxed);
                 if phase >= 8 {
                     server.request_name("org.example.Unrelated").await?;

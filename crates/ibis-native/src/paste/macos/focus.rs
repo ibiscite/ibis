@@ -175,13 +175,14 @@ fn readable_control<P: Provider>(
 
 /// The focused control's selection, or why it stays unread. Never touches the
 /// clipboard or posts a key; every failure leaves the search empty.
+#[cfg(test)]
 fn read_selection<P: Provider>(
     provider: &P,
     pid: i32,
     limit: Duration,
     deadline: Instant,
 ) -> Result<(Selection, Option<SelectedText>), CopyReason> {
-    read_control_selection(provider, pid, limit, deadline).map(|(_, selection, text)| (selection, text))
+    read_control_selection(provider, pid, limit, deadline, None).map(|(_, selection, text)| (selection, text))
 }
 
 /// As `read_selection`, with the control it was read from.
@@ -190,9 +191,18 @@ fn read_control_selection<P: Provider>(
     pid: i32,
     limit: Duration,
     deadline: Instant,
+    expected: Option<&Identity<P::Element>>,
 ) -> Result<(P::Element, Selection, Option<SelectedText>), CopyReason> {
     let available = selection_budget(provider, limit, deadline);
     let focused = readable_control(provider, pid, limit, deadline)?;
+    if let Some(expected) = expected {
+        let window = provider.read(&focused, Attribute::Window, deadline)?;
+        let surface = provider.read(&focused, Attribute::TopLevel, deadline)?;
+        available()?;
+        if window != expected.window || surface != expected.surface {
+            return Err(CopyReason::TargetChanged);
+        }
+    }
     diagnostics::stage("ax.selection_range");
     let something_selected = match provider.selected_length(&focused, deadline) {
         Reply::Value(0) => return Ok((focused, Selection::Nothing, None)),
@@ -251,11 +261,16 @@ fn opening_selection<P: Provider>(
     pid: i32,
     allowed: bool,
     deadline: Instant,
-) -> (Selection, Option<SelectedText>) {
+    expected: Option<&Identity<P::Element>>,
+) -> Result<(Selection, Option<SelectedText>), CopyReason> {
     if !allowed {
-        return (Selection::Unread, None);
+        return Ok((Selection::Unread, None));
     }
-    read_selection(provider, pid, SELECTION_LIMIT, deadline).unwrap_or((Selection::Unread, None))
+    match read_control_selection(provider, pid, SELECTION_LIMIT, deadline, expected) {
+        Ok((_, selection, text)) => Ok((selection, text)),
+        Err(CopyReason::TargetChanged) if expected.is_some() => Err(CopyReason::TargetChanged),
+        Err(_) => Ok((Selection::Unread, None)),
+    }
 }
 
 #[cfg(test)]
@@ -282,7 +297,7 @@ fn proved_control<P: Provider>(
         Selection::Citation(old) => return old_citation_selected(provider, pid, old, deadline).map(Some),
         Selection::Unread | Selection::Nothing | Selection::Ignored | Selection::Short(_) => {}
     }
-    let (control, found, _text) = read_control_selection(provider, pid, FINAL_SELECTION_LIMIT, deadline)?;
+    let (control, found, _text) = read_control_selection(provider, pid, FINAL_SELECTION_LIMIT, deadline, None)?;
     match (expected, found) {
         (Selection::Unread, Selection::Nothing | Selection::Unknown) => Ok(Some(control)),
         (_, Selection::Unknown) => Err(CopyReason::PasteUnavailable),
@@ -491,8 +506,9 @@ pub(crate) use native::captured_window;
 pub(super) fn capture(
     pid: i32,
     eligible: Option<Retained<NSRunningApplication>>,
+    opening: Option<u32>,
 ) -> Result<(u32, Selection, Option<SelectedText>), CopyReason> {
-    native::capture(pid, eligible)
+    native::capture(pid, eligible, opening)
 }
 
 pub(super) fn selection_unchanged(pid: i32, expected: &Selection, deadline: Instant) -> Result<(), CopyReason> {
@@ -523,6 +539,19 @@ pub(super) fn current(
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn a_same_process_surface_change_refuses_before_reading_selected_text() -> Result<(), CopyReason> {
+        let fake = Fake::selecting("invented selection");
+        let original = query(&fake, 42, fake.now() + LIMIT, None, || Ok(()))?;
+        fake.surface.set(Some(200));
+        assert!(matches!(
+            opening_selection(&fake, 42, true, fake.now() + SELECTION_LIMIT, Some(&original)),
+            Err(CopyReason::TargetChanged)
+        ));
+        assert_eq!(*fake.selection_reads.borrow(), ["subrole"]);
+        Ok(())
+    }
 
     struct Fake {
         clock: Cell<Instant>,

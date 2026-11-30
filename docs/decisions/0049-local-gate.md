@@ -1,6 +1,6 @@
 # 0049 Hosted CI gates merges
 
-Decided by the maintainer on 2026-11-14 and last changed on 2026-11-28.
+Decided by the maintainer on 2026-11-14 and last changed on 2026-11-29.
 
 Hosted **CI result** is the required check on main, with no merge queue.
 Development is local first (2026-11-28): work is built and proved on the
@@ -19,9 +19,9 @@ are for speed and native checks, never the gate.
   run on a pull request only when a workspace crate changes. A newer push
   cancels the pull request's superseded run.
 - **Every system, every time.** The Rust tests run on macOS, Windows and Linux
-  whenever they are selected; macOS uses GitHub's hosted runners, and the
-  repository variable `RUNNERS` is the switch to our own Mac (Dependabot stays
-  hosted).
+  whenever they are selected. Pull request checks use GitHub-hosted runners.
+  `RUNNERS` can select the optional macOS runner for pushes, schedules and
+  manual dispatches on `main`. See the [runner setup](../testing.md#where-checks-run).
 - **Main and schedules run everything**, as do manual runs, the `ci:full` label
   and the repository variable `CI_SELECTION=full`. Daily and manual runs add
   the heavy qualification jobs.

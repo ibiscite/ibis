@@ -4,7 +4,7 @@ import AppKit
 /// grouped, as a native menu; the same keys work without opening it.
 enum PickerCommand: CaseIterable {
     case toggle, page, peek, format, keepOrder, undo, startOver
-    case openSource, locateLibrary, chooseLibrary, reload
+    case library, openSource, locateLibrary, chooseLibrary, reload
     case largerText, smallerText, settings
 
     var title: PickerWord {
@@ -16,6 +16,7 @@ enum PickerCommand: CaseIterable {
         case .keepOrder: .keepOrder
         case .undo: .undo
         case .startOver: .startOver
+        case .library: .library
         case .openSource: .openSource
         case .locateLibrary: .findSource
         case .chooseLibrary: .choose
@@ -28,7 +29,7 @@ enum PickerCommand: CaseIterable {
 
     var group: PickerWord {
         switch self {
-        case .openSource, .locateLibrary, .chooseLibrary, .reload: .actionsLibrary
+        case .library, .openSource, .locateLibrary, .chooseLibrary, .reload: .actionsLibrary
         case .largerText, .smallerText, .settings: .actionsIbis
         default: .actionsCitation
         }
@@ -48,7 +49,7 @@ enum PickerCommand: CaseIterable {
         case .largerText: ("=", [.command])
         case .smallerText: ("-", [.command])
         case .settings: (",", [.command])
-        case .keepOrder, .locateLibrary, .reload: nil
+        case .keepOrder, .library, .locateLibrary, .reload: nil
         }
     }
 
@@ -68,6 +69,7 @@ extension PickerStore {
         case .keepOrder: added.count > 1 && state?.canKeepOrder == true
         case .undo: state?.canUndo == true
         case .startOver: resumed != nil && !isDelivering
+        case .library: panel?.openLibrary != nil && librarySelection != nil
         case .openSource: libraryReady
         case .locateLibrary: catalog?.library?.condition == .missing
         case .reload: catalog?.library != nil && !isOpening
@@ -102,9 +104,10 @@ extension PickerStore {
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
         case .startOver: startOver()
+        case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
-        case .chooseLibrary: panel?.chooseLibrary()
+        case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
         case .largerText: changeSize(10)
         case .smallerText: changeSize(-10)
@@ -139,7 +142,9 @@ extension PickerStore {
 
     func emptyAction(primary: Bool) {
         switch emptyState {
-        case .choose: panel?.chooseLibrary()
+        case .practiceOffer:
+            if primary { startPractice() } else { choosePickerLibrary() }
+        case .choose: choosePickerLibrary()
         case .unreadable: panel?.chooseLibrary()
         case .missing: panel?.chooseLibrary(locate: primary)
         case .noMatches: if primary { _ = escape() } else { panel?.openSource() }
@@ -150,7 +155,7 @@ extension PickerStore {
     /// Return finds the library first when there is nothing to cite yet.
     func resolveLibraryIfNeeded() -> Bool {
         switch emptyState {
-        case .choose, .missing, .unreadable:
+        case .practiceOffer, .choose, .missing, .unreadable:
             emptyAction(primary: true)
             return true
         default: return false

@@ -41,11 +41,13 @@ download table, verification steps, signing warning and changed CSL styles;
 
 ## How a release is built
 
-Release Please maintains `chore: release X.Y.Z`. Until the next numbered
-release ([ROADMAP.md](ROADMAP.md): the first with the native Mac app), leave that
-pull request open and unmerged; Nightly ships everything. Prepare the final head against
-main and run `bash scripts/land.sh` like any other branch. Merge updates
-versions/changelog and tags through the release app token, starting
+Ibis Nightly is the public beta during development. Public stable starts at
+1.0 after the complete companion scope is qualified ([ROADMAP.md](ROADMAP.md)).
+Release Please maintains `chore: release X.Y.Z`. Leave that pull request open
+while Nightly carries development builds. When the maintainer approves the
+release, prepare the final head against main and run `bash scripts/land.sh`
+like any other branch. Merge updates versions/changelog and tags through the
+release app token, starting
 [Preview](.github/workflows/preview.yml).
 
 1. Build Windows, macOS Apple silicon/Intel and Linux packages. Compare CSL
@@ -62,7 +64,7 @@ versions/changelog and tags through the release app token, starting
 3. The sbom job attests each final package to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
    crates that target links, the embedded citeproc-js, CSL and Zotero files
-   and, for the app, the npm packages).
+   and, for packages built with Tauri, the npm packages).
 4. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
    signs updater archives, attaches packages and SBOMs to the draft and only
@@ -77,8 +79,29 @@ before replacing downloads; otherwise the preceding nightly stays.
 Main CI confirms the full platform matrix. Daily/manual CI adds installed nightly journeys, WebKit,
 release-mode/MSRV checks and bounded fuzzing; failures update one issue. Run
 `ci.yml` with `workflow_dispatch` on main for qualification before a stable release.
-Manual Preview with publication disabled retains artifacts for 14 days. The
-daily installed-update check still uses the previous nightly; see [testing](docs/testing.md#native-journeys-and-installed-updates).
+On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
+image links install the native app, replacing the Tauri Mac Nightly. The app
+is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
+15 or later. It bundles the matching `ibis` command and engine. Install each
+new Mac Nightly from its disk image. The Nightly in-app update feed serves
+Windows and Linux.
+
+A manual Preview run on a branch with publication disabled builds ad-hoc
+signed Mac packages and retains artifacts for 14 days. On main and version
+tags, the signing job uses the existing pinned certificate when configured.
+On a Mac, run `bash scripts/hands-on-macos.sh` to verify the published
+disk image and command-line archive in a disposable profile. Add `--manual`
+to open the native picker on an invented library or `--journey` to run the
+TextEdit selection and paste, Terminal copy, and bundled toggle checks. Run
+the journey in a clean Mac session with Accessibility enabled for the
+terminal and staged app. The command prints the staged app path and how to
+retry that same copy. Pass the directory containing the exact Preview
+packages and checksum file after `--journey` to test a downloaded build.
+Enable `macos_installed_journey` in a publication-disabled branch Preview
+to exercise the same checks on the hosted Apple silicon runner.
+
+The daily installed-update check uses the previous Windows and Linux Nightly.
+See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store
 

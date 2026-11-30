@@ -23,6 +23,12 @@ on another desktop.
 | macOS | Apple silicon and Intel | macOS 15 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. Open at Login uses macOS 13+ APIs. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 24.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
+The [WinUI 3 development build](../native/windows/README.md) uses an
+invented library. Its [qualification record](../native/windows/qualification/README.md)
+tracks hosted keyboard and UI Automation evidence, Windows 10 and 11 desktop
+acceptance, and NVDA speech separately. The Windows package row above refers
+to the released desktop app.
+
 On Windows 11 the same app is also built as a Microsoft Store package; it is
 not in the Store yet. That copy updates through the Store, starts at login
 through Windows' startup task and puts `ibis` on PATH itself, so About says the
@@ -47,6 +53,11 @@ Operating-system signing and updater signatures are separate; see
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
   & Security › Open Anyway if Gatekeeper blocks it.
+  If Ibis is missing from **Accessibility**, use **Show in Finder** on the
+  permission card to locate the running copy. Click **+** in the Accessibility
+  list, select that copy, and click **Open**. If Ibis still asks after you switch
+  it on, quit and reopen Ibis. Until the grant is visible, Ibis copies citations
+  for Command-V.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.
@@ -75,8 +86,10 @@ available. Closing the picker hides it.
 ### Bind a system shortcut
 
 `ibis toggle` starts the desktop app if needed, shows a hidden picker or hides
-an open one, including a pinned picker. The CLI is a separate download. To
-choose a build, use `ibis toggle --app PATH`; on macOS an app name also works.
+an open one, including a pinned picker. On Mac, both the bundled and standalone
+CLI can toggle the native picker. The command succeeds when the app handles the
+request. To choose a native Mac build, pass its app bundle path to
+`ibis toggle --app PATH`. The Tauri Mac launcher also accepts an app name.
 On Linux, bind the desktop executable directly if preferred:
 
 ```sh
@@ -191,6 +204,8 @@ text means; it is not certification of every writing app.
 | Typst | Typst keys | Matching bibliography. |
 | Word, LibreOffice, Google Docs, Pages, email | Formatted text | Static citations; they do not join a managed bibliography or update with a document's style. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
+
+The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.
 
 Ibis also writes org-cite, MyST, ConTeXt and other key syntaxes. Supported
 forms and field losses depend on the output. Numeric styles give an

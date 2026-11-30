@@ -8,6 +8,11 @@ use std::process::Command;
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 const STABLE: &str = "com.ibiscite.ibis";
+const NIGHTLY: &str = if cfg!(target_os = "macos") {
+    "com.ibiscite.ibis.native"
+} else {
+    "com.ibiscite.ibis.nightly"
+};
 
 /// One invented computer: its own home folder and app settings.
 struct Computer {
@@ -60,6 +65,7 @@ impl Computer {
             .env("USERPROFILE", &self.root)
             .env("APPDATA", self.root.join("AppData"))
             .env("XDG_CONFIG_HOME", self.root.join("config"))
+            .env_remove("IBIS_CONFIG_DIR")
             .output()
             .unwrap();
         let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
@@ -148,6 +154,36 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     let (code, stdout, stderr) = second.run(&["search", "invented", "--json"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("An Invented Field Guide"), "{stdout}");
+}
+
+#[test]
+fn backup_and_restore_choose_the_platform_nightly_profile() {
+    let computer = Computer::new("nightly-profile");
+    computer.settings(NIGHTLY, &serde_json::json!({"output": "ieee"}));
+    let (code, stdout, stderr) = computer.run(&["settings", "export", "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let nightly = json(&stdout);
+    assert_eq!(nightly["data"]["app"], "Ibis Nightly");
+    assert_eq!(nightly["data"]["backup"]["settings"]["output"], "ieee");
+
+    computer.settings(STABLE, &serde_json::json!({"output": "apa"}));
+    let (code, stdout, stderr) = computer.run(&["settings", "export", "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(json(&stdout)["data"]["app"], "Ibis");
+    let (code, stdout, stderr) = computer.run(&["settings", "export", "--nightly", "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(json(&stdout), nightly);
+
+    let backup = computer.file("Nightly settings.json");
+    std::fs::write(&backup, serde_json::to_vec(&nightly["data"]["backup"]).unwrap()).unwrap();
+    computer.settings(NIGHTLY, &serde_json::json!({"output": "mla"}));
+    let (code, stdout, stderr) = computer.run(&["settings", "import", "--nightly", &backup, "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let report = json(&stdout);
+    assert_eq!(report["data"]["app"], "Ibis Nightly");
+    assert_eq!(report["data"]["restored"], true);
+    assert_eq!(computer.saved(NIGHTLY)["output"], "ieee");
+    assert_eq!(computer.saved(STABLE)["output"], "apa");
 }
 
 #[test]
