@@ -200,7 +200,15 @@ def untar_macos_updater(path, into, product):
         for name in entries:
             if any(parent.as_posix().casefold() in links for parent in PurePosixPath(name).parents):
                 raise Failure(f"the updater archive writes through a link: {name}")
-        archive.extractall(into, filter="data")
+
+        def updater_filter(member, destination):
+            # Older tarfile versions pass relative targets verbatim to os.symlink.
+            # Windows needs native separators inside the stored link target.
+            if member.issym() and os.sep != "/":
+                member = member.replace(linkname=member.linkname.replace("/", os.sep))
+            return tarfile.data_filter(member, destination)
+
+        archive.extractall(into, filter=updater_filter)
 
 
 def bundle_files(app):
