@@ -1,57 +1,73 @@
 import AppKit
 
 struct PickerAnnouncement: Equatable {
-    struct Selection: Equatable {
-        let row: PickerRow
-        let added: Bool
-        let note: String?
-    }
-
+    let query: String
     let citation: [String]
     let notice: String?
     let count: String?
-    let selection: Selection?
-    let waitsForSearch: Bool
+    let selection: String?
+    let delay: Duration
 
-    /// The engine also clears Undo when it replaces the draft. The replied-to
-    /// intent distinguishes a successful Undo from that reset.
-    static func between(_ previous: PickerState?, _ next: PickerState, after intent: PickerIntent? = nil) -> Self? {
+    static func between(_ previous: PickerState?, _ next: PickerState, after intent: PickerIntent? = nil,
+                        pending: Self? = nil) -> Self? {
         let notice = next.notice.flatMap { $0.text != previous?.notice?.text ? $0 : nil }
-        let selection = next.highlight != previous?.highlight ? selectedRow(in: next) : nil
-        let searchChanged = next.query != previous?.query
-        let count = searchChanged || next.countLabel != previous?.countLabel ? next.countLabel : nil
         let citation = citationChanges(from: previous, to: next, after: intent, notice: notice)
+        let countChanged = previous?.query != next.query || previous?.countLabel != next.countLabel
+        let selectionChanged = previous?.highlight != next.highlight
+        // Tab confirms the added reference and clears the search in the same turn.
+        let addedWithTab = intent == .add && !citation.isEmpty
+        let count = addedWithTab ? nil : (countChanged ? next.countLabel : pending?.count)
+        let speaksSelection = !addedWithTab && (selectionChanged || pending?.selection != nil)
+        let selection = speaksSelection ? selectedRow(in: next) : nil
         guard !citation.isEmpty || notice != nil || count != nil || selection != nil else { return nil }
-        return Self(citation: citation, notice: notice?.text, count: count, selection: selection,
-                    waitsForSearch: (searchChanged || count != nil) && citation.isEmpty && notice == nil)
+        let delay: Duration
+        if !citation.isEmpty || notice != nil {
+            delay = .zero
+        } else if countChanged || count != nil {
+            delay = .milliseconds(500)
+        } else if !selectionChanged, let pending {
+            delay = pending.delay
+        } else {
+            delay = .milliseconds(120)
+        }
+        return Self(query: next.query, citation: citation, notice: notice?.text, count: count,
+                    selection: selection, delay: delay)
     }
 
-    private static func selectedRow(in state: PickerState) -> Selection? {
+    func text(query currentQuery: String, isKey: Bool) -> String? {
+        guard isKey else { return nil }
+        let results = query == currentQuery ? [count, selection] : []
+        let parts = citation + ([notice] + results).compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    private static func selectedRow(in state: PickerState) -> String? {
         guard let highlight = state.highlight,
               let row = state.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
-        let entry = state.citation.first { $0.row.id == highlight }
-        return Selection(row: row, added: entry?.added == true, note: entry?.note)
+        return [row.title ?? PickerWords.text(.untitled), row.authors.first ?? row.firstAuthor]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     private static func citationChanges(from previous: PickerState?, to next: PickerState,
                                         after intent: PickerIntent?, notice: PickerNotice?) -> [String] {
-        guard let previous, let intent, intent != .startOver else { return [] }
-        let before = previous.citation.filter(\.added)
+        guard let previous, let intent else { return [] }
+        let before = intent == .startOver ? previous.citation : previous.citation.filter(\.added)
         let after = next.citation.filter(\.added)
         let beforeIDs = Set(before.map(\.row.id))
         let afterIDs = Set(after.map(\.row.id))
-        var messages: [String] = []
-        if intent == .undo, previous.canUndo, !next.canUndo {
-            messages.append(PickerWords.text(.undo))
-        }
-        for entry in after where !beforeIDs.contains(entry.row.id) {
-            messages.append("\(title(for: entry)), \(PickerWords.text(.cited))")
+        var messages = after.filter { !beforeIDs.contains($0.row.id) }.map {
+            "\(title(for: $0)), \(PickerWords.text(.cited))"
         }
         // The removal notice already names the removed reference.
         if notice?.kind != .removal {
-            for entry in before where !afterIDs.contains(entry.row.id) {
-                messages.append(PickerWords.text(.removedToken, title(for: entry)))
+            messages += before.filter { !afterIDs.contains($0.row.id) }.map {
+                PickerWords.text(.removedToken, title(for: $0))
             }
+        }
+        // Undo can restore the order without adding or removing any reference.
+        if messages.isEmpty, intent == .undo, previous.canUndo, !next.canUndo,
+           let restored = next.preview?.text, !restored.isEmpty, restored != previous.preview?.text {
+            messages.append(restored)
         }
         return messages
     }
@@ -59,39 +75,44 @@ struct PickerAnnouncement: Equatable {
     private static func title(for entry: PickerEntry) -> String {
         entry.row.title ?? entry.row.firstAuthor ?? PickerWords.text(.untitled)
     }
+
+    @MainActor
+    func post(in store: PickerStore?) {
+        guard let store, let panel = store.panel, let text = text(query: store.query, isKey: store.isKey) else { return }
+        NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
+    }
 }
 
 @MainActor
 final class PickerAnnouncer {
-    private var pending: Task<Void, Never>?
+    private var task: Task<Void, Never>?
+    private var pending: PickerAnnouncement?
 
-    func update(from previous: PickerState?, to next: PickerState, after intent: PickerIntent?, in store: PickerStore) {
-        guard let announcement = PickerAnnouncement.between(previous, next, after: intent) else {
-            if previous?.query != next.query || previous?.countLabel != next.countLabel
-                || previous?.highlight != next.highlight {
-                cancel()
-            }
+    func update(from previous: PickerState?, to next: PickerState, after intent: PickerIntent? = nil,
+                post: @escaping (PickerAnnouncement) -> Void) {
+        let announcement = PickerAnnouncement.between(previous, next, after: intent, pending: pending)
+        guard announcement != pending else { return }
+        cancel()
+        guard let announcement else { return }
+        if announcement.delay == .zero {
+            post(announcement)
             return
         }
-        cancel()
-        pending = Task { [weak store] in
-            if announcement.waitsForSearch { try? await Task.sleep(for: .milliseconds(500)) }
-            guard !Task.isCancelled, let store, store.isKey, let panel = store.panel,
-                  !announcement.waitsForSearch || store.query == next.query else { return }
-            let selection = announcement.selection.map {
-                ResultRow(row: $0.row, highlighted: true, emphasized: true, added: $0.added, note: $0.note,
-                          number: nil, density: store.density, grid: PickerGrid(s: store.scale)).spokenLabel
-            }
-            let text = (announcement.citation + [announcement.notice, announcement.count, selection].compactMap { $0 })
-                .joined(separator: "\n")
-            NSAccessibility.post(element: panel, notification: .announcementRequested, userInfo: [
-                .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
+        pending = announcement
+        task = Task { [weak self] in
+            try? await Task.sleep(for: announcement.delay)
+            guard !Task.isCancelled, let self else { return }
+            pending = nil
+            task = nil
+            post(announcement)
         }
     }
 
     func cancel() {
-        pending?.cancel()
+        task?.cancel()
+        task = nil
         pending = nil
     }
 }

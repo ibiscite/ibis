@@ -481,6 +481,7 @@ final class PickerStore: ObservableObject {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        announcer.cancel()
         openingGeneration &+= 1
         let wasOpen = opening != nil
         let wasPracticing = practicing
@@ -777,7 +778,7 @@ final class PickerStore: ObservableObject {
         // Peek follows the highlight, as Quick Look follows the selection.
         if peek != nil { peek = highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil } }
         if let editing { examples(for: editing) }
-        announcer.update(from: previous, to: next, after: intent, in: self)
+        announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
         panel?.fitHeight()
     }
 
