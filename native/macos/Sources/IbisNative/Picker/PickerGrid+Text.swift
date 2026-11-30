@@ -81,3 +81,31 @@ extension View {
         font(grid.textFont(style)).foregroundStyle(grid.textColor(style, selected: selected))
     }
 }
+
+extension PickerGrid {
+    enum Symbol {
+        case added, kind, rowAction, chevron
+
+        fileprivate var size: CGFloat {
+            switch self {
+            case .added: 16
+            case .kind: 15
+            case .rowAction: 11
+            case .chevron: 8
+            }
+        }
+
+        fileprivate var weight: Font.Weight {
+            switch self {
+            case .added, .kind: .regular
+            case .rowAction, .chevron: .semibold
+            }
+        }
+    }
+}
+
+extension Image {
+    func pickerSymbol(_ symbol: PickerGrid.Symbol, _ grid: PickerGrid) -> some View {
+        font(.system(size: symbol.size * grid.s, weight: symbol.weight))
+    }
+}

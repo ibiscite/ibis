@@ -58,14 +58,12 @@ private struct PeekView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: grid.rowInset) {
             Label(row.kindLabel, systemImage: row.kind.symbol)
-                .font(grid.font(10))
-                .foregroundStyle(.secondary)
+                .pickerText(.heading, grid)
             Text(row.title ?? PickerWords.text(.untitled))
-                .font(grid.font(15, .semibold))
+                .pickerText(.title, grid)
                 .fixedSize(horizontal: false, vertical: true)
             if !row.authors.isEmpty {
                 Text(row.authors.joined(separator: ", "))
-                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if row.journal != nil || row.year != nil {
@@ -73,17 +71,17 @@ private struct PeekView: View {
                     if let journal = row.journal { Text(journal).italic() }
                     if let year = row.year { Text(year) }
                 }
-                .foregroundStyle(.secondary)
+                .pickerText(.quiet, grid)
             }
             if let key = row.citationKey {
                 Text(key)
-                    .font(grid.font(12).monospaced())
-                    .foregroundStyle(.secondary)
+                    .pickerText(.quiet, grid)
+                    .monospaced()
                     .textSelection(.enabled)
                     .padding(.top, 2 * grid.s)
             }
         }
-        .font(grid.font(13))
+        .pickerText(.body, grid)
         .padding(grid.edge)
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)

@@ -20,7 +20,7 @@ struct PickerPracticeLine: View {
         HStack(spacing: 12 * grid.s) {
             let result = store.practiceResult
             Text(PickerWords.text(result?.completed == nil ? .sampleReferences : .practiceResult))
-                .foregroundStyle(.secondary)
+                .pickerText(.quiet, grid)
             if let citation = result?.completed ?? result?.preview?.text {
                 Text(citation)
                     .lineLimit(1)
@@ -34,7 +34,7 @@ struct PickerPracticeLine: View {
             Button(PickerWords.text(.ownLibrary)) { store.choosePickerLibrary() }
                 .buttonStyle(.link)
         }
-        .font(grid.font(12))
+        .pickerText(.body, grid)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
