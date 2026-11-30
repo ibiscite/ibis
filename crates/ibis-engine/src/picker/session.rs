@@ -135,6 +135,17 @@ pub struct PickerState {
     pub status: Vec<PickerStatus>,
 }
 
+enum PickerUndo {
+    Selection {
+        added: Vec<(PickerRow, PickerDetails)>,
+        keep_order: bool,
+    },
+    Removal {
+        index: usize,
+        entry: Box<(PickerRow, PickerDetails)>,
+    },
+}
+
 #[derive(Default)]
 pub struct PickerSession {
     language: Language,
@@ -147,7 +158,7 @@ pub struct PickerSession {
     highlight: Option<ItemRef>,
     added: Vec<(PickerRow, PickerDetails)>,
     keep_order: bool,
-    undo: Option<(Vec<(PickerRow, PickerDetails)>, bool)>,
+    undo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
     problem: Option<PickerStatus>,
     revision: u64,
@@ -430,16 +441,19 @@ impl PickerSession {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.held = id;
-                let forms = self.forms();
-                for (_, details) in &mut self.added {
-                    details.form = details.form.filter(|form| forms.contains(form));
-                }
+                self.retain_supported_forms();
             }
             Undo => {
                 self.removal_notice = None;
-                if let Some((added, keep_order)) = self.undo.take() {
-                    self.added = added;
-                    self.keep_order = keep_order;
+                if let Some(undo) = self.undo.take() {
+                    match undo {
+                        PickerUndo::Selection { added, keep_order } => {
+                            self.added = added;
+                            self.keep_order = keep_order;
+                        }
+                        PickerUndo::Removal { index, entry } => self.added.insert(index, *entry),
+                    }
+                    self.retain_supported_forms();
                 }
             }
             ClearSearch => {
@@ -535,7 +549,11 @@ impl PickerSession {
     }
 
     fn save_undo(&mut self) {
-        self.undo = Some((self.added.clone(), self.keep_order));
+        self.removal_notice = None;
+        self.undo = Some(PickerUndo::Selection {
+            added: self.added.clone(),
+            keep_order: self.keep_order,
+        });
     }
 
     /// The typed signal and locator belong to the highlighted reference.
@@ -619,6 +637,13 @@ impl PickerSession {
             .filter(|format| !format.is_empty())
     }
 
+    fn retain_supported_forms(&mut self) {
+        let forms = self.forms();
+        for (_, details) in &mut self.added {
+            details.form = details.form.filter(|form| forms.contains(form));
+        }
+    }
+
     fn forms(&self) -> Vec<CitationForm> {
         let format = self.format();
         outputs::outputs()
@@ -663,14 +688,19 @@ impl PickerSession {
         let Some(index) = self.added.iter().position(|(row, _)| row.id == *item) else {
             return false;
         };
-        self.save_undo();
-        let (row, _) = self.added.remove(index);
+        let (row, details) = self.added.remove(index);
         let name = row
             .first_author
-            .or(row.title)
+            .as_ref()
+            .or(row.title.as_ref())
+            .cloned()
             .unwrap_or_else(|| word(self.language, "picker-native-untitled", &[]));
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
         let undo = word(self.language, "picker-undo", &[]);
+        self.undo = Some(PickerUndo::Removal {
+            index,
+            entry: Box::new((row, details)),
+        });
         self.removal_notice = Some((Instant::now(), format!("{text} · {undo} ⌘Z")));
         true
     }
