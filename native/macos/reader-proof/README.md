@@ -29,4 +29,36 @@ open -n --env "IBIS_CONFIG_DIR=$stage/profile" "$app" --args --file "$stage/fixt
 
 Find Invented Field Atlas in the picker and choose **Open Library** in Actions. Search for `brass lantern` and preview the two results. Check that South Quay and its footer render while Library cites printed page 2. Change results during a load, then close the reader and confirm that Library keeps its selected passage. Close Library while the reader is open and confirm both windows close. Stop only the staged executable.
 
-This staging procedure uses an ad hoc signature and its own bundle ID. Distribution signing and bridge isolation, a live File Provider placeholder, VoiceOver and selection, and post-close process and memory behaviour still need qualification before release. The staged PDF.js distribution carries its Apache-2.0 license. The chosen external viewer route is owned by [#359](https://github.com/ibiscite/ibis/issues/359).
+## Worker policy and 300-page close
+
+The windowless worker check compares the actual reader policy with an open-policy control. The control uses the same worker script and invented response.
+
+```sh
+xcrun swiftc -parse-as-library native/macos/reader-proof/worker-controls.swift -o "$stage/worker-controls"
+policy=$(sed -n 's/^    static let workerPolicy = "\(.*\)"$/\1/p' native/macos/Sources/IbisNative/Library/ReaderWindow.swift)
+"$stage/worker-controls" native/macos/Reader/worker-policy.mjs "$policy"
+```
+
+Find **Invented Long Atlas** in Library and search for `winter beacon`. Open the
+result at physical page 300 and printed page 299. Close Preview Page, check that
+Library still holds its selected passage, then close Library to return Ibis to
+the menu bar. Use the per-PID kernel counters in
+`scripts/macos-nightly-budget.swift` to sample from immediately before closing
+the reader. Include the app, its WebKit coalition, the authenticated reader
+daemon PID and their children. Deduplicate shared processes. Keep the same
+app and daemon alive throughout. The hidden app should reach 200 MiB within
+two seconds.
+
+At `65a189be` on macOS 27.2.1, the open reader used 183.5 MiB. Closing the reader
+returned focus to Library and measured 159.9 MiB at 0.042 s. With both windows
+closed and the app running in the menu bar, the total was 132.2 MiB at
+0.585 s, including an attributed WebContent process. A drag through the
+accessible text layer returned the exact invented sentence. VoiceOver ran
+while the accessible text was present. Its starting state was restored.
+Narration and worker exit were not observed independently.
+
+The staging procedure uses an ad hoc signature and its own bundle ID.
+Qualification on the pinned distribution identity and a live File Provider
+placeholder remain pending. The staged PDF.js distribution carries its Apache
+and BSD notices. The chosen external viewer route is owned by
+[#359](https://github.com/ibiscite/ibis/issues/359).
