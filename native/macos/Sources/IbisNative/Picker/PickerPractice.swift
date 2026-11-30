@@ -27,9 +27,16 @@ struct PickerPracticeLine: View {
             }
             Spacer(minLength: 0)
             if result?.preview != nil, result?.completed == nil {
-                Button(PickerWords.text(.practiceConfirm)) { store.deliver() }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!store.settled)
+                Button { store.deliver() } label: {
+                    HStack(spacing: 5 * grid.s) {
+                        Text(PickerWords.text(.practiceConfirm))
+                        KeyCap("↩", grid: grid)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(nsColor: .selectedContentBackgroundColor))
+                .disabled(!store.settled)
+                .accessibilityHint(PickerWords.text(.returnKey))
             }
             Button(PickerWords.text(.ownLibrary)) { store.choosePickerLibrary() }
                 .buttonStyle(.link)

@@ -17,7 +17,7 @@ final class PickerAppearanceTests: XCTestCase {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
-                            cite: "fixture", firstAuthor: nil, fullByline: "",
+                            cite: "fixture", dateText: nil, firstAuthor: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
                             journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",

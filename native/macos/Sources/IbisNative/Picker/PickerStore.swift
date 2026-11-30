@@ -454,7 +454,8 @@ final class PickerStore: ObservableObject {
                 chosenKind = [:]
                 let opened = try await engine.open(request)
                 try Task.checkCancellation()
-                let sources = opened.library == nil ? try? await engine.discoverZotero() : nil
+                let sources = opened.library == nil && ReviewState.requested == nil
+                    ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
                 offersPractice = sources?.zoteroPresence == .absent && sources?.previousNightlyZotero == nil
                 catalog = opened
@@ -568,7 +569,7 @@ final class PickerStore: ObservableObject {
     // MARK: Practice
 
     func startPractice() {
-        guard emptyState == .practiceOffer, let opening else { return }
+        guard !libraryReady, !isOpening, !practicing, let opening else { return }
         practicing = true
         query = ""
         state = nil

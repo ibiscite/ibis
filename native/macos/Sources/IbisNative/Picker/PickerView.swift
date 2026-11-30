@@ -562,7 +562,9 @@ private struct EmptyStateView: View {
 
     @ViewBuilder private var actions: some View {
         if let primary = content.primary {
-            Button(primary) { store.emptyAction(primary: true) }.buttonStyle(.borderedProminent)
+            Button(primary) { store.emptyAction(primary: true) }
+                .buttonStyle(.borderedProminent)
+                .tint(Color(nsColor: .selectedContentBackgroundColor))
         }
         if let secondary = content.secondary {
             Button(secondary) { store.emptyAction(primary: false) }.buttonStyle(.link)
@@ -753,11 +755,11 @@ private struct DetailsPopover: View {
             TextField(PickerWords.text(.before), text: Binding(
                 get: { details.prefix ?? "" },
                 set: { store.changeDetails(item, to: details.with(prefix: $0)) }
-            ), prompt: Text(PickerWords.text(.beforeExample)))
+            ), prompt: prompt(.beforeExample, grid: grid))
             TextField(PickerWords.text(.after), text: Binding(
                 get: { details.suffix ?? "" },
                 set: { store.changeDetails(item, to: details.with(suffix: $0)) }
-            ), prompt: Text(PickerWords.text(.afterExample)))
+            ), prompt: prompt(.afterExample, grid: grid))
             let forms = formChoices(details)
             if forms.count > 1 {
                 Picker(PickerWords.text(.showAs), selection: Binding(
@@ -766,6 +768,7 @@ private struct DetailsPopover: View {
                 )) {
                     ForEach(forms, id: \.form) { option in Text(option.name).tag(option.form) }
                 }
+                .buttonStyle(.borderless)
             }
         }
         // One box: the popover is the group, so the form draws none of its own.
@@ -776,6 +779,10 @@ private struct DetailsPopover: View {
         .frame(width: 340)
         .fixedSize(horizontal: false, vertical: true)
         .onSubmit { store.closeEditing() }
+    }
+
+    private func prompt(_ word: PickerWord, grid: PickerGrid) -> Text {
+        Text(PickerWords.text(word)).font(grid.textFont(.quiet)).foregroundColor(grid.textColor(.quiet))
     }
 
     /// Only forms this format writes for this reference, shown with the engine's names.
