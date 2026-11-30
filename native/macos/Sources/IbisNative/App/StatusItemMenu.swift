@@ -92,40 +92,35 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
     }
 
     /// State from settings and picker operations the app already performs.
-    struct State {
-        private enum Source {
-            case saved(SettingsLibrary?)
-            case opened(PickerOpenResult)
-        }
-
-        private var source: Source?
+    @MainActor struct State {
+        let libraries: LibrarySources
         private var confirmedPaste: Bool?
+
+        init(libraries: LibrarySources? = nil) { self.libraries = libraries ?? LibrarySources() }
 
         var pasteEnabled: Bool { confirmedPaste ?? false }
 
         mutating func seed(from saved: SettingsResult) {
-            if source == nil { source = .saved(saved.library) }
+            if !libraries.hasSavedSnapshot, libraries.opened == nil { libraries.read(saved.library) }
             if confirmedPaste == nil { confirmedPaste = saved.paste }
         }
 
         mutating func opened(_ result: PickerOpenResult) {
-            source = .opened(result)
+            libraries.confirmOpening(result)
             confirmedPaste = result.pasteEnabled
         }
 
         mutating func choseLibrary(_ saved: SettingsResult) {
-            source = .saved(saved.library)
+            libraries.confirmReplacement(saved.library)
             appliedSettings(saved)
         }
 
         mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.paste }
 
         func library(selection: LibrarySelection?) -> Library {
-            switch source {
-            case .saved(let saved): Library(saved: saved)
-            case .opened(let result): Library(opened: result, selection: selection)
-            case nil: .unconfirmed
-            }
+            if let opened = libraries.opened { return Library(opened: opened, selection: selection) }
+            if libraries.hasSavedSnapshot { return Library(saved: libraries.saved) }
+            return .unconfirmed
         }
     }
 

@@ -70,7 +70,6 @@ enum PickerWord {
     case formatSuggestedFor
     case formatSuggestion
     case formatValue
-    case generalSettings
     case invalidFrame
     case keepOrder
     case largerText
@@ -149,15 +148,25 @@ enum PickerWord {
     case secureInputShortcut
     case settings
     case settingsAppearanceWords
+    case settingsCopyOnly
+    case settingsGeneral
     case settingsLoginWords
     case settingsNoResults
+    case settingsPasteAccessNeeded
+    case settingsPasteReady
     case settingsPasteWords
     case settingsReadFailed
+    case settingsReplaceLibrary
     case settingsSaveFailed
+    case settingsSavedSource
     case settingsSearch
     case settingsSearchGlyphWords
     case settingsSearchResults
+    case settingsSessionSource
     case settingsShortcutWords
+    case settingsSourceMissing
+    case settingsSourceUnchecked
+    case settingsSourceUnreadable
     case settingsTextSize
     case shortcutInUse
     case shortcutInvalid
@@ -271,7 +280,6 @@ enum PickerWords {
             .formatSuggestedFor: "مقترح لـ {IBIS_VALUE}.",
             .formatSuggestion: "مقترح إلى أن تختار تنسيقًا.",
             .formatValue: "التنسيق، {IBIS_VALUE}",
-            .generalSettings: "عام",
             .invalidFrame: "أرسل محرك Ibis ردًا غير صالح.",
             .keepOrder: "الإبقاء على ترتيبي",
             .largerText: "نص أكبر",
@@ -350,15 +358,25 @@ enum PickerWords {
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
+            .settingsCopyOnly: "نسخ فقط",
+            .settingsGeneral: "عام",
             .settingsLoginWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
+            .settingsPasteAccessNeeded: "النسخ فقط · يلزم الإذن",
+            .settingsPasteReady: "إذن اللصق متاح",
             .settingsPasteWords: "لصق نسخ الحافظة Enter",
             .settingsReadFailed: "تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات للمحاولة مرة أخرى.",
+            .settingsReplaceLibrary: "استبدال المكتبة…",
             .settingsSaveFailed: "تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.",
+            .settingsSavedSource: "المكتبة المحفوظة",
             .settingsSearch: "البحث في الإعدادات",
             .settingsSearchGlyphWords: "رمز شعار طائر عدسة شريط البحث",
             .settingsSearchResults: "نتائج البحث",
+            .settingsSessionSource: "مكتبة هذه الجلسة",
             .settingsShortcutWords: "لوحة مفاتيح اختصار مفتاح ربط",
+            .settingsSourceMissing: "الملف مفقود",
+            .settingsSourceUnchecked: "يُفحص عند فتح أداة الاقتباس",
+            .settingsSourceUnreadable: "تعذّر فتح الملف",
             .settingsTextSize: "حجم النص",
             .shortcutInUse: "قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.",
             .shortcutInvalid: "لا يستطيع Ibis استخدام تركيبة المفاتيح هذه. جرّب اختصارًا آخر.",
@@ -459,7 +477,6 @@ enum PickerWords {
             .formatSuggestedFor: "Für {IBIS_VALUE} empfohlen.",
             .formatSuggestion: "Vorgeschlagen, bis Sie ein Format wählen.",
             .formatValue: "Format, {IBIS_VALUE}",
-            .generalSettings: "Allgemein",
             .invalidFrame: "Die Ibis-Engine hat eine ungültige Antwort gesendet.",
             .keepOrder: "Meine Reihenfolge beibehalten",
             .largerText: "Größerer Text",
@@ -538,15 +555,25 @@ enum PickerWords {
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
+            .settingsCopyOnly: "Nur kopieren",
+            .settingsGeneral: "Allgemein",
             .settingsLoginWords: "autostart start neustart anmelden anmeldung systemstart",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
+            .settingsPasteAccessNeeded: "Nur kopieren · Zugriff fehlt",
+            .settingsPasteReady: "Einfügezugriff verfügbar",
             .settingsPasteWords: "einfügen kopieren zwischenablage enter",
             .settingsReadFailed: "Ibis konnte Ihre Einstellungen nicht lesen; öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen.",
+            .settingsReplaceLibrary: "Bibliothek ersetzen…",
             .settingsSaveFailed: "Ibis konnte diese Wahl nicht speichern; der gespeicherte Wert wird angezeigt.",
+            .settingsSavedSource: "Gespeicherte Bibliothek",
             .settingsSearch: "Suchen",
             .settingsSearchGlyphWords: "Symbol Logo Vogel Lupe Suchleiste",
             .settingsSearchResults: "Suchergebnisse",
+            .settingsSessionSource: "Bibliothek für diese Sitzung",
             .settingsShortcutWords: "tastatur tastenkürzel tastenbelegung kurzbefehl",
+            .settingsSourceMissing: "Datei fehlt",
+            .settingsSourceUnchecked: "Wird beim Öffnen der Zitationssuche geprüft",
+            .settingsSourceUnreadable: "Datei konnte nicht geöffnet werden",
             .settingsTextSize: "Textgröße",
             .shortcutInUse: "Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.",
             .shortcutInvalid: "Ibis kann diese Tastenkombination nicht verwenden. Versuchen Sie ein anderes Tastenkürzel.",
@@ -647,7 +674,6 @@ enum PickerWords {
             .formatSuggestedFor: "Suggested for {IBIS_VALUE}.",
             .formatSuggestion: "Suggested until you choose a format.",
             .formatValue: "Format, {IBIS_VALUE}",
-            .generalSettings: "General",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerText: "Larger text",
@@ -726,15 +752,25 @@ enum PickerWords {
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsCopyOnly: "Copy Only",
+            .settingsGeneral: "General",
             .settingsLoginWords: "startup launch restart login",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
+            .settingsPasteAccessNeeded: "Copy only · access needed",
+            .settingsPasteReady: "Paste access ready",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsReadFailed: "Ibis could not read your settings; reopen Settings to try again.",
+            .settingsReplaceLibrary: "Replace Library…",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
+            .settingsSavedSource: "Saved library",
             .settingsSearch: "Search Settings",
             .settingsSearchGlyphWords: "icon logo bird magnifier search bar",
             .settingsSearchResults: "Search results",
+            .settingsSessionSource: "Library for this session",
             .settingsShortcutWords: "keyboard hotkey keybinding",
+            .settingsSourceMissing: "File is missing",
+            .settingsSourceUnchecked: "Checked when the picker opens",
+            .settingsSourceUnreadable: "File could not be opened",
             .settingsTextSize: "Text size",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
