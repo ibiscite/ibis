@@ -131,12 +131,15 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
     let menu = NSMenu()
     private let snapshot: () -> Snapshot
+    private let restartItem: () -> NSMenuItem?
     private let perform: (Action) -> Void
     private weak var button: NSStatusBarButton?
     private var tracking = false
 
-    init(snapshot: @escaping () -> Snapshot, perform: @escaping (Action) -> Void) {
+    init(snapshot: @escaping () -> Snapshot, restartItem: @escaping () -> NSMenuItem? = { nil },
+         perform: @escaping (Action) -> Void) {
         self.snapshot = snapshot
+        self.restartItem = restartItem
         self.perform = perform
         super.init()
         menu.autoenablesItems = false
@@ -192,6 +195,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         if state.pasteEnabled, !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
         add(PickerWords.text(.settings), action: .settings, key: ",", modifiers: .command)
         add(PickerWords.text(.about), action: .about)
+        if let item = restartItem() { menu.addItem(item) }
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
     }
