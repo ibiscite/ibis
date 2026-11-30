@@ -79,7 +79,7 @@ commit=$(git rev-list --reverse --no-merges "origin/main..$sha" | sed -n '1p')
 [ -n "$commit" ] || { echo 'No non-merge commits to land.'; exit 2; }
 title=${title_arg:-$(git show -s --format=%s "$commit")}
 if [ -n "$number" ]; then title=$(gh pr view "$number" --repo "$repo" --json title --jq .title); fi
-node scripts/pr-lint.mjs --title "$title" --branch "$branch"
+node scripts/pr-lint.mjs --title "$title" --branch "$branch" --base origin/main
 # While main's latest finished push CI failed, only a fix or a revert lands. An unreadable state does not block.
 red=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1" \
   --jq '.workflow_runs[0] | select(.conclusion == "failure" or .conclusion == "timed_out") | .html_url') || red=''
@@ -134,8 +134,10 @@ if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 # Workflow, script, updater and app-permission changes merge only after another
 # session records its review of this exact head on the PR. Scripts call one another,
 # so every file under scripts/ counts.
-guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.))'
-if git diff --no-renames --name-only "origin/main...$sha" | grep -Eq "$guarded"; then
+# The application, picker panel and picker store decide when a restart is safe.
+guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.)|native/windows/package/|native/linux/deb/|native/macos/(.*/)?([^/]*Updater[^/]*\.swift|[^/]*\.entitlements|Info\.plist|IbisApplication\.swift|Picker(Store|Panel)\.swift)$)'
+changed=$(git -c core.quotePath=false diff --no-renames --name-only "origin/main...$sha")
+if grep -Eq "$guarded" <<< "$changed"; then
   marker="Independent review: no P1 or P2 at $sha"
   if ! gh pr view "$number" --repo "$repo" --json comments \
     --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fq "$marker"; then

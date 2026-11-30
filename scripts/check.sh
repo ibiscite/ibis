@@ -38,8 +38,9 @@ part_scripts() {
   for test in scripts/test_*.py scripts/*.test.py; do "$python" -B "$test"; done
 }
 part_build() { (cd apps/desktop && pnpm exec vite build && node ../../scripts/picker-budget.mjs dist); }
+part_web() { (cd apps/desktop && pnpm typecheck && pnpm lint && pnpm test); }
 part_interface() {
-  (cd apps/desktop && pnpm typecheck && pnpm lint && pnpm test)
+  part_web
   part_build
 }
 part_format() { cargo fmt --all --check; }
@@ -83,7 +84,7 @@ else
   parts=("$@")
 fi
 for part in "${parts[@]}"; do
-  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: build ${ALL[*]})"; exit 2; }
+  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: build web ${ALL[*]})"; exit 2; }
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done

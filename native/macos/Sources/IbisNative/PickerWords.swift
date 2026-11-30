@@ -84,6 +84,8 @@ enum PickerWord {
     case loginItemRefused
     case loginItemRemove
     case loginItemUnavailable
+    case loginOfferNotNow
+    case loginOfferTurnOn
     case missingHint
     case missingShortcut
     case moveEarlier
@@ -94,6 +96,7 @@ enum PickerWord {
     case noLibrarySelected
     case noMatchesHint
     case noMatchesIn
+    case noticeRestartAction
     case open
     case openLibrary
     case openSource
@@ -201,8 +204,8 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
-            .accessAdd: "إذا لم يظهر في القائمة، اضغط على + في تسهيلات الاستخدام، وحدّد هذه النسخة من {IBIS_VALUE}، ثم اضغط على «فتح».",
-            .accessTitle: "شغّل {IBIS_VALUE}",
+            .accessAdd: "فعّل {IBIS_VALUE} في قائمة التطبيقات. إذا لم يظهر في القائمة، اضغط على + أسفلها. اختر التطبيق من المجلد المعروض هنا، ثم اضغط على «فتح».",
+            .accessTitle: "السماح لـ {IBIS_VALUE} باللصق",
             .accessWait: "إذا كانت الصلاحية مفعّلة، أغلق {IBIS_VALUE} وافتحه مجددًا. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
             .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
             .actionWordsText: "تكبير النص أو تصغيره",
@@ -282,6 +285,8 @@ enum PickerWords {
             .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginItemRemove: "إزالة عنصر تسجيل الدخول",
             .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginOfferNotNow: "ليس الآن",
+            .loginOfferTurnOn: "تفعيل",
             .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "نقل إلى الأمام",
@@ -292,6 +297,7 @@ enum PickerWords {
             .noLibrarySelected: "لم تُختر أي مكتبة",
             .noMatchesHint: "جرّب اسم عائلة أو سنة أو كلمات أقل.",
             .noMatchesIn: "لا نتائج في {IBIS_VALUE}",
+            .noticeRestartAction: "إعادة التشغيل للتحديث",
             .open: "فتح Ibis",
             .openLibrary: "فتح المكتبة",
             .openSource: "فتح المصدر",
@@ -386,8 +392,8 @@ enum PickerWords {
         ],
         .de: [
             .about: "Über Ibis",
-            .accessAdd: "Falls die App fehlt, klicken Sie in „Bedienungshilfen“ auf +, wählen Sie diese Kopie von {IBIS_VALUE} aus und klicken Sie auf „Öffnen“.",
-            .accessTitle: "{IBIS_VALUE} einschalten",
+            .accessAdd: "Aktivieren Sie {IBIS_VALUE} in der App-Liste. Falls die App fehlt, klicken Sie unter der Liste auf +. Wählen Sie die App im hier angezeigten Ordner aus und klicken Sie dann auf „Öffnen“.",
+            .accessTitle: "{IBIS_VALUE} das Einfügen erlauben",
             .accessWait: "Wenn der Schalter schon an ist, beenden Sie {IBIS_VALUE} und öffnen Sie es erneut. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
             .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
             .actionWordsText: "Text vergrößern oder verkleinern",
@@ -467,6 +473,8 @@ enum PickerWords {
             .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
             .loginItemRemove: "Anmeldeobjekt entfernen",
             .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
+            .loginOfferNotNow: "Nicht jetzt",
+            .loginOfferTurnOn: "Aktivieren",
             .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
             .moveEarlier: "Nach vorne",
@@ -477,6 +485,7 @@ enum PickerWords {
             .noLibrarySelected: "Keine Bibliothek gewählt",
             .noMatchesHint: "Versuchen Sie einen Nachnamen, ein Jahr oder weniger Wörter.",
             .noMatchesIn: "Keine Treffer in {IBIS_VALUE}",
+            .noticeRestartAction: "Zum Aktualisieren neu starten",
             .open: "Ibis öffnen",
             .openLibrary: "Bibliothek öffnen",
             .openSource: "Quelle öffnen",
@@ -571,8 +580,8 @@ enum PickerWords {
         ],
         .enUS: [
             .about: "About Ibis",
-            .accessAdd: "If it’s missing, click + in Accessibility, select this copy of {IBIS_VALUE}, and click Open.",
-            .accessTitle: "Switch on {IBIS_VALUE}",
+            .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
+            .accessTitle: "Allow {IBIS_VALUE} to paste",
             .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
             .actionWordsChoose: "library file bib zotero open switch change",
             .actionWordsText: "Make text larger or smaller",
@@ -652,6 +661,8 @@ enum PickerWords {
             .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
             .loginItemRemove: "Remove Login Item",
             .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
+            .loginOfferNotNow: "Not Now",
+            .loginOfferTurnOn: "Turn On",
             .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
@@ -662,6 +673,7 @@ enum PickerWords {
             .noLibrarySelected: "No library chosen",
             .noMatchesHint: "Try a surname, year or fewer words.",
             .noMatchesIn: "No matches in {IBIS_VALUE}",
+            .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
             .openLibrary: "Open Library",
             .openSource: "Open Source",

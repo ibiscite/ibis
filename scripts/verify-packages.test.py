@@ -13,6 +13,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 from pathlib import Path
 
@@ -27,7 +28,8 @@ NOTICES = {
 }
 VERSION = "0.4.1-nightly.20261125000000"
 BUILD = VERSION + "+abc1234"
-OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None, product="Ibis Nightly")
+OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None,
+                             product="Ibis Nightly", native_updater=False, previous_build=None)
 
 
 def options(**changes):
@@ -351,6 +353,145 @@ class Packages(unittest.TestCase):
         stale.parent.mkdir()
         subprocess.run(["hdiutil", "create", "-quiet", "-fs", "HFS+", "-srcfolder", str(source), "-format", "UDZO", str(stale)], check=True)
         self.assertFails(stale, "bundled command-line does not embed", target, options(identifier="com.example.invented"))
+
+
+class NativeUpdaterTest(unittest.TestCase):
+    app = "Ibis Nightly.app"
+    framework = app + "/Contents/Frameworks/Sparkle.framework"
+
+    def require_symlinks(self, root):
+        with tempfile.TemporaryDirectory(dir=root) as work:
+            probe = Path(work)
+            (probe / "file").touch()
+            (probe / "directory").mkdir()
+            file_link = probe / "file-link"
+            directory_link = probe / "directory-link"
+            try:
+                file_link.symlink_to("file")
+                directory_link.symlink_to("directory", target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                # ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_PRIVILEGE_NOT_HELD.
+                if sys.platform == "win32" and (
+                    isinstance(error, (PermissionError, NotImplementedError))
+                    or getattr(error, "winerror", None) in (1, 50, 1314)
+                ):
+                    self.skipTest("Windows symlink creation is unavailable on this temporary volume")
+                raise
+            finally:
+                directory_link.unlink(missing_ok=True)
+                file_link.unlink(missing_ok=True)
+
+    def archive(self, root, target, link="Versions/Current/Sparkle", extra=None, current="Current"):
+        with tarfile.open(target, "w:gz") as archive:
+            payload = root / "Sparkle"
+            payload.write_bytes(b"fixture")
+            archive.add(payload, arcname=self.framework + "/Versions/B/Sparkle")
+            for name, dest in [(self.framework + "/Sparkle", link),
+                               (f"{self.framework}/Versions/{current}", "B")]:
+                info = tarfile.TarInfo(name)
+                info.type = tarfile.SYMTYPE
+                info.linkname = dest
+                archive.addfile(info)
+            if extra is not None:
+                archive.add(payload, arcname=extra)
+
+    def test_normal_archive_refuses_framework_links(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            self.archive(root, archive)
+            normal = root / "normal"
+            normal.mkdir()
+            with self.assertRaisesRegex(verify.Failure, "link or special file"):
+                verify.unpack(archive, normal, [])
+
+    def test_opt_in_native_archive_preserves_framework_links(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.require_symlinks(root)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            self.archive(root, archive)
+            opt_in = root / "opt-in"
+            opt_in.mkdir()
+            verify.unpack(archive, opt_in, [], "Ibis Nightly")
+            embedded = opt_in / self.framework
+            self.assertTrue((embedded / "Sparkle").is_symlink())
+            self.assertEqual((embedded / "Sparkle").read_bytes(), b"fixture")
+
+    def test_native_archive_refuses_escaping_links_and_writes_through_links(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            for link in ("../../../../elsewhere", "Versions/Current/../B/Sparkle"):
+                with self.subTest(link=link):
+                    self.archive(root, archive, link)
+                    with self.assertRaisesRegex(verify.Failure, "outside the Sparkle framework"):
+                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+            self.archive(root, archive, extra=self.framework + "/Versions/Current/extra")
+            with self.assertRaisesRegex(verify.Failure, "writes through a link"):
+                verify.untar_macos_updater(archive, root, "Ibis Nightly")
+
+    def test_native_archive_refuses_drive_qualified_link_targets(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            for link in ("C:Versions/Current/Sparkle", "C:/Versions/Current/Sparkle",
+                         "Versions/B/Sparkle:stream"):
+                with self.subTest(link=link), mock.patch.object(tarfile.TarFile, "extractall") as extract:
+                    self.archive(root, archive, link)
+                    with self.assertRaisesRegex(verify.Failure, "outside the Sparkle framework"):
+                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                    extract.assert_not_called()
+
+    def test_native_archive_refuses_canonically_equivalent_link_paths(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            alias = self.framework + "/Versions/\u00e9"
+            for extra, error in [(alias + "/extra", "writes through a link"), (alias, "holds .* twice")]:
+                with self.subTest(extra=extra), mock.patch.object(tarfile.TarFile, "extractall") as extract:
+                    self.archive(root, archive, extra=extra, current="e\u0301")
+                    with self.assertRaisesRegex(verify.Failure, error):
+                        verify.untar_macos_updater(archive, root, "Ibis Nightly")
+                    extract.assert_not_called()
+
+    def test_native_archive_refuses_a_symlink_parent_on_disk(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.require_symlinks(root)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            destination = root / "unpacked"
+            real_directory = destination / self.app / "Real"
+            real_directory.mkdir(parents=True)
+            (real_directory.parent / "Alias").symlink_to("Real", target_is_directory=True)
+            self.archive(root, archive, extra=f"{self.app}/Alias/extra")
+            with self.assertRaisesRegex(verify.Failure, "writes through a link"):
+                verify.untar_macos_updater(archive, destination, "Ibis Nightly")
+            self.assertFalse((real_directory / "extra").exists())
+
+    def test_build_timestamp_rejects_equal_and_backward_versions(self):
+        self.assertEqual(verify.updater_build(VERSION, "20261124235959"), "20261125000000")
+        for previous in ["20261125000000", "20261125000001"]:
+            with self.subTest(previous=previous), self.assertRaisesRegex(verify.Failure, "is not newer"):
+                verify.updater_build(VERSION, previous)
+
+    def test_signed_bundles_must_match_after_individual_package_checks(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            target = "aarch64-apple-darwin"
+            names = ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Apple-silicon.app.tar.gz",
+                     "ibis-macOS-Apple-silicon.tar.gz"]
+            digests = []
+            for name in names:
+                (root / name).write_text(name, encoding="utf-8")
+                digests.append(f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n")
+            (root / f"SHA256SUMS-{target}.txt").write_text("".join(digests), encoding="utf-8")
+            left = {"Contents/Info.plist": ("file", False, "one")}
+            right = {"Contents/Info.plist": ("file", False, "two")}
+            with (mock.patch.object(verify, "load_notices", return_value={}),
+                  mock.patch.object(verify, "check_package", side_effect=[left, right, None])):
+                with self.assertRaisesRegex(verify.Failure, "do not hold the same signed app"):
+                    verify.verify(root, target, root, options(native_updater=True))
 
 
 if __name__ == "__main__":

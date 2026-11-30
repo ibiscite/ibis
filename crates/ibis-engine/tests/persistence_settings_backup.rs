@@ -54,7 +54,7 @@ fn chosen() -> Settings {
             "writings":[{"name":"Atlas","format":"pandoc"}],
             "writing_apps":{"macos:example.writer":"Atlas"},
             "app_outputs":[{"app":{"system":"macos","id":"example.writer"},"output":"ieee"}],
-            "suggestion_reports":["keys"], "key_formats_used":true,
+            "suggestion_reports":["keys"],
             "attachment_text":["lib_invented_profile_a","lib_invented_file"]
         }))
         .unwrap_or_else(|error| panic!("{error}")),
@@ -72,6 +72,22 @@ fn chosen() -> Settings {
     );
     settings.portable.accent = Some(settings::Accent::Ibis);
     settings
+}
+
+#[test]
+fn retired_key_formats_flag_loads_as_an_unknown_setting() {
+    let (_directory, path) = fixture::file();
+    write(
+        &path,
+        r#"{"schema_version":2,"key_formats_used":true,"key_output":"pandoc"}"#,
+    );
+    let settings = fixture::read(&path);
+    assert_eq!(settings.portable.key_output.as_deref(), Some("pandoc"));
+    assert_eq!(settings.unknown.get("key_formats_used"), Some(&json!(true)));
+
+    let text = backup::export(&settings, "0.2.8").unwrap_or_else(|error| panic!("{error}"));
+    let exported: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
+    assert!(exported["settings"].get("key_formats_used").is_none());
 }
 
 #[test]

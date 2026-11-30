@@ -123,11 +123,6 @@ impl From<ZoteroLibraries> for OneOrMore {
 pub struct Shortcuts(BTreeMap<System, String>);
 
 impl Shortcuts {
-    /// Only this system's shortcut.
-    pub fn only_here(shortcut: impl Into<String>) -> Self {
-        Self(BTreeMap::from([(crate::SYSTEM, shortcut.into())]))
-    }
-
     /// The explicit shortcut for this system; `None` means the default.
     pub fn here(&self) -> Option<&str> {
         self.0.get(&crate::SYSTEM).map(String::as_str)
@@ -460,10 +455,6 @@ fn site_names_only<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Vec<App
     Ok(outputs)
 }
 
-fn dropped<'de, D: serde::Deserializer<'de>>(value: D) -> Result<(), D::Error> {
-    serde::de::IgnoredAny::deserialize(value).map(|_| ())
-}
-
 /// Settings retain unknown fields locally, without carrying them in backups.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -535,6 +526,8 @@ pub struct Portable {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Device {
+    #[serde(skip_serializing_if = "crate::picker::NoticeMemory::is_empty")]
+    pub picker_notices: crate::picker::NoticeMemory,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delights: Option<Delights>,
     /// Explicit writing contexts; bibliography locations stay on this computer.
@@ -557,10 +550,6 @@ pub struct Device {
     /// The editor endpoint; absent means off (decision 0008).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub editor_endpoint: Option<EditorEndpoint>,
-    /// Once kept the key-format row hidden until a key citation; both rows now
-    /// always show, keys first. A value written before is read and dropped.
-    #[serde(default, skip_serializing, deserialize_with = "dropped")]
-    pub key_formats_used: (),
     /// Whether Ibis checks GitHub for updates (ADR 0019). `None` means the
     /// person has not been asked yet; nothing is checked until they say yes.
     #[serde(skip_serializing_if = "Option::is_none")]

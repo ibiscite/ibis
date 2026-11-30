@@ -39,7 +39,24 @@ final class PickerStore: ObservableObject {
     @Published private(set) var isOpening = false
     @Published private(set) var isDelivering = false
     @Published private(set) var isChangingFormat = false
-    @Published private(set) var notice: String?
+    private enum Failure {
+        case operation(Error)
+        case copy
+
+        var text: String {
+            switch self {
+            case .operation(let error): pickerError(error)
+            case .copy: PickerWords.text(.copyFailed)
+            }
+        }
+    }
+
+    @Published private var failure: Failure?
+    private var noticeCopy: PickerNoticeCopyReason?
+    private var shownPrompt: (UInt64, NoticePrompt)?
+    private var availableNoticeOffers: [NoticePrompt] = []
+    private var completedNoticeDeliveries: UInt64?
+    var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
@@ -49,8 +66,6 @@ final class PickerStore: ObservableObject {
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
     @Published private(set) var pasteDecision: IbisDelivery?
-    /// "Removed Vale · Undo ⌘Z", for a few seconds after a removal.
-    @Published private(set) var removal: String?
     /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
@@ -80,6 +95,9 @@ final class PickerStore: ObservableObject {
     }
 
     private let engine: EngineClient
+    private let loginOffer: LoginOffer?
+    private let nativeWriteCitation: (UInt32, PickerDeliverResult) -> UInt32
+    private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
     private lazy var practiceEngine = engine.practiceConnection()
     private var offersPractice = false
@@ -113,10 +131,15 @@ final class PickerStore: ObservableObject {
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
-    init(engine: EngineClient, file: URL? = nil,
+    init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
+         nativeWriteCitation: ((UInt32, PickerDeliverResult) -> UInt32)? = nil,
+         acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
+        self.loginOffer = loginOffer
+        self.nativeWriteCitation = nativeWriteCitation ?? Self.writeCitation
+        self.acknowledgeNoticeShown = acknowledgeNoticeShown ?? { _ = try await engine.act($0) }
         self.now = now
         self.file = file
         self.nativePasteDecision = nativePasteDecision
@@ -220,7 +243,7 @@ final class PickerStore: ObservableObject {
         if !citation.isEmpty {
             return libraryReady && !query.trimmingCharacters(in: .whitespaces).isEmpty ? .noMatches : nil
         }
-        guard let catalog else { return notice == nil ? nil : .choose }
+        guard let catalog else { return failure == nil ? nil : .choose }
         guard let library = catalog.library else { return offersPractice ? .practiceOffer : .choose }
         switch library.condition {
         case .missing: return .missing(title: catalog.status.first?.text ?? library.name, name: library.name)
@@ -229,26 +252,94 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    /// One line above the footer, only when there is something to say.
+    /// Native failures that cannot be included in an engine reply.
+    var clientProblem: Problem? {
+        if let failure { return Problem(text: failure.text, status: nil) }
+        return nil
+    }
+
+    var engineNotice: PickerNotice? {
+        guard let notice = state?.notice, failure == nil || notice.kind == .problem else { return nil }
+        // The engine's reason describes ordinary Return. Option changes the local action immediately.
+        return optionHeld && notice.kind == .copy ? nil : notice
+    }
+
     var problem: Problem? {
-        if formatScope?.requiresBibliography == true { return Problem(text: formatContext, status: nil) }
-        if let notice { return Problem(text: notice, status: nil) }
-        if let removal { return Problem(text: removal, status: nil, symbol: "arrow.uturn.backward") }
-        guard libraryReady else { return nil }
-        if canDeliver, !optionHeld,
-           let reason = PickerPasteFeedback.reason(pinnedDestination?.decision ?? pasteDecision) {
-            return Problem(text: reason, status: nil, symbol: "doc.on.clipboard")
+        if let engineNotice {
+            return Problem(text: engineNotice.text, status: nil,
+                           symbol: engineNotice.kind == .removal ? "arrow.uturn.backward" : nil)
         }
-        guard emptyState == nil,
-              let status = state?.preview?.problem ?? state?.status.first ?? catalog?.status.first else { return nil }
-        return Problem(text: status.text, status: status)
+        return clientProblem
+    }
+
+    func noticeActionTitle(_ notice: PickerNotice) -> String? {
+        switch notice.action {
+        case .fix: notice.status?.fix.map(fixTitle)
+        case .startOver: PickerWords.text(.startOver)
+        case .respond: PickerWords.text(notice.prompt == .openAtLogin ? .loginOfferTurnOn : .noticeRestartAction)
+        case nil: nil
+        }
+    }
+
+    func noticeShown(_ notice: PickerNotice) {
+        guard let prompt = notice.prompt, prompt != .shorthandTip,
+              shownPrompt?.0 != notice.opening || shownPrompt?.1 != prompt else { return }
+        shownPrompt = (notice.opening, prompt)
+    }
+
+    private func takeShownNotice() -> PickerIntent? {
+        guard let (opening, prompt) = shownPrompt else { return nil }
+        shownPrompt = nil
+        return .noticeFeedback(feedback: .shown, opening: opening, prompt: prompt)
+    }
+
+    private func acknowledgeShownNoticeAfterDelivery() {
+        guard let shown = takeShownNotice() else { return }
+        let previous = dismissal
+        dismissal = Task { [acknowledgeNoticeShown] in
+            await previous?.value
+            try? await acknowledgeNoticeShown(shown)
+        }
+    }
+
+    func actOnNotice(_ notice: PickerNotice) {
+        switch notice.action {
+        case .fix:
+            if let status = notice.status { runFix(status) }
+        case .startOver: startOver()
+        case .respond:
+            if let prompt = notice.prompt {
+                send(.noticeFeedback(feedback: .answered, opening: notice.opening, prompt: prompt))
+            }
+        case nil: break
+        }
+    }
+
+    func dismissNotice(_ notice: PickerNotice) {
+        guard let prompt = notice.prompt else { return }
+        send(.noticeFeedback(feedback: .dismissed, opening: notice.opening, prompt: prompt))
+    }
+
+    func offerNotices(_ offers: [NoticePrompt], completedDeliveries: UInt64) {
+        availableNoticeOffers = offers
+        completedNoticeDeliveries = completedDeliveries
+        updateNoticeContext(force: true)
+    }
+
+    private func updateNoticeContext(force: Bool = false) {
+        guard opening != nil, libraryReady, !isOpening, !practicing else { return }
+        let copy = PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision)
+        guard force || copy != noticeCopy else { return }
+        noticeCopy = copy
+        let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
+        send(.noticeContext(completedDeliveries: deliveries, copy: copy, offers: availableNoticeOffers, tip: false))
     }
 
     /// The library being searched, by name, for "No matches in …".
     var libraryName: String { catalog?.library?.name ?? PickerWords.text(.library) }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
-        grid.header + (resumed == nil ? 0 : grid.hint) + (state?.readsAs == nil ? 0 : grid.hint)
+        grid.header + (state?.readsAs == nil ? 0 : grid.hint)
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
@@ -290,11 +381,15 @@ final class PickerStore: ObservableObject {
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
+        if let loginOffer {
+            availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
+            completedNoticeDeliveries = nil
+        }
         selectionSearch = selection
         copyPreservingSelection = false
         query = ""
         state = nil
-        notice = nil
+        failure = nil
         targetName = name
         targetPID = pid
         pasteTargetChanged = false
@@ -315,12 +410,12 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        notice = nil
+        failure = nil
         open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
-    func reportLibraryChoice(_ error: Error) { notice = pickerError(error) }
+    func reportLibraryChoice(_ error: Error) { failure = .operation(error) }
 
     private func open(_ request: PickerOpenRequest) {
         opening = request
@@ -354,10 +449,12 @@ final class PickerStore: ObservableObject {
                 let typed = editedDuringOpen ? query : nil
                 // A draft or early keystroke can hide the original selection.
                 if resumed || typed != nil, selection != nil { copyPreservingSelection = true }
-                isOpening = false
                 refreshPasteDecision()
+                isOpening = false
                 query = opened.state.query
                 apply(opened.state)
+                shownPrompt = nil
+                updateNoticeContext(force: true)
                 if resumed { revealHighlight() }
                 if let text = typed {
                     type(text)
@@ -370,7 +467,7 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 isOpening = false
                 pendingReturn = nil
-                notice = pickerError(error)
+                failure = .operation(error)
             }
         }
     }
@@ -392,15 +489,17 @@ final class PickerStore: ObservableObject {
             let previousDismissal = dismissal
             let openingTask = openingTask
             let pendingIntents = pump
+            let shown = takeShownNotice()
             let hasQuery = !discardSeed && !query.isEmpty
             let composing = !wasPracticing && [searchField, locatorField].contains {
                 ($0?.currentEditor() as? NSTextView)?.hasMarkedText() == true
             }
             pendingDismissals += 1
-            dismissal = Task { [weak self, engine] in
+            dismissal = Task { [weak self, engine, acknowledgeNoticeShown] in
                 await previousDismissal?.value
                 await openingTask?.value
                 await pendingIntents?.value
+                if let shown { try? await acknowledgeNoticeShown(shown) }
                 if discardSeed { _ = try? await engine.act(.type(query: "")) }
                 let final = try? await engine.act(.dismiss)
                 guard let self else { return }
@@ -428,7 +527,6 @@ final class PickerStore: ObservableObject {
         resetResultsScroll()
         setOptionHeld(false)
         removalTask?.cancel()
-        removal = nil
         if !forDelivery {
             ibis_native_cancel()
             delivery = nil
@@ -458,7 +556,7 @@ final class PickerStore: ObservableObject {
         state = nil
         selectionSeed = false
         pendingReturn = nil
-        notice = nil
+        failure = nil
         isOpening = true
         let closing = dismissal
         openingTask = Task {
@@ -480,7 +578,7 @@ final class PickerStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 endPractice()
-                notice = pickerError(error)
+                failure = .operation(error)
             }
         }
         focusSearch()
@@ -542,7 +640,7 @@ final class PickerStore: ObservableObject {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                notice = pickerError(error)
+                failure = .operation(error)
             }
             await drain()
         }
@@ -556,7 +654,7 @@ final class PickerStore: ObservableObject {
         self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
-        notice = nil
+        failure = nil
         send(.type(query: text))
     }
 
@@ -565,8 +663,8 @@ final class PickerStore: ObservableObject {
     func send(_ intent: PickerIntent) {
         guard opening != nil, !isOpening, !isDelivering else { return }
         guard practicing ? intent.practiceRequest != nil : libraryReady else { return }
-        // New input replaces whatever an early Return was pressed on.
-        pendingReturn = nil
+        // Passive notice changes carry no new search or delivery intent.
+        if !intent.isNoticeFeedback { pendingReturn = nil }
         if case let .details(details, item) = intent { sentDetails[item] = details }
         if let last = outbox.last, intent.replaces(last) {
             outbox[outbox.count - 1] = intent
@@ -595,19 +693,27 @@ final class PickerStore: ObservableObject {
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
                     sentDetails[item] = nil
                 }
+                // An accepted action belongs to the click even if the picker has since hidden.
+                if case let .noticeFeedback(.answered, _, prompt) = intent {
+                    if prompt == .openAtLogin { loginOffer?.register() }
+                    performNoticeOffer?(prompt)
+                }
                 if opening != nil, !isOpening {
                     apply(next)
+                    if case .remove = intent, next.notice?.kind == .removal { expireRemovalNotice() }
+                    if case .toggle = intent, next.notice?.kind == .removal { expireRemovalNotice() }
                     if case .move = intent { revealHighlight() }
                 }
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
+                if case .noticeFeedback = intent { continue }
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
-                    notice = pickerError(error)
+                    failure = .operation(error)
                     return
                 }
-                notice = pickerError(error)
+                failure = .operation(error)
                 pendingReturn = nil
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
@@ -662,38 +768,33 @@ final class PickerStore: ObservableObject {
 
     func toggle(_ item: ItemRef) {
         let adding = !isAdded(item)
-        if !adding { noteRemoval(item) }
         send(.toggle(item: item))
         if adding { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
     }
 
     func remove(_ item: ItemRef) {
-        if isAdded(item) { noteRemoval(item) }
         send(.remove(item: item))
         focusSearch()
     }
 
-    /// Says which reference left the citation and how to bring it back.
-    private func noteRemoval(_ item: ItemRef) {
-        guard let row = entry(item)?.row else { return }
-        let name = row.firstAuthor ?? row.title ?? PickerWords.text(.untitled)
-        removal = [PickerWords.text(.removedToken, name), PickerWords.text(.undo) + " ⌘Z"].joined(separator: " · ")
+    /// Ask the engine for its next notice when the removal message expires.
+    private func expireRemovalNotice() {
         removalTask?.cancel()
         removalTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            self?.removal = nil
-            self?.panel?.fitHeight()
+            self?.updateNoticeContext(force: true)
         }
-        panel?.fitHeight()
     }
 
-    func setOptionHeld(_ held: Bool) { if optionHeld != held { optionHeld = held } }
+    func setOptionHeld(_ held: Bool) {
+        guard optionHeld != held else { return }
+        optionHeld = held
+    }
 
     func reorder(_ item: ItemRef, by step: Int) { send(.reorder(item: item, step: Int64(step))) }
     func undo() {
         removalTask?.cancel()
-        removal = nil
         send(.undo)
     }
     func keepOrder(_ on: Bool) { send(.keepOrder(on: on)) }
@@ -755,7 +856,7 @@ final class PickerStore: ObservableObject {
     func startOver() {
         guard resumed != nil else { return }
         query = ""
-        notice = nil
+        failure = nil
         closeEditing(refocus: false)
         peek = nil
         send(.startOver)
@@ -769,11 +870,12 @@ final class PickerStore: ObservableObject {
         refreshPasteDecision()
     }
 
-    private func refreshPasteDecision() {
+    private func refreshPasteDecision(updateNotice: Bool = true) {
         guard let catalog else { return }
         pasteDecision = pasteTargetChanged
             ? IbisTargetChanged
             : nativePasteDecision(targetPID ?? 0, catalog.pasteEnabled, copyPreservingSelection)
+        if updateNotice, !isOpening { updateNoticeContext() }
     }
 
     // MARK: Delivery
@@ -793,7 +895,7 @@ final class PickerStore: ObservableObject {
         }
         if practicing { completePractice(); return }
         guard canDeliver, let preview = state?.preview else { return }
-        refreshPasteDecision()
+        refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
         let token = ibis_native_begin()
@@ -810,19 +912,16 @@ final class PickerStore: ObservableObject {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = withUtf8(grant.text) { text in
-                        withUtf8(grant.html) { html in
-                            withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
-                        }
-                    }
+                    let receipt = self.nativeWriteCitation(token, grant)
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
                 guard delivery == attempt else { return }
+                loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
                 switch result {
                 case IbisPasted: didDeliver?()
                 case nil:
-                    notice = PickerWords.text(.copyFailed)
+                    failure = .copy
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
                 case let result?:
@@ -838,15 +937,24 @@ final class PickerStore: ObservableObject {
                 if result != nil {
                     query = ""
                     hiddenDraft = .empty
+                    acknowledgeShownNoticeAfterDelivery()
                 }
             } catch {
                 guard delivery == attempt else { return }
-                notice = pickerError(error)
+                failure = .operation(error)
                 await refreshState(attempt)
             }
             if delivery == attempt {
                 delivery = nil
                 isDelivering = false
+            }
+        }
+    }
+
+    private static func writeCitation(_ token: UInt32, _ grant: PickerDeliverResult) -> UInt32 {
+        withUtf8(grant.text) { text in
+            withUtf8(grant.html) { html in
+                withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
             }
         }
     }
@@ -880,7 +988,7 @@ final class PickerStore: ObservableObject {
                 apply(next)
             } catch {
                 isChangingFormat = false
-                notice = pickerError(error)
+                failure = .operation(error)
                 if let saved = try? await engine.changeFormat(.readOnly, for: opening) { apply(saved) }
             }
         }
@@ -983,6 +1091,13 @@ final class PickerStore: ObservableObject {
 }
 
 private extension PickerIntent {
+    var isNoticeFeedback: Bool {
+        switch self {
+        case .noticeContext, .noticeFeedback: true
+        default: false
+        }
+    }
+
     func changesDetails(of item: ItemRef) -> Bool {
         if case let .details(_, changed) = self { return changed == item }
         return false
@@ -991,7 +1106,7 @@ private extension PickerIntent {
     /// Typing, and typing in one reference's details, keep only the newest text.
     func replaces(_ earlier: PickerIntent) -> Bool {
         switch (self, earlier) {
-        case (.type, .type): true
+        case (.type, .type), (.noticeContext, .noticeContext): true
         case let (.details(_, item), .details(_, previous)): item == previous
         default: false
         }

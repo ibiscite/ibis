@@ -39,7 +39,11 @@ Quit this build before running a rebuilt bundle or supplying a new
 
 In Settings › General, **Open at login** keeps the shortcut ready after
 you log in. Ibis starts in the menu bar. If approval is needed, open
-Login Items in System Settings from the same card.
+Login Items in System Settings from the same card. After three successfully
+pasted or copied citations, reopen the picker to see **Open at login** when
+the notice line is free. **Turn On** and **Not Now** both dismiss the offer
+for good.
+Sample practice and copies made when a paste fails leave the count unchanged.
 
 With no detected library, open the picker and press Return to try sample
 references. Type `lantern` and press Return to show the citation in Ibis.
@@ -91,3 +95,38 @@ Install the Rust target with `rustup target add TARGET` and give the script
 the generated notices directory described in [Releasing](../../RELEASING.md).
 The release-mode app and its bundled `ibis` are built from this checkout.
 The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.
+
+### Verify disposable Sparkle packages
+
+Use the official [Sparkle 2.10.1 distribution](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1)
+and the generated notices. The opt-in build pins the distribution digest
+and places the result in a separate `bundle-sparkle` directory.
+
+```sh
+(
+  set -e
+  target=aarch64-apple-darwin
+  notices=/path/to/generated/notices
+  checkout=$PWD
+  bash scripts/native-macos.sh package "$target" "$notices" /path/to/Sparkle-2.10.1.tar.xz
+  version=$(node scripts/update-feed.mjs version)
+  commit=$(git rev-parse HEAD | cut -c1-7)
+  staging=$(mktemp -d)
+  cd "$staging"
+  ln -s "$checkout/target" target
+  TARGET="$target" CLI_TARGET="$target" RUNNER_OS=macOS NOTICES="$notices" \
+    bash "$checkout/scripts/collect-packages.sh" "target/$target/release/bundle-sparkle"
+  python3 "$checkout/scripts/verify-packages.py" dist "$target" "$notices" \
+    --version "$version" --build "$version+$commit" \
+    --product 'Ibis Nightly' --identifier com.ibiscite.ibis.native --native-updater
+  printf 'Verified packages are in %s/dist\n' "$staging"
+)
+```
+
+Run the block from the checkout root. Use `x86_64-apple-darwin` to verify the
+Intel package structure. Each run creates its own `dist/` and `cli/` in a
+temporary directory. When comparing builds, pass the preceding bundle's
+`CFBundleVersion` as `--previous-build`.
+The verifier requires an increasing numeric build, a strict signature on each
+app, and identical bundle contents in the disk image and update archive.
+These disposable packages carry no update feed or public update key.
