@@ -12,9 +12,8 @@ On the Mac, Ibis is a native AppKit/SwiftUI app
 ([0065](../decisions/0065-one-warm-engine-thin-shells.md), amended
 2026-11-26): there, use Apple's standard controls at their own metrics rather
 than measuring and copying them. Windows (WinUI 3) and Linux (GTK 4 with
-libadwaita) follow in that order ([0066](../decisions/0066-native-shells-use-system-parts.md));
-each system keeps the Tauri app, with fixes only, until its native app reaches
-parity.
+libadwaita) follow in that order under [0066](../decisions/0066-native-shells-use-system-parts.md)
+and the [native cutover policy](../decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
 
 ### The native recipe
 

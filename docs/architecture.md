@@ -112,11 +112,10 @@ Direct socket clients supply absolute file paths.
 
 The daemon owns CLI settings writes, watches settings files for hand edits
 and clears stored recents when the saved switch is off. The Tauri app keeps
-its in-process engine: native shells replace it system by system, and it is
-not rebuilt as a client. It shares the daemon's files instead of its memory.
-Settings and recents use the settings file lock; a recents save rewrites
-only the apps that engine recorded and keeps every other app's list from the
-file, so two engines never drop each other's history. Paste approvals in
+its in-process engine until its [native replacement](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
+When engines use the same profile, settings and recents use the settings
+file lock. A recents save rewrites only the apps that engine recorded and
+keeps every other app's list, so two engines never drop each other's history. Paste approvals in
 `apps.json` belong to `ibis_engine::grants`, which keeps no copy in memory:
 every answer reads the file and every change rewrites it under
 `apps.json.lock`, so two processes never undo each other's choices.

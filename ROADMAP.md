@@ -189,7 +189,7 @@ co-authors on different managers working from one reference set.
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
 | Check and export | `ibis check` on Markdown, Quarto, LaTeX, Typst, DOCX and ODT; export what a document cites to BibTeX, Hayagriva or CSL-JSON; missing keys minted into the project's reference set, never the library | Zotero's own keys | pinned Better BibTeX keys |
-| Finish a document | `ibis format` makes a static DOCX or ODT copy and never edits the original; rerunning on the original restyles it | also a copy whose citations Zotero's plugin keeps live (Word, LibreOffice; Google Docs through Zotero's transfer document), if the trial passed | Scan markers that the Scan plugin turns into Zotero citations |
+| Finish a document | `ibis format` makes a static DOCX or ODT copy and never edits the original; rerunning on the original restyles it | also a copy whose citations Zotero's plugin keeps live (Word, LibreOffice; Google Docs through Zotero's transfer document), once those paths qualify | Scan markers that the Scan plugin turns into Zotero citations |
 | Keep the project's `.bib` complete | append a cited entry to the project's own `.bib`: append-only, with Undo, off by default per project | the same | the same |
 | Is this in my library | a pasted identifier, reference or dropped PDF resolves to candidates; a held DOI cites at once; online lookup only after asking | Zotero's records | the same |
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
@@ -201,10 +201,12 @@ co-authors on different managers working from one reference set.
   infers a BibTeX rename from matching titles or identifiers.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
-- **Google Docs:** direct insertion of an editable citation into an open
-  Google Doc is required for 1.0. Word-to-Docs transfer remains an
-  interoperability test for an editable manuscript and its citations.
-  [Direct editable insertion in Google Docs (#2196)](https://github.com/ibiscite/ibis/issues/2196).
+- **Google Docs:** trial opt-in citation editing scoped to one open document,
+  with no Ibis account. In an invented document, have two coauthors prove
+  direct insertion of an editable citation, reopening the document, changing
+  the citation's locator and refreshing the bibliography before choosing
+  how to distribute the integration.
+  [Google Docs trial (#2196)](https://github.com/ibiscite/ibis/issues/2196).
 - **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Word,
   LibreOffice and Google Docs round trips; Zotero 10 ODF Scan with Ibis's own
   LibreOffice readback.
@@ -285,9 +287,9 @@ in Word and Google Docs, whose coauthors must be able to keep editing a
 manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
 Word qualifies direct editable citation insertion and bibliography refresh
 with both Zotero and BibTeX. Test reopening, locator edits and refresh across
-coauthors without a shared library. Google Docs qualifies direct editable
-insertion independently, with Word-to-Docs transfer as an interoperability
-check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
+coauthors without a shared library. Google Docs must qualify the direct
+editable workflow in [the trial](#c-05-your-document). Word-to-Docs transfer
+is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
 [Google Docs](https://github.com/ibiscite/ibis/issues/2196).
 
 Every row of the generated compatibility table has recorded evidence on the
