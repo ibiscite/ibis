@@ -293,6 +293,8 @@ test("CI gates, release tools and native trust boundaries require review of the 
     "scripts/publication-guard.mjs",
     "scripts/native-macos.sh",
     "scripts/test-msix.ps1",
+    "scripts/install-and-start.sh",
+    "scripts/stays-up.py",
     "scripts/update-e2e.py",
     "scripts/ci-odd\tname.sh",
     "apps/desktop/src-tauri/Info.plist",

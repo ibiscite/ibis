@@ -291,7 +291,8 @@ requires_review() {
     scripts/update-feed.mjs|scripts/keep-previous-nightly.sh|scripts/release-notes.mjs|scripts/release-counts.mjs) return 0;;
     scripts/build-cli.sh|scripts/build-windows-packages.sh|scripts/build-msix.ps1|scripts/test-msix.ps1|scripts/collect-packages.sh|\
     scripts/native-macos.sh|scripts/native-macos-dmg.sh|scripts/native-macos-dmg/*|scripts/macos-icon.sh|\
-    scripts/third-party-notices.py|scripts/sbom.py|native/windows/package/*|native/linux/deb/*) return 0;;
+    scripts/install-and-start.sh|scripts/stays-up.py|scripts/third-party-notices.py|scripts/sbom.py|\
+    native/windows/package/*|native/linux/deb/*) return 0;;
     scripts/update-test-decision.sh|scripts/update-e2e.py|scripts/native_test_settings.py|\
     scripts/update-gtk-probe.c|scripts/update-macos.js) return 0;;
     apps/desktop/src-tauri/src/updater*|apps/desktop/src-tauri/capabilities/*|\

@@ -173,7 +173,7 @@ dependencies can change. Generated-file checks use the headless generator
 when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
 on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
 cancels its superseded build. Adding `ci:full` replaces a running build with
-a full run. Routine labels can queue a build while the current one continues.
+a full run. Routine labels leave build checks in place.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
 for every author. Handoff edits update the In flight list while the build
 continues. **Plan the checks** (`scripts/ci-plan.mjs`) checks
