@@ -91,3 +91,27 @@ Install the Rust target with `rustup target add TARGET` and give the script
 the generated notices directory described in [Releasing](../../RELEASING.md).
 The release-mode app and its bundled `ibis` are built from this checkout.
 The ad-hoc signed disk image is under `target/TARGET/release/bundle/dmg/`.
+
+### Verify disposable Sparkle packages
+
+Use the official [Sparkle 2.10.1 distribution](https://github.com/sparkle-project/Sparkle/releases/tag/2.10.1)
+and the generated notices. The opt-in build pins the distribution digest
+and places the result in a separate `bundle-sparkle` directory.
+
+```sh
+target=aarch64-apple-darwin
+notices=/path/to/generated/notices
+bash scripts/native-macos.sh package "$target" "$notices" /path/to/Sparkle-2.10.1.tar.xz
+TARGET="$target" CLI_TARGET="$target" RUNNER_OS=macOS NOTICES="$notices" \
+  bash scripts/collect-packages.sh "target/$target/release/bundle-sparkle"
+version=$(node scripts/update-feed.mjs version)
+commit=$(git rev-parse HEAD | cut -c1-7)
+python3 scripts/verify-packages.py dist "$target" "$notices" --version "$version" --build "$version+$commit" \
+  --product 'Ibis Nightly' --identifier com.ibiscite.ibis.native --native-updater
+```
+
+Use `x86_64-apple-darwin` to verify the Intel package structure. When comparing
+builds, pass the preceding bundle's `CFBundleVersion` as `--previous-build`.
+The verifier requires an increasing numeric build, a strict signature on each
+app, and identical bundle contents in the disk image and update archive.
+These disposable packages carry no update feed or public update key.
