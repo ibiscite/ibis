@@ -112,6 +112,11 @@ The default is Command+Shift+Y on macOS and Ctrl+Shift+Y on Windows/X11.
 Settings › Shortcuts changes the opening shortcut. Conflicts produce a warning.
 An explicitly saved shortcut is kept; unset uses the default.
 
+In the native Mac app, if another app uses the shortcut, choose
+**Shortcuts…** from the Ibis menu-bar item and record an unused shortcut.
+**Open Ibis** in that menu still opens the picker. If you run Ibis and Ibis
+Nightly together, give each app its own shortcut.
+
 On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.
 Non-English layout coverage is incomplete. Avoid Ctrl+Alt on Windows layouts
