@@ -21,6 +21,6 @@ struct PickerLoginOfferLine: View {
         .padding(.leading, grid.title)
         .padding(.trailing, grid.trailing)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: grid.heading)
+        .frame(height: grid.status)
     }
 }

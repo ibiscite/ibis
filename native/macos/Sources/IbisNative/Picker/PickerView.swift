@@ -65,21 +65,20 @@ struct PickerView: View {
                 }
                 if let empty = store.emptyState {
                     Divider().frame(height: 1)
-                    EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: grid.empty)
-                        .overlay(alignment: .topLeading) {
-                            if store.showsLoginOffer {
-                                PickerLoginOfferLine(grid: grid, answer: store.answerLoginOffer)
-                            }
-                        }
+                    EmptyStateView(state: empty, store: store, grid: grid).frame(height: grid.empty)
                 } else if store.showsList {
                     Divider().frame(height: 1)
                     ResultsList(store: store, grid: grid, layout: layout)
                         .frame(height: layout.viewport.height)
                         .anchor(.results)
                 }
-                if let problem = store.problem {
+                switch store.noticeLine {
+                case .problem(let problem):
                     StatusLine(problem: problem, store: store, grid: grid).anchor(.status)
+                case .loginOffer:
+                    PickerLoginOfferLine(grid: grid, answer: store.answerLoginOffer).anchor(.status)
+                case nil:
+                    EmptyView()
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
@@ -187,12 +186,8 @@ private struct ResultsList: View {
             // The engine bounds the results. A regular stack gives the scroll
             // view exact offsets even when headings and rows differ in height.
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(store.sections.enumerated()), id: \.offset) { index, section in
-                    if index == 0, store.showsLoginOffer {
-                        PickerLoginOfferLine(grid: grid, answer: store.answerLoginOffer)
-                    } else {
-                        SectionHeading(title: section.kind.label, grid: grid)
-                    }
+                ForEach(Array(store.sections.enumerated()), id: \.offset) { _, section in
+                    SectionHeading(title: section.kind.label, grid: grid)
                     ForEach(section.rows, id: \.id) { row in
                         resultRow(row)
                     }

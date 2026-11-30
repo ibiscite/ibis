@@ -27,6 +27,11 @@ final class PickerStore: ObservableObject {
         var symbol: String? = nil
     }
 
+    enum NoticeLine {
+        case problem(Problem)
+        case loginOffer
+    }
+
     // From the engine.
     @Published private(set) var catalog: PickerOpenResult?
     @Published private(set) var state: PickerState?
@@ -217,16 +222,6 @@ final class PickerStore: ObservableObject {
     }
 
     var showsList: Bool { !rows.isEmpty }
-    var showsLoginOffer: Bool {
-        loginOfferAvailable && opening != nil && libraryReady && !isOpening && !isDelivering && !practicing
-            && notice == nil && removal == nil && formatScope?.requiresBibliography != true
-    }
-
-    func answerLoginOffer(_ answer: LoginOffer.Answer) {
-        guard showsLoginOffer else { return }
-        loginOffer?.answer(answer)
-        loginOfferAvailable = false
-    }
     var showsFooter: Bool { libraryReady && !isOpening && (showsList || !citation.isEmpty) }
 
     var emptyState: EmptyState? {
@@ -260,6 +255,18 @@ final class PickerStore: ObservableObject {
         return Problem(text: status.text, status: status)
     }
 
+    var noticeLine: NoticeLine? {
+        if let problem { return .problem(problem) }
+        guard loginOfferAvailable, opening != nil, libraryReady, !isOpening, !isDelivering, !practicing else { return nil }
+        return .loginOffer
+    }
+
+    func answerLoginOffer(_ answer: LoginOffer.Answer) {
+        guard case .loginOffer = noticeLine else { return }
+        loginOffer?.answer(answer)
+        loginOfferAvailable = false
+    }
+
     /// The library being searched, by name, for "No matches in …".
     var libraryName: String { catalog?.library?.name ?? PickerWords.text(.library) }
 
@@ -268,7 +275,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (problem == nil ? 0 : grid.status) + (showsFooter || practicing ? 1 + grid.footer : 0)
+        (noticeLine == nil ? 0 : grid.status) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
     /// The panel's height follows its content, as Spotlight's does.

@@ -129,11 +129,17 @@ final class LoginOfferTests: XCTestCase {
         let offer = LoginOffer(loginItem: item, defaults: defaults)
         var receipt: UInt32 = 1
         var writes = 0
+        var decision = IbisCopied
         let store = PickerStore(engine: fixture.client(), loginOffer: offer, nativeWriteCitation: { _, _ in
             writes += 1
             return receipt
-        }, nativePasteDecision: { _, _, _ in IbisCopyOnly })
+        }, nativePasteDecision: { _, _, _ in decision })
         defer { store.dismiss() }
+
+        var offerIsVisible: Bool {
+            if case .loginOffer = store.noticeLine { return true }
+            return false
+        }
 
         store.present(app: nil)
         try await eventually { store.catalog != nil && !store.isOpening }
@@ -145,7 +151,7 @@ final class LoginOfferTests: XCTestCase {
             store.deliver()
             try await eventually { store.practiceResult?.completed != nil }
             XCTAssertEqual(writes, 0)
-            XCTAssertFalse(store.showsLoginOffer)
+            XCTAssertFalse(offerIsVisible)
         }
 
         store.file = fixture.library
@@ -163,36 +169,49 @@ final class LoginOfferTests: XCTestCase {
 
         for _ in 0..<2 {
             try await openRealPicker()
-            XCTAssertFalse(store.showsLoginOffer)
+            XCTAssertFalse(offerIsVisible)
             try await requestDelivery()
         }
         try await openRealPicker()
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
         receipt = 0
         try await requestDelivery()
 
         try await openRealPicker()
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
         receipt = 1
         try await requestDelivery()
 
         actual = .enabled
         try await openRealPicker()
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
         actual = .requiresApproval
         try await openRealPicker()
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
+        let grid = PickerGrid(s: store.scale)
+        let heightWithoutNotice = store.height(grid)
+
         actual = .notRegistered
+        decision = IbisCopyOnly
         try await openRealPicker()
-        XCTAssertTrue(store.showsLoginOffer)
+        guard case .problem(let problem) = store.noticeLine else {
+            return XCTFail("The existing copy notice should occupy the notice line.")
+        }
+        XCTAssertEqual(problem.text, PickerPasteFeedback.reason(IbisCopyOnly))
+        XCTAssertEqual(store.height(grid), heightWithoutNotice + grid.status, accuracy: 1)
+
+        decision = IbisCopied
+        try await openRealPicker()
+        XCTAssertTrue(offerIsVisible)
+        XCTAssertEqual(store.height(grid), heightWithoutNotice + grid.status, accuracy: 1)
         store.type("lantern")
         try await eventually { store.query == "lantern" && store.settled }
-        XCTAssertTrue(store.showsLoginOffer)
+        XCTAssertTrue(offerIsVisible)
         store.answerLoginOffer(.notNow)
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
 
         try await openRealPicker()
-        XCTAssertFalse(store.showsLoginOffer)
+        XCTAssertFalse(offerIsVisible)
         XCTAssertFalse(LoginOffer(loginItem: item, defaults: defaults).refreshAvailability())
         XCTAssertEqual(writes, 4)
     }
