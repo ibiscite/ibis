@@ -8,6 +8,22 @@ enum PickerPasteFeedback {
         return current == IbisPasted ? shown ?? IbisCopied : current
     }
 
+    static func noticeReason(_ decision: IbisDelivery?) -> PickerNoticeCopyReason? {
+        switch decision {
+        case nil, IbisPasted, IbisCopied: nil
+        case IbisPasteOff: .pasteOff
+        case IbisNoTarget: .noTarget
+        case IbisCopyOnly: .copyOnly
+        case IbisTargetChanged: .targetChanged
+        case IbisSecureField: .secureField
+        case IbisSecureInput: .secureInput
+        case IbisNoPermission: .noPermission
+        case IbisAccessibilityRequired: .accessibilityRequired
+        case IbisSelectionNotShown: .selectionNotShown
+        default: .unavailable
+        }
+    }
+
     static func reason(_ decision: IbisDelivery?) -> String? {
         let word: PickerWord
         switch decision {

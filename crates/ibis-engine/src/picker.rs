@@ -20,7 +20,10 @@ mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
-pub use session::{PickerDetails, PickerEntry, PickerIntent, PickerSession, PickerState};
+pub use session::{
+    NoticeFeedback, NoticeMemory, NoticePrompt, PickerDetails, PickerEntry, PickerIntent, PickerNotice,
+    PickerNoticeAction, PickerNoticeCopyReason, PickerNoticeKind, PickerSession, PickerState,
+};
 pub use words::shell_words;
 
 #[derive(Deserialize, JsonSchema)]

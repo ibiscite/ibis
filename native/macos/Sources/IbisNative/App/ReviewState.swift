@@ -8,6 +8,7 @@ import CIbisNative
 enum ReviewState: String, CaseIterable {
     case results, search, draft, details, peek
     case copyReason = "copy-reason"
+    case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
     case larger, choose
     case settingsGeneral = "settings-general"
@@ -59,6 +60,9 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .results: store.type("invented")
         case .search, .copyReason: store.type("shore")
+        case .noticeOffer:
+            store.type("shore")
+            store.offerNotices([.openAtLogin])
         case .noMatches: store.type("zzqxv")
         case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:
