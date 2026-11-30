@@ -9,14 +9,17 @@ namespace IbisPicker;
 
 // These projections consume the existing picker method table. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, PickerState State);
+internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, bool PasteEnabled, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
 internal sealed record PickerSettings(string SearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
 internal sealed record SettingsPatch(string? SearchGlyph = null, string? LibraryFile = null);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
+internal sealed record PickerPreview(string Ticket, string ContentHash, string Text)
+{
+    public bool IsReady => !string.IsNullOrEmpty(Ticket) && !string.IsNullOrEmpty(ContentHash) && !string.IsNullOrEmpty(Text);
+}
 internal sealed record PickerState(
     string Query, string Format, bool FormatHeld, PickerSection[] Sections, JsonElement Highlight, PickerPreview? Preview, PickerStatus[] Status, string? CountLabel)
 {

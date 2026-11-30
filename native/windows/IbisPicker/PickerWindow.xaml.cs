@@ -30,6 +30,7 @@ public sealed partial class PickerWindow : Window
     private PickerSettings? savedSettings;
     private PickerLibrary? library;
     private string? libraryProblem;
+    private string? copyOnlyReason;
     private PickerPreview? preview;
     private bool running;
     private bool applying;
@@ -86,7 +87,7 @@ public sealed partial class PickerWindow : Window
         AppWindow.ResizeClient(new SizeInt32(Pixels(560, scale), Pixels(ClientHeight(text), scale)));
     }
 
-    private static double ClientHeight(double text) => 232 + 128 * (text - 1);
+    private static double ClientHeight(double text) => 284 + 144 * (text - 1);
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
 
@@ -180,6 +181,9 @@ public sealed partial class PickerWindow : Window
 
         if (ready && opened is not null)
         {
+            copyOnlyReason = opened.PasteEnabled
+                ? "Automatic paste is unavailable in this picker."
+                : "Pasting is off in Settings.";
             ShowFormats(opened.Formats);
             Show(opened.State, currentInput: true);
             Search.IsEnabled = true;
@@ -221,6 +225,7 @@ public sealed partial class PickerWindow : Window
         queryRevision++;
         inputRevision++;
         InvalidatePreview();
+        SetDeliveryFeedback(null);
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         inputQuery = "";
@@ -242,6 +247,7 @@ public sealed partial class PickerWindow : Window
 
         inputQuery = Search.Text;
         queryRevision++;
+        SetDeliveryFeedback(null);
         Preview.Text = "";
         SubmitAct(new { intent = "type", query = inputQuery });
     }
@@ -393,6 +399,7 @@ public sealed partial class PickerWindow : Window
         long query = queryRevision;
         long input = ++inputRevision;
         InvalidatePreview();
+        SetDeliveryFeedback(null);
         Preview.Text = "";
         Enqueue(async engine =>
         {
@@ -460,7 +467,10 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException)
         {
             if (!closing.IsCancellationRequested && input == inputRevision)
+            {
+                SetDeliveryFeedback(null);
                 Status.Text = "Nothing was copied. Search again.";
+            }
             return;
         }
 
@@ -477,11 +487,10 @@ public sealed partial class PickerWindow : Window
         }
 
         await Act(engine, new { intent = "type", query = inputQuery }, queryRevision, input);
-        if (!closing.IsCancellationRequested && input == inputRevision)
+        if (!closing.IsCancellationRequested && input == inputRevision && active)
         {
-            Status.Text = "Copied citation.";
-            if (active)
-                Search.Focus(FocusState.Programmatic);
+            SetDeliveryFeedback("Copied. Press Ctrl+V to paste.", InfoBarSeverity.Success);
+            Search.Focus(FocusState.Programmatic);
         }
     }
 
@@ -549,8 +558,10 @@ public sealed partial class PickerWindow : Window
                 Preview.Text = state.Preview?.Text ?? "";
             }
 
-            preview = selected >= 0 && currentInput ? state.Preview : null;
+            preview = selected >= 0 && currentInput && state.Preview is { IsReady: true } ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
+            if (currentInput)
+                ShowCopyReason();
             Status.Text = state.Status.FirstOrDefault()?.Text ?? state.CountLabel ?? "";
         }
         finally
@@ -563,6 +574,33 @@ public sealed partial class PickerWindow : Window
     {
         preview = null;
         CopyCitation.IsEnabled = false;
+        ClearCopyConfirmation();
+    }
+
+    private void ShowCopyReason() => SetDeliveryFeedback(preview is null ? null : copyOnlyReason);
+
+    private void ClearCopyConfirmation()
+    {
+        if (DeliveryFeedback.Severity == InfoBarSeverity.Success)
+            SetDeliveryFeedback(null);
+    }
+
+    private void SetDeliveryFeedback(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    {
+        if (message is null)
+        {
+            DeliveryFeedback.IsOpen = false;
+            return;
+        }
+
+        if (DeliveryFeedback.IsOpen && DeliveryFeedback.Message == message && DeliveryFeedback.Severity == severity)
+            return;
+
+        // Opening the InfoBar announces its content, including a replacement message.
+        DeliveryFeedback.IsOpen = false;
+        DeliveryFeedback.Message = message;
+        DeliveryFeedback.Severity = severity;
+        DeliveryFeedback.IsOpen = true;
     }
 
     private static bool PutOnClipboard(string text)
@@ -605,6 +643,7 @@ public sealed partial class PickerWindow : Window
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         InvalidatePreview();
+        SetDeliveryFeedback(null);
         Results.ItemsSource = null;
         Preview.Text = "";
         Status.Text = EngineConnectionMessage;
