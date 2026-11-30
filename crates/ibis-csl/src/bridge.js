@@ -441,7 +441,7 @@
       items.close();
     }
   };
-  globalThis.__ibisFormat = (request, source) => {
+  globalThis.__ibisFormat = (request, source, includeRtf = true) => {
     if (request.clusters) return document(request, source);
     const converted = items.open(request);
     if (!converted) return JSON.stringify({ status: "refused" });
@@ -506,11 +506,11 @@
     const expected = new Map();
     for (const cite of request.cites) expected.set(cite.id, request.bibliography ? 1 : (expected.get(cite.id) ?? 0) + (cite.narrative ? 2 : 1));
     try {
-      // Register and disambiguate the selected records once. The three output
-      // modes serialize that same processor state, rather than rebuilding it.
+      // Register and disambiguate the selected records once for all requested
+      // representations.
       engine.setOutputFormat("text");
       engine.updateItems(request.items.map((item) => item.id));
-      for (const format of ["text", "html", "rtf"]) {
+      for (const format of includeRtf ? ["text", "html", "rtf"] : ["text", "html"]) {
         engine.setOutputFormat(format);
         const capture = { engine, format, area: request.bibliography ? "bibliography" : "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
         observation = capture;

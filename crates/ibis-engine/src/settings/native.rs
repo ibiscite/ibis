@@ -1,11 +1,19 @@
 use super::{
-    Appearance, DEFAULTS, Density, LibrarySetting, Owner, Portable, SearchGlyph, SettingsError, unless_default,
+    Appearance, DEFAULTS, Density, LibrarySetting, Owner, Portable, SearchGlyph, SettingsError, ZoteroLibrary,
+    unless_default,
 };
-use crate::settings_backup::settings_code;
-use ibis_core::contract::{EngineError, ErrorCode};
+use crate::{
+    Cancellation,
+    discovery::{self, ZoteroPresence},
+    health::InspectionPolicy,
+    settings_backup::settings_code,
+};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+
+const MACOS_PROFILE: &str = "com.ibiscite.ibis.native";
 
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +25,22 @@ pub struct SettingsRequest {
     pub search_glyph: Option<SearchGlyph>,
     pub shortcut: Option<ShortcutSetting>,
     pub library_file: Option<String>,
+    pub zotero: Option<ZoteroSetup>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ZoteroSetup {
+    Discover,
+    Choose,
+    RestoreNightly,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PreviousNightlyZotero {
+    Available,
+    Unreadable,
 }
 
 /// An omitted patch leaves the shortcut alone. An empty patch uses the default.
@@ -36,6 +60,10 @@ pub struct SettingsResult {
     pub shortcut: Option<String>,
     pub library: Option<SettingsLibrary>,
     pub library_extensions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zotero_presence: Option<ZoteroPresence>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
     pub version: &'static str,
 }
 
@@ -51,25 +79,45 @@ impl SettingsRequest {
     pub fn answer(
         self,
         owner: &Owner,
-        validate_file: impl FnOnce(&Path) -> Result<(), EngineError>,
+        validate_library: impl FnOnce(&LibrarySetting) -> Result<(), EngineError>,
     ) -> Result<SettingsResult, EngineError> {
-        if self.appearance.is_none()
+        let read_only = self.appearance.is_none()
             && self.density.is_none()
             && self.larger_text.is_none()
             && self.paste.is_none()
             && self.search_glyph.is_none()
             && self.shortcut.is_none()
-            && self.library_file.is_none()
-        {
+            && self.library_file.is_none();
+        if self.zotero.is_some() && !read_only {
+            return Err(ErrorCode::BadInput.into());
+        }
+        if read_only && matches!(self.zotero, None | Some(ZoteroSetup::Discover)) {
             let loaded = owner.read();
-            return match loaded.problem {
-                Some(problem) => Err(settings_code(&problem).into()),
-                None => Ok(SettingsResult::from(&loaded.settings.portable)),
-            };
+            if let Some(problem) = loaded.problem {
+                return Err(settings_code(&problem).into());
+            }
+            let mut result = SettingsResult::from(&loaded.settings.portable);
+            if self.zotero == Some(ZoteroSetup::Discover) {
+                if result.library.is_none() {
+                    result.previous_nightly_zotero = match previous_nightly_zotero(owner.path()) {
+                        Ok(Some(_)) => Some(PreviousNightlyZotero::Available),
+                        Ok(None) => None,
+                        Err(_) => Some(PreviousNightlyZotero::Unreadable),
+                    };
+                }
+                match discovery::find_zotero(InspectionPolicy::Setup, true, &Cancellation::default()) {
+                    Ok(presence) => result.zotero_presence = Some(presence),
+                    // A slow local API does not remove an independent saved choice.
+                    Err(error) if error.code == ErrorCode::SourceUnavailable => (),
+                    Err(error) => return Err(error),
+                }
+            }
+            return Ok(result);
         }
 
-        let library = match self.library_file {
-            Some(file) => {
+        let restore_nightly = self.zotero == Some(ZoteroSetup::RestoreNightly);
+        let library = match (self.library_file, self.zotero) {
+            (Some(file), None) => {
                 let path = PathBuf::from(file);
                 if !path.is_absolute() {
                     return Err(ErrorCode::BadInput.into());
@@ -81,15 +129,36 @@ impl SettingsRequest {
                 if metadata.is_ok_and(|metadata| !metadata.is_file()) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                validate_file(&path)?;
                 Some(LibrarySetting::Bibtex(path))
             }
-            None => None,
+            (None, Some(ZoteroSetup::Choose)) => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
+            (None, Some(ZoteroSetup::RestoreNightly)) => {
+                let current = owner.read();
+                let settings = current.cites().map_err(settings_code)?;
+                if settings.portable.library.is_some() {
+                    return Err(settings_code(&SettingsError::Changed).into());
+                }
+                Some(previous_nightly_zotero(owner.path())?.ok_or_else(|| settings_code(&SettingsError::Changed))?)
+            }
+            (None, None) => None,
+            _ => return Err(ErrorCode::BadInput.into()),
         };
+        if let Some(library) = &library {
+            validate_library(library).map_err(|error| {
+                if restore_nightly && error.code == ErrorCode::NotFound && error.reason.is_none() {
+                    EngineError::because(ErrorCode::NotFound, ErrorReason::SourceLibraryNotFound)
+                } else {
+                    error
+                }
+            })?;
+        }
 
         let (saved, ()) = owner
             .change(|settings| {
                 let portable = &mut settings.portable;
+                if restore_nightly && portable.library.is_some() {
+                    return Err(SettingsError::Changed);
+                }
                 if let Some(appearance) = self.appearance {
                     portable.appearance = unless_default(appearance, Appearance::default());
                 }
@@ -118,6 +187,25 @@ impl SettingsRequest {
     }
 }
 
+/// Only the portable library choice from the previous native profile's sibling
+/// is eligible. Reading it never opens Zotero or touches either profile.
+fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, ErrorCode> {
+    let Some(profile) = native
+        .parent()
+        .filter(|path| cfg!(target_os = "macos") && path.ends_with(MACOS_PROFILE))
+    else {
+        return Ok(None);
+    };
+    let Some(config) = profile.parent() else {
+        return Ok(None);
+    };
+    let previous = super::load(&config.join("com.ibiscite.ibis.nightly/settings.json"));
+    match &previous.cites().map_err(settings_code)?.portable.library {
+        Some(library @ LibrarySetting::Zotero(_)) => Ok(Some(library.clone())),
+        _ => Ok(None),
+    }
+}
+
 impl From<&Portable> for SettingsResult {
     fn from(portable: &Portable) -> Self {
         Self {
@@ -129,6 +217,8 @@ impl From<&Portable> for SettingsResult {
             shortcut: portable.shortcut.here().map(str::to_owned),
             library: portable.library.as_ref().map(SettingsLibrary::from),
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
+            zotero_presence: None,
+            previous_nightly_zotero: None,
             version: ibis_core::VERSION,
         }
     }
@@ -151,5 +241,134 @@ impl From<&LibrarySetting> for SettingsLibrary {
                 missing: false,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zotero_must_validate_before_replacing_a_saved_library() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let existing = directory.path().join("invented.bib");
+        SettingsRequest {
+            library_file: Some(existing.to_string_lossy().into_owned()),
+            ..SettingsRequest::default()
+        }
+        .answer(&owner, |_| Ok(()))
+        .unwrap();
+
+        let choose = || SettingsRequest {
+            zotero: Some(ZoteroSetup::Choose),
+            ..SettingsRequest::default()
+        };
+        let selected = LibrarySetting::Zotero(ZoteroLibrary::User.into());
+        let rejected = choose().answer(&owner, |candidate| {
+            assert_eq!(candidate, &selected);
+            Err(ErrorCode::SourceUnavailable.into())
+        });
+        assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
+        assert_eq!(
+            owner.read().settings.portable.library,
+            Some(LibrarySetting::Bibtex(existing))
+        );
+
+        let saved = choose()
+            .answer(&owner, |candidate| {
+                assert_eq!(candidate, &selected);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(saved.library.unwrap().name, "Zotero");
+        assert_eq!(owner.read().settings.portable.library, Some(selected));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn restoring_previous_nightly_validates_its_ordered_choice_and_leaves_its_profile_in_place() {
+        let directory = tempfile::tempdir().unwrap();
+        let previous = directory.path().join("com.ibiscite.ibis.nightly/settings.json");
+        let native = directory.path().join(MACOS_PROFILE).join("settings.json");
+        std::fs::create_dir_all(previous.parent().unwrap()).unwrap();
+        let source = serde_json::json!({"zotero": [{"group": 42}, "user", {"group": 77}]});
+        let old = serde_json::json!({"schema_version": 2, "library": source, "paste": false}).to_string();
+        std::fs::write(&previous, &old).unwrap();
+        let owner = Owner::open(native.clone());
+        let restore = || SettingsRequest {
+            zotero: Some(ZoteroSetup::RestoreNightly),
+            ..SettingsRequest::default()
+        };
+        let rejected = restore().answer(&owner, |candidate| {
+            assert_eq!(serde_json::to_value(candidate).unwrap(), source);
+            Err(ErrorCode::NotFound.into())
+        });
+        let rejected = rejected.err().unwrap();
+        assert_eq!(rejected.code, ErrorCode::NotFound);
+        assert_eq!(rejected.reason, Some(ErrorReason::SourceLibraryNotFound));
+        assert!(!native.exists());
+
+        let saved = restore()
+            .answer(&owner, |candidate| {
+                assert_eq!(serde_json::to_value(candidate).unwrap(), source);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(saved.library.unwrap().name, "Zotero");
+        assert!(saved.paste);
+        assert_eq!(std::fs::read_to_string(previous).unwrap(), old);
+        assert_eq!(
+            serde_json::to_value(owner.read().settings.portable.library).unwrap(),
+            source
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_existing_or_concurrent_native_choice_wins_over_previous_nightly() {
+        let directory = tempfile::tempdir().unwrap();
+        let previous = directory.path().join("com.ibiscite.ibis.nightly/settings.json");
+        let native = directory.path().join(MACOS_PROFILE).join("settings.json");
+        std::fs::create_dir_all(previous.parent().unwrap()).unwrap();
+        std::fs::write(&previous, r#"{"schema_version":2,"library":{"zotero":"user"}}"#).unwrap();
+        let owner = Owner::open(native);
+        let restore = || SettingsRequest {
+            zotero: Some(ZoteroSetup::RestoreNightly),
+            ..SettingsRequest::default()
+        };
+        let file = directory.path().join("references.bib");
+        let rejected = restore().answer(&owner, |_| {
+            owner
+                .change(|settings| {
+                    settings.portable.library = Some(LibrarySetting::Bibtex(file.clone()));
+                    Ok::<_, SettingsError>(())
+                })
+                .unwrap();
+            Ok(())
+        });
+        assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
+        assert_eq!(
+            owner.read().settings.portable.library,
+            Some(LibrarySetting::Bibtex(file))
+        );
+
+        let rejected = restore().answer(&owner, |_| panic!("the native choice must win before validation"));
+        assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
+    }
+
+    #[test]
+    fn discovery_cannot_be_combined_with_a_settings_change() {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = directory.path().join("settings.json");
+        let owner = Owner::open(settings.clone());
+        let request = SettingsRequest {
+            paste: Some(false),
+            zotero: Some(ZoteroSetup::Discover),
+            ..SettingsRequest::default()
+        };
+        let rejected = request.answer(&owner, |_| panic!("discovery must not validate a library"));
+        assert_eq!(rejected.err().unwrap().code, ErrorCode::BadInput);
+        assert!(!settings.exists());
     }
 }

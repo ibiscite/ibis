@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:IbisPicker"
     Title="Ibis Picker">
-    <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown">
+    <Grid x:Name="Layout" Padding="12" RowSpacing="8" PreviewKeyDown="PickerKeyDown" KeyDown="PopupKeyDown">
         <Grid.Resources>
             <ResourceDictionary>
                 <ResourceDictionary.ThemeDictionaries>
@@ -25,39 +25,76 @@
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid>
-            <TextBox x:Name="Search"
-                     MinHeight="36"
-                     Padding="40,6,10,6"
-                     PlaceholderText="Search sample library"
-                     AutomationProperties.Name="Search sample library"
-                     IsEnabled="False"
-                     TextChanged="QueryChanged" />
-            <BitmapIcon UriSource="ms-appx:///Assets/PickerMark.png"
-                        ShowAsMonochrome="True"
-                        Foreground="{ThemeResource PickerMarkBrush}"
-                        Width="28" Height="28"
-                        Margin="8,0,0,0"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        IsHitTestVisible="False"
-                        AutomationProperties.AccessibilityView="Raw" />
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid>
+                <TextBox x:Name="Search"
+                         MinHeight="36"
+                         Padding="40,6,10,6"
+                         PlaceholderText="Search library"
+                         AutomationProperties.Name="Search library"
+                         IsEnabled="False"
+                         TextChanged="QueryChanged" />
+                <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
+                            ShowAsMonochrome="True"
+                            Foreground="{ThemeResource PickerMarkBrush}"
+                            Width="28" Height="28"
+                            Margin="8,0,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            AutomationProperties.AccessibilityView="Raw" />
+                <SymbolIcon x:Name="MagnifyingGlass" Symbol="Find" Visibility="Collapsed"
+                            Width="28" Height="28"
+                            Margin="8,0,0,0"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False"
+                            AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
+            <Button x:Name="OpenSettingsButton"
+                    Grid.Column="1" VerticalAlignment="Center"
+                    AutomationProperties.Name="Settings"
+                    AutomationProperties.AcceleratorKey="Ctrl+,"
+                    ToolTipService.ToolTip="Settings (Ctrl+,)"
+                    Click="SettingsClicked">
+                <SymbolIcon Symbol="Setting" />
+            </Button>
         </Grid>
         <ListView x:Name="Results"
                   Grid.Row="1"
                   AutomationProperties.Name="Search results"
                   SelectionMode="Single"
                   SelectionChanged="ResultSelected">
+            <ListView.ItemContainerStyle>
+                <Style TargetType="ListViewItem">
+                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                </Style>
+            </ListView.ItemContainerStyle>
             <ListView.ItemTemplate>
                 <DataTemplate x:DataType="local:PickerRow">
-                    <StackPanel Margin="0,4">
-                        <TextBlock Text="{x:Bind Title}"
-                                   TextTrimming="CharacterEllipsis"
-                                   Style="{StaticResource BodyStrongTextBlockStyle}" />
-                        <TextBlock Text="{x:Bind FullByline}"
-                                   TextTrimming="CharacterEllipsis"
+                    <Grid Margin="0,4" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind DisplayTitle}"
+                                       Visibility="{x:Bind TitleVisibility}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <TextBlock Text="{x:Bind Byline}"
+                                       Visibility="{x:Bind BylineVisibility}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Year}"
+                                   VerticalAlignment="Bottom" HorizontalAlignment="Right"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
-                    </StackPanel>
+                    </Grid>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

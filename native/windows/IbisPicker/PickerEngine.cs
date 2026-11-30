@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -8,8 +9,10 @@ namespace IbisPicker;
 
 // These projections consume the existing picker method table. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, PickerState State);
-internal sealed record PickerLibrary(string Condition);
+internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats, string SearchGlyph, PickerState State);
+internal sealed record PickerLibrary(string Condition, string Name);
+internal sealed record PickerSettings(string SearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
+internal sealed record SettingsPatch(string? SearchGlyph = null, string? LibraryFile = null);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
@@ -20,8 +23,18 @@ internal sealed record PickerState(
     public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
 }
 
-public sealed record PickerRow(JsonElement Id, string? Title, string FullByline)
+public sealed record PickerRow(JsonElement Id, string? Title, string[] Bylines, string? Year, string? CitationKey)
 {
+    public string? Byline => Bylines.FirstOrDefault();
+    public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
+        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
+            ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
+            : Title;
+    public Visibility BylineVisibility => string.IsNullOrWhiteSpace(Byline) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility TitleVisibility => string.IsNullOrWhiteSpace(DisplayTitle) ? Visibility.Collapsed : Visibility.Visible;
+
+    public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
+
     public bool Matches(JsonElement item) =>
         item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
 }
@@ -56,11 +69,14 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpen> OpenAsync(string file, CancellationToken cancellation) =>
-        CallAsync<PickerOpen>("picker/open", new { file, language = "en-US" }, cancellation);
+    public Task<PickerOpen> OpenAsync(string? file, CancellationToken cancellation, bool reload = false) =>
+        CallAsync<PickerOpen>("picker/open", new { file, language = "en-US", reload }, cancellation);
 
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
+
+    public Task<PickerSettings> SettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings", patch, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
     {

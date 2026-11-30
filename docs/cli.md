@@ -745,6 +745,9 @@ folder of PDFs with names like `Aster 2026 - Title.pdf`. Names suit macOS, Windo
 names one of them would take for the same get ` (2)`, ` (3)` in order. A
 reference picked twice is packed once.
 
+A pack accepts up to 1,000 references. Large lists can reach the formatter’s
+time limit.
+
 Without `--to`, nothing is written: it lists the files and their sizes, as
 the app shows them before saving. `--to` names a new zip file, or with
 `--folder` a new folder; a file or folder already there is refused

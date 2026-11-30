@@ -137,6 +137,24 @@ pub struct PickerSession {
 }
 
 impl PickerSession {
+    pub(super) fn open_practice(engine: &Engine, language: Language) -> (Self, PickerState) {
+        // Practice has no format scope, so the normal preview cannot publish a ticket.
+        let mut session = Self {
+            language,
+            ready: true,
+            ..Self::default()
+        };
+        let state = session.refresh(engine);
+        (session, state)
+    }
+
+    pub(super) fn practice_selection(&self) -> Option<&PickerRow> {
+        self.highlight
+            .as_ref()
+            .filter(|_| !self.blocked())
+            .and_then(|item| self.rows().find(|row| &row.id == item))
+    }
+
     /// Open over the current library and target, with any citation to take back.
     pub fn open(
         &mut self,
