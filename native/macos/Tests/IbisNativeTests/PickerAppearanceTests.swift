@@ -30,10 +30,12 @@ final class PickerAppearanceTests: XCTestCase {
                                    marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
             var frame: CGRect?
             let width = grid.width - grid.title - 20 * grid.s
+            let height = 40 * scale
+            // Keep the host's coordinate space the same for each state.
             let content = result.titleLine(hovered: hovered)
-                .frame(width: width)
+                .frame(width: width, height: height)
                 .onPreferenceChange(AnchorFrames.self) { frame = $0[.rowTitle] }
-            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: 40 * scale),
+            let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: height),
                                   styleMask: .borderless, backing: .buffered, defer: false)
             window.contentView = NSHostingView(rootView: content)
             window.orderBack(nil)

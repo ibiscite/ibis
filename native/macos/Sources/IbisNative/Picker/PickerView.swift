@@ -374,6 +374,7 @@ struct ResultRow: View {
             .lineLimit(1)
             .anchor(.rowTitle, if: marksColumns)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 18 * grid.s)
             .mask {
                 HStack(spacing: 0) {
                     Rectangle().fill(.white)
@@ -384,11 +385,10 @@ struct ResultRow: View {
                     }
                 }
             }
-            // The actions sit over the title without taking any of its layout width.
+            // The actions sit over the already-sized title line.
             .overlay(alignment: .trailing) {
                 if showsActions { hoverButtons }
             }
-            .frame(height: 18 * grid.s)
     }
 
     private var actionGap: CGFloat { 6 * grid.s }
