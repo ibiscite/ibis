@@ -602,6 +602,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let bylines: [String]
     let citationKey: String?
     let cite: String
+    let dateText: String?
     let firstAuthor: String?
     let fullByline: String
     let id: ItemRef
@@ -619,6 +620,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case bylines = "bylines"
         case citationKey = "citation_key"
         case cite = "cite"
+        case dateText = "date_text"
         case firstAuthor = "first_author"
         case fullByline = "full_byline"
         case id = "id"

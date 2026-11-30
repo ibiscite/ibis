@@ -1127,6 +1127,7 @@ picker-references = References
 picker-search-results = Search results
 picker-results = Results
 picker-no-date = No date
+picker-native-read-date = read { $date }
 picker-added-to-citation = Added to citation
 picker-add-named = Add { $name } to citation
 picker-remove-named = Remove { $name } from citation

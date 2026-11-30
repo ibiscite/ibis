@@ -1115,6 +1115,7 @@ picker-references = Referenzen
 picker-search-results = Suchergebnisse
 picker-results = Ergebnisse
 picker-no-date = Ohne Datum
+picker-native-read-date = gelesen am { $date }
 picker-added-to-citation = Zur Zitation hinzugefügt
 picker-add-named = { $name } zur Zitation hinzufügen
 picker-remove-named = { $name } aus der Zitation entfernen

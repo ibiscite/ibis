@@ -42,6 +42,12 @@ Windows and Linux pickers use the same row.
 | Dataset or software | Authors · “dataset” or “software” · version | Year | Version |
 | Legal and other | The style's own short form | Year or date | The type's own |
 
+The engine reads journal volume and issue from the library. It uses a web
+page’s publication date when present and labels the access date as “read”
+otherwise. A year stays a year, and a month stays a month. Missing values are
+left out of the full byline. Native clients can use that byline or lay out
+the display date separately.
+
 ## Native Linux app
 
 The GTK results list uses the height of its rows up to a limit. The citation
