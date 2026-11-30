@@ -65,15 +65,25 @@ test("known prose and website copy skip Cargo and canvas discovery", async () =>
   assert.equal(discoveries, 0);
 });
 
-test("a CLI source edit runs Rust and skips canvas discovery", async () => {
-  const path = "crates/ibis-cli/tests/human_output.rs";
-  const { reason, ...jobs } = await decide({ EVENT: "pull_request" }, {
-    treePaths: () => [path],
-    changedPaths: () => [path],
+test("CLI source edits and deletions, with or without prose, skip canvas discovery", async () => {
+  const path = "crates/ibis-cli/tests/human_output.rs", prose = "docs/testing.md";
+  for (const [changes, tracked] of [[[path], [path]], [[path, prose], [path, prose]], [[path], []], [[path, prose], [prose]]]) {
+    const { reason, ...jobs } = await decide({ EVENT: "pull_request" }, {
+      treePaths: () => tracked,
+      changedPaths: () => changes,
+      workspaceCrates: () => workspace,
+      pictureInputs: async () => { throw new Error("unexpected canvas discovery"); },
+    });
+    assert.deepEqual(jobs, { ...none, rust: true, workspace: true, winui: true }, reason);
+  }
+  const removed = "apps/desktop/src-tauri/icons/128x128.png";
+  const result = await decide({ EVENT: "pull_request" }, {
+    treePaths: () => [prose],
+    changedPaths: () => [removed, prose],
     workspaceCrates: () => workspace,
-    pictureInputs: async () => { throw new Error("unexpected canvas discovery"); },
   });
-  assert.deepEqual(jobs, { ...none, rust: true, workspace: true, winui: true }, reason);
+  assert.equal(result.pictures, true);
+  assert.match(result.reason, /was removed/);
 });
 
 test("local portability checks staged and untracked paths and ignores working-tree deletions", {

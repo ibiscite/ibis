@@ -135,15 +135,19 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     "-C", path, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
   ], { encoding: "utf8" });
   git(primary, "init", "-q", "-b", "main");
-  writeFileSync(join(primary, ".gitignore"), "/.local/\n");
+  writeFileSync(join(primary, ".gitignore"), "/.local/\n/target/\n");
   git(primary, "add", ".gitignore");
   git(primary, "commit", "-qm", "synthetic base");
   const paths = Object.fromEntries(
-    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced"].map((name) => [name, join(managed, name)]),
+    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent"].map((name) => [name, join(managed, name)]),
   );
   paths.external = join(root, "external");
   paths.nested = join(managed, "other", "nested");
+  paths.child = join(paths.parent, "target", "linked");
   for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
+  mkdirSync(join(paths.child, ".local"));
+  writeFileSync(join(paths.child, ".local/record"), "nested private data");
+  assert.equal(git(paths.parent, "status", "--porcelain"), "");
   const merged = git(primary, "rev-parse", "HEAD").trim();
   git(paths.stale, "commit", "--allow-empty", "-qm", "unpublished change");
   const advanced = git(paths.stale, "rev-parse", "HEAD").trim();
@@ -190,11 +194,14 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     assert.equal(existsSync(paths[name]), false, name);
     assert.equal(git(primary, "branch", "--list", name), "");
   }
-  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "nested", "external"]) assert.ok(existsSync(paths[name]), name);
+  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "nested", "external", "parent", "child"]) assert.ok(existsSync(paths[name]), name);
   assert.ok(existsSync(join(managed, "alias")));
   assert.ok(existsSync(join(managed, "unregistered")));
   assert.match(result.stderr, /Preserving private because \.local exists/);
   assert.match(result.stderr, /Preserving paused because a Git operation is in progress/);
+  assert.match(result.stderr, /Preserving parent because it contains a registered worktree/);
+  assert.equal(readFileSync(join(paths.child, ".local/record"), "utf8"), "nested private data");
+  assert.equal(git(paths.child, "rev-parse", "--abbrev-ref", "HEAD").trim(), "child");
   assert.equal(readFileSync(join(paths.private, ".local/private"), "utf8"), "invented private data");
   assert.equal(readFileSync(join(paths["racing-data"], ".local/record"), "utf8"), "late local data");
   assert.equal(git(paths.paused, "rev-parse", "MERGE_HEAD").trim(), advanced);

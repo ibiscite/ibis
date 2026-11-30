@@ -46,7 +46,7 @@ resume where another stopped.
    worktree and local branch; GitHub deletes the merged branch and closes the
    issue. Run `bash scripts/land.sh end --merged` to retire clean worktrees
    under `../ibis-work` whose exact heads have merged. Cleanup preserves
-   `.local/` data and worktrees with an ongoing Git operation. Close a
+   `.local/` data, nested worktrees and ongoing Git operations. Close a
    superseded pull request with a link to its replacement. If work outgrows
    its issue, land the finished part and file a new Backlog issue for the rest.
 

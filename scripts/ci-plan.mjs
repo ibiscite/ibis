@@ -275,17 +275,18 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();
-    if (Array.isArray(paths) && paths.length && paths.every((path) =>
-      typeof path === "string" && !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path))
-    )) return { ...NONE, full: false, reason: "documentation and website copy only" };
+    const isContent = (path) => typeof path === "string" &&
+      !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path));
+    if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
-    // A deletion can remove a member of a glob from the new build's graph.
-    const removed = paths.find((path) => !tracked.has(path));
+    // Website copy, prose, and workspace Rust source are outside the canvas graph.
+    const possibleInputs = paths.filter((path) => !isContent(path) && !/^crates\/.+\.rs$/.test(path));
+    if (!possibleInputs.length) return chosen;
+    // Deleting a possible input can remove a member of a glob from the new graph.
+    const removed = possibleInputs.find((path) => !tracked.has(path));
     if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
-    // Rust source outside the desktop is not a canvas input.
-    if (paths.every((path) => /^crates\/.+\.rs$/.test(path))) return chosen;
-    const input = (await read.pictureInputs(paths)).values().next().value;
+    const input = (await read.pictureInputs(possibleInputs)).values().next().value;
     return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
   } catch (error) {
     return { ...FULL, full: true, reason: `${error.message}` };
