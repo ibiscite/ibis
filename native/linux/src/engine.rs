@@ -110,7 +110,17 @@ pub struct State {
     pub sections: Vec<Section>,
     pub highlight: Option<ItemRef>,
     pub preview: Option<Preview>,
+    pub notice: Option<Status>,
     pub status: Vec<Status>,
+}
+
+impl State {
+    pub fn notice_text(&self) -> Option<&str> {
+        self.notice
+            .as_ref()
+            .or_else(|| self.status.first())
+            .map(|message| message.text.as_str())
+    }
 }
 
 #[derive(Deserialize)]
@@ -131,6 +141,17 @@ pub struct Row {
     pub title: Option<String>,
     pub bylines: Vec<String>,
     pub year: Option<String>,
+    pub date_text: Option<String>,
+}
+
+impl Row {
+    pub fn date(&self) -> Option<&str> {
+        [self.date_text.as_deref(), self.year.as_deref()]
+            .into_iter()
+            .flatten()
+            .map(str::trim)
+            .find(|date| !date.is_empty())
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -138,9 +159,16 @@ pub struct Preview {
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
+    problem: Option<Status>,
 }
 
-#[derive(Deserialize)]
+impl Preview {
+    pub fn checked(self) -> Option<Self> {
+        (self.problem.is_none() && !self.ticket.is_empty()).then_some(self)
+    }
+}
+
+#[derive(Clone, Deserialize)]
 pub struct Status {
     pub text: String,
 }
@@ -178,10 +206,15 @@ impl Stream {
     }
 
     fn open(&mut self, file: Option<String>) -> io::Result<Opened> {
-        self.request(
+        let mut opened: Opened = self.request(
             "picker/open",
             json!({ "file": file, "language": catalogue::language() }),
-        )
+        )?;
+        opened.state = self.request(
+            "picker/act",
+            json!({ "intent": "notice-context", "copy": "copy-only", "offers": [], "tip": false }),
+        )?;
+        Ok(opened)
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {
@@ -214,4 +247,59 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
         .into_os_string()
         .into_string()
         .map_err(|_| io::ErrorKind::InvalidInput.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refused_preview_cannot_copy_and_ranked_notice_wins() {
+        let state: State = serde_json::from_value(json!({
+            "query": "Lanterns",
+            "sections": [],
+            "preview": {
+                "ticket": "test-ticket", "content_hash": "test-hash", "text": "(Vale, 2026)",
+                "problem": { "kind": "citation", "text": "Choose another format." }
+            },
+            "notice": { "kind": "problem", "text": "Choose another format." },
+            "status": [{ "kind": "library", "text": "The library has changed." }]
+        }))
+        .unwrap();
+
+        assert_eq!(state.notice_text(), Some("Choose another format."));
+        assert!(state.preview.and_then(Preview::checked).is_none());
+    }
+
+    #[test]
+    fn preview_requires_a_ticket() {
+        for (ticket, can_copy) in [("", false), ("test-ticket", true)] {
+            let preview: Preview = serde_json::from_value(json!({
+                "ticket": ticket, "content_hash": "test-hash", "text": "(Vale, 2026)", "problem": null
+            }))
+            .unwrap();
+            assert_eq!(preview.checked().is_some(), can_copy);
+        }
+    }
+
+    #[test]
+    fn row_date_prefers_date_text_and_leaves_undated_rows_quiet() {
+        for (date_text, year, expected) in [
+            (Some("2026-03-04"), Some("2026"), Some("2026-03-04")),
+            (Some("read 2026-03-04"), None, Some("read 2026-03-04")),
+            (None, Some("2026"), Some("2026")),
+            (Some(" "), Some("2026"), Some("2026")),
+            (None, None, None),
+        ] {
+            let row: Row = serde_json::from_value(json!({
+                "id": { "library": "test-library", "key": "lanterns" },
+                "title": "A guide to lanterns",
+                "bylines": [],
+                "date_text": date_text,
+                "year": year
+            }))
+            .unwrap();
+            assert_eq!(row.date(), expected);
+        }
+    }
 }

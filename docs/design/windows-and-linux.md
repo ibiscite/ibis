@@ -52,9 +52,7 @@ Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
 first run ([choice screens](choice-screens.md)) and updates
 ([0019](../decisions/0019-updates.md)), which hold on all three systems.
 
-- **Paste on Linux:** comes before the header bar: say that Ibis copies
-  ([#2280](https://github.com/ibiscite/ibis/issues/2280)), then paste, then
-  [#2278](https://github.com/ibiscite/ibis/issues/2278). It uses the RemoteDesktop portal, asked once. Ibis puts the
+- **Paste on Linux:** uses the RemoteDesktop portal. Ibis puts the
   citation on the clipboard and sends Ctrl+V, as on the Mac and Windows; the
   desktop asks once and keeps the answer. Refused, Ibis copies and says why.
   Works on GNOME and Plasma; an input method that types the citation stays a

@@ -8,6 +8,10 @@ search. Use **Format** beside the preview to choose an output for the current
 citation. Escape closes the format menu and returns focus to Search. After a
 successful copy, the next citation uses the usual format.
 
+The picker explains when automatic paste is unavailable. If the engine
+refuses a citation, the picker shows the reason and disables copying. Web
+results show the full publication or access date when available.
+
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs
 GTK 4.10 or later and libadwaita 1.4 or later. From the repository root, build

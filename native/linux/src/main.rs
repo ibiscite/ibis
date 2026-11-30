@@ -811,6 +811,7 @@ impl Picker {
         }
 
         self.format.confirm(state.format.as_deref());
+        let notice = state.notice_text().map(str::to_owned);
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -841,30 +842,31 @@ impl Picker {
         }
 
         let library_status = self.library_status.borrow();
-        let status = if let Some(status) = state.status.first() {
-            status.text.clone()
-        } else if !library_status.is_empty() {
-            library_status.clone()
-        } else if self.rows.borrow().is_empty() {
-            word(if state.query.is_empty() {
-                "picker-type-to-find"
+        let status = notice.unwrap_or_else(|| {
+            if !library_status.is_empty() {
+                library_status.clone()
+            } else if self.rows.borrow().is_empty() {
+                word(if state.query.is_empty() {
+                    "picker-type-to-find"
+                } else {
+                    "picker-no-matches"
+                })
             } else {
-                "picker-no-matches"
-            })
-        } else {
-            String::new()
-        };
+                String::new()
+            }
+        });
         self.status.set_text(&status);
         self.status.set_visible(!status.is_empty());
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
-        self.copy.set_sensitive(state.preview.is_some());
+        let ticket = state.preview.and_then(Preview::checked);
+        self.copy.set_sensitive(ticket.is_some());
         if results_changed && let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() {
             // GTK retains the last window height. Fit the new list without
             // resizing the window when only the selected row changes.
             window.set_default_size(window.default_width(), -1);
         }
-        self.ticket.replace(state.preview);
+        self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         self.next();
     }
@@ -892,9 +894,9 @@ impl Picker {
 
 fn make_row(row: &Row) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
-    let year = row.year.as_deref().map_or("", str::trim);
+    let date = row.date();
     let title = row.title.as_deref().unwrap_or_default();
-    let title = if title.is_empty() && byline.is_empty() && year.is_empty() {
+    let title = if title.is_empty() && byline.is_empty() && date.is_none() {
         word("picker-native-untitled")
     } else {
         title.to_owned()
@@ -912,17 +914,18 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
         .hexpand(true)
         .css_classes(["dim-label"])
         .build();
-    let year_label = gtk::Label::builder()
-        .label(year)
-        .visible(!year.is_empty())
+    let date_label = gtk::Label::builder()
+        .label(date.unwrap_or_default())
+        .visible(date.is_some())
         .css_classes(["dim-label", "numeric"])
         .build();
+    date_label.set_tooltip_text(date);
     let metadata = gtk::Box::builder()
         .spacing(12)
-        .visible(!byline.is_empty() || !year.is_empty())
+        .visible(!byline.is_empty() || date.is_some())
         .build();
     metadata.append(&byline_label);
-    metadata.append(&year_label);
+    metadata.append(&date_label);
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .margin_top(8)
@@ -936,7 +939,7 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
     row.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
         title.upcast_ref(),
         byline_label.upcast_ref(),
-        year_label.upcast_ref(),
+        date_label.upcast_ref(),
     ])]);
     row
 }
