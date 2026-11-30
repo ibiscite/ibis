@@ -529,6 +529,13 @@ three systems use the same library. It used a disposable profile with update
 checks off. The protocol is the same as on the Mac: start, wait 15 s, hide,
 then sample over 240 s.
 
+The installed native Mac Nightly report uses the same 10,000-reference fixture.
+It verifies a search in the picker, hides it with the bundled CLI, and measures
+the Swift shell and the Rust engine for its private socket together. The report
+names the verified disk image digest and bundle version. A sample is unavailable
+if either process cannot be identified or changes during measurement. This
+report is separate from the installed citation journey.
+
 The machine is a 4-core, 8-thread i7-4770 with 15 GiB of RAM, running Ubuntu
 26.04 and WebKitGTK 2.52. The app ran under Xvfb and Openbox on X11, with
 software rendering and the accessibility bridge on, at load averages below

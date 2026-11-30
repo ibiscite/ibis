@@ -6,7 +6,7 @@ import SwiftUI
 final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
     private let preferences: NativePreferences
     private let shortcuts: OpeningShortcuts
-    private let loginItem = LoginItem()
+    private let loginItem: LoginItem
     let searchField = NSSearchField()
     private let libraryButton = SettingsLibraryButton()
     private weak var searchOpener: NSResponder?
@@ -15,9 +15,12 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     private let libraryInUse: () -> URL?
     private let openLibrary: (NSWindow, URL?) -> Void
 
-    init(engine: EngineClient, shortcuts: OpeningShortcuts, chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
+    init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem? = nil,
+         chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          libraryInUse: @escaping () -> URL? = { nil }, applied: @escaping (SettingsResult, Bool) -> Void) {
         self.shortcuts = shortcuts
+        let loginItem = loginItem ?? LoginItem()
+        self.loginItem = loginItem
         self.libraryInUse = libraryInUse
         self.openLibrary = chooseLibrary
         let preferences = NativePreferences(engine: engine) { [weak shortcuts] saved, resetText in
