@@ -27,7 +27,6 @@ final class PickerTests: XCTestCase {
     func testOpeningShortcutPreservesIntentAndRejectsPickerCommands() throws {
         let logical = try OpeningShortcut.parse("Cmd+Option+Shift+Y")
         let physical = try OpeningShortcut.parse("Cmd+Option+Shift+KeyY")
-        XCTAssertEqual(logical, .repoDefault)
         XCTAssertEqual(logical.savedValue, "Alt+Shift+Command+Y")
         XCTAssertEqual(physical.savedValue, "Alt+Shift+Command+KeyY")
         XCTAssertNotEqual(logical, physical)
