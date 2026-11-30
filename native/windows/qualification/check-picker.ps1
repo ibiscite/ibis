@@ -1,4 +1,4 @@
-# Read only the given Ibis window and report the sample picker fields.
+﻿# Read only the given Ibis window and report the sample picker fields.
 param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
@@ -22,7 +22,7 @@ try {
 
     $focused = $a::FocusedElement
     $ownsFocus = $focused -and $focused.Current.ProcessId -eq $Owner -and $focused.Current.HasKeyboardFocus
-    $search = Find-Named 'Search sample library'
+    $search = Find-Named 'Search library'
     if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
         -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
         $evidence.search = $true

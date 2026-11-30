@@ -18,6 +18,12 @@ enum PickerOpenMethod: PickerRPC {
     typealias Reply = PickerOpenResult
 }
 
+enum PickerPracticeMethod: PickerRPC {
+    static let name = "picker/practice"
+    typealias Parameters = PickerPracticeRequest
+    typealias Reply = PickerPracticeResult
+}
+
 enum PickerActMethod: PickerRPC {
     static let name = "picker/act"
     typealias Parameters = PickerIntent
@@ -457,6 +463,53 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerPracticePreview: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let text: String
+}
+
+enum PickerPracticeRequest: Encodable, Hashable, Sendable {
+    case open(language: Language)
+    case type(query: String)
+    case move(step: Int64)
+    case highlight(item: ItemRef)
+    case complete
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case language = "language"
+        case query = "query"
+        case step = "step"
+        case item = "item"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .open(language):
+            try container.encode("open", forKey: .action)
+            try container.encode(language, forKey: .language)
+        case let .type(query):
+            try container.encode("type", forKey: .action)
+            try container.encode(query, forKey: .query)
+        case let .move(step):
+            try container.encode("move", forKey: .action)
+            try container.encode(step, forKey: .step)
+        case let .highlight(item):
+            try container.encode("highlight", forKey: .action)
+            try container.encode(item, forKey: .item)
+        case .complete:
+            try container.encode("complete", forKey: .action)
+        }
+    }
+}
+
+struct PickerPracticeResult: Codable, Hashable, Sendable {
+    let completed: String?
+    let preview: PickerPracticePreview?
+    let state: PickerState
+}
+
 struct PickerPreviewResult: Codable, Hashable, Sendable {
     let contentHash: String
     let display: DisplayTree
@@ -591,6 +644,11 @@ struct PickerWarning: Codable, Hashable, Sendable {
     let text: String
 }
 
+enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case unreadable = "unreadable"
+}
+
 typealias RecordId = String
 
 enum Script: String, Codable, Hashable, Sendable {
@@ -619,6 +677,7 @@ struct SettingsRequest: Codable, Hashable, Sendable {
     let paste: Bool?
     let searchGlyph: SearchGlyph?
     let shortcut: ShortcutSetting?
+    let zotero: ZoteroSetup?
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -628,6 +687,7 @@ struct SettingsRequest: Codable, Hashable, Sendable {
         case paste = "paste"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
+        case zotero = "zotero"
     }
 }
 
@@ -638,9 +698,11 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let library: SettingsLibrary?
     let libraryExtensions: [String]
     let paste: Bool
+    let previousNightlyZotero: PreviousNightlyZotero?
     let searchGlyph: SearchGlyph
     let shortcut: String?
     let version: String
+    let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -649,13 +711,28 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case library = "library"
         case libraryExtensions = "library_extensions"
         case paste = "paste"
+        case previousNightlyZotero = "previous_nightly_zotero"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
         case version = "version"
+        case zoteroPresence = "zotero_presence"
     }
 }
 
 struct ShortcutSetting: Codable, Hashable, Sendable {
     let binding: String?
+}
+
+enum ZoteroPresence: String, Codable, Hashable, Sendable {
+    case available = "available"
+    case accessOff = "access_off"
+    case absent = "absent"
+    case closed = "closed"
+}
+
+enum ZoteroSetup: String, Codable, Hashable, Sendable {
+    case discover = "discover"
+    case choose = "choose"
+    case restoreNightly = "restore-nightly"
 }
 
