@@ -82,8 +82,9 @@ release-mode/MSRV checks and bounded fuzzing; failures update one issue. Run
 On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
-15 or later. It bundles the matching `ibis` command and engine. Install each
-new Mac Nightly from its disk image. The Nightly in-app update feed serves
+15 or later. It bundles the matching `ibis` command and engine. Open the disk
+image and drag Ibis Nightly to Applications. To update, use the new disk image
+and choose **Replace** when Finder asks. The Nightly in-app update feed serves
 Windows and Linux.
 
 A manual Preview run on a branch with publication disabled builds ad-hoc
