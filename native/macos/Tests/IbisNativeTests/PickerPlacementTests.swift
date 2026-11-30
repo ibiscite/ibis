@@ -53,6 +53,27 @@ final class PickerPlacementTests: XCTestCase {
         XCTAssertEqual(placement.open(on: smaller, size: size, header: header), centered)
     }
 
+    func testSavedSearchFieldRestoresWithAListAndReturnsWhenItShrinks() {
+        var placement = PickerPlacement()
+        let field = CGRect(x: 180, y: 200, width: size.width, height: header)
+        XCTAssertEqual(placement.remember(field, on: primary, size: field.size), field)
+
+        let list = placement.open(on: primary, size: size, header: header)
+        XCTAssertEqual(list, CGRect(origin: CGPoint(x: field.minX, y: primary.visible.minY), size: size))
+        XCTAssertEqual(placement.fit(list, size: field.size), field)
+    }
+
+    func testSavedListRestoresWithOnlyTheSearchField() {
+        var placement = PickerPlacement()
+        let list = CGRect(origin: CGPoint(x: -960, y: secondary.visible.minY), size: size)
+        XCTAssertEqual(placement.remember(list, on: secondary, size: size), list)
+
+        let fieldSize = CGSize(width: size.width, height: header)
+        let field = placement.open(on: secondary, size: fieldSize, header: header)
+        XCTAssertEqual(field, CGRect(x: list.minX, y: list.maxY - header, width: size.width, height: header))
+        XCTAssertEqual(placement.fit(field, size: size), list)
+    }
+
     func testUnpluggingADisplayCentersTheOpenPickerOnTheRemainingDisplay() {
         var placement = PickerPlacement()
         let first = CGRect(origin: CGPoint(x: 180, y: 350), size: size)

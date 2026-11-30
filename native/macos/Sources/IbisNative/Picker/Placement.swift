@@ -28,7 +28,7 @@ struct PickerPlacement {
     private static let defaultsKey = "PickerPositionsByDisplay"
     private let defaults: UserDefaults?
     private var saved: [String: [Double]]
-    private var anchoredToDrag = false
+    private var dragAnchor: CGPoint?
     private(set) var display: Display?
 
     init(defaults: UserDefaults? = nil) {
@@ -38,40 +38,41 @@ struct PickerPlacement {
 
     mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true) -> CGRect {
         self.display = display
-        anchoredToDrag = false
+        dragAnchor = nil
         let area = display.visible
         let size = Self.fitted(size, in: area)
         if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
-            let restored = CGRect(x: display.bounds.minX + offset[0],
-                                  y: display.bounds.maxY - offset[1] - size.height,
-                                  width: size.width, height: size.height)
-            anchoredToDrag = area.contains(restored)
-            return anchoredToDrag ? restored : Self.center(size, in: area)
+            let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
+            let searchHeight = min(header, size.height)
+            let searchBand = CGRect(x: anchor.x, y: anchor.y - searchHeight, width: size.width, height: searchHeight)
+            guard area.contains(searchBand) else { return Self.center(size, in: area) }
+            dragAnchor = anchor
+            return Self.clampedFrame(size, at: anchor, in: area)
         }
         // Spotlight sits a quarter down the display and grows downward.
         let top = min(area.maxY - 8, area.maxY - area.height / 4 + header)
-        return CGRect(x: area.midX - size.width / 2, y: max(area.minY, top - size.height),
-                      width: size.width, height: size.height)
+        return Self.clampedFrame(size, at: CGPoint(x: area.midX - size.width / 2, y: top), in: area)
     }
 
     /// Resizing keeps the top edge still as far as the available space allows.
     func fit(_ frame: CGRect, size: CGSize) -> CGRect? {
         guard let area = display?.visible else { return nil }
-        return Self.fit(frame, size: size, in: area, anchoredToDrag: anchoredToDrag)
+        let size = Self.fitted(size, in: area)
+        let anchor = dragAnchor ?? CGPoint(x: area.midX - size.width / 2, y: frame.maxY)
+        return Self.clampedFrame(size, at: anchor, in: area)
     }
 
-    private static func fit(_ frame: CGRect, size: CGSize, in area: CGRect, anchoredToDrag: Bool) -> CGRect {
-        let size = Self.fitted(size, in: area)
-        let left = anchoredToDrag ? min(max(frame.minX, area.minX), area.maxX - size.width) : area.midX - size.width / 2
-        return CGRect(x: left,
-                      y: min(max(frame.maxY - size.height, area.minY), area.maxY - size.height),
-                      width: size.width, height: size.height)
+    private static func clampedFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
+        CGRect(x: min(max(anchor.x, area.minX), area.maxX - size.width),
+               y: min(max(anchor.y - size.height, area.minY), area.maxY - size.height),
+               width: size.width, height: size.height)
     }
 
     mutating func remember(_ frame: CGRect, on display: Display, size: CGSize) -> CGRect {
         self.display = display
-        anchoredToDrag = true
-        let frame = Self.fit(frame, size: size, in: display.visible, anchoredToDrag: true)
+        let size = Self.fitted(size, in: display.visible)
+        let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: display.visible)
+        dragAnchor = CGPoint(x: frame.minX, y: frame.maxY)
         saved[display.id] = [frame.minX - display.bounds.minX, display.bounds.maxY - frame.maxY]
         defaults?.set(saved, forKey: Self.defaultsKey)
         return frame
@@ -90,7 +91,7 @@ struct PickerPlacement {
         }
         guard let remaining = displays.first else { return nil }
         display = remaining
-        anchoredToDrag = false
+        dragAnchor = nil
         return Self.center(Self.fitted(size, in: remaining.visible), in: remaining.visible)
     }
 

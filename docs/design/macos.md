@@ -149,9 +149,9 @@ The engine owns the citation and what it remembers; the app owns windows,
 placement and focus.
 
 - **Placement:** the picker opens in Spotlight's place on the screen being
-  written on; a drag moves it there for that display. Reset Position is in the
-  menu bar menu and on a long press of the bird; a spot now off screen falls
-  back to the centre.
+  written on; a drag moves it there for that display. Reset Picker Position
+  is in the menu bar menu and on a long press of the bird. If the search
+  field at the saved position falls off screen, the picker opens at the centre.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
   less than 10 minutes after the picker hides. One line says “Where you left
