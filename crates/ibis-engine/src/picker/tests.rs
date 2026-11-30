@@ -209,6 +209,36 @@ fn picker_keeps_only_the_publication_details_given_by_csl() {
 }
 
 #[test]
+fn picker_web_date_gives_raw_precedence_over_a_conflicting_literal() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"invented", "title":"Invented lantern calendar", "type":"webpage",
+        "issued":{"raw":"2025-03-04", "literal":"1998"}
+    })]);
+    let result = find(&engine, "lantern calendar", &[], Language::English);
+    let row = &result.sections[0].rows[0];
+    assert_eq!(row.year.as_deref(), Some("2025"));
+    assert_eq!(row.date_text.as_deref(), Some("2025-03-04"));
+    assert_eq!(row.full_byline, "2025-03-04");
+}
+
+#[test]
+fn picker_web_date_keeps_numeric_and_string_circa_flags() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"numeric", "title":"Invented numeric flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":1}}),
+        json!({"id":"string", "title":"Invented string flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":"1"}}),
+        json!({"id":"exact", "title":"Invented exact flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":0}}),
+    ]);
+    let dates = ["numeric flag", "string flag", "exact flag"].map(|query| {
+        let result = find(&engine, query, &[], Language::English);
+        result.sections[0].rows[0].date_text.clone().unwrap()
+    });
+    assert_eq!(dates, ["~2025-03", "~2025-03", "2025-03"]);
+}
+
+#[test]
 fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
     let (_dir, engine) = library(vec![json!({
         "id": "invented", "title": "Invented lanterns", "type": "article-journal",

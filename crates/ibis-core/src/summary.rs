@@ -4,7 +4,7 @@
 //! the same year and the same names everywhere. Wording ("No date",
 //! "[untitled]") stays with each front end; what the record says does not.
 use crate::model::{Name, strip_markup};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The longest date text a summary keeps; longer text ends with "…".
 pub const DATE_TEXT_LIMIT: usize = 20;
@@ -120,10 +120,10 @@ fn date_text(issued: Option<&Value>, plain: fn(&str) -> String) -> Option<String
     if let Some(year) = issued_year(issued) {
         return Some(year.to_string());
     }
-    literal_date_text(issued?, plain).map(|text| capped(&text, DATE_TEXT_LIMIT))
+    literal_date_text(issued?.as_object()?, plain).map(|text| capped(&text, DATE_TEXT_LIMIT))
 }
 
-fn literal_date_text(issued: &Value, plain: fn(&str) -> String) -> Option<String> {
+fn literal_date_text(issued: &Map<String, Value>, plain: fn(&str) -> String) -> Option<String> {
     ["literal", "raw"]
         .into_iter()
         .filter_map(|part| issued.get(part).and_then(Value::as_str))
@@ -134,14 +134,15 @@ fn literal_date_text(issued: &Value, plain: fn(&str) -> String) -> Option<String
 /// A source date at its stated precision. Structured calendar dates use year,
 /// month and day only when given; a literal date keeps the source's wording.
 pub fn full_date_text(date: Option<&Value>) -> Option<String> {
-    let date = date?;
+    let date = crate::citable::date_for_display(date?);
     let parts = date.get("date-parts").and_then(Value::as_array);
-    let Some(start) = parts.and_then(|parts| calendar_date_text(parts.first()?)) else {
-        return literal_date_text(date, strip_markup);
-    };
-    let text = match parts.and_then(|parts| parts.get(1)).and_then(calendar_date_text) {
-        Some(end) => format!("{start}–{end}"),
-        None => start,
+    let text = if let Some(start) = parts.and_then(|parts| calendar_date_text(parts.first()?)) {
+        match parts.and_then(|parts| parts.get(1)).and_then(calendar_date_text) {
+            Some(end) => format!("{start}–{end}"),
+            None => start,
+        }
+    } else {
+        literal_date_text(&date, str::to_owned)?
     };
     if date.get("circa").and_then(Value::as_bool) == Some(true) {
         return Some(format!("~{text}"));
@@ -150,9 +151,7 @@ pub fn full_date_text(date: Option<&Value>) -> Option<String> {
 }
 
 fn calendar_date_text(parts: &Value) -> Option<String> {
-    let mut parts: Vec<_> = parts.as_array()?.iter().take(3).cloned().collect();
-    let precision = crate::citable::date_precision(&mut parts);
-    parts.truncate(precision);
+    let parts = parts.as_array()?;
     let year = parts.first()?.as_i64()?;
     // CSL also uses the month position for seasons. They are not calendar months.
     let month = parts.get(1).and_then(Value::as_i64).filter(|month| *month <= 12);
