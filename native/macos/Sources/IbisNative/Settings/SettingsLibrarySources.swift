@@ -8,7 +8,7 @@ struct SettingsLibrarySources: View {
         VStack(alignment: .leading, spacing: 10) {
             if let file = libraries.sessionFile {
                 let session = libraries.sessionLibrary
-                let condition = if let session { detail(for: session.condition) }
+                let condition = if let observed = libraries.sessionCondition { detail(for: observed) }
                                 else { PickerWords.text(.settingsSourceUnchecked) }
                 source(PickerWords.text(.settingsSessionSource), name: session?.name ?? file.lastPathComponent,
                        path: file.path, detail: condition)
