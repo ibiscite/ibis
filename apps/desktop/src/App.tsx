@@ -226,7 +226,7 @@ export function App({ preview }: { preview?: PickerPreview } = {}) {
     quitAfterSaving, commandKeys, citationLine, findOpen: destination.findOpen,
     pick: (number) => {
       const index = numbered.first + number - 1, record = results[index];
-      // The list must be drawn: reading a PDF folds it away.
+      // The list must be drawn for its shortcuts to act.
       const drawn = resultArea.current?.checkVisibility?.() ?? true;
       return ready && showCitations && drawn && number <= numbered.count && record ? () => {
         if (destination.findOpen) source.openReference(record.id, false);

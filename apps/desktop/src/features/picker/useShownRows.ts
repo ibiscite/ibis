@@ -24,9 +24,11 @@ export function useShownRows(area: RefObject<HTMLElement | null>, results: reado
     const later = () => { if (!frame) frame = requestAnimationFrame(measure); };
     measure();
     scroller.addEventListener("scroll", later, true);
-    // Density, text size, the shelf and the window all change what is in view.
+    // Density and text size can resize the list inside an unchanged viewport.
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(later);
     resized?.observe(node); resized?.observe(scroller);
+    const list = node.querySelector("#results");
+    if (list) resized?.observe(list);
     return () => { cancelAnimationFrame(frame); scroller.removeEventListener("scroll", later, true); resized?.disconnect(); };
   }, [area, results]);
   return shown;

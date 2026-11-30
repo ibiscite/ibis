@@ -1,6 +1,6 @@
-import { CITATION_FORMS } from "../bindings";
+import { CITATION_FORMS, LOCATOR_TERMS } from "../bindings";
 import { Input, Label, Text, TextField } from "react-aria-components";
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { Locator, LocatorTerm, FormDetails, CitationForm } from "../bindings";
 import { composing } from "../composition";
 import { interfaceLocale, say, type MessageId } from "../i18n";
@@ -12,10 +12,8 @@ import "./CitationDetails.css";
 /** Each form by its one name; the engine writes its example. */
 const FORMS = CITATION_FORMS.map((form) => ({ value: form, label: say(`form-${form}`) }));
 
-/** The 29 CSL locator types, Page first, as Zotero's dialog lists them. */
-const LOCATOR_TERMS: readonly LocatorTerm[] = ["page", "chapter", "section", "paragraph", "line", "verse", "volume", "book", "part", "figure", "table", "note",
-  "appendix", "article-locator", "canon", "column", "elocation", "equation", "folio", "issue", "opus", "rule", "scene", "sub-verbo", "supplement", "timestamp",
-  "title-locator", "version", "act"];
+/** Put the default locator first, then follow the catalogue order. */
+const TERMS: readonly LocatorTerm[] = ["page", ...LOCATOR_TERMS.filter((term) => term !== "page")];
 const termName = (term: LocatorTerm) => say(`locator-${term}` as MessageId);
 const termShort = (term: LocatorTerm) => say(`locator-short-${term}` as MessageId);
 /** The locator field's words, from its chosen type alone: the visible label, the
@@ -33,14 +31,13 @@ export function locatorWords(term: LocatorTerm): { label: string; placeholder: s
  * it would paste; its page, with the type inside the field; and text before and
  * after, shown when asked for. Only the engine says a form cannot be printed:
  * those are left out of the menu, and its note says why once. */
-export function CitationDetails({ locator, form, prefix, suffix, locatorRef, choices, autoFocus = false, choosePage, onLocatorChange, onFormChange, onPrefixChange, onSuffixChange, onSubmit }: {
+export function CitationDetails({ locator, form, prefix, suffix, locatorRef, choices, autoFocus = false, locatorAction, onLocatorChange, onFormChange, onPrefixChange, onSuffixChange, onSubmit }: {
   /** The locator as typed, or captured from search; null when there is none. */
   locator: Locator | null; form: CitationForm; prefix: string; suffix: string;
   locatorRef?: RefObject<HTMLInputElement | null>;
   autoFocus?: boolean;
   choices?: FormDetails | "failed";
-  /** Picks the page from the reference's PDF, where it has one. */
-  choosePage?: () => void;
+  locatorAction?: ReactNode;
   /** Null when the field is cleared; the type stays until another is chosen. */
   onLocatorChange: (value: Locator | null) => void;
   onFormChange: (value: CitationForm) => void;
@@ -92,9 +89,9 @@ export function CitationDetails({ locator, form, prefix, suffix, locatorRef, cho
       <div className="citation-locator">
         <ToolbarMenu buttonRef={typeButton} returnFocusRef={field} placement="bottom start" label={say("citation-details-locator-type")} value={termName(term)} selectedKey={term}
           filterLabel={say("citation-details-locator-filter")} button={{ className: "citation-locator-type", label: `${say("citation-details-locator-type")}: ${termName(term)}`, content: termShort(term), quiet: true }}
-          sections={[{ id: "terms", items: LOCATOR_TERMS.map((option) => ({ id: option, label: termName(option), sample: termShort(option) })) }]}
+          sections={[{ id: "terms", items: TERMS.map((option) => ({ id: option, label: termName(option), sample: termShort(option) })) }]}
           onAction={(key) => {
-            const chosen = LOCATOR_TERMS.find((option) => option === key);
+            const chosen = TERMS.find((option) => option === key);
             if (!chosen) return;
             setTerm(chosen);
             if (locator) onLocatorChange({ ...locator, term: chosen });
@@ -105,7 +102,7 @@ export function CitationDetails({ locator, form, prefix, suffix, locatorRef, cho
         </TextField>
       </div>
     </div>
-    {choosePage && <Button variant="quiet" size="small" className="citation-reveal" onPress={choosePage}>{say("reader-show")}</Button>}
+    {locatorAction}
     {shown.before && <TextField className="citation-field" value={prefix} onChange={onPrefixChange}>
       <Label className="citation-label">{say("citation-details-prefix")}</Label>
       <Input autoFocus={!autoFocus && prefix === ""} onKeyDown={submit} />

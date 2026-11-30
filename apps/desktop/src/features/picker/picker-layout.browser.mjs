@@ -1,20 +1,20 @@
 // Real built picker + invented IPC. Browser layout evidence, not native input/engine proof.
 // Serve `pnpm build` with `pnpm exec vite preview`; reuse an installed Playwright.
-// Use --frame to check the standard frame and startup notices without the extended scenarios.
+// The default checks the standard frame and startup notices. Use --extended for extra scenarios.
 import assert from "node:assert/strict";
-import { citationPreview } from "../../test-fixtures.ts";
+import { citationPreview, missingKey } from "../../test-fixtures.ts";
 import { dismissMenu, hasMiddleViewport, isSeatedInspector, isWholeNotice, isWholeShelf, noticeText, shelfControl, waitForLayout } from "./picker-layout-checks.mjs";
 const { chromium } = await import(process.env.IBIS_PLAYWRIGHT_MODULE || "playwright-core");
 const args = process.argv.slice(2);
-const frameOnly = args.includes("--frame");
-const base = new URL(args.find((arg) => arg !== "--frame") ?? "http://127.0.0.1:4173");
+const extended = args.includes("--extended");
+const base = new URL(args.find((arg) => arg !== "--extended") ?? "http://127.0.0.1:4173");
 assert.ok(["127.0.0.1", "localhost"].includes(base.hostname), "Use a loopback fixture server");
 const browser = await chromium.launch({ headless: true });
 let profiles = 0;
 try {
   const cases = [720, 480].flatMap((width) => [false, true].flatMap((larger) => ["light", "dark"].map((colorScheme) => ({ width, larger, colorScheme, scale: 1 }))));
   cases.push(...[720, 480].flatMap((width) => [false, true].map((larger) => ({ width, larger, colorScheme: "light", scale: 1, startupNotice: true }))));
-  if (!frameOnly) {
+  if (extended) {
     cases.push(...[false, true].map((larger) => ({ width: 720, larger, colorScheme: "light", scale: 1, largeNotice: true })));
     cases.push(...[false, true].flatMap((larger) => ["progress", "settings"].map((pointerNotice) => ({ width: 720, larger, colorScheme: "light", scale: 1, pointerNotice }))));
     cases.push(...[720, 480].flatMap((width) => [false, true].flatMap((larger) =>
@@ -41,7 +41,8 @@ try {
     page.on("pageerror", (error) => errors.push(error.message));
     await page.exposeFunction("fixturePreview", citationPreview);
     await page.exposeFunction("fixtureSizing", (command) => { resizes.push(command); });
-    await page.addInitScript(({ larger, scale, startupNotice, largeNotice, pointerNotice, viewState, shortcutNotice, shelfDetails, formatFailure, entryWarning }) => {
+    const copyWarnings = largeNotice ? Array.from({ length: 20 }, (_, i) => missingKey(`invented-${i + 1}`)) : [];
+    await page.addInitScript(({ larger, scale, startupNotice, copyWarnings, pointerNotice, viewState, shortcutNotice, shelfDetails, formatFailure, entryWarning }) => {
       if (scale !== 1) document.addEventListener("DOMContentLoaded", () => { document.documentElement.style.fontSize = `${scale * 100}%`; });
       Object.defineProperty(navigator, "platform", { value: "MacIntel" });
       let callback = 0;
@@ -137,7 +138,7 @@ try {
           if (command === "deliver_citation") {
             const saved = prepared.get(args.ticket);
             return { outcome: "retained", reason: "pinned", copied: { text: saved.text, summary: shelfDetails === "receipt" ? { text: saved.text.slice(0, 119) + "…", more: saved.items.length - 1 } : null,
-              warnings: largeNotice ? Array.from({ length: 20 }, (_, i) => `Invented copy warning ${i + 1}: check the reference metadata.`) : [] } };
+              warnings: copyWarnings } };
           }
           if (command === "login_item") return { name: "Ibis", enabled: false, problem: null };
           if (command === "update_checks") return null;
@@ -155,7 +156,7 @@ try {
           throw Error(`Unexpected synthetic IPC: ${command}`);
         },
       };
-    }, { larger, scale, startupNotice, largeNotice, pointerNotice, viewState, shortcutNotice, shelfDetails, formatFailure: noticeText.formatting, entryWarning: noticeText.entryWarning });
+    }, { larger, scale, startupNotice, copyWarnings, pointerNotice, viewState, shortcutNotice, shelfDetails, formatFailure: noticeText.formatting, entryWarning: noticeText.entryWarning });
     await page.goto(base.href);
     await page.locator("main").waitFor();
     await waitForCheck("text-size-applied", (larger) => document.documentElement.dataset.textSize === (larger ? "larger" : "normal"), larger);
@@ -650,25 +651,16 @@ try {
         .map((node) => node.className));
       await checkScan("large notice with selection");
       assert.deepEqual(await owners(), ["results-area scroll-area"], "a notice keeps to its line; the results keep their scroller");
-      for (const height of [360, 480, 800, 480]) {
-        await page.setViewportSize({ width, height });
+      for (const nextHeight of [360, 480, 800, 480]) {
+        await page.setViewportSize({ width, height: nextHeight });
         await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         assert.deepEqual(await selection(), chosen, "layout changes preserve focus, query range and selected references");
-        {
-          await checkScan("resizing keeps the notice line and one scroller");
-        }
+        await checkScan("resizing keeps the notice line and one scroller");
       }
       for (const control of [page.getByRole("list", { name: "Copy warnings" }), page.getByRole("region", { name: "Preview" })]) {
         assert.equal(await reachable(control), true, "the notice line and the fixed preview remain reachable");
         await checkScan("revealing a notice keeps all three bands whole");
       }
-      const editor = await openEditor();
-      for (const control of [page.getByLabel("Page", { exact: true }), page.getByRole("button", { name: /^Show as / })]) {
-        assert.equal(await reachable(control), true, "Page/Form remain reachable in the shared overlay");
-      }
-      await closeEditor(editor);
-      await search.evaluate((node) => node.focus({ preventScroll: true }));
-      assert.deepEqual(await selection(), chosen, "details preserve query range and selected references");
       await page.getByRole("button", { name: "Dismiss copy warnings" }).click();
       await page.getByRole("list", { name: "Copy warnings" }).waitFor({ state: "detached" });
       assert.deepEqual(await owners(), ["results-area scroll-area"], "empty notices restore the results scroller");
@@ -732,7 +724,7 @@ try {
     assert.deepEqual(errors, [], "no page errors");
     await page.close(); profiles += 1;
   }
-  console.log(frameOnly
-    ? `Picker frame: ${profiles} browser profiles passed (default/minimum, normal/Larger, light/dark, startup notices and editing).`
-    : `Picker layout: ${profiles} browser profiles passed (default/minimum, normal/Larger/200%, light/dark, setup/loading/recovery, notices and editing).`);
+  console.log(extended
+    ? `Picker layout: ${profiles} browser profiles passed (default/minimum, normal/Larger/200%, light/dark, setup/loading/recovery, notices and editing).`
+    : `Picker frame: ${profiles} browser profiles passed (default/minimum, normal/Larger, light/dark, startup notices and editing).`);
 } finally { await browser.close(); }

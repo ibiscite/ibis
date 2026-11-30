@@ -41,6 +41,8 @@ test("the locator's type is a pop-up inside the field: a new type keeps the valu
   const type = screen.getByRole("button", { name: "Locator type: Page" });
   expect(type.textContent).toBe("p.");
   fireEvent.click(type);
+  const terms = await screen.findAllByRole("menuitemradio");
+  expect(terms[0]).toBe(screen.getByRole("menuitemradio", { name: /^Page/ }));
   fireEvent.click(await screen.findByRole("menuitemradio", { name: /^Chapter/ }));
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Chapter" }).value).toBe("4");
   fireEvent.change(screen.getByRole("textbox", { name: "Chapter" }), { target: { value: "" } });
