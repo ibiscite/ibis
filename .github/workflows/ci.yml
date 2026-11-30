@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, edited]
   schedule:
     - cron: "17 5 * * *"
     - cron: "43 5 * * 1" # Weekly full advisory check and one issue on failure.
@@ -37,6 +38,8 @@ jobs:
       workspace: ${{ steps.plan.outputs.workspace }}
       pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
+      gtk: ${{ steps.plan.outputs.gtk }}
+      winui: ${{ steps.plan.outputs.winui }}
       macos_runner: ${{ steps.runner.outputs.macos_runner }}
     steps:
       - name: Choose the macOS runner
@@ -286,13 +289,16 @@ jobs:
           path: /var/cache/apt/archives
           key: apt-ubuntu-24.04-desktop-${{ steps.apt.outputs.key }}
 
-      - name: Install system WebView and GTK picker libraries (Linux)
+      - name: Install system WebView libraries (Linux)
         if: (runner.os == 'Linux')
         working-directory: .
         run: |
           bash scripts/ci-ubuntu-deps.sh desktop
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev
           sudo chmod -R a+rX /var/cache/apt/archives
+
+      - name: Install GTK picker libraries (Linux)
+        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
+        run: sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev
 
       - name: Check generated brand assets (Linux)
         if: runner.os == 'Linux'
@@ -349,7 +355,7 @@ jobs:
         run: bash scripts/check.sh generated
 
       - name: Check the GTK picker (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
         env:
           CARGO_TARGET_DIR: target
         run: cargo check --manifest-path native/linux/Cargo.toml --locked
@@ -361,7 +367,7 @@ jobs:
           bash scripts/native-macos.sh test
 
       - name: Build the WinUI picker (Windows)
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
       - name: Paste into Notepad (Windows)

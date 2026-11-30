@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl"];
+export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 
 // Build inputs and generated files can affect jobs outside their own folder.
@@ -134,7 +134,7 @@ export function plan(paths, workspace) {
     if (DOCS.some((rule) => rule.test(path))) continue;
     if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
     const shell = path.match(NATIVE_SHELL)?.[1];
-    if (shell) { nativeShells.add(`the native ${shell} shell`); continue; }
+    if (shell) { nativeShells.add(shell); continue; }
     const tester = TESTED_BY.find(([rule]) => rule.test(path))?.[1];
     if (tester) { changed.add(tester); continue; }
     const owner = byDepth.find((crate) => path.startsWith(`${crate.dir}/`));
@@ -154,12 +154,17 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
-  const parts = [...[...affected].sort(), ...nativeShells, ...(interfaceChanged ? ["the interface"] : [])];
+  // GTK links Rust crates directly. WinUI calls the CLI daemon.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
+  const winui = nativeShells.has("windows") || affected.has("ibis");
+  const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`), ...(interfaceChanged ? ["the interface"] : [])];
   return {
     rust: workspaceAffected || tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged || nativeShells.size > 0,
     workspace: workspaceAffected,
     pictures: interfaceChanged,
     csl: affected.has("ibis-csl"),
+    gtk,
+    winui,
     full: false,
     reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };

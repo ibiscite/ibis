@@ -85,7 +85,7 @@ class CiResultTest(unittest.TestCase):
         events = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(events), {"push", "pull_request", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
-        self.assertEqual(events["pull_request"], {"branches": ["main"]})
+        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened", "edited"]})
         jobs = self.workflow["jobs"]
         for name in ["plan", "interface", "web", "dependencies"]:
             self.assertEqual(jobs[name]["if"], FORK_GUARD)
@@ -111,7 +111,7 @@ class CiResultTest(unittest.TestCase):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
         self.assertEqual(plan["outputs"], {
-            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl"]},
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "winui"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
@@ -140,9 +140,15 @@ class CiResultTest(unittest.TestCase):
         conditional = {step["name"] for step in steps if "needs.plan.outputs.workspace" in str(step.get("if", ""))}
         self.assertEqual(conditional, {"Lint the workspace", "Test", "Install Pandoc", "Compare rendering from BibTeX and from CSL export"})
         by_name = {step.get("name"): step for step in steps}
-        for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format",
-                     "Check the GTK picker (Linux)", "Build the WinUI picker (Windows)"]:
+        for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format"]:
             self.assertNotIn("needs.plan", str(by_name[name].get("if", "")), name)
+        for name, system, flag in [
+            ("Install GTK picker libraries (Linux)", "Linux", "gtk"),
+            ("Check the GTK picker (Linux)", "Linux", "gtk"),
+            ("Build the WinUI picker (Windows)", "Windows", "winui"),
+        ]:
+            self.assertEqual(by_name[name]["if"], f"runner.os == '{system}' && needs.plan.outputs.{flag} == 'true'")
+            self.assertFalse(by_name[name].get("continue-on-error", False))
 
     def test_selected_conformance_job_runs_the_suite(self):
         steps = self.workflow["jobs"]["conformance"]["steps"]
