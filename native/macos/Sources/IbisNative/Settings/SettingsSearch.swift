@@ -11,13 +11,13 @@ enum SettingsPane: CaseIterable {
 }
 
 enum SettingsSearchRow: String, CaseIterable, Identifiable {
-    case library, shortcut, paste, appearance, searchGlyph, density, largerText
+    case library, shortcut, paste, loginItem, appearance, searchGlyph, density, largerText
 
     var id: Self { self }
 
     var pane: SettingsPane {
         switch self {
-        case .shortcut, .paste: .general
+        case .shortcut, .paste, .loginItem: .general
         case .library: .library
         case .appearance, .searchGlyph, .density, .largerText: .appearance
         }
@@ -28,6 +28,7 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         case .library: .library
         case .shortcut: .open
         case .paste: .automaticPaste
+        case .loginItem: .loginItem
         case .appearance: .appearance
         case .searchGlyph: .searchGlyph
         case .density: .density
@@ -42,6 +43,7 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         case .library: [.choose, .findSource, .actionWordsChoose]
         case .shortcut: [.shortcuts, .settingsShortcutWords, .restoreShortcut]
         case .paste: [.pasteSettings, .settingsPasteWords, .pasteNeedsAccess]
+        case .loginItem: [.settingsLoginWords]
         case .appearance: [.settingsAppearanceWords]
         case .searchGlyph: [.searchGlyphBird, .searchGlyphMagnifier, .settingsSearchGlyphWords]
         case .density: [.compact, .comfortable]

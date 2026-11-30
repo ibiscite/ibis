@@ -793,6 +793,119 @@ impl PrivateEngine {
 }
 
 #[test]
+fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
+    for saved_library in [false, true] {
+        let home = Home::new();
+        let file = home.library();
+        let profile = home.config().join("com.ibiscite.ibis.native");
+        let paths = ["settings.json", "recents.json", "picker-draft.json", "deliveries.json"];
+        let saved_files = || {
+            paths.map(|name| match std::fs::read(profile.join(name)) {
+                Ok(bytes) => Some(bytes),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+                Err(error) => panic!("{name}: {error}"),
+            })
+        };
+        let mut engine = PrivateEngine::start(&home);
+        let open = || json!({"language":"en-US","app":"com.apple.TextEdit"});
+        let search = || json!({"intent":"type","query":"lantern"});
+        let deliver = |preview: &Value| {
+            json!({
+                "ticket": preview["ticket"], "content_hash": preview["content_hash"],
+                "paste": false, "delivery":"0123456789abcdef0123456789abcdef"
+            })
+        };
+        let normal_preview = if saved_library {
+            engine.call("settings", json!({"library_file":file}));
+            engine.call("picker/open", open());
+            let state = engine.call("picker/act", search());
+            let preview = &state["preview"];
+            assert_eq!(preview["text"], "(Vale, 2026)");
+            let grant = engine.call("picker/deliver", deliver(preview));
+            assert_eq!(grant["text"], "(Vale, 2026)");
+            write_frame(&mut engine.input, &json!(true)).unwrap();
+            engine.call("picker/act", search());
+            engine.call("picker/act", json!({"intent":"add"}))["preview"].clone()
+        } else {
+            Value::Null
+        };
+        let before = saved_files();
+        assert_eq!(before[0].is_some(), saved_library);
+        assert_eq!(before[1].is_some(), saved_library);
+        assert_eq!(before[2].is_some(), saved_library);
+
+        let refused = engine.reply("picker/practice", json!({"action":"complete"}));
+        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
+        let refused = engine.reply(
+            "picker/practice",
+            json!({"action":"open","language":"en-US","file":file}),
+        );
+        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
+        let opened = engine.call("picker/practice", json!({"action":"open","language":"en-US"}));
+        assert!(opened["preview"].is_null());
+        let refused = engine.reply("picker/practice", json!({"action":"complete"}));
+        assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
+
+        let typed = engine.call("picker/practice", json!({"action":"type","query":"lantern"}));
+        let selected = &typed["state"]["citation"][0]["row"];
+        assert_eq!(selected["title"], "Lantern gardens and the rhythm of imaginary cities");
+        assert_eq!(selected["id"], typed["state"]["highlight"]);
+        assert!(typed["state"]["preview"].is_null());
+        let preview = &typed["preview"];
+        assert_eq!(preview["text"], "(Vale, 2024) [Sample]");
+        assert_eq!(preview.as_object().unwrap().len(), 2);
+        let completed = engine.call("picker/practice", json!({"action":"complete"}));
+        assert_eq!(completed["completed"], preview["text"]);
+        assert_eq!(completed["preview"], *preview);
+
+        let shorthand = engine.call("picker/practice", json!({"action":"type","query":"lantern, 417"}));
+        let entry = &shorthand["state"]["citation"][0];
+        assert!(shorthand["state"]["reads_as"].is_null());
+        assert!(entry["details"]["locator"].is_null());
+        assert_eq!(shorthand["preview"]["text"], preview["text"]);
+        let grouped = engine.call("picker/practice", json!({"action":"type","query":"lantern; clouds"}));
+        let entries = grouped["state"]["citation"].as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["row"]["id"], grouped["state"]["highlight"]);
+        assert_eq!(grouped["preview"]["text"], "(Fen, 2023) [Sample]");
+        let completed = engine.call("picker/practice", json!({"action":"complete"}));
+        assert_eq!(completed["completed"], grouped["preview"]["text"]);
+
+        let mut external = deliver(&normal_preview);
+        external["paste"] = json!(true);
+        for (method, params) in [
+            ("picker/deliver", external),
+            ("picker/capture-policy", json!({"app":"com.apple.TextEdit"})),
+            ("picker/act", search()),
+            ("settings", json!({"library_file":file})),
+        ] {
+            let refused = engine.reply(method, params);
+            assert_eq!(refused["error"]["data"]["code"], "usage", "{refused}");
+        }
+        assert_eq!(saved_files(), before);
+
+        let ordinary = engine.call("picker/open", open());
+        assert_eq!(ordinary["library"].is_object(), saved_library);
+        let closed = engine.reply("picker/practice", json!({"action":"type","query":"lantern"}));
+        assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
+        engine.close();
+
+        let mut reopened = PrivateEngine::start(&home);
+        let opened = reopened.call("picker/open", open());
+        assert_eq!(opened["library"].is_object(), saved_library);
+        if saved_library {
+            let ordinary = reopened.call("picker/act", search());
+            let preview = &ordinary["preview"];
+            let grant = reopened.call("picker/deliver", deliver(preview));
+            assert_eq!(grant["text"], "(Vale, 2026)");
+            assert_eq!(grant["paste"], false);
+            write_frame(&mut reopened.input, &json!(true)).unwrap();
+        }
+        reopened.close();
+    }
+}
+
+#[test]
 fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     use ibis_core::destination::{AppId, AppPaste, System};
     use ibis_engine::grants::Grants;
@@ -851,6 +964,76 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     let result = engine.reply("picker/capture-policy", json!({"app":editor.id}));
     assert!(result["error"].is_object(), "{result}");
     engine.close();
+}
+
+#[test]
+fn a_private_picker_refuses_a_citation_from_an_edited_file() {
+    let home = Home::new();
+    for (filename, before, after, atomic) in [
+        (
+            "invented.bib",
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}",
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2027}}",
+            false,
+        ),
+        (
+            "invented.csljson",
+            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2026]]}}]"#,
+            r#"[{"id":"lantern","type":"book","title":"Invented Lantern","author":[{"family":"Vale","given":"Ada"}],"issued":{"date-parts":[[2027]]}}]"#,
+            true,
+        ),
+    ] {
+        let library = home.0.path().join(filename);
+        std::fs::write(&library, before).unwrap();
+        let mut engine = PrivateEngine::start(&home);
+        let open = |reload| {
+            json!({
+                "app":"com.apple.TextEdit","file":library,"language":"en-US","reload":reload,
+            })
+        };
+        let search = || json!({"intent":"type","query":"lantern"});
+        let delivery = |preview: &Value| {
+            json!({
+                "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+                "delivery":"0123456789abcdef0123456789abcdef",
+            })
+        };
+
+        engine.call("picker/open", open(false));
+        let clean = engine.call("picker/act", search());
+        let result = engine.call("picker/deliver", delivery(&clean["preview"]));
+        assert_eq!(result["text"], "(Vale, 2026)");
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+
+        engine.call("picker/open", open(false));
+        let old = engine.call("picker/act", search());
+        assert_eq!(old["preview"]["text"], "(Vale, 2026)");
+        if atomic {
+            let replacement = library.with_extension("new");
+            std::fs::write(&replacement, after).unwrap();
+            std::fs::rename(replacement, &library).unwrap();
+        } else {
+            std::fs::write(&library, after).unwrap();
+        }
+        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        assert!(
+            denied["error"].is_object(),
+            "{filename} granted a stale citation: {denied}"
+        );
+
+        engine.call("picker/open", open(true));
+        let fresh = engine.call("picker/act", search());
+        assert_eq!(fresh["preview"]["text"], "(Vale, 2027)");
+        let denied = engine.reply("picker/deliver", delivery(&old["preview"]));
+        assert!(
+            denied["error"].is_object(),
+            "{filename} reauthorized the old ticket: {denied}"
+        );
+        let result = engine.call("picker/deliver", delivery(&fresh["preview"]));
+        assert_eq!(result["text"], "(Vale, 2027)");
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+        engine.close();
+    }
 }
 
 /// One picker opening in a private engine: open, type, then deliver with

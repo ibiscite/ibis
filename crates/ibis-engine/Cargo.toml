@@ -7,13 +7,6 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
-[features]
-reader-preview = ["ibis-sources/reader-preview"]
-
-[[example]]
-name = "reader_preview"
-required-features = ["reader-preview"]
-
 [dependencies]
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }

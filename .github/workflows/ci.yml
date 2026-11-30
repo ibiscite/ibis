@@ -37,7 +37,26 @@ jobs:
       workspace: ${{ steps.plan.outputs.workspace }}
       pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
+      macos_runner: ${{ steps.runner.outputs.macos_runner }}
     steps:
+      - name: Choose the macOS runner
+        id: runner
+        env:
+          RUNNERS: ${{ vars.RUNNERS || '{}' }}
+        run: |
+          # GitHub expressions ignore case. Match the full Git ref here.
+          runner='"macos-15"'
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
+              runner=$(node -e '
+                const label = "macos-15";
+                const configured = JSON.parse(process.env.RUNNERS)?.[label];
+                console.log(JSON.stringify(configured === false ? label : configured ?? label));
+              ')
+              ;;
+          esac
+          printf 'macos_runner=%s\n' "$runner" >> "$GITHUB_OUTPUT"
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,7 +84,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           SELECTION: ${{ vars.CI_SELECTION }}
-          MACOS_RUNNER_OVERRIDE: ${{ github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] && 'true' || '' }}
           # The runner's own stable Cargo reads the workspace without installing the pinned toolchain.
           RUSTUP_TOOLCHAIN: stable
         run: node scripts/ci-plan.mjs
@@ -217,8 +235,10 @@ jobs:
     needs: [plan, interface]
     if: needs.plan.outputs.rust == 'true'
     name: Rust and desktop (${{ matrix.os }})
-    # RUNNERS can send macOS jobs to our own Mac. Dependabot PRs stay hosted.
-    runs-on: ${{ matrix.os == 'macos-15' && github.event.pull_request.user.login != 'dependabot[bot]' && fromJSON(vars.RUNNERS || '{}')['macos-15'] || matrix.os }}
+    # Only reviewed main runs may use the optional Mac runner.
+    runs-on: >-
+      ${{ matrix.os == 'macos-15' && github.event_name != 'pull_request'
+      && fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false

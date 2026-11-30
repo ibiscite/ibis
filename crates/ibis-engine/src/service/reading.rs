@@ -17,6 +17,9 @@ use ibis_sources::pdf::{PdfReader, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 use unicode_normalization::UnicodeNormalization;
 
+mod reader;
+pub use reader::{ReaderPage, ReaderPageRequest};
+
 /// Pages one `read` returns at most.
 pub const MAX_READ_PAGES: u32 = 5;
 /// Bytes of text one `read` returns at most.
@@ -493,154 +496,6 @@ fn restrict_printed_pages(parent: &SnapshotObject, text: &mut DocumentText) {
             labels.iter().any(Option::is_some).then_some(labels)
         });
     }
-}
-
-#[cfg(feature = "reader-preview")]
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PreviewPageRequest {
-    pub attachment: String,
-    pub generation: Fingerprint,
-    pub load: u64,
-    pub page: u32,
-}
-
-#[cfg(feature = "reader-preview")]
-#[derive(Serialize)]
-pub struct PreviewPage {
-    pub generation: Fingerprint,
-    pub load: u64,
-    pub page: u32,
-    pub total_pages: u32,
-    pub cite_page: Option<String>,
-    pub bytes: usize,
-}
-
-#[cfg(feature = "reader-preview")]
-impl Engine {
-    /// Library generation for the checkout's private reader proof.
-    pub fn preview_generation(&self, library: &LibraryId) -> Result<Fingerprint, EngineError> {
-        library_revision(&*self.state()?, library)
-    }
-
-    /// Bind the reader's matches to the same immutable bytes the extractor saw.
-    pub fn preview_matches(
-        &self,
-        attachment: &str,
-        generation: &Fingerprint,
-        query: &str,
-        cancel: &Cancellation,
-    ) -> Result<FindInResult, EngineError> {
-        let query = passage_query(query)?;
-        let (text, bytes) = self.preview_document(attachment, generation, cancel)?;
-        let attachment = preview_id(attachment, &bytes);
-        let (passages, complete) = find_passages(&text, &query, cancel)?;
-        let result = FindInResult {
-            attachment,
-            passages,
-            complete,
-            pages_known: true,
-        };
-        ensure_budget(&result)?;
-        Ok(result)
-    }
-
-    /// Resolve one explicit file-backed page without publishing its path.
-    pub fn preview_page(
-        &self,
-        request: &PreviewPageRequest,
-        cancel: &Cancellation,
-    ) -> Result<(PreviewPage, Vec<u8>), EngineError> {
-        cancel.check()?;
-        if request.load > (1 << 53) - 1 || request.page == 0 {
-            return Err(error(ErrorCode::BadInput));
-        }
-        let (attachment, _) = request
-            .attachment
-            .rsplit_once('.')
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let (text, bytes) = self.preview_document(attachment, &request.generation, cancel)?;
-        if preview_id(attachment, &bytes) != request.attachment {
-            return Err(error(ErrorCode::NotFound));
-        }
-        cancel.check()?;
-        let total_pages = text.total_pages.ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        if request.page > total_pages {
-            return Err(error(ErrorCode::BadInput));
-        }
-        Ok((
-            PreviewPage {
-                generation: request.generation.clone(),
-                load: request.load,
-                page: request.page,
-                total_pages,
-                cite_page: text.cite_page(request.page),
-                bytes: bytes.len(),
-            },
-            bytes,
-        ))
-    }
-
-    fn preview_document(
-        &self,
-        id: &str,
-        generation: &Fingerprint,
-        cancel: &Cancellation,
-    ) -> Result<(DocumentText, Vec<u8>), EngineError> {
-        cancel.check()?;
-        let state = self.state()?;
-        let (parent, check) = parse_id(&state, id)?;
-        let library = &parent.object.id().library;
-        let revision = library_revision(&state, library)?;
-        if &revision != generation {
-            return Err(error(ErrorCode::NotFound));
-        }
-        let slot = check
-            .split_once('.')
-            .map(|(slot, _)| slot)
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let owner = self.owner(&state, &parent)?;
-        let Owner::File(ref source) = owner else {
-            return Err(error(ErrorCode::SourceUnavailable));
-        };
-        let attachment = self
-            .listed(&state, &owner, &parent)?
-            .into_iter()
-            .find(|attachment| {
-                attachment.is_pdf() && !attachment.link_only && attachment_slot(&parent, attachment, &revision) == slot
-            })
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let path =
-            file_attachment(source, &parent, &attachment, false, cancel)?.ok_or_else(|| error(ErrorCode::NotFound))?;
-        let reader = self.pdf.as_ref().ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
-        let cancellation = cancel.clone();
-        let snapshot = reader.preview_snapshot(&path, Arc::new(move || cancellation.is_cancelled()));
-        cancel.check()?;
-        let (document, bytes) = snapshot.map_err(|refusal| {
-            error(if refusal == Refusal::TooLarge {
-                ErrorCode::ResourceLimit
-            } else {
-                ErrorCode::SourceUnavailable
-            })
-        })?;
-        let mut text = DocumentText::from_pdf(document);
-        restrict_printed_pages(&parent, &mut text);
-        let state = TextState::Text(text);
-        if revision != library_revision(&*self.state()?, library)?
-            || attachment_id(&parent, &attachment, &revision, Some(&state)) != id
-        {
-            return Err(error(ErrorCode::NotFound));
-        }
-        let TextState::Text(text) = state else { unreachable!() };
-        Ok((text, bytes))
-    }
-}
-
-#[cfg(feature = "reader-preview")]
-fn preview_id(attachment: &str, bytes: &[u8]) -> String {
-    let content = Fingerprint::of_bytes(bytes);
-    let bound = Fingerprint::of_bytes(format!("{attachment}{}", content.as_str()).as_bytes());
-    format!("{attachment}.{}", bound.as_str())
 }
 
 /// Only prove membership: exact labels or fully written decimal ranges.

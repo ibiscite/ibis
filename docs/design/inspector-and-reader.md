@@ -28,7 +28,9 @@ In the native picker, highlight a reference in a file-backed library and
 choose **Actions › Library**. Search a PDF attachment. Matches appear beneath
 their source. Select any passage and choose **Read Page Text** to see its PDF
 page's text or **Cite Passage** to render a selectable APA citation using its
-verified printed page.
+verified printed page. The sidebar keeps listed PDFs visible and gives the reason
+when their text is unavailable. Select a searchable PDF to find and cite a
+passage.
 
 ## Inspector
 

@@ -144,7 +144,6 @@ enum Ask {
 
 enum PdfInput {
     File(std::fs::File),
-    #[cfg(feature = "reader-preview")]
     Snapshot(Arc<Vec<u8>>),
 }
 
@@ -221,10 +220,9 @@ impl PdfReader {
         Ok(document)
     }
 
-    /// For the reader proof, verify page evidence against the exact bytes the
-    /// renderer receives. The extractor consumes the frozen snapshot over stdin.
-    #[cfg(feature = "reader-preview")]
-    pub fn preview_snapshot(
+    /// Read a frozen resident PDF and verify its page evidence against those
+    /// same bytes in the extractor child. The caller owns the returned bytes.
+    pub fn read_snapshot(
         &self,
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -236,7 +234,9 @@ impl PdfReader {
         with_local_file(path, cancelled, self.deadline, move |mut file| {
             let before = share_stamp(&mut file)?;
             let revision = (before.bytes, Some(before.modified));
+            let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
             let mut bytes = Vec::new();
+            bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
             let mut remaining = (&mut file).take(before.bytes);
             let mut chunk = [0; 64 * 1024];
             loop {
@@ -353,15 +353,9 @@ impl PdfReader {
         #[cfg(unix)]
         inheritance::restrict(&mut command).map_err(|_| Refusal::Unavailable)?;
         ceiling::Ceiling::prepare(&mut command);
-        #[cfg(feature = "reader-preview")]
-        let mut snapshot = None;
-        let stdin = match input {
-            PdfInput::File(file) => Stdio::from(file),
-            #[cfg(feature = "reader-preview")]
-            PdfInput::Snapshot(bytes) => {
-                snapshot = Some(bytes);
-                Stdio::piped()
-            }
+        let (stdin, snapshot) = match input {
+            PdfInput::File(file) => (Stdio::from(file), None),
+            PdfInput::Snapshot(bytes) => (Stdio::piped(), Some(bytes)),
         };
         let mut child = command
             .stdin(stdin)
@@ -377,7 +371,6 @@ impl PdfReader {
                 return Err(Refusal::Unavailable);
             }
         };
-        #[cfg(feature = "reader-preview")]
         let writer = if let Some(bytes) = snapshot {
             use std::io::Write;
             let writer = child.stdin.take().and_then(|mut stdin| {
@@ -398,6 +391,9 @@ impl PdfReader {
         let Some(stdout) = child.stdout.take() else {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
             return Err(Refusal::Unavailable);
         };
         // Read while waiting, so a full pipe cannot stall the child.
@@ -410,6 +406,9 @@ impl PdfReader {
         let Ok(reader) = reader else {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
             return Err(Refusal::Unavailable);
         };
         let deadline = started + self.deadline;
@@ -432,7 +431,6 @@ impl PdfReader {
         }
         // The child has exited, so its pipe is closed and the reader ends.
         let bytes = reader.join().ok().and_then(Result::ok);
-        #[cfg(feature = "reader-preview")]
         let write_ok = writer.is_none_or(|writer| writer.join().is_ok_and(|result| result.is_ok()));
         if !status?.success() {
             // On Windows a refused commit ends the child before a sample.
@@ -442,7 +440,6 @@ impl PdfReader {
                 Refusal::Damaged
             });
         }
-        #[cfg(feature = "reader-preview")]
         if !write_ok {
             return Err(Refusal::Damaged);
         }
@@ -763,6 +760,32 @@ mod tests {
         let stop = Arc::new(move || ready.exists());
         assert_eq!(reader.read(&file, false, stop), Err(Refusal::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Polls only the invented child fixture's ready marker."
+    )]
+    fn cancelling_a_stalled_snapshot_input_releases_the_bytes() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let program = root.join("stalled-ibis");
+        // No read from stdin. Exec keeps one child rather than leaving a shell
+        // descendant holding the pipes.
+        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec /bin/sleep 30\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ready = program.with_extension("ready");
+        let reader = PdfReader::new(program).with_deadline(Duration::from_secs(5));
+        let bytes = Arc::new(vec![0; 4 * 1024 * 1024]);
+        let started = Instant::now();
+        let stop = || ready.exists() && started.elapsed() >= Duration::from_millis(100);
+        let result = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &stop);
+        assert!(matches!(result, Err(Refusal::TimedOut)));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(Arc::strong_count(&bytes), 1);
     }
 
     /// Stands in for the extractor: past a test-sized ceiling unless stopped.

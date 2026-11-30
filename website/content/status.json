@@ -2,7 +2,7 @@
   "current": [
     {
       "text": "Your reference library",
-      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
+      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files. The native Mac Nightly can reuse Zotero libraries chosen in the previous Nightly."
     },
     {
       "text": "Citation keys",
@@ -67,6 +67,14 @@
   ],
   "nightly": [
     {
+      "text": "Try a citation in the native Mac picker",
+      "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
+    },
+    {
+      "text": "Dates line up in the native Mac picker",
+      "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
+    },
+    {
       "text": "Obsidian cites the reference you selected",
       "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
     },
@@ -92,7 +100,7 @@
     },
     {
       "text": "A native picker for Windows",
-      "note": "The WinUI 3 development build searches a sample library and copies the checked citation with Return or the Copy citation button."
+      "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button. Settings chooses and reopens a library, saves the search field symbol, and can reconnect to the bundled engine."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."

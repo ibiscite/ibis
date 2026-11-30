@@ -107,7 +107,7 @@ extension PickerStore {
         case .library: panel?.openLibrary?()
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
-        case .chooseLibrary: panel?.chooseLibrary()
+        case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
         case .largerText: changeSize(10)
         case .smallerText: changeSize(-10)
@@ -142,7 +142,9 @@ extension PickerStore {
 
     func emptyAction(primary: Bool) {
         switch emptyState {
-        case .choose: panel?.chooseLibrary()
+        case .practiceOffer:
+            if primary { startPractice() } else { choosePickerLibrary() }
+        case .choose: choosePickerLibrary()
         case .unreadable: panel?.chooseLibrary()
         case .missing: panel?.chooseLibrary(locate: primary)
         case .noMatches: if primary { _ = escape() } else { panel?.openSource() }
@@ -153,7 +155,7 @@ extension PickerStore {
     /// Return finds the library first when there is nothing to cite yet.
     func resolveLibraryIfNeeded() -> Bool {
         switch emptyState {
-        case .choose, .missing, .unreadable:
+        case .practiceOffer, .choose, .missing, .unreadable:
             emptyAction(primary: true)
             return true
         default: return false

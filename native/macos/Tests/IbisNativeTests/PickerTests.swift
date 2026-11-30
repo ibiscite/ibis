@@ -7,6 +7,23 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
+    func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
+        let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
+                            bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
+                            citationKey: "aster-report", cite: "fixture", firstAuthor: "Aster",
+                            fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
+                            id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
+                            journal: "Estuary Institute", kind: .report, kindLabel: "Report",
+                            matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+        let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
+                             note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
+        XCTAssertEqual(view.spokenLabel, [
+            "Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title",
+            PickerWords.text(.noDate), PickerWords.text(.cited), "Report", "aster-report",
+        ].joined(separator: ", "))
+    }
+
+    @MainActor
     func testOpeningShortcutPreservesIntentAndRejectsPickerCommands() throws {
         let logical = try OpeningShortcut.parse("Cmd+Option+Shift+Y")
         let physical = try OpeningShortcut.parse("Cmd+Option+Shift+KeyY")
@@ -225,8 +242,10 @@ final class PickerTests: XCTestCase {
         defer { panel.dismiss() }
         try await eventually { store.catalog != nil }
         XCTAssertFalse(store.libraryReady)
-        XCTAssertEqual(store.emptyState, .choose)
-        try send("\r", key: UInt16(kVK_Return), to: panel)
+        XCTAssertNil(store.catalog?.library)
+        // Return can now lead with practice. The library command works with
+        // or without a detected Zotero source.
+        try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
         XCTAssertTrue(choseLibrary)
         _ = try await engine.chooseLibrary(fixture.library)
         store.useSavedLibrary()
@@ -465,15 +484,123 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == 16 }
         try await checkHeight()
         store.showNumbers(true)
-        try await eventually { !store.visibleRows.isEmpty }
-        let target = store.visibleRows[0]
-        XCTAssertEqual(store.number(for: target), 1)
+        let layout = store.resultsLayout
+        let target = try XCTUnwrap(layout.visibleRows.first)
+        XCTAssertEqual(layout.number(for: target), 1)
         XCTAssertTrue(store.selectNumber(1))
         try await eventually { store.settled && store.highlight == target }
 
         try send("\u{1b}", key: 53, to: panel) // Clears the field.
         try send("\u{1b}", key: 53, to: panel) // Closes the picker.
         try await eventually { !panel.isVisible }
+    }
+
+    @MainActor
+    func testDensePickerFitsShortDisplayAndRevealsArrowSelection() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("A WindowServer session is needed to lay out an AppKit panel.")
+        }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let records: [[String: Any]] = (0..<24).map { index in
+            [
+                "id": "invented-\(index)", "citation-key": "invented\(index)", "type": "article-journal",
+                "title": "Invented reference \(index)", "container-title": "Invented Journal",
+                "author": [["family": "Vale", "given": "Mira"], ["family": "Lin", "given": "Jo"]],
+                "issued": ["date-parts": [[2024]]],
+            ]
+        }
+        try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.settings(.patch(density: .compact, largerText: true))
+        let store = PickerStore(engine: engine, file: fixture.library)
+        store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        defer { store.dismiss() }
+        store.present(app: "com.example.invented-writer")
+        store.setOptionHeld(true)
+        try await eventually { store.settled && store.scale == 1.5 }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == records.count }
+
+        let grid = PickerGrid(s: store.scale)
+        let availableHeight: CGFloat = 900 * 0.8
+        XCTAssertGreaterThan(store.height(grid), availableHeight)
+        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.contentView?.displayIfNeeded()
+        try await eventually { panel.searchField != nil }
+        let searchField = try XCTUnwrap(panel.searchField)
+        searchField.focus()
+        XCTAssertTrue(searchField.hasFocus)
+        XCTAssertTrue(store.optionHeld)
+        XCTAssertNil(store.problem?.text)
+
+        // At 920 points, the eighth row just fits until the status appears.
+        let numberedHeight: CGFloat = 920 * 0.8
+        panel.setContentSize(NSSize(width: grid.width, height: numberedHeight))
+        store.showNumbers(true)
+        let eighth = store.rows[7].id
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.sections.first).rows.count, 8)
+        let eighthBottom = grid.resultsInset + grid.heading + 8 * grid.row(store.density)
+        let numbered = store.resultsLayout
+        XCTAssertGreaterThan(numbered.viewport.height, eighthBottom)
+        XCTAssertEqual(numbered.number(for: eighth), 8)
+
+        store.setOptionHeld(false)
+        XCTAssertNotNil(store.problem)
+        let clipped = store.resultsLayout
+        XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
+        XCTAssertLessThan(clipped.viewport.height, eighthBottom - 0.5)
+        XCTAssertNil(clipped.number(for: eighth))
+        XCTAssertFalse(store.selectNumber(8), "A clipped row has no Command-8 action.")
+
+        store.setOptionHeld(true)
+        XCTAssertNil(store.problem)
+        XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
+        XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
+        store.showNumbers(false)
+
+        panel.setContentSize(NSSize(width: grid.width, height: availableHeight))
+        let before = store.resultsLayout.viewport
+        store.setOptionHeld(false)
+        let after = store.resultsLayout.viewport
+        XCTAssertEqual(before.height - after.height, grid.status, accuracy: 0.5)
+        XCTAssertEqual(after.minY, grid.header + 1)
+        XCTAssertEqual(after.maxY + grid.status + 1 + grid.footer, availableHeight, accuracy: 0.5)
+
+        let last = try XCTUnwrap(store.rows.last?.id)
+        for _ in store.rows.dropFirst() {
+            try send("\u{f701}", key: 125, to: panel)
+        }
+        try await eventually { store.settled && store.highlight == last }
+        let bottom = store.navigationLayout
+        XCTAssertTrue(bottom.visibleRows.contains(last))
+        XCTAssertEqual(bottom.offset, bottom.maximumOffset - grid.resultsInset, accuracy: 0.5)
+
+        let penultimate = try XCTUnwrap(store.rows.dropLast().last?.id)
+        XCTAssertTrue(bottom.visibleRows.contains(penultimate))
+        try send("\u{f700}", key: 126, to: panel)
+        try await eventually { store.settled && store.highlight == penultimate }
+        XCTAssertEqual(store.navigationLayout.visibleRows, bottom.visibleRows)
+        XCTAssertEqual(store.navigationLayout.offset, bottom.offset, "Moving within the viewport keeps its scroll position.")
+
+        let first = try XCTUnwrap(store.rows.first?.id)
+        for _ in store.rows.dropLast(2) {
+            try send("\u{f700}", key: 126, to: panel)
+        }
+        try await eventually { store.settled && store.highlight == first }
+        let top = store.navigationLayout
+        XCTAssertTrue(top.visibleRows.contains(first))
+        XCTAssertEqual(top.offset, grid.resultsInset + grid.heading, accuracy: 0.5)
+        XCTAssertTrue(searchField.hasFocus)
+
+        store.type("zzqxv")
+        try await eventually { store.settled && !store.showsList }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == records.count }
+        XCTAssertEqual(store.navigationLayout.offset, 0, "Results start at the top after a search with no matches.")
     }
 
     @MainActor

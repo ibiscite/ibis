@@ -1,0 +1,121 @@
+"""Build or check the unpackaged, self-contained Windows x64 development picker."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import shutil
+import struct
+import subprocess
+import tempfile
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[3]
+PROJECT = ROOT / "native/windows/IbisPicker"
+NOTICE_FILES = ("LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt")
+NATIVE_FILES = ("IbisPicker.exe", "ibis.exe", "coreclr.dll", "hostfxr.dll", "hostpolicy.dll", "Microsoft.UI.Xaml.dll")
+
+
+def check(folder):
+    for name in NATIVE_FILES:
+        with (folder / name).open("rb") as stream:
+            if stream.read(2) != b"MZ":
+                raise ValueError(f"Expected a Windows x64 binary: {name}")
+            stream.seek(60)
+            offset, = struct.unpack("<I", stream.read(4))
+            stream.seek(offset)
+            if stream.read(6) != b"PE\0\0\x64\x86":
+                raise ValueError(f"Expected a Windows x64 binary: {name}")
+    # Unpackaged WinUI uses the project-named MRT index. SDK controls also
+    # ship PRI files, so looking for any *.pri would accept the wrong index.
+    with (folder / "IbisPicker.pri").open("rb") as stream:
+        if stream.read(8) not in (b"mrm_pri2", b"mrm_pri3"):
+            raise ValueError("Invalid Windows resource index: IbisPicker.pri")
+    for name in ("IbisPicker.dll", "System.Private.CoreLib.dll", "IbisPicker.deps.json", *NOTICE_FILES):
+        if not (folder / name).stat().st_size:
+            raise ValueError(f"Empty packaged file: {name}")
+    if (folder / "sample.bib").read_bytes() != (ROOT / "fixtures/website/sample.bib").read_bytes():
+        raise ValueError("The bundled library differs from the invented sample")
+    runtime = json.loads((folder / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))["runtimeOptions"]
+    if not list((folder / "notices/nuget/microsoft.windowsappsdk").glob("*/*.nuspec")):
+        raise ValueError("Missing Windows App SDK package notices")
+    if not any(f["name"] == "Microsoft.NETCore.App" for f in runtime.get("includedFrameworks", [])):
+        raise ValueError("The published picker needs an external .NET runtime")
+
+
+def copy_nuget_notices(stage):
+    # NuGet lists ordinary packages in project.assets.json. Self-contained .NET
+    # runtime packs can instead come from the SDK's packs directory.
+    assets = json.loads((PROJECT / "obj/project.assets.json").read_text(encoding="utf-8-sig"))
+    roots = [Path(folder) for folder in assets["packageFolders"]]
+    sdk = Path(shutil.which("dotnet")).resolve().parent / "packs"
+    is_notice = runpy.run_path(str(ROOT / "scripts/third-party-notices.py"))["is_licence_file"]
+    packages = {Path(p["path"]): p["files"] for p in assets["libraries"].values() if p["type"] == "package"}
+    runtime = json.loads((stage / "IbisPicker.runtimeconfig.json").read_text(encoding="utf-8-sig"))
+    for framework in runtime["runtimeOptions"].get("includedFrameworks", []):
+        pack = framework["name"] + ".Runtime.win-x64"
+        packages.setdefault(Path(pack.lower()) / framework["version"], None)
+    for relative, files in packages.items():
+        package_dir = next((root / relative for root in [*roots, sdk] if (root / relative).is_dir()), None)
+        if package_dir is None:
+            raise ValueError(f"Missing restored NuGet package {relative}")
+        if files is None:
+            files = [file.relative_to(package_dir) for file in package_dir.iterdir() if file.is_file()]
+        for item in map(Path, files):
+            if is_notice(item) or item.suffix.lower() == ".nuspec":
+                output = stage / "notices" / "nuget" / relative / item
+                output.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(package_dir / item, output)
+
+
+def build(engine, notices, output):
+    if output.suffix.lower() != ".zip":
+        raise ValueError("The output file must have a .zip extension")
+    if not engine.is_file():
+        raise ValueError("Pass a Windows x64 ibis.exe built from this checkout")
+    output = output.resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-", dir=output.parent) as scratch:
+        scratch = Path(scratch)
+        stage = scratch / "publish"
+        output_dir = scratch / "build"
+        subprocess.run(["dotnet", "publish", str(PROJECT / "IbisPicker.csproj"), "-c", "Release", "-r", "win-x64",
+                        "--self-contained", "true", "-p:Platform=x64", "-p:DebugType=None", "-p:DebugSymbols=false",
+                        f"-p:OutDir={output_dir.as_posix()}/", "-o", str(stage)], check=True)
+        # The unpackaged MRT target generates this in TargetDir. It does not
+        # always add the app index to dotnet publish's file list.
+        shutil.copyfile(output_dir / "IbisPicker.pri", stage / "IbisPicker.pri")
+        shutil.copyfile(engine, stage / "ibis.exe")
+        for name in NOTICE_FILES:
+            shutil.copyfile(notices / name, stage / name)
+        copy_nuget_notices(stage)
+        check(stage)
+        archive = scratch / "picker.zip"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6, strict_timestamps=False) as bundle:
+            for file in sorted(stage.rglob("*")):
+                if file.is_file() and file.suffix.lower() != ".pdb":
+                    bundle.write(file, file.relative_to(stage))
+        archive.replace(output)
+    with output.open("rb") as stream:
+        print(f"{hashlib.file_digest(stream, 'sha256').hexdigest()}  {output.name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    pack = commands.add_parser("build", help="publish WinUI and write the development zip")
+    pack.add_argument("engine", type=Path, help="ibis.exe built from this checkout for Windows x64")
+    pack.add_argument("notices", type=Path, help="notices generated for this checkout")
+    pack.add_argument("output", type=Path, help="destination zip file")
+    commands.add_parser("check", help="verify an extracted development package").add_argument("folder", type=Path)
+    args = parser.parse_args()
+    if args.command == "build":
+        build(args.engine, args.notices, args.output)
+    else:
+        check(args.folder)
+        print("Verified the Windows x64 picker, engine, runtimes, notices and sample library.")
+
+
+if __name__ == "__main__":
+    main()
