@@ -33,7 +33,7 @@ Exact package versions and integrity hashes are in `apps/desktop/pnpm-lock.yaml`
 The native Mac reader uses **PDF.js** 6.5.438, Copyright Mozilla Foundation,
 under Apache License 2.0. It bundles the Adobe CMaps and Foxit standard fonts
 with their BSD notices, and the JavaScript OpenJPEG and JBIG2 decoders with
-their upstream BSD and Apache notices. The full notices accompany the renderer.
+their upstream BSD and Apache notices. The full notices accompany the renderer. Ibis adds a per-page image budget to the worker.
 The version and archive checksum are pinned in `native/macos/Reader/stage-assets.sh`.
 
 Ibis's CSL conformance test driver adapts code from Frank Bennett's

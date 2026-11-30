@@ -3,6 +3,8 @@ import { getDocument, PDFWorker, TextLayer } from "./pdf.mjs";
 const preview = document.getElementById("preview");
 let worker, documentTask, render, textLayer;
 let stopped = false;
+let omittedImages = false;
+let unsupported = false;
 const stop = () => {
   stopped = true;
   render?.cancel();
@@ -38,9 +40,10 @@ try {
     await new Promise((resolve, reject) => {
       worker.addEventListener("error", reject, { once: true });
       worker.addEventListener("message", ({ data }) => {
+        if (data.readerOmittedImage) omittedImages = true;
         if (data.policyChecked) {
           if (data.fetchRefused && data.wasmRefused) resolve();
-          else reject();
+          else { unsupported = true; reject(); }
         }
       });
     });
@@ -53,7 +56,7 @@ try {
       wasmUrl: new URL("./decoders/", import.meta.url).href,
       isImageDecoderSupported: false,
       disableRange: true, disableStream: true, disableAutoFetch: true, enableXfa: false,
-      isOffscreenCanvasSupported: false, maxImageSize: 10_000_000, canvasMaxAreaInBytes: 16_000_000,
+      isOffscreenCanvasSupported: false, maxImageSize: 100_000_000, canvasMaxAreaInBytes: 16_000_000,
       stopAtErrors: true });
     const pdf = await documentTask.promise;
     if (pdf.numPages > 10_000 || info.page < 1 || info.page > pdf.numPages) throw Error("page");
@@ -82,12 +85,12 @@ try {
     if (!stopped) {
       sheet.append(canvas, text);
       preview.replaceChildren(sheet);
-      webkit.messageHandlers.readerEvidence.postMessage({ load: info.load, page: page.pageNumber });
+      webkit.messageHandlers.readerEvidence.postMessage({ load: info.load, page: page.pageNumber, omittedImages });
     }
   }
 } catch {
   if (!stopped) {
     preview.textContent = "This PDF page could not be rendered.";
-    webkit.messageHandlers.readerEvidence.postMessage({ failed: true });
+    webkit.messageHandlers.readerEvidence.postMessage({ failed: true, unsupported });
   }
 }

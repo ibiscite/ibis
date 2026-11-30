@@ -78,6 +78,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
     private let window: NSWindow
     private let title = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
+    private let warning = NSTextField(wrappingLabelWithString: "")
     private let fit = NSPopUpButton(frame: .zero, pullsDown: false)
     private let container = NSView()
     private var web: WKWebView?
@@ -113,7 +114,11 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
         status.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         status.textColor = .secondaryLabelColor
         status.lineBreakMode = .byTruncatingTail
-        let labels = NSStackView(views: [title, status])
+        warning.stringValue = String(localized: "Some images exceeded the preview limit.")
+        warning.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        warning.textColor = .secondaryLabelColor
+        warning.isHidden = true
+        let labels = NSStackView(views: [title, status, warning])
         labels.orientation = .vertical
         labels.alignment = .leading
         labels.spacing = 3
@@ -202,6 +207,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
         paintDeadline?.cancel()
         paintDeadline = nil
         fit.isEnabled = false
+        warning.isHidden = true
         reading?.cancel()
         reading = nil
         if let web {
@@ -268,12 +274,15 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
         guard message.webView === web, message.frameInfo.isMainFrame,
               let evidence = message.body as? [String: Any] else { return }
         if evidence["failed"] as? Bool == true {
-            fail(String(localized: "This PDF page could not be rendered."))
+            let unsupported = evidence["unsupported"] as? Bool == true
+            fail(unsupported ? String(localized: "PDF preview needs a WebKit update.")
+                             : String(localized: "This PDF page could not be rendered."))
         } else if evidence["load"] as? UInt64 == load,
                   let page = evidence["page"] as? UInt32, page == expectedPage {
             paintDeadline?.cancel()
             paintDeadline = nil
             fit.isEnabled = true
+            warning.isHidden = evidence["omittedImages"] as? Bool != true
             updateFit()
         }
     }

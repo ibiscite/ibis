@@ -1,11 +1,11 @@
 //! A native reader turn on the authenticated daemon socket. The public RPC
 //! framing stays JSON-only. A page reply is followed by its exact raw bytes.
-use super::{Framed, Stream, WRITE_TIMEOUT, send_frame};
+use super::{Framed, Stream, WRITE_TIMEOUT, decode, send_frame};
 use crate::headless::Host;
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
-use ibis_engine::{Cancellation, FindInResult, ReaderPage, ReaderPageRequest};
+use ibis_engine::{Cancellation, FindInResult, ReaderPage, ReaderPageRequest, protocol};
 use serde::{Deserialize, Serialize};
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::thread;
@@ -59,11 +59,11 @@ impl Drop for Permit {
 }
 
 pub(super) fn serve(mut framed: Framed, host: &Host) -> io::Result<()> {
-    framed
-        .reader
-        .get_mut()
-        .set_timeouts(Some(WRITE_TIMEOUT), WRITE_TIMEOUT)?;
-    let Some(request): Option<Request> = framed.request()? else {
+    let mut input = RequestInput {
+        reader: &mut framed.reader,
+        deadline: Instant::now() + WRITE_TIMEOUT,
+    };
+    let Some(request): Option<Request> = decode(protocol::read_frame(&mut input))? else {
         return Ok(());
     };
     framed
@@ -96,6 +96,34 @@ pub(super) fn serve(mut framed: Framed, host: &Host) -> io::Result<()> {
         drop(permit);
         result
     })
+}
+
+struct RequestInput<'a> {
+    reader: &'a mut BufReader<Stream>,
+    deadline: Instant,
+}
+
+impl Read for RequestInput<'_> {
+    fn read(&mut self, output: &mut [u8]) -> io::Result<usize> {
+        let length = self.fill_buf()?.read(output)?;
+        self.consume(length);
+        Ok(length)
+    }
+}
+
+impl BufRead for RequestInput<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        let remaining = self.deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.reader.get_mut().set_timeouts(Some(remaining), WRITE_TIMEOUT)?;
+        self.reader.fill_buf()
+    }
+
+    fn consume(&mut self, amount: usize) {
+        self.reader.consume(amount);
+    }
 }
 
 fn answer(host: &Host, request: Request, cancel: &Cancellation) -> Result<(Reply, Vec<u8>), EngineError> {

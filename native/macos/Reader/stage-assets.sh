@@ -12,7 +12,7 @@ package="pdfjs-dist-$version.tgz"
 sha512=be0f0fc35c7e0052b2e00303be1b9697970e615f1debdf14a0400da0516173bf61a970e7650aa7397a31c371c6f74ed61ce8352583af2e13fbe7a6e875d171a4
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-npm pack --prefer-offline --ignore-scripts --pack-destination "$scratch" "pdfjs-dist@$version" >/dev/null
+npm pack --silent --prefer-offline --ignore-scripts --pack-destination "$scratch" "pdfjs-dist@$version" >/dev/null
 (cd "$scratch" && printf '%s  %s\n' "$sha512" "$package" | shasum -a 512 --check --status)
 tar -xzf "$scratch/$package" -C "$scratch" package/LICENSE package/build/pdf.mjs package/build/pdf.worker.mjs \
   package/cmaps package/standard_fonts package/wasm
@@ -21,7 +21,7 @@ upstream="$scratch/package"
 mkdir -p "$destination"/{decoders,fonts,notices}
 cp "$source_dir"/index.html "$source_dir"/reader.css "$source_dir"/reader.mjs "$destination/"
 cp "$upstream/build/pdf.mjs" "$destination/"
-{ cat "$upstream/build/pdf.worker.mjs"; printf '\n'; cat "$source_dir/worker-policy.mjs"; } > "$destination/worker.mjs"
+node "$source_dir/prepare-worker.mjs" "$upstream/build/pdf.worker.mjs" "$source_dir/worker-policy.mjs" > "$destination/worker.mjs"
 cp -R "$upstream/cmaps" "$destination/cmaps"
 cp "$upstream"/standard_fonts/Foxit*.pfb "$destination/fonts/"
 for decoder in jbig2 openjpeg; do
