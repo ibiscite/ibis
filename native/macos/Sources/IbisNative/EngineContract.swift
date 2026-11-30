@@ -212,6 +212,18 @@ enum LocatorTerm: String, Codable, Hashable, Sendable {
     case volume = "volume"
 }
 
+enum NoticeFeedback: String, Codable, Hashable, Sendable {
+    case shown = "shown"
+    case answered = "answered"
+    case dismissed = "dismissed"
+}
+
+enum NoticePrompt: String, Codable, Hashable, Sendable {
+    case openAtLogin = "open-at-login"
+    case restartToUpdate = "restart-to-update"
+    case shorthandTip = "shorthand-tip"
+}
+
 struct PasteChoice: Codable, Hashable, Sendable {
     let enabled: Bool
     let preference: AppPaste?
@@ -337,6 +349,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
+    case noticeContext(completedDeliveries: UInt64?, copy: PickerNoticeCopyReason?, offers: [NoticePrompt], tip: Bool)
+    case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
     case startOver
 
@@ -348,6 +362,13 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case details = "details"
         case on = "on"
         case id = "id"
+        case completedDeliveries = "completed_deliveries"
+        case copy = "copy"
+        case offers = "offers"
+        case tip = "tip"
+        case feedback = "feedback"
+        case opening = "opening"
+        case prompt = "prompt"
     }
 
     func encode(to encoder: Encoder) throws {
@@ -388,6 +409,17 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
+        case let .noticeContext(completedDeliveries, copy, offers, tip):
+            try container.encode("notice-context", forKey: .intent)
+            try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
+            try container.encodeIfPresent(copy, forKey: .copy)
+            try container.encode(offers, forKey: .offers)
+            try container.encode(tip, forKey: .tip)
+        case let .noticeFeedback(feedback, opening, prompt):
+            try container.encode("notice-feedback", forKey: .intent)
+            try container.encode(feedback, forKey: .feedback)
+            try container.encode(opening, forKey: .opening)
+            try container.encode(prompt, forKey: .prompt)
         case .dismiss:
             try container.encode("dismiss", forKey: .intent)
         case .startOver:
@@ -419,6 +451,44 @@ struct PickerLocator: Codable, Hashable, Sendable {
         case shortName = "short_name"
         case term = "term"
     }
+}
+
+struct PickerNotice: Codable, Hashable, Sendable {
+    let action: PickerNoticeAction?
+    let dismissible: Bool
+    let kind: PickerNoticeKind
+    let opening: UInt64
+    let prompt: NoticePrompt?
+    let status: PickerStatus?
+    let text: String
+}
+
+enum PickerNoticeAction: String, Codable, Hashable, Sendable {
+    case fix = "fix"
+    case startOver = "start-over"
+    case respond = "respond"
+}
+
+enum PickerNoticeCopyReason: String, Codable, Hashable, Sendable {
+    case pasteOff = "paste-off"
+    case noTarget = "no-target"
+    case copyOnly = "copy-only"
+    case targetChanged = "target-changed"
+    case secureField = "secure-field"
+    case secureInput = "secure-input"
+    case noPermission = "no-permission"
+    case accessibilityRequired = "accessibility-required"
+    case selectionNotShown = "selection-not-shown"
+    case unavailable = "unavailable"
+}
+
+enum PickerNoticeKind: String, Codable, Hashable, Sendable {
+    case problem = "problem"
+    case removal = "removal"
+    case copy = "copy"
+    case resumedDraft = "resumed-draft"
+    case offer = "offer"
+    case tip = "tip"
 }
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
@@ -534,6 +604,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let bylines: [String]
     let citationKey: String?
     let cite: String
+    let dateText: String?
     let firstAuthor: String?
     let fullByline: String
     let id: ItemRef
@@ -551,6 +622,7 @@ struct PickerRow: Codable, Hashable, Sendable {
         case bylines = "bylines"
         case citationKey = "citation_key"
         case cite = "cite"
+        case dateText = "date_text"
         case firstAuthor = "first_author"
         case fullByline = "full_byline"
         case id = "id"
@@ -598,6 +670,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let forms: [CitationForm]
     let highlight: ItemRef?
     let keepOrder: Bool
+    let notice: PickerNotice?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
@@ -617,6 +690,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case forms = "forms"
         case highlight = "highlight"
         case keepOrder = "keep_order"
+        case notice = "notice"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"

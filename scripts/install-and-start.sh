@@ -30,17 +30,21 @@ journey() {
 
 macos_budget() (
   [ "${IBIS_NIGHTLY_BUDGET:-0}" = 1 ] || return 0
-  local workspace report
-  report='Unavailable (could not build the macOS measurement helper).'
-  if workspace=$(mktemp -d "$RUNNER_TEMP/ibis-budget.XXXXXX"); then
+  local workspace report digest
+  report='Unavailable (could not create the private measurement workspace or hash the disk image).'
+  if workspace=$(mktemp -d /private/tmp/ibis-budget.XXXXXX); then
     trap 'rm -rf -- "$workspace"' EXIT
-    if swiftc -O scripts/macos-nightly-budget.swift -o "$workspace/measure"; then
-      if ! report=$("$workspace/measure" "$installed" "$workspace") || [ -z "$report" ]; then
-        report='Unavailable (the macOS measurement helper did not produce a sample).'
+    if digest=$(shasum -a 256 dist/Ibis-macOS-Apple-silicon.dmg | cut -d' ' -f1); then
+      report='Unavailable (could not build the macOS measurement helpers).'
+      if swiftc -O -module-cache-path "$workspace/modules" scripts/macos-nightly-budget.swift -o "$workspace/measure" &&
+         swiftc -O -module-cache-path "$workspace/modules" scripts/macos-journey.swift -o "$workspace/driver"; then
+        if ! report=$("$workspace/measure" "$installed" "$workspace" "$workspace/driver" "$digest") || [ -z "$report" ]; then
+          report='Unavailable (the macOS measurement helper did not produce a sample).'
+        fi
       fi
     fi
   fi
-  printf '### Installed macOS nightly budget (report only)\n\n%s\n' "$report" >> "$GITHUB_STEP_SUMMARY"
+  printf '### Installed macOS nightly budget (report only)\n\n%s\n' "$report" | tee -a "$GITHUB_STEP_SUMMARY"
   printf 'macos-budget=%s\n' "$report" >> "$GITHUB_OUTPUT"
 )
 

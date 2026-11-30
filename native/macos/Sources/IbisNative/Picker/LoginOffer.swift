@@ -1,30 +1,20 @@
 import CIbisNative
 import Foundation
 
-/// Remembers the Mac picker's offer separately from the login item managed by macOS.
+/// Reports native delivery results and the system's registration capability to the picker.
 @MainActor
 final class LoginOffer {
-    enum Answer { case turnOn, notNow }
-
-    private enum Progress: Int {
-        case noDeliveries = 0
-        case oneDelivery
-        case twoDeliveries
-        case eligible
-        case retired
-    }
-
-    private static let progressKey = "openAtLoginOfferProgress"
+    private static let deliveryCountKey = "completedCitationDeliveries"
     private let defaults: UserDefaults
     private let loginItem: LoginItem
-    private var progress: Progress {
-        didSet { defaults.set(progress.rawValue, forKey: Self.progressKey) }
+    private(set) var completedDeliveries: UInt64 {
+        didSet { defaults.set(Int(completedDeliveries), forKey: Self.deliveryCountKey) }
     }
 
     init(loginItem: LoginItem, defaults: UserDefaults = .standard) {
         self.loginItem = loginItem
         self.defaults = defaults
-        progress = Progress(rawValue: defaults.integer(forKey: Self.progressKey)) ?? .noDeliveries
+        completedDeliveries = UInt64(max(0, defaults.integer(forKey: Self.deliveryCountKey)))
     }
 
     func recordCitationDelivery(_ result: IbisDelivery?, copyOnly: Bool, shown: IbisDelivery?, decision: IbisDelivery) {
@@ -33,12 +23,7 @@ final class LoginOffer {
             guard result == IbisCopied,
                   copyOnly || (Self.isCopy(shown ?? IbisCopied) && Self.isCopy(decision)) else { return }
         }
-        switch progress {
-        case .noDeliveries: progress = .oneDelivery
-        case .oneDelivery: progress = .twoDeliveries
-        case .twoDeliveries: progress = .eligible
-        case .eligible, .retired: break
-        }
+        if completedDeliveries < UInt64(Int.max) { completedDeliveries += 1 }
     }
 
     private static func isCopy(_ decision: IbisDelivery) -> Bool {
@@ -48,19 +33,12 @@ final class LoginOffer {
         }
     }
 
-    func shouldShow(for status: LoginItemStatus) -> Bool {
-        progress == .eligible && status == .off
-    }
-
-    func refreshAvailability() -> Bool {
-        guard progress == .eligible else { return false }
+    func canRegister() -> Bool {
         loginItem.refresh()
-        return shouldShow(for: loginItem.status)
+        return loginItem.status == .off
     }
 
-    func answer(_ answer: Answer) {
-        guard progress == .eligible else { return }
-        progress = .retired
-        if answer == .turnOn { loginItem.setEnabled(true) }
+    func register() {
+        loginItem.setEnabled(true)
     }
 }

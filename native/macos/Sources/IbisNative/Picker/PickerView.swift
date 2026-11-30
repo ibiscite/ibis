@@ -50,9 +50,6 @@ struct PickerView: View {
             let layout = store.resultsLayout(in: geometry.size, grid: grid)
             VStack(spacing: 0) {
                 SearchHeader(store: store, grid: grid)
-                if let resumed = store.resumed {
-                    ResumedDraftLine(text: resumed, grid: grid) { store.run(.startOver) }
-                }
                 if let readsAs = store.state?.readsAs {
                     Text(readsAs)
                         .font(grid.font(12))
@@ -72,13 +69,14 @@ struct PickerView: View {
                         .frame(height: layout.viewport.height)
                         .anchor(.results)
                 }
-                switch store.noticeLine {
-                case .problem(let problem):
+                if let notice = store.engineNotice {
+                    PickerNoticeLine(notice: notice, actionTitle: store.noticeActionTitle(notice),
+                                     perform: { store.actOnNotice(notice) }, dismiss: { store.dismissNotice(notice) }, grid: grid)
+                        .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
+                        .onAppear { store.noticeShown(notice) }
+                        .anchor(.status)
+                } else if let problem = store.clientProblem {
                     StatusLine(problem: problem, store: store, grid: grid).anchor(.status)
-                case .loginOffer:
-                    PickerLoginOfferLine(grid: grid, answer: store.answerLoginOffer).anchor(.status)
-                case nil:
-                    EmptyView()
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
@@ -92,6 +90,11 @@ struct PickerView: View {
             .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
         }
     }
+}
+
+private struct InlineNoticeIdentity: Hashable {
+    let opening: UInt64
+    let prompt: NoticePrompt?
 }
 
 // MARK: Search

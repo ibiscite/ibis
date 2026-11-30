@@ -17,10 +17,11 @@ third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
 and Linux follow the same order.
 
 After the third successful real paste or intentional copy, the Mac picker
-shows **Open Ibis at login?** when its existing notice line is free.
-**Turn On** uses the same login item as Settings. Either answer retires the offer on this Mac. The
-search field keeps focus and Return keeps its delivery action. The offer
-waits while Open at login is enabled or pending approval.
+shows **Open Ibis at login?** when the engine's notice line is available.
+**Turn On** uses the same login item as Settings. Either answer retires the
+offer on this Mac. The search field keeps focus and Return keeps its delivery
+action. The offer follows the engine's one-opening cooldown and waits while
+Open at login is enabled or pending approval.
 
 ## Library choices
 
