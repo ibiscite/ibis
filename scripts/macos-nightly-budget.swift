@@ -108,21 +108,14 @@ func tool(_ path: String, _ arguments: [String], environment: [String: String] =
     return child.terminationStatus == 0 ? String(data: data, encoding: .utf8) : nil
 }
 
-struct PickerObservation: Decodable {
-    let onscreen: [String]
-    let label: String
-    let value: String
-    let system_pid: pid_t
-
-    var visible: Bool { onscreen.contains("Ibis, citation picker") }
-}
-
 struct SearchObservation: Decodable {
     let strings: [String]
 }
 
-struct InputReceipt: Decodable {
-    let posted: Bool
+struct SearchField: Decodable {
+    let found: Bool
+    let changed: Bool?
+    let value: String?
 }
 
 func observation<T: Decodable>(_ driver: String, _ arguments: [String]) throws -> T {
@@ -188,6 +181,7 @@ func pickerVisible(_ pid: pid_t) throws -> Bool {
 
     let environment = ["IBIS_CONFIG_DIR": configuration.path, "TMPDIR": workspace.path]
     let launch = NSWorkspace.OpenConfiguration()
+    launch.activates = false
     launch.environment = environment
     launch.arguments = ["--file", library.path, "--show"]
     launch.addsToRecentItems = false
@@ -210,23 +204,19 @@ func pickerVisible(_ pid: pid_t) throws -> Bool {
         }
     }
     guard executablePath(pid) == executable else { throw Unavailable("Launch Services did not start the staged app") }
-    func picker() throws -> PickerObservation {
+    func searchField(_ input: String? = nil) throws -> SearchField {
         guard executablePath(pid) == executable else { throw Unavailable("the staged native app exited") }
-        return try observation(driver, ["picker", String(pid)])
-    }
-    func hasSearchFocus(_ state: PickerObservation) -> Bool {
-        state.visible && state.system_pid == pid && state.label == "Search references"
+        let target = ["picker-search", String(pid), bundle.bundleURL.path]
+        return try observation(driver, target + (input.map { [$0] } ?? []))
     }
     let query = "tidal stations 1236"
     let expected = "Mapping invented tidal stations 1236"
-    try await waitFor("the staged picker did not keep keyboard focus for the invented search") {
-        guard hasSearchFocus(try picker()) else { return false }
-        let input: InputReceipt = try observation(driver, ["picker-type", String(pid), bundle.bundleURL.path, query])
-        return input.posted
+    try await waitFor("the staged picker search value was unavailable or refused the input") {
+        let field = try searchField(query)
+        return field.found && field.changed == true
     }
     try await waitFor("the staged picker did not receive the invented query") {
-        let state = try picker()
-        return hasSearchFocus(state) && state.value == query
+        try searchField().value == query
     }
     try await waitFor("the invented search did not show the expected result") {
         let result: SearchObservation = try observation(driver, ["strings", String(pid)])

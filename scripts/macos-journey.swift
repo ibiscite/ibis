@@ -159,21 +159,33 @@ case "type":
     guard arguments.count == 2 else { fail("usage") }
     for character in arguments[1] { post(0, [], unicode: Array(String(character).utf16)) }
     out(["posted": true])
-case "picker-type":
-    // Only the staged picker receives this search, even if focus moves during the query.
-    guard arguments.count == 4, let target = pid_t(arguments[1]),
+case "picker-search":
+    guard arguments.count == 3 || arguments.count == 4, let target = pid_t(arguments[1]),
           let app = NSRunningApplication(processIdentifier: target),
           app.bundleIdentifier == "com.ibiscite.ibis.native",
-          app.bundleURL?.resolvingSymlinksInPath() == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath(),
-          let systemFocus = attribute(system, kAXFocusedUIElementAttribute),
-          pid(of: systemFocus as! AXUIElement) == target,
-          let field = attribute(AXUIElementCreateApplication(target), kAXFocusedUIElementAttribute),
-          label(field as! AXUIElement) == "Search references" else {
-        out(["posted": false])
-        break
+          app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: arguments[2]).resolvingSymlinksInPath().path
+    else { out(["found": false]); break }
+    let windows = elements(AXUIElementCreateApplication(target), kAXWindowsAttribute)
+        .filter { string($0, kAXTitleAttribute) == "Ibis, citation picker" }
+    guard windows.count == 1 else { out(["found": false]); break }
+    var stack = windows
+    var fields: [AXUIElement] = []
+    var seen = 0
+    while let item = stack.popLast(), seen < 4000 {
+        seen += 1
+        if string(item, kAXRoleAttribute) == kAXTextFieldRole, label(item) == "Search references", pid(of: item) == target {
+            fields.append(item)
+        }
+        stack.append(contentsOf: elements(item, kAXChildrenAttribute))
     }
-    for character in arguments[3] { post(0, [], unicode: Array(String(character).utf16), to: target) }
-    out(["posted": true])
+    guard stack.isEmpty, fields.count == 1, let field = fields.first else { out(["found": false]); break }
+    var changed = false
+    if arguments.count == 4 {
+        var writable = DarwinBoolean(false)
+        changed = AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &writable) == .success &&
+            writable.boolValue && AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, arguments[3] as CFString) == .success
+    }
+    out(["found": true, "changed": changed, "value": string(field, kAXValueAttribute)])
 case "collector-key":
     guard arguments.count == 3, let target = pid_t(arguments[1]),
           arguments[2].hasPrefix("ibis-journey-collector-") else { fail("usage") }
