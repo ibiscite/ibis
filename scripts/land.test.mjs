@@ -143,8 +143,13 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   );
   paths.external = join(root, "external");
   paths.nested = join(managed, "other", "nested");
-  paths.child = join(paths.parent, "target", "linked");
   for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
+  // On a case-insensitive filesystem Git can retain the alias in the registration.
+  const alias = join(managed, "PARENT");
+  const insensitive = existsSync(alias);
+  paths.child = join(insensitive ? alias : paths.parent, "target", "linked");
+  git(primary, "worktree", "add", "-qb", "child", paths.child);
+  if (insensitive) assert.match(git(primary, "worktree", "list", "--porcelain"), /ibis-work\/PARENT\/target\/linked/);
   mkdirSync(join(paths.child, ".local"));
   writeFileSync(join(paths.child, ".local/record"), "nested private data");
   assert.equal(git(paths.parent, "status", "--porcelain"), "");
@@ -182,13 +187,17 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     exec "$REAL_GIT" "$@"
   `, { mode: 0o755 });
   const script = fileURLToPath(new URL("./land.sh", import.meta.url));
-  const result = spawnSync("bash", [script, "end", "--merged"], {
-    cwd: paths.merged, encoding: "utf8", timeout: 15000,
+  const end = (name, cwd) => spawnSync("bash", [script, "end", name], {
+    cwd, encoding: "utf8", timeout: 15000,
     env: {
       ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged, ADVANCED_SHA: advanced,
       REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
     },
   });
+  const single = end("parent", primary);
+  assert.equal(single.status, 1, single.stdout + single.stderr);
+  assert.match(single.stderr, /Preserving parent because it contains a registered worktree/);
+  const result = end("--merged", paths.merged);
   assert.equal(result.status, 2, result.stdout + result.stderr);
   for (const name of ["merged", "also-merged"]) {
     assert.equal(existsSync(paths[name]), false, name);

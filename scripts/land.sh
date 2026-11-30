@@ -63,15 +63,24 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     done
   )
 
-  retire() {
-    local worktree=$1 name=$2 registered=$3 current head filter merged staging parked child
-    # Compare Git paths with each other. Git Bash and Git can spell an absolute path differently.
-    for child in "${checkouts[@]}"; do
-      if [[ "$child" = "$registered/"* ]]; then
-        printf 'Preserving %s because it contains a registered worktree.\n' "$name" >&2
-        return 1
-      fi
+  contains_registered_worktree() {
+    local worktree=$1 ancestor
+    for ancestor in "${checkouts[@]}"; do
+      while [[ "$ancestor" == */* ]]; do
+        ancestor=${ancestor%/*}
+        # Git registrations can spell a directory differently on case-insensitive filesystems.
+        if [ "$ancestor" -ef "$worktree" ]; then return 0; fi
+      done
     done
+    return 1
+  }
+
+  retire() {
+    local worktree=$1 name=$2 current head filter merged staging parked
+    if contains_registered_worktree "$worktree"; then
+      printf 'Preserving %s because it contains a registered worktree.\n' "$name" >&2
+      return 1
+    fi
     clean_worktree "$worktree" "$name" || return "$?"
     current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD) || return 2
     head=$(git -C "$worktree" rev-parse HEAD) || return 2
@@ -133,7 +142,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
         [ "$bulk" = true ] || exit 1
         continue
       fi
-      if retire "$worktree" "$candidate" "${checkouts[$index]}"; then continue; else status=$?; fi
+      if retire "$worktree" "$candidate"; then continue; else status=$?; fi
       if [ "$bulk" = false ]; then exit "$status"; fi
       if [ "$status" -ne 1 ]; then result=$status; fi
     done
