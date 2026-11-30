@@ -2580,7 +2580,7 @@ def main():
         if getattr(args, key) is None:
             setattr(args, key, value)
     if args.journey and args.shortcut == "ctrl+shift+y" and platform.system() == "Darwin":
-        args.shortcut = "alt+shift+super+y" if args.identifier == NATIVE_MAC_IDENTIFIER else "super+shift+y"
+        args.shortcut = "super+shift+y"
     if args.first_run_preferences:
         return first_run_preferences_main(args)
     if args.journey:
