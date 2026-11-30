@@ -11,7 +11,7 @@ case "$mode" in
   build|test|run|dev|install|shots|package) shift ;;
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|test|run [--file LIBRARY] [--show]' \
-      '       scripts/native-macos.sh package TARGET NOTICES  build the Nightly app and disk image' \
+      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
       '       scripts/native-macos.sh shots [DIR]  screenshot every review state in light and dark' >&2
@@ -45,9 +45,10 @@ scratch="$package/.build"
 rust_build=()
 rust_bin="$CARGO_TARGET_DIR/debug"
 product=Ibis
+sparkle_dir=
 
 if [[ "$mode" == package ]]; then
-  [[ $# == 2 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES' >&2; exit 2; }
+  [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
   case "$target" in
     aarch64-apple-darwin) arch=arm64 ;;
@@ -62,8 +63,28 @@ if [[ "$mode" == package ]]; then
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"
-  app="$bundle/macos/$product.app"
   scratch="$CARGO_TARGET_DIR/native-macos/$target/swift"
+  if [[ $# == 3 ]]; then
+    # Use the same private snapshot for the pin and extraction.
+    mkdir -p "$(dirname "$scratch")"
+    sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
+    trap 'rm -rf -- "$sparkle_dir"' EXIT
+    cp "$3" "$sparkle_dir/input.tar.xz"
+    sparkle_digest=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+    actual=$(shasum -a 256 < "$sparkle_dir/input.tar.xz")
+    [[ ${actual%% *} == "$sparkle_digest" ]] || {
+      echo 'The archive is not the pinned Sparkle 2.10.1 distribution.' >&2
+      exit 2
+    }
+    tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
+    # Separate link products and installers keep Sparkle out of an ordinary build.
+    scratch="$scratch-sparkle"
+    bundle="$bundle-sparkle"
+    link_sdk+=(-Xswiftc -F -Xswiftc "$sparkle_dir" -Xlinker -F -Xlinker "$sparkle_dir"
+               -Xlinker -framework -Xlinker Sparkle
+               -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
+  fi
+  app="$bundle/macos/$product.app"
   swift_package+=(--scratch-path "$scratch")
   swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx15.0")
   build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
@@ -115,6 +136,15 @@ if [[ "$mode" == package ]]; then
   for file in LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt; do
     cp "$notices/$file" "$app/Contents/Resources/notices/"
   done
+  if [[ -n "$sparkle_dir" ]]; then
+    # Use the same commit timestamp as the Nightly version for Sparkle's build.
+    plutil -replace CFBundleVersion -string "${version##*.}" "$plist"
+    rm -rf -- "$app/Contents/Frameworks"
+    mkdir "$app/Contents/Frameworks"
+    ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+    cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
+    # The signed outer local package deliberately carries no feed or key.
+  fi
   codesign --force --sign - "$app/Contents/MacOS/ibis"
 fi
 codesign --force --sign - "$app"

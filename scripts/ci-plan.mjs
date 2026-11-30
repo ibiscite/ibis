@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl"];
+export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 
 // Build inputs and generated files can affect jobs outside their own folder.
@@ -19,11 +19,16 @@ const ALWAYS_FULL = [
   /^docs\/cli\.md$/,
   /^apps\/desktop\/src\/bindings\.ts$/,
 ];
+// These prose files are outside the canvas graph. Generated files take the
+// ALWAYS_FULL path before this classification is used.
+const PROSE = [
+  /^docs\/.+\.md$/,
+  /^(AGENTS|CHANGELOG|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|NOTICE|PRIVACY|README|RELEASING|ROADMAP|SECURITY|TRADEMARKS)\.md$/,
+  /^\.github\/pull_request_template\.md$/,
+];
 // The web job tests links, site page templates and the generated status page.
 const DOCS = [
-  /^docs\/.+\.md$/,
-  /^[^/]+\.md$/,
-  /^\.github\/pull_request_template\.md$/,
+  ...PROSE,
   /^\.(agents|claude)\/skills(\/|$)/,
   /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
@@ -32,6 +37,7 @@ const DOCS = [
 const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
 // The interface: its own tests, the pictures, and the app that embeds it.
 const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
+const NATIVE_SHELL = /^native\/(linux|windows)\//;
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DESKTOP = join(ROOT, "apps", "desktop");
 
@@ -122,10 +128,13 @@ export function plan(paths, workspace) {
   const byDepth = [...workspace].filter((crate) => crate.dir).sort((a, b) => b.dir.length - a.dir.length);
   const changed = new Set();
   let interfaceChanged = false;
+  const nativeShells = new Set();
   for (const path of paths) {
     if (typeof path !== "string" || path === "" || ALWAYS_FULL.some((rule) => rule.test(path))) return { ...FULL, full: true, reason: `${path} affects more than one part` };
     if (DOCS.some((rule) => rule.test(path))) continue;
     if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
+    const shell = path.match(NATIVE_SHELL)?.[1];
+    if (shell) { nativeShells.add(shell); continue; }
     const tester = TESTED_BY.find(([rule]) => rule.test(path))?.[1];
     if (tester) { changed.add(tester); continue; }
     const owner = byDepth.find((crate) => path.startsWith(`${crate.dir}/`));
@@ -145,13 +154,19 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
+  // GTK links Rust crates directly. WinUI calls the CLI daemon.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
+  const winui = nativeShells.has("windows") || affected.has("ibis");
+  const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`), ...(interfaceChanged ? ["the interface"] : [])];
   return {
-    rust: workspaceAffected || tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged,
+    rust: workspaceAffected || tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged || nativeShells.size > 0,
     workspace: workspaceAffected,
     pictures: interfaceChanged,
     csl: affected.has("ibis-csl"),
+    gtk,
+    winui,
     full: false,
-    reason: affected.size || interfaceChanged ? `affects ${[...[...affected].sort(), ...(interfaceChanged ? ["the interface"] : [])].join(", ")}` : "documentation only",
+    reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };
 }
 
@@ -189,6 +204,13 @@ function localPaths() {
     git("ls-files", "--others", "--exclude-standard", "-z"),
   ];
   return [...new Set(lists.join("\0").split("\0").filter(Boolean))];
+}
+
+/** The paths still present in the proposed tree, including files yet to be staged. */
+function localTreePaths() {
+  const present = git("ls-files", "--cached", "--others", "--exclude-standard", "-z").split("\0").filter(Boolean);
+  const deleted = new Set(git("ls-files", "--deleted", "-z").split("\0").filter(Boolean));
+  return present.filter((path) => !deleted.has(path));
 }
 
 function workspaceCrates() {
@@ -256,6 +278,7 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
     // A deletion can remove a member of a glob from the new build's graph.
     const removed = paths.find((path) => !tracked.has(path));
     if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
+    if (paths.every((path) => PROSE.some((rule) => rule.test(path)))) return chosen;
     const input = (await read.pictureInputs(paths)).values().next().value;
     return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
   } catch (error) {
@@ -266,7 +289,7 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--local") {
   // What scripts/check.sh runs: the same plan for this branch, without the
   // picture inputs, since the picture gate runs only on CI.
-  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths, workspaceCrates, pictureInputs: async () => new Set() });
+  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths: localTreePaths, workspaceCrates, pictureInputs: async () => new Set() });
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
 } else if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const chosen = await decide(process.env);

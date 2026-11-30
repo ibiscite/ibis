@@ -74,6 +74,7 @@ impl Home {
         }
     }
 
+    #[track_caller]
     fn connect(&self, program: &Path) -> Connection {
         let endpoint = self.endpoint();
         let deadline = Instant::now() + WAIT;
@@ -284,6 +285,31 @@ fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline()
     assert_eq!(after, inode, "the client must not replace a listening socket");
     assert_eq!(output["hits"].as_array().unwrap().len(), 1);
     assert!(started.elapsed() < WAIT);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_client_waits_for_a_retiring_engine_to_release_its_lease() {
+    let home = Home::new();
+    let path = home.library();
+    let error = home.endpoint().connect(Path::new(IBIS)).err().unwrap();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    let lease = ibis_os::atomic_file::open_private(&home.socket_path().with_extension("engine")).unwrap();
+    lease.lock().unwrap();
+
+    let mut client = search_cli(&home, &path);
+    // Keep the retiring lease past both of the premature launch attempts,
+    // while leaving time for the client to start the replacement.
+    std::thread::sleep(Duration::from_secs(2));
+    let fell_back = client.try_wait().unwrap().is_some();
+    drop(lease);
+
+    assert_eq!(search(client)["hits"].as_array().unwrap().len(), 1);
+    assert!(
+        !fell_back,
+        "the caller fell back while the retiring engine held the lease"
+    );
+    assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
 }
 
 #[cfg(unix)]
@@ -541,6 +567,7 @@ fn check_mcp_reconnect(upgrade: bool) {
     if upgrade {
         assert_eq!(search(search_cli(&home, &path))["hits"].as_array().unwrap().len(), 1);
         assert!(daemon.0.wait().unwrap().success());
+        assert_ne!(home.connect(Path::new(IBIS)).status().pid, before.status().pid);
     } else {
         daemon.0.kill().unwrap();
         daemon.0.wait().unwrap();

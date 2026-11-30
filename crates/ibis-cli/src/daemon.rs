@@ -261,9 +261,9 @@ impl Endpoint {
                             {
                                 launch = None;
                             }
-                            if launch.is_none() {
-                                // Only the daemon takes the lifetime lease. It may
-                                // still be held briefly as a predecessor exits.
+                            // A predecessor can remove its socket before releasing its
+                            // lifetime lease. Probe the lease before spending a launch.
+                            if launch.is_none() && self.0.lock("engine")?.is_some() {
                                 if launches == 2 {
                                     return Err(io::ErrorKind::ConnectionRefused.into());
                                 }

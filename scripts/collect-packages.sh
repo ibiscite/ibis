@@ -10,7 +10,8 @@
 set -eo pipefail
 notices=${NOTICES:-apps/desktop/src-tauri/notices}
 files=(LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt)
-bundle="target/$TARGET/release/bundle"
+[[ $# -le 1 ]] || { echo 'Usage: collect-packages.sh [BUNDLE]' >&2; exit 2; }
+bundle=${1:-target/$TARGET/release/bundle}
 mkdir -p dist
 find "$bundle" -maxdepth 2 -type f \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} dist/ \;
 if [ -z "$(ls dist)" ]; then
