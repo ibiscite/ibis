@@ -359,6 +359,22 @@ class NativeUpdaterTest(unittest.TestCase):
     app = "Ibis Nightly.app"
     framework = app + "/Contents/Frameworks/Sparkle.framework"
 
+    def require_symlinks(self, root):
+        with tempfile.TemporaryDirectory(dir=root) as work:
+            probe = Path(work)
+            (probe / "file").touch()
+            (probe / "directory").mkdir()
+            try:
+                (probe / "file-link").symlink_to("file")
+                (probe / "directory-link").symlink_to("directory", target_is_directory=True)
+            except (OSError, NotImplementedError) as error:
+                # Windows reports ERROR_PRIVILEGE_NOT_HELD as 1314.
+                if sys.platform == "win32" and (
+                    isinstance(error, NotImplementedError) or getattr(error, "winerror", None) == 1314
+                ):
+                    self.skipTest("Windows symlink creation requires Developer Mode or symlink privileges")
+                raise
+
     def archive(self, root, target, link="Versions/Current/Sparkle", extra=None, current="Current"):
         with tarfile.open(target, "w:gz") as archive:
             payload = root / "Sparkle"
@@ -373,7 +389,7 @@ class NativeUpdaterTest(unittest.TestCase):
             if extra is not None:
                 archive.add(payload, arcname=extra)
 
-    def test_only_opt_in_native_archive_preserves_framework_links(self):
+    def test_normal_archive_refuses_framework_links(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
             archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
@@ -382,6 +398,13 @@ class NativeUpdaterTest(unittest.TestCase):
             normal.mkdir()
             with self.assertRaisesRegex(verify.Failure, "link or special file"):
                 verify.unpack(archive, normal, [])
+
+    def test_opt_in_native_archive_preserves_framework_links(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            self.require_symlinks(root)
+            archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
+            self.archive(root, archive)
             opt_in = root / "opt-in"
             opt_in.mkdir()
             verify.unpack(archive, opt_in, [], "Ibis Nightly")
@@ -429,6 +452,7 @@ class NativeUpdaterTest(unittest.TestCase):
     def test_native_archive_refuses_a_symlink_parent_on_disk(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
+            self.require_symlinks(root)
             archive = root / "Ibis-macOS-Apple-silicon.app.tar.gz"
             destination = root / "unpacked"
             real_directory = destination / self.app / "Real"
