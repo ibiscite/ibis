@@ -31,6 +31,7 @@ public sealed partial class PickerWindow : Window
     private PickerSettings? savedSettings;
     private PickerLibrary? library;
     private string? libraryProblem;
+    private string? copyConfirmation;
     private PickerNotice? notice;
     private PickerPreview? preview;
     private bool running;
@@ -187,6 +188,7 @@ public sealed partial class PickerWindow : Window
             return;
 
         bool ready = opened?.Library?.Condition == "ready";
+        copyConfirmation = opened?.CopyConfirmation;
         if (opened is not null)
         {
             library = opened.Library;
@@ -504,7 +506,7 @@ public sealed partial class PickerWindow : Window
         await Act(engine, new { intent = "type", query = inputQuery }, queryRevision, input);
         if (!closing.IsCancellationRequested && input == inputRevision && active)
         {
-            SetNoticeBar("Copied. Press Ctrl+V to paste.", InfoBarSeverity.Success);
+            SetNoticeBar(copyConfirmation, InfoBarSeverity.Success);
             Search.Focus(FocusState.Programmatic);
         }
     }

@@ -503,6 +503,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
 
 struct PickerOpenResult: Codable, Hashable, Sendable {
     let appearance: Appearance
+    let copyConfirmation: String
     let density: Density
     let formatScope: PickerFormatScope
     let formats: [PickerFormat]
@@ -518,6 +519,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
+        case copyConfirmation = "copy_confirmation"
         case density = "density"
         case formatScope = "format_scope"
         case formats = "formats"

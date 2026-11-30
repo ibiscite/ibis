@@ -6,7 +6,7 @@ highlight. With a citation ready to copy, the notice explains why the picker
 copies or shows a more urgent problem. The engine supplies the notice in
 English, German or Arabic according to the Windows display language. Press
 Return or choose **Copy** to copy the highlighted citation as plain text.
-A successful copy clears the search and shows **Copied. Press Ctrl+V to paste.**
+A successful copy clears the search and shows a localized Ctrl+V instruction.
 Switch back to your document before pressing Ctrl+V. Rust checks the displayed
 citation before WinUI writes it to the clipboard.
 Use the format button in the citation bar to choose a format for this
@@ -46,9 +46,8 @@ Start-Process (Join-Path $bundle 'IbisPicker.exe')
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI runs the picker session on its private standard streams so search,
-preview, checked copy and acknowledgement share one turn sequence. The
-sample-library build also serves as the first step toward personal library
-setup, paste delivery, and an installed MSIX package.
+preview, checked copy and acknowledgement share one turn sequence. Paste
+delivery and an installed MSIX package are future work.
 
 ## Compare the two transports
 
