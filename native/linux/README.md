@@ -8,12 +8,13 @@ search. Use **Format** beside the preview to choose an output for the current
 citation. Escape closes the format menu and returns focus to Search. After a
 successful copy, the next citation uses the usual format.
 
-The picker explains when automatic paste is unavailable. If the engine
-refuses a citation, the picker shows the reason and disables copying. Screen
-readers announce changed notices and the reason when Enter cannot copy,
-while keyboard focus stays in Search. Web results show the publication or
-access date when available. Long dates fit in the date column, with the full
-date available to screen readers and in a tooltip.
+The picker explains when automatic paste is unavailable. A library warning
+takes priority over that explanation. If the engine refuses a citation, the
+picker shows the reason and disables copying. Screen readers announce changed
+notices and the reason when Enter cannot copy, while keyboard focus stays in
+Search. Web results show the publication or access date when available. Long
+dates fit in the date column, with the full date available to screen readers
+and in a tooltip.
 
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs

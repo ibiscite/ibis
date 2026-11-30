@@ -116,8 +116,13 @@ pub struct State {
 
 impl State {
     pub fn notice_text(&self) -> Option<&str> {
-        self.notice
-            .as_ref()
+        let notice = self.notice.as_ref();
+        if notice.is_some_and(|notice| notice.kind == "copy")
+            && let Some(warning) = self.status.iter().find(|status| status.kind == "library")
+        {
+            return Some(&warning.text);
+        }
+        notice
             .or_else(|| self.status.first())
             .map(|message| message.text.as_str())
     }
@@ -170,6 +175,7 @@ impl Preview {
 
 #[derive(Clone, Deserialize)]
 pub struct Status {
+    kind: String,
     pub text: String,
 }
 
@@ -269,6 +275,56 @@ mod tests {
 
         assert_eq!(state.notice_text(), Some("Choose another format."));
         assert!(state.preview.and_then(Preview::checked).is_none());
+    }
+
+    #[test]
+    fn library_warning_stays_visible_with_a_copyable_match() {
+        use ibis_engine::catalogue::Language;
+        use ibis_engine::format::FormatFrom;
+        use ibis_engine::picker::{PickerFormatScope, PickerIntent, PickerNoticeCopyReason, PickerSession};
+        use ibis_engine::{Cancellation, Engine};
+
+        let path =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+        let engine = Engine::new().unwrap().without_file_watches();
+        engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+        let mut picker = PickerSession::default();
+        let scope = PickerFormatScope {
+            format: Some("pandoc".into()),
+            from: FormatFrom::Yours,
+            usual_format: Some("pandoc".into()),
+            remembers_for: None,
+            remembered_for: None,
+            project: None,
+            requires_bibliography: false,
+        };
+        picker.open(&engine, true, scope, Vec::new(), Language::English, None);
+        picker
+            .act(
+                &engine,
+                PickerIntent::NoticeContext {
+                    copy: Some(PickerNoticeCopyReason::CopyOnly),
+                    offers: Vec::new(),
+                    tip: false,
+                    completed_deliveries: 0,
+                },
+            )
+            .unwrap();
+        let reply = picker
+            .act(
+                &engine,
+                PickerIntent::Type {
+                    query: "lantern".into(),
+                },
+            )
+            .unwrap();
+        let reply = serde_json::to_value(reply).unwrap();
+        assert_eq!(reply["notice"]["kind"], "copy");
+        let state: State = serde_json::from_value(reply).unwrap();
+
+        assert_eq!(state.sections.iter().flat_map(|section| &section.rows).count(), 1);
+        assert_eq!(state.notice_text(), Some("1 entry to check"));
+        assert_eq!(state.preview.and_then(Preview::checked).unwrap().text, "[@lantern]");
     }
 
     #[test]
