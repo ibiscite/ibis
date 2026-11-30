@@ -17,7 +17,7 @@ final class PeekScaleTests: XCTestCase {
 
         func height(venue: String? = nil, year: String? = nil) -> CGFloat {
             let row = PickerRow(authorCount: 1, authors: ["Mira Vale"], bylines: [], citationKey: "vale-quay",
-                                cite: "fixture", firstAuthor: "Vale", fullByline: "Mira Vale",
+                                cite: "fixture", dateText: year, firstAuthor: "Vale", fullByline: "Mira Vale",
                                 id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
                                 journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
                                 title: "Invented lanterns of North Quay", year: year)

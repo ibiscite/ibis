@@ -133,19 +133,25 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
 
-    func settings(_ request: SettingsRequest) async throws -> SettingsResult {
+    func settings(
+        _ request: SettingsRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
+    ) async throws -> SettingsResult {
         try await onQueue {
             if request.isReadOnly {
                 return try self.read(SettingsMethod.self, request)
             }
-            // A failed reply can follow a committed change. Let the window read
-            // back the saved value without replaying the write.
+            let link = try self.connect(restoring: true)
             do {
-                return try self.exchange(SettingsMethod.self, request, on: self.connect(restoring: true))
+                return try self.exchange(SettingsMethod.self, request, on: link)
             } catch let error as Rejected {
                 throw error
             } catch {
                 self.socket = nil
+                // The write may already be committed. Only a caller that can identify
+                // its exact saved value can confirm it by reading, without replay.
+                if let matches, let saved = try? self.read(SettingsMethod.self, .readOnly), matches(saved) {
+                    return saved
+                }
                 throw error
             }
         }
@@ -156,15 +162,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func chooseLibrary(_ file: URL) async throws -> SettingsResult {
-        do {
-            return try await settings(.patch(libraryFile: file.path))
-        } catch let error as Rejected {
-            throw error
-        } catch {
-            // A disconnected reply may follow the commit. Never replay the write.
-            if let saved = try? await settings(.readOnly), saved.library?.file == file.path { return saved }
-            throw error
-        }
+        try await settings(.patch(libraryFile: file.path), confirming: { $0.library?.file == file.path })
     }
 
     func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {

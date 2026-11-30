@@ -105,9 +105,7 @@ final class OpeningShortcuts: ObservableObject {
         issue = nil
         Task {
             let request = SettingsRequest.patch(shortcut: ShortcutSetting(binding: binding))
-            var saved = try? await engine.settings(request)
-            // A dropped reply can follow a committed write. Confirm by reading.
-            if saved == nil { saved = try? await engine.settings(.readOnly) }
+            let saved = try? await engine.settings(request, confirming: { $0.shortcut == binding })
             let confirmed = saved.map { $0.shortcut == binding } ?? false
             if confirmed {
                 hotKey.commitReservation()

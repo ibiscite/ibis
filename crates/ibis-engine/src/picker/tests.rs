@@ -47,6 +47,124 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn undoing_removed_reference_preserves_newer_locator_edits() {
+    let (_dir, engine) = two_books();
+    for remove in ["remove", "toggle"] {
+        let mut picker = session(&engine, "pandoc");
+        let mut add = |query| {
+            act(&mut picker, &engine, json!({"intent":"type","query":query}));
+            act(&mut picker, &engine, json!({"intent":"add"})).citation
+        };
+        let first = add("lanterns")[0].row.id.clone();
+        let second = add("bridges")[1].row.id.clone();
+        let mut page = |item: &ItemRef, number, prefix| {
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"details","item":item,"details":{
+                    "locator":{"term":"page","value":number}, "prefix":prefix,
+                }}),
+            )
+        };
+        let first_details = page(&first, "3", "see").citation[0].details.clone();
+        page(&second, "12", "before");
+        let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
+        assert_eq!(removed.citation.len(), 1);
+        assert!(removed.can_undo);
+        assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let edited = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","item":second,"details":{
+                "locator":{"term":"page","value":"28"}, "prefix":"compare",
+            }}),
+        );
+        assert!(matches!(edited.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert!(restored.notice.is_none());
+        assert_eq!(restored.citation.len(), 2);
+        assert_eq!(restored.citation[0].row.id, first);
+        assert_eq!(restored.citation[0].details, first_details);
+        assert_eq!(restored.citation[1].row.id, second);
+        assert_eq!(restored.citation[1].details, edited.citation[0].details);
+        assert!(!restored.can_undo);
+        assert_eq!(
+            restored.preview.unwrap().text,
+            "[see @vale2024, p. 3; compare @fen2023, p. 28]"
+        );
+    }
+}
+
+#[test]
+fn undoing_removed_reference_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert_eq!(restored.preview.unwrap().text, "vale2024");
+}
+
+#[test]
+fn undoing_reorder_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    let reordered = act(&mut picker, &engine, json!({"intent":"reorder","item":item,"step":1}));
+    assert_eq!(reordered.citation[1].row.id, item);
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert!(!restored.can_undo);
+    let preview = restored.preview.unwrap();
+    assert_eq!(preview.text, "vale2024, fen2023");
+    assert!(preview.problem.is_none());
+}
+
+#[test]
+fn undoing_removed_reference_retires_its_notice_when_replaced() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let removed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"remove","item":added.citation[0].row.id}),
+    );
+    assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    let bridge = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(bridge.notice.is_none());
+    assert!(bridge.can_undo);
+    let reverted = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert!(reverted.citation.is_empty());
+    assert!(!reverted.can_undo);
+}
+
+#[test]
 fn only_the_cited_file_can_withhold_picker_delivery() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("lantern.bib");
@@ -134,7 +252,108 @@ fn sections_count_the_untruncated_search_and_fill_recent_sections() {
     assert_eq!(recents.sections[1].kind, PickerSectionKind::RecentlyAdded);
     assert_eq!(recents.sections[1].rows.len(), 12);
     assert!(recents.sections[1].rows.iter().all(|row| row.id != selected.id));
-    assert_ne!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+    assert_eq!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+}
+
+#[test]
+fn picker_projects_journal_and_web_details_from_a_ris_library() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ris/picker-row-metadata.ris");
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+
+    let article = inspect("lantern survey");
+    assert_eq!(article.journal.as_deref(), Some("Journal of Imaginary Quays"));
+    assert_eq!(article.date_text.as_deref(), Some("2024"));
+    assert_eq!(article.bylines[0], "Mira Vale · Journal of Imaginary Quays 12(3)");
+    assert_eq!(
+        article.full_byline,
+        "Mira Vale · 2024 · Journal of Imaginary Quays 12(3)"
+    );
+
+    let published = inspect("tide calendar");
+    assert_eq!(published.year.as_deref(), Some("2025"));
+    assert_eq!(published.date_text.as_deref(), Some("2025-02-19"));
+    assert_eq!(
+        published.bylines,
+        [
+            "Imaginary Harbour Observatory · harbour.example.org",
+            "Imaginary Harbour Observatory"
+        ]
+    );
+    assert_eq!(
+        published.full_byline,
+        "Imaginary Harbour Observatory · 2025-02-19 · harbour.example.org"
+    );
+
+    let accessed = inspect("tide report");
+    assert!(accessed.year.is_none());
+    assert!(accessed.journal.is_none());
+    assert_eq!(accessed.date_text.as_deref(), Some("read 2025-03-04"));
+    assert_eq!(accessed.bylines[0], "Tavi Fen · tides.example.org");
+    assert_eq!(accessed.full_byline, "Tavi Fen · read 2025-03-04 · tides.example.org");
+    let german = find(&engine, "tide report", &[], Language::German);
+    assert_eq!(
+        german.sections[0].rows[0].date_text.as_deref(),
+        Some("gelesen am 2025-03-04")
+    );
+
+    let missing = inspect("untimed notice");
+    assert!(missing.date_text.is_none());
+    assert!(missing.journal.is_none());
+    assert!(missing.full_byline.is_empty() && missing.bylines.is_empty());
+
+    let book = inspect("bridge book");
+    assert_eq!(book.bylines[0], "Ada Linn · Invented Society Press");
+    assert_eq!(book.date_text.as_deref(), Some("2021"));
+}
+
+#[test]
+fn picker_keeps_only_the_publication_details_given_by_csl() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"article", "title":"Invented issue only", "type":"article-journal",
+            "issue":3, "publisher":"Fictional Press"}),
+        json!({"id":"page", "title":"Invented monthly bulletin", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]]}, "accessed":{"date-parts":[[2025,4,1]]}}),
+        json!({"id":"accessed", "title":"Invented annual report page", "type":"webpage",
+            "accessed":{"date-parts":[[2025]]}}),
+    ]);
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+    let article = inspect("issue only");
+    assert_eq!(article.bylines, ["(3)"]);
+    assert!(article.journal.is_none() && article.date_text.is_none());
+    assert_eq!(inspect("monthly bulletin").date_text.as_deref(), Some("2025-03"));
+    assert_eq!(inspect("annual report").date_text.as_deref(), Some("read 2025"));
+}
+
+#[test]
+fn picker_web_date_gives_raw_precedence_over_a_conflicting_literal() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"invented", "title":"Invented lantern calendar", "type":"webpage",
+        "issued":{"raw":"2025-03-04", "literal":"1998"}
+    })]);
+    let result = find(&engine, "lantern calendar", &[], Language::English);
+    let row = &result.sections[0].rows[0];
+    assert_eq!(row.year.as_deref(), Some("2025"));
+    assert_eq!(row.date_text.as_deref(), Some("2025-03-04"));
+    assert_eq!(row.full_byline, "2025-03-04");
+}
+
+#[test]
+fn picker_web_date_keeps_numeric_and_string_circa_flags() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"numeric", "title":"Invented numeric flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":1}}),
+        json!({"id":"string", "title":"Invented string flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":"1"}}),
+        json!({"id":"exact", "title":"Invented exact flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":0}}),
+    ]);
+    let dates = ["numeric flag", "string flag", "exact flag"].map(|query| {
+        let result = find(&engine, query, &[], Language::English);
+        result.sections[0].rows[0].date_text.clone().unwrap()
+    });
+    assert_eq!(dates, ["~2025-03", "~2025-03", "2025-03"]);
 }
 
 #[test]
