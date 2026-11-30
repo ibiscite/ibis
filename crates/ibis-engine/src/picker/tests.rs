@@ -47,6 +47,124 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn undoing_removed_reference_preserves_newer_locator_edits() {
+    let (_dir, engine) = two_books();
+    for remove in ["remove", "toggle"] {
+        let mut picker = session(&engine, "pandoc");
+        let mut add = |query| {
+            act(&mut picker, &engine, json!({"intent":"type","query":query}));
+            act(&mut picker, &engine, json!({"intent":"add"})).citation
+        };
+        let first = add("lanterns")[0].row.id.clone();
+        let second = add("bridges")[1].row.id.clone();
+        let mut page = |item: &ItemRef, number, prefix| {
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"details","item":item,"details":{
+                    "locator":{"term":"page","value":number}, "prefix":prefix,
+                }}),
+            )
+        };
+        let first_details = page(&first, "3", "see").citation[0].details.clone();
+        page(&second, "12", "before");
+        let removed = act(&mut picker, &engine, json!({"intent":remove,"item":first}));
+        assert_eq!(removed.citation.len(), 1);
+        assert!(removed.can_undo);
+        assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let edited = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details","item":second,"details":{
+                "locator":{"term":"page","value":"28"}, "prefix":"compare",
+            }}),
+        );
+        assert!(matches!(edited.notice.unwrap().kind, PickerNoticeKind::Removal));
+        let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert!(restored.notice.is_none());
+        assert_eq!(restored.citation.len(), 2);
+        assert_eq!(restored.citation[0].row.id, first);
+        assert_eq!(restored.citation[0].details, first_details);
+        assert_eq!(restored.citation[1].row.id, second);
+        assert_eq!(restored.citation[1].details, edited.citation[0].details);
+        assert!(!restored.can_undo);
+        assert_eq!(
+            restored.preview.unwrap().text,
+            "[see @vale2024, p. 3; compare @fen2023, p. 28]"
+        );
+    }
+}
+
+#[test]
+fn undoing_removed_reference_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert_eq!(restored.preview.unwrap().text, "vale2024");
+}
+
+#[test]
+fn undoing_reorder_respects_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let item = added.citation[0].row.id.clone();
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let detailed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"details","item":item,"details":{"form":"year-only"}}),
+    );
+    assert_eq!(detailed.citation[0].details.form, Some(CitationForm::YearOnly));
+    let reordered = act(&mut picker, &engine, json!({"intent":"reorder","item":item,"step":1}));
+    assert_eq!(reordered.citation[1].row.id, item);
+    act(&mut picker, &engine, json!({"intent":"use-format","id":"keys"}));
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation[0].row.id, item);
+    assert_eq!(restored.citation[0].details.form, None);
+    assert!(!restored.can_undo);
+    let preview = restored.preview.unwrap();
+    assert_eq!(preview.text, "vale2024, fen2023");
+    assert!(preview.problem.is_none());
+}
+
+#[test]
+fn undoing_removed_reference_retires_its_notice_when_replaced() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let removed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"remove","item":added.citation[0].row.id}),
+    );
+    assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+    act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+    let bridge = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(bridge.notice.is_none());
+    assert!(bridge.can_undo);
+    let reverted = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert!(reverted.citation.is_empty());
+    assert!(!reverted.can_undo);
+}
+
+#[test]
 fn only_the_cited_file_can_withhold_picker_delivery() {
     let dir = tempfile::tempdir().unwrap();
     let a = dir.path().join("lantern.bib");
