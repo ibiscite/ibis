@@ -139,7 +139,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   git(primary, "add", ".gitignore");
   git(primary, "commit", "-qm", "synthetic base");
   const paths = Object.fromEntries(
-    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent"].map((name) => [name, join(managed, name)]),
+    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent", "late-single", "late-bulk"].map((name) => [name, join(managed, name)]),
   );
   paths.external = join(root, "external");
   paths.nested = join(managed, "other", "nested");
@@ -166,7 +166,20 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   mkdirSync(join(managed, "unregistered"));
 
   writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
+    set -e
     while [ "$#" -gt 0 ]; do
+      if [ "$1" = --head ]; then
+        case "$2" in
+          late-single|late-bulk)
+            child="$MANAGED/$2/target/child"
+            if [ ! -e "$child/.git" ]; then
+              "$REAL_GIT" -C "$PRIMARY" worktree add -qb "$2-child" "$child"
+              mkdir "$child/.local"
+              printf 'late child data' > "$child/.local/record"
+            fi
+            ;;
+        esac
+      fi
       if [ "$1" = --jq ] && [[ "$2" == *"$MERGED_SHA"* ]]; then echo "$MERGED_SHA"; fi
       shift
     done
@@ -191,12 +204,16 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     cwd, encoding: "utf8", timeout: 15000,
     env: {
       ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged, ADVANCED_SHA: advanced,
+      MANAGED: managed, PRIMARY: primary,
       REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
     },
   });
   const single = end("parent", primary);
   assert.equal(single.status, 1, single.stdout + single.stderr);
   assert.match(single.stderr, /Preserving parent because it contains a registered worktree/);
+  const late = end("late-single", primary);
+  assert.equal(late.status, 1, late.stdout + late.stderr);
+  assert.match(late.stderr, /Preserving late-single because it contains a nested checkout/);
   const result = end("--merged", paths.merged);
   assert.equal(result.status, 2, result.stdout + result.stderr);
   for (const name of ["merged", "also-merged"]) {
@@ -209,6 +226,12 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   assert.match(result.stderr, /Preserving private because \.local exists/);
   assert.match(result.stderr, /Preserving paused because a Git operation is in progress/);
   assert.match(result.stderr, /Preserving parent because it contains a registered worktree/);
+  assert.match(result.stderr, /Preserving late-bulk because it contains a nested checkout/);
+  for (const name of ["late-single", "late-bulk"]) {
+    const child = join(paths[name], "target", "child");
+    assert.equal(readFileSync(join(child, ".local/record"), "utf8"), "late child data");
+    assert.equal(git(child, "rev-parse", "--abbrev-ref", "HEAD").trim(), `${name}-child`);
+  }
   assert.equal(readFileSync(join(paths.child, ".local/record"), "utf8"), "nested private data");
   assert.equal(git(paths.child, "rev-parse", "--abbrev-ref", "HEAD").trim(), "child");
   assert.equal(readFileSync(join(paths.private, ".local/private"), "utf8"), "invented private data");

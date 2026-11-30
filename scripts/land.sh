@@ -75,6 +75,16 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     return 1
   }
 
+  discardable_contents() {
+    local worktree=$1 name=$2 protected
+    # A child worktree can appear after the registry snapshot, including under an ignored directory.
+    protected=$(find "$worktree" -mindepth 2 \( -iname .git -o -iname .local \) -print -quit) || return 2
+    if [ -n "$protected" ]; then
+      printf 'Preserving %s because it contains a nested checkout or .local data.\n' "$name" >&2
+      return 1
+    fi
+  }
+
   retire() {
     local worktree=$1 name=$2 current head filter merged staging parked
     if contains_registered_worktree "$worktree"; then
@@ -108,6 +118,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
            clean_worktree "$staging/files" "$name" &&
            [ "$(git -C "$staging/files" rev-parse --abbrev-ref HEAD)" = "$current" ] &&
            [ "$(git -C "$staging/files" rev-parse HEAD)" = "$head" ] &&
+           discardable_contents "$staging/files" "$name" &&
            rmdir "$parked"; }; then
       if move_contents "$staging/files" "$parked" && git worktree move -- "$parked" "$worktree"; then
         rmdir "$staging/files" "$staging"
