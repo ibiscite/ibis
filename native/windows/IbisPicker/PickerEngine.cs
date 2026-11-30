@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
@@ -22,8 +23,18 @@ internal sealed record PickerState(
     public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
 }
 
-public sealed record PickerRow(JsonElement Id, string? Title, string FullByline)
+public sealed record PickerRow(JsonElement Id, string? Title, string[] Bylines, string? Year, string? CitationKey)
 {
+    public string? Byline => Bylines.FirstOrDefault();
+    public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
+        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
+            ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
+            : Title;
+    public Visibility BylineVisibility => string.IsNullOrWhiteSpace(Byline) ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility TitleVisibility => string.IsNullOrWhiteSpace(DisplayTitle) ? Visibility.Collapsed : Visibility.Visible;
+
+    public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
+
     public bool Matches(JsonElement item) =>
         item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
 }

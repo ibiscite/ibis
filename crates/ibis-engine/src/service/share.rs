@@ -133,7 +133,10 @@ impl Engine {
                 expected_annotation_cite: None,
             })
             .collect();
-        let listed = self.prepare_in_state(
+        let health::Checked {
+            value: listed,
+            source_health,
+        } = self.prepare_pack_in_state(
             &state,
             &CitationRequest {
                 strict: false,
@@ -150,10 +153,8 @@ impl Engine {
                 output_locale: request.output_locale.clone(),
             },
             every_library,
-            CitableFields::for_shared_file,
             cancel,
         )?;
-        let source_health = listed.source_health().clone();
         let fields: Vec<CitableFields> = picks
             .iter()
             .map(|(_, pick)| match &pick.object {
@@ -161,7 +162,7 @@ impl Engine {
                 _ => CitableFields::for_shared_file(serde_json::Map::new()),
             })
             .collect();
-        let bibtex = match self.prepare_in_state(
+        let bibtex = match self.prepare_pack_in_state(
             &state,
             &CitationRequest {
                 strict: false,
@@ -173,10 +174,9 @@ impl Engine {
                 output_locale: None,
             },
             false,
-            CitableFields::for_shared_file,
             cancel,
         ) {
-            Ok(bibtex) => Some(bibtex.into_result()),
+            Ok(bibtex) => Some(bibtex.value),
             // No reference has a usable key: the pack goes without a `.bib`.
             Err(failure) if failure.citation_error.is_some() => None,
             Err(failure) => return Err(failure),
@@ -216,13 +216,7 @@ impl Engine {
                 }
             }
         }
-        let list = reading_list(
-            listed.result(),
-            &fields,
-            bibtex.is_some(),
-            !pdf_files.is_empty(),
-            &not_in_ris,
-        )?;
+        let list = reading_list(&listed, &fields, bibtex.is_some(), !pdf_files.is_empty(), &not_in_ris)?;
         let mut files = vec![
             (READING_LIST.to_owned(), Content::Bytes(list.html.into_bytes())),
             (MARKDOWN_LIST.to_owned(), Content::Bytes(list.markdown.into_bytes())),
