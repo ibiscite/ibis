@@ -13,7 +13,7 @@ nightly = []
 
 [dependencies]
 adw = { package = "libadwaita", version = "0.9", features = ["v1_4"] }
-gtk = { package = "gtk4", version = "0.11", features = ["v4_10"] }
+gtk = { package = "gtk4", version = "0.11", features = ["v4_14"] }
 ibis-core = { path = "../../crates/ibis-core" }
 ibis-engine = { path = "../../crates/ibis-engine" }
 ibis-native = { path = "../../crates/ibis-native" }

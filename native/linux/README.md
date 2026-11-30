@@ -9,12 +9,15 @@ citation. Escape closes the format menu and returns focus to Search. After a
 successful copy, the next citation uses the usual format.
 
 The picker explains when automatic paste is unavailable. If the engine
-refuses a citation, the picker shows the reason and disables copying. Web
-results show the full publication or access date when available.
+refuses a citation, the picker shows the reason and disables copying. Screen
+readers announce changed notices and the reason when Enter cannot copy,
+while keyboard focus stays in Search. Web results show the publication or
+access date when available. Long dates fit in the date column, with the full
+date available to screen readers and in a tooltip.
 
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs
-GTK 4.10 or later and libadwaita 1.4 or later. From the repository root, build
+GTK 4.14 or later and libadwaita 1.4 or later. From the repository root, build
 both executables into the same directory:
 
 ```sh
@@ -36,10 +39,11 @@ The shell launches the adjacent `ibis` executable and uses the existing
 private picker stream. The engine owns the library, results, highlighted item,
 preview and copy ticket. GTK owns the window, focus and clipboard.
 
-Run the X11 keyboard and clipboard check on Ubuntu with Xvfb, Openbox, xdotool,
-xclip and the distribution's `python3-pyatspi` installed:
+Run the GTK tests and the X11 keyboard and clipboard check on Ubuntu with
+Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed:
 
 ```sh
+LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
