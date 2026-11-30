@@ -85,7 +85,7 @@ class CiResultTest(unittest.TestCase):
         events = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(events), {"push", "pull_request", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
-        self.assertEqual(events["pull_request"], {"branches": ["main"]})
+        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened", "edited"]})
         jobs = self.workflow["jobs"]
         for name in ["plan", "interface", "web", "dependencies"]:
             self.assertEqual(jobs[name]["if"], FORK_GUARD)
@@ -111,7 +111,7 @@ class CiResultTest(unittest.TestCase):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
         self.assertEqual(plan["outputs"], {
-            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl"]},
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "winui"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
@@ -142,6 +142,13 @@ class CiResultTest(unittest.TestCase):
         by_name = {step.get("name"): step for step in steps}
         for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format"]:
             self.assertNotIn("needs.plan", str(by_name[name].get("if", "")), name)
+        for name, system, flag in [
+            ("Install GTK picker libraries (Linux)", "Linux", "gtk"),
+            ("Check the GTK picker (Linux)", "Linux", "gtk"),
+            ("Build the WinUI picker (Windows)", "Windows", "winui"),
+        ]:
+            self.assertEqual(by_name[name]["if"], f"runner.os == '{system}' && needs.plan.outputs.{flag} == 'true'")
+            self.assertFalse(by_name[name].get("continue-on-error", False))
 
     def test_selected_conformance_job_runs_the_suite(self):
         steps = self.workflow["jobs"]["conformance"]["steps"]
@@ -154,16 +161,19 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["dependencies"]["name"], "Dependency policy and commit identities")
         steps = jobs["dependencies"]["steps"]
         policy = [step for step in steps if step.get("with", {}).get("command") == "check licenses bans sources"]
-        self.assertEqual(len(policy), 1)
-        self.assertFalse(policy[0].get("continue-on-error", False))
-        self.assertNotIn("if", policy[0])
+        self.assertCountEqual([step["with"].get("manifest-path", "Cargo.toml") for step in policy],
+                              ["Cargo.toml", "native/linux/Cargo.toml"])
+        for step in policy:
+            self.assertFalse(step.get("continue-on-error", False))
+            self.assertNotIn("if", step)
         advisories = [step for step in steps if step.get("with", {}).get("command") == "check advisories"]
-        self.assertEqual(len(advisories), 1)
-        self.assertEqual(advisories[0]["id"], "advisories")
-        self.assertIs(advisories[0]["continue-on-error"], True)
-        self.assertLess(advisories[0]["timeout-minutes"], jobs["dependencies"]["timeout-minutes"])
+        self.assertEqual({step["id"]: step["with"].get("manifest-path", "Cargo.toml") for step in advisories},
+                         {"advisories": "Cargo.toml", "linux_advisories": "native/linux/Cargo.toml"})
+        for step in advisories:
+            self.assertIs(step["continue-on-error"], True)
+        self.assertLess(sum(step["timeout-minutes"] for step in advisories), jobs["dependencies"]["timeout-minutes"])
         reporter = next(step for step in steps if step.get("run") == "bash scripts/ci-advisories.sh report")
-        self.assertEqual(reporter["if"], "${{ !cancelled() && steps.advisories.outcome == 'failure' }}")
+        self.assertEqual(reporter["if"], "${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}")
         self.assertEqual(reporter["env"]["BLOCKING"], "${{ steps.advisory_policy.outputs.blocking }}")
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")

@@ -106,6 +106,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -130,7 +131,7 @@
                            Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <Button x:Name="CopyCitation"
                         Grid.Column="2"
-                        Content="Copy citation"
+                        Content="Copy"
                         Style="{StaticResource AccentButtonStyle}"
                         IsEnabled="False"
                         Click="CopyClicked" />
@@ -141,6 +142,10 @@
                            TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}" />
+                <InfoBar x:Name="NoticeBar"
+                         Grid.Row="2" Grid.ColumnSpan="3"
+                         AutomationProperties.AutomationId="PickerNotice"
+                         IsClosable="False" IsTabStop="False" />
             </Grid>
         </Border>
     </Grid>

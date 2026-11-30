@@ -53,11 +53,12 @@ Operating-system signing and updater signatures are separate; see
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
   & Security › Open Anyway if Gatekeeper blocks it.
-  If Ibis is missing from **Accessibility**, use **Show in Finder** on the
-  permission card to locate the running copy. Click **+** in the Accessibility
-  list, select that copy, and click **Open**. If Ibis still asks after you switch
-  it on, quit and reopen Ibis. Until the grant is visible, Ibis copies citations
-  for Command-V.
+  Open Ibis from Applications after copying it off the disk image. To allow
+  pasting, turn on that copy in **Accessibility**. If it is missing, click
+  **+** below the app list, choose the file and folder shown on the Ibis card,
+  and click **Open**. **Show in Finder** locates the same copy. If Ibis still
+  asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
+  Ibis copies citations for Command-V.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.
@@ -107,9 +108,15 @@ Test closed → visible → hidden → visible with the same build/channel.
 
 ## Picker shortcuts
 
-The default is Command+Shift+Y on macOS and Ctrl+Shift+Y on Windows/X11.
-Settings › Shortcuts changes the opening shortcut. Conflicts produce a warning.
-An explicitly saved shortcut is kept; unset uses the default.
+| Build | Default opening shortcut |
+| --- | --- |
+| Mac numbered preview (Ibis) | Shift+Command+Y (⇧⌘Y) |
+| Current native Mac Nightly (Ibis Nightly) | Option+Shift+Command+Y (⌥⇧⌘Y) |
+| Windows and Linux X11 | Ctrl+Shift+Y |
+
+On either Mac build, click its icon in the menu bar and choose **Open Ibis**
+if the shortcut is unavailable. Settings › Shortcuts changes the opening
+shortcut. Conflicts produce a warning. An explicitly saved shortcut is kept.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.

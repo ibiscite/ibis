@@ -52,13 +52,12 @@ Chosen on 2026-11-29 with the rows ([picker](picker.md#rows-by-reference-type)),
 first run ([choice screens](choice-screens.md)) and updates
 ([0019](../decisions/0019-updates.md)), which hold on all three systems.
 
-- **Paste on Linux:** comes before the header bar: say that Ibis copies
-  ([#2280](https://github.com/ibiscite/ibis/issues/2280)), then paste, then
-  [#2278](https://github.com/ibiscite/ibis/issues/2278). It uses the RemoteDesktop portal, asked once. Ibis puts the
-  citation on the clipboard and sends Ctrl+V, as on the Mac and Windows; the
-  desktop asks once and keeps the answer. Refused, Ibis copies and says why.
-  Works on GNOME and Plasma; an input method that types the citation stays a
-  later trial. [#2284](https://github.com/ibiscite/ibis/issues/2284)
+- **Paste on Linux** is currently copy-only in the GTK picker. The planned
+  RemoteDesktop portal support for GNOME and Plasma will put the citation on
+  the clipboard and send Ctrl+V. The desktop will ask once and keep the answer.
+  If permission is refused, Ibis will copy the citation and explain why.
+  An input method that types the citation stays a later trial.
+  [#2284](https://github.com/ibiscite/ibis/issues/2284)
 - **Linux packages:** Flathub once the GTK app pastes. It updates with the
   system, and the Zotero and `.bib` folders are granted through the file
   chooser portal. [#47](https://github.com/ibiscite/ibis/issues/47)
