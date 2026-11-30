@@ -126,6 +126,7 @@ struct PermissionCard: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .truncationMode(.middle)
+                .help(folderPath)
             Button(PickerWords.text(.showInFinder), action: showAppInFinder)
                 .controlSize(.small)
             Text(PickerWords.text(.accessWait, Self.appName))
