@@ -467,12 +467,21 @@ final class PickerStore: ObservableObject {
     }
 
     func choosePickerLibrary(locate: Bool = false) {
+        guard !choosingLibrary else { return }
+        guard practicing else {
+            panel?.chooseLibrary(locate: locate)
+            return
+        }
+
+        choosingLibrary = true
         endPractice()
         let generation = openingGeneration
         let closing = dismissal
         Task { [weak self] in
             await closing?.value
-            guard let self, openingGeneration == generation else { return }
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation else { return }
             panel?.chooseLibrary(locate: locate)
         }
     }
