@@ -64,7 +64,7 @@ public sealed partial class PickerWindow
             PlacePopup(GetForegroundWindow());
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
-            ShowCopyReason();
+            ShowNotice();
         }
         else
             Activate();

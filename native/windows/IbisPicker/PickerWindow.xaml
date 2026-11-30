@@ -142,8 +142,9 @@
                            TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}" />
-                <InfoBar x:Name="DeliveryFeedback"
+                <InfoBar x:Name="NoticeBar"
                          Grid.Row="2" Grid.ColumnSpan="3"
+                         AutomationProperties.AutomationId="PickerNotice"
                          IsClosable="False" IsTabStop="False" />
             </Grid>
         </Border>

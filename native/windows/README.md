@@ -2,11 +2,13 @@
 
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
-highlight. The picker explains why it can only copy. Press Return or choose
-**Copy** to copy the highlighted citation as plain text. A successful copy
-clears the search and shows **Copied. Press Ctrl+V to paste.** Switch back
-to your document before pressing Ctrl+V. Rust checks the displayed citation
-before WinUI writes it to the clipboard.
+highlight. With a citation ready to copy, the notice explains why the picker
+copies or shows a more urgent problem. The engine supplies the notice in
+English, German or Arabic according to the Windows display language. Press
+Return or choose **Copy** to copy the highlighted citation as plain text.
+A successful copy clears the search and shows **Copied. Press Ctrl+V to paste.**
+Switch back to your document before pressing Ctrl+V. Rust checks the displayed
+citation before WinUI writes it to the clipboard.
 Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
