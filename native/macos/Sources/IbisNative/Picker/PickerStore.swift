@@ -123,7 +123,7 @@ final class PickerStore: ObservableObject {
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
     private var hasTemporaryTextSize = false
-    private var announcement: Task<Void, Never>?
+    private let announcer = PickerAnnouncer()
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
@@ -727,7 +727,7 @@ final class PickerStore: ObservableObject {
                     performNoticeOffer?(prompt)
                 }
                 if opening != nil, !isOpening {
-                    apply(next)
+                    apply(next, after: intent)
                     if case .remove = intent, next.notice?.kind == .removal { expireRemovalNotice() }
                     if case .toggle = intent, next.notice?.kind == .removal { expireRemovalNotice() }
                     if case .move = intent { revealHighlight() }
@@ -764,8 +764,8 @@ final class PickerStore: ObservableObject {
         if pending.query == query { deliver(copyOnly: pending.copyOnly, shown: pending.shown) }
     }
 
-    private func apply(_ next: PickerState) {
-        let countChanged = next.countLabel != state?.countLabel || next.query != state?.query
+    private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
+        let previous = state
         if showsList, next.sections.allSatisfy({ $0.rows.isEmpty }) {
             let layout = resultsLayout
             let height = layout.viewport.height > 0 ? layout.viewport.height : layout.preferredHeight
@@ -777,7 +777,7 @@ final class PickerStore: ObservableObject {
         // Peek follows the highlight, as Quick Look follows the selection.
         if peek != nil { peek = highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil } }
         if let editing { examples(for: editing) }
-        if countChanged { announceCount() }
+        announcer.update(from: previous, to: next, after: intent, in: self)
         panel?.fitHeight()
     }
 
@@ -1029,7 +1029,10 @@ final class PickerStore: ObservableObject {
 
     // MARK: Popover, Peek and focus
 
-    func panelKeyChanged(_ key: Bool) { isKey = key }
+    func panelKeyChanged(_ key: Bool) {
+        isKey = key
+        if !key { announcer.cancel() }
+    }
 
     func focusSearch() { searchField?.focus(caretAtEnd: true) }
 
@@ -1106,19 +1109,6 @@ final class PickerStore: ObservableObject {
         formsTask = Task {
             guard let reply = try? await engine.forms(request), !Task.isCancelled else { return }
             formExamples = reply.forms
-        }
-    }
-
-    /// VoiceOver hears the result count once typing settles.
-    private func announceCount() {
-        announcement?.cancel()
-        guard let label = state?.countLabel else { return }
-        announcement = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(500))
-            guard !Task.isCancelled, let self, isKey, let field = searchField else { return }
-            NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [
-                .announcement: label, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
-            ])
         }
     }
 }
