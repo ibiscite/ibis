@@ -38,7 +38,6 @@ struct PickerGrid {
     /// Room for an empty state's symbol, two lines and a button, at any text size.
     var empty: CGFloat { 170 + 50 * s }
     func row(_ density: Density) -> CGFloat { (density == .compact ? 44 : 52) * s }
-    func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font { .system(size: size * s, weight: weight) }
 }
 
 struct PickerView: View {
