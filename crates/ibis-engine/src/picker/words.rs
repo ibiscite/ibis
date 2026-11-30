@@ -59,6 +59,8 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("sampleSearchHint", "setup-sample-search-help"),
         ("practiceConfirm", "picker-native-practice-confirm"),
         ("practiceResult", "picker-native-practice-result"),
+        ("loginOfferTurnOn", "picker-native-login-offer-turn-on"),
+        ("noticeRestartAction", "picker-native-notice-restart-action"),
         ("chooseTitle", "picker-native-choose-title"),
         ("useZotero", "choice-use-zotero"),
         ("zoteroLibraryHint", "choice-zotero-help"),

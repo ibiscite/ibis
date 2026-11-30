@@ -84,6 +84,7 @@ enum PickerWord {
     case loginItemRefused
     case loginItemRemove
     case loginItemUnavailable
+    case loginOfferTurnOn
     case missingHint
     case missingShortcut
     case moveEarlier
@@ -94,6 +95,7 @@ enum PickerWord {
     case noLibrarySelected
     case noMatchesHint
     case noMatchesIn
+    case noticeRestartAction
     case open
     case openLibrary
     case openSource
@@ -282,6 +284,7 @@ enum PickerWords {
             .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginItemRemove: "إزالة عنصر تسجيل الدخول",
             .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginOfferTurnOn: "تفعيل",
             .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "نقل إلى الأمام",
@@ -292,6 +295,7 @@ enum PickerWords {
             .noLibrarySelected: "لم تُختر أي مكتبة",
             .noMatchesHint: "جرّب اسم عائلة أو سنة أو كلمات أقل.",
             .noMatchesIn: "لا نتائج في {IBIS_VALUE}",
+            .noticeRestartAction: "إعادة التشغيل للتحديث",
             .open: "فتح Ibis",
             .openLibrary: "فتح المكتبة",
             .openSource: "فتح المصدر",
@@ -467,6 +471,7 @@ enum PickerWords {
             .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
             .loginItemRemove: "Anmeldeobjekt entfernen",
             .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
+            .loginOfferTurnOn: "Aktivieren",
             .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
             .moveEarlier: "Nach vorne",
@@ -477,6 +482,7 @@ enum PickerWords {
             .noLibrarySelected: "Keine Bibliothek gewählt",
             .noMatchesHint: "Versuchen Sie einen Nachnamen, ein Jahr oder weniger Wörter.",
             .noMatchesIn: "Keine Treffer in {IBIS_VALUE}",
+            .noticeRestartAction: "Zum Aktualisieren neu starten",
             .open: "Ibis öffnen",
             .openLibrary: "Bibliothek öffnen",
             .openSource: "Quelle öffnen",
@@ -652,6 +658,7 @@ enum PickerWords {
             .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
             .loginItemRemove: "Remove Login Item",
             .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
+            .loginOfferTurnOn: "Turn On",
             .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
@@ -662,6 +669,7 @@ enum PickerWords {
             .noLibrarySelected: "No library chosen",
             .noMatchesHint: "Try a surname, year or fewer words.",
             .noMatchesIn: "No matches in {IBIS_VALUE}",
+            .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
             .openLibrary: "Open Library",
             .openSource: "Open Source",

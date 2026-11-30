@@ -8,8 +8,9 @@ use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{
-    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerLibraryCondition,
-    PickerOpenRequest, PickerPractice, PickerPracticeRequest, PickerPracticeResult, PickerSession,
+    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerIntent,
+    PickerLibraryCondition, PickerOpenRequest, PickerPractice, PickerPracticeRequest, PickerPracticeResult,
+    PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::settings::native::SettingsRequest;
@@ -201,7 +202,7 @@ struct Picker<'a> {
 }
 
 impl Picker<'_> {
-    fn open(&mut self, request: PickerOpenRequest) -> Result<picker::PickerOpenResult, EngineError> {
+    fn open(&mut self, request: PickerOpenRequest, full_access: bool) -> Result<picker::PickerOpenResult, EngineError> {
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
@@ -235,6 +236,18 @@ impl Picker<'_> {
         let recent = self.history().recent(&self.settings, self.target.as_ref());
         if resume.is_none() {
             let _ = drafts.save(&PickerDraft::default());
+        }
+        if full_access && !request.resume {
+            let owner = self.host.settings_for(self.settings.clone(), |_| {});
+            if let Ok((_, prior)) = owner.change(|saved| {
+                let prior = saved.device.picker_notices.clone();
+                saved.device.picker_notices.previous_opening_offered = false;
+                Ok::<_, settings::SettingsError>(prior)
+            }) {
+                self.session.begin_notices(prior);
+            } else {
+                self.session.suppress_notices();
+            }
         }
         let (session, engine) = (&mut self.session, &self.engine);
         let result = picker::open_result(
@@ -366,7 +379,9 @@ pub(crate) fn serve(
         let result = match request.method {
             PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
                 .and_then(|request| encode(request.answer(&picker.settings)?)),
-            PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params)?)),
+            PickerMethod::Open => {
+                decode(params).and_then(|params| encode(picker.open(params, matches!(access, Access::Full(_)))?))
+            }
             PickerMethod::Practice => decode(params).and_then(|params| encode(picker.practice(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -378,7 +393,30 @@ pub(crate) fn serve(
                 picker.keep();
                 encode(state)
             }),
-            PickerMethod::Act => decode(params).and_then(|intent| {
+            PickerMethod::Act => decode::<PickerIntent>(params).and_then(|intent| {
+                if let PickerIntent::NoticeFeedback {
+                    opening,
+                    prompt,
+                    feedback,
+                } = &intent
+                {
+                    if !matches!(access, Access::Full(_)) {
+                        return Err(ErrorCode::Usage.into());
+                    }
+                    if picker.session.shows_notice_prompt(*opening, *prompt) {
+                        let owner = host.settings_for(picker.settings.clone(), |_| {});
+                        if owner
+                            .change(|saved| {
+                                saved.device.picker_notices.record(*prompt, *feedback);
+                                Ok::<_, settings::SettingsError>(())
+                            })
+                            .is_err()
+                        {
+                            picker.session.suppress_notices();
+                            return Err(ErrorCode::SourceUnavailable.into());
+                        }
+                    }
+                }
                 let state = picker.session.act(&picker.engine, intent)?;
                 picker.keep();
                 encode(state)
