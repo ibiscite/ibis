@@ -78,7 +78,7 @@ struct PickerView: View {
                         .onAppear { store.noticeShown(notice) }
                         .anchor(.status)
                 } else if let problem = store.clientProblem {
-                    PickerNoticeLine(text: problem.text, kind: .problem, grid: grid).anchor(.status)
+                    PickerNoticeLine(text: problem, kind: .problem, grid: grid).anchor(.status)
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
@@ -106,7 +106,7 @@ private struct SearchHeader: View {
     let grid: PickerGrid
 
     var body: some View {
-        let placeholder = PickerWords.text(store.searchNeedsLibrary ? .chooseHint : .search)
+        let placeholder = PickerWords.text(store.searchNeedsLibrary ? .chooseToSearch : .search)
         HStack(spacing: 0) {
             if store.searchGlyph != .none {
                 SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
@@ -340,11 +340,13 @@ struct ResultRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
                 RowByline(options: bylines, note: note, matchReasons: row.matchReasons)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(date)
-                    .lineLimit(1)
-                    .monospacedDigit()
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(1)
+                if let date = row.dateText {
+                    Text(date)
+                        .lineLimit(1)
+                        .monospacedDigit()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(1)
+                }
             }
             .pickerText(.quiet, grid, selected: emphasized)
         }
@@ -398,8 +400,6 @@ struct ResultRow: View {
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
-    private var date: String { row.year ?? PickerWords.text(.noDate) }
-
     private var bylineKind: String? {
         switch row.itemType {
         case "dataset", "software": row.kindLabel
@@ -417,7 +417,7 @@ struct ResultRow: View {
         var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
-        parts.append(date)
+        if let date = row.dateText { parts.append(date) }
         if added { parts.append(PickerWords.text(.cited)) }
         if bylineKind == nil { parts.append(row.kindLabel) }
         if let key = row.citationKey { parts.append(key) }

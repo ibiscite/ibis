@@ -2139,6 +2139,7 @@ picker-native-login-offer-not-now = Nicht jetzt
 picker-native-notice-restart = Ein Ibis-Update ist bereit.
 picker-native-notice-restart-action = Zum Aktualisieren neu starten
 picker-native-choose-hint = Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.
+picker-native-choose-to-search = Wählen Sie eine Bibliothek für die Suche
 picker-native-use-previous-zotero = Zotero aus der vorherigen Nightly verwenden
 picker-native-previous-zotero-unreadable = Ibis konnte die Bibliothekseinstellungen der vorherigen Nightly nicht lesen. Wählen Sie eine Bibliothek zum Durchsuchen.
 picker-native-previous-zotero-group-unavailable = Eine Zotero-Gruppe aus der vorherigen Nightly ist nicht verfügbar. Wählen Sie eine andere Bibliothek.

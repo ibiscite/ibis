@@ -31,6 +31,7 @@ enum PickerWord {
     case chooseHint
     case chooseLibraryFile
     case chooseTitle
+    case chooseToSearch
     case cited
     case citedHere
     case clear
@@ -241,6 +242,7 @@ enum PickerWords {
             .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
             .chooseLibraryFile: "اختيار ملف مكتبة…",
             .chooseTitle: "اختر مكتبة",
+            .chooseToSearch: "اختر مكتبة للبحث",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد بها هنا مؤخرًا",
             .clear: "مسح البحث",
@@ -438,6 +440,7 @@ enum PickerWords {
             .chooseHint: "Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.",
             .chooseLibraryFile: "Bibliotheksdatei wählen…",
             .chooseTitle: "Bibliothek auswählen",
+            .chooseToSearch: "Wählen Sie eine Bibliothek für die Suche",
             .cited: "Im Zitat",
             .citedHere: "Hier zuletzt zitiert",
             .clear: "Suche löschen",
@@ -635,6 +638,7 @@ enum PickerWords {
             .chooseHint: "Choose Zotero or a library file to search.",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
+            .chooseToSearch: "Choose a library to search",
             .cited: "In citation",
             .citedHere: "Cited here recently",
             .clear: "Clear Search",

@@ -20,13 +20,6 @@ final class PickerStore: ObservableObject {
     /// row's icon and title let review shots check the grid.
     enum Anchor: Hashable { case format, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status, delivery }
 
-    /// The line above the footer: what went wrong, or what just happened.
-    struct Problem {
-        let text: String
-        var status: PickerStatus? = nil
-        var symbol: String? = nil
-    }
-
     // From the engine.
     @Published private(set) var catalog: PickerOpenResult?
     @Published private(set) var state: PickerState?
@@ -257,9 +250,7 @@ final class PickerStore: ObservableObject {
     }
 
     /// Native failures that cannot be included in an engine reply.
-    var clientProblem: Problem? {
-        failure?.text.map { Problem(text: $0) }
-    }
+    var clientProblem: String? { failure?.text }
 
     var engineNotice: PickerNotice? {
         guard let notice = state?.notice, failure == nil || notice.kind == .problem else { return nil }
@@ -267,9 +258,7 @@ final class PickerStore: ObservableObject {
         return optionHeld && notice.kind == .copy ? nil : notice
     }
 
-    var problem: Problem? {
-        engineNotice.map { Problem(text: $0.text, symbol: $0.kind == .removal ? "arrow.uturn.backward" : nil) } ?? clientProblem
-    }
+    var hasNotice: Bool { engineNotice != nil || clientProblem != nil }
 
     func noticeActionTitle(_ notice: PickerNotice) -> String? {
         switch notice.action {
@@ -351,7 +340,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (problem == nil ? 0 : grid.status) + (showsFooter || practicing ? 1 + grid.footer : 0)
+        (hasNotice ? grid.status : 0) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
     /// The panel's height follows its content, as Spotlight's does.

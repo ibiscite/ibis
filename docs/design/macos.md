@@ -52,21 +52,28 @@ nothing that macOS already draws.
   results viewport takes the space left after search, status and delivery.
   After the engine accepts an arrow key move, a clipped row scrolls fully into
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
-- **Footer:** the citation in primary text on the panel's own glass; a
-  match not yet added is drawn in secondary text, and the count names only
-  added references. A click opens Details for one reference and the references
+- **Type on glass:** named styles in `PickerGrid` set the font and ink for
+  the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
+  notices use a quiet colour derived from the system label. On the selection,
+  the system accent determines which ink has stronger contrast.
+- **Footer:** the footer stays while a library is ready. The citation uses
+  primary text on the panel's own glass. Pending references use the quiet
+  style, and the count includes added references. The delivery button owns
+  the ↩ key cap. A click opens Details for one reference and the references
   menu for several. The delivery button falls back to one word ("Paste",
   "Copy") rather than clip, reads "Copy Citation ⌥↩" while Option is held, and
   sits beside a labelled "Actions ⌘K". A removal says "Removed Vale · Undo ⌘Z"
   for four seconds.
-- **Empty states:** a search that misses says "No matches in" the library,
-  even beside added references, with Clear Search and Open Library. With no
-  library, Choose Library… is the only action, and a library file dropped from
-  Finder opens as the chooser would open it. Peek follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots` saves every review state in
-  light and dark from the invented [review library](../../native/macos/Review.csljson),
-  on the built-in display, pasting into an invented TextEdit target. A state
-  the engine never caught up with prints `settle timeout STATE`.
+- **Empty states:** a search that misses keeps the previous results height and
+  offers Clear Search and Open Library. Before a library is chosen, the search
+  field says “Choose a library to search” and typing opens the chooser. A
+  library file dropped from Finder opens as the chooser would open it. Peek
+  follows ↑ and ↓.
+- **Review:** `scripts/native-macos.sh shots` saves every review state in light
+  and dark from the invented [review library](../../native/macos/Review.csljson).
+  It checks column alignment and measures contrast from the composited PNGs
+  against a 4.5:1 floor for picker and Peek text. A state the engine never
+  caught up with prints `settle timeout STATE`.
 
 ### Native app direction
 
