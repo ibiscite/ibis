@@ -2,9 +2,15 @@
 
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
-highlight. Press Return or choose **Copy citation** to copy the highlighted
-citation as plain text. A successful copy clears the search field. Rust
-checks the displayed citation before WinUI writes it to the clipboard.
+highlight. The engine supplies notices in English, German or Arabic according
+to the Windows display language. When a citation is ready, the notice explains
+why the picker copies. Press Return or choose **Copy** to copy the highlighted
+citation as plain text.
+If the selected citation form is unsupported, the notice explains the problem
+and copying is disabled. Library warnings appear in the status line.
+A successful copy clears the search and shows a localized Ctrl+V instruction.
+Switch back to your document before pressing Ctrl+V. Rust checks the displayed
+citation before WinUI writes it to the clipboard.
 Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
@@ -42,16 +48,17 @@ Start-Process (Join-Path $bundle 'IbisPicker.exe')
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI runs the picker session on its private standard streams so search,
-preview, checked copy and acknowledgement share one turn sequence. The
-sample-library build also serves as the first step toward personal library
-setup, paste delivery, and an installed MSIX package.
+preview, checked copy and acknowledgement share one turn sequence. Paste
+delivery and an installed MSIX package are future work.
 
 ## Compare the two transports
 
 The console probe compares search, keyboard movement and preview text through
-the daemon and the private standard-stream engine. It also checks that the
-private engine refuses a superseded preview and can copy again after a refused
-write. A Unix host exercises the daemon turns through its local socket.
+the daemon and the private standard-stream engine. It checks that the private
+engine refuses a superseded preview and can copy again after a refused write.
+The probe also checks copy readiness with a citation problem and with a usable
+match that shows both a copy-only notice and a library warning.
+A Unix host exercises the daemon turns through its local socket.
 
 ```powershell
 $env:IBIS_CONFIG_DIR = Join-Path ([IO.Path]::GetTempPath()) ("ibis-picker-" + [guid]::NewGuid())

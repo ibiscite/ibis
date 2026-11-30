@@ -64,10 +64,9 @@ pub fn start(app_id: Option<String>) -> io::Result<Updates> {
 mod tests {
     use super::*;
 
-    #[test]
+    #[gtk::test]
     #[ignore = "requires a disposable GTK display and LC_ALL=C.UTF-8"]
     fn formats_gtk_syntax_and_preserves_desktop_labels() {
-        gtk::init().expect("GTK test display");
         let modifiers = gdk::ModifierType::SHIFT_MASK | gdk::ModifierType::CONTROL_MASK;
         let expected = gtk::accelerator_get_label(gdk::Key::y, modifiers);
         for syntax in [
