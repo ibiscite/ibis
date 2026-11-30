@@ -43,7 +43,7 @@ the anchor older links use.
 [0031](decisions/0031-what-ibis-remembers-per-app.md): `apps.json`, recent citations and app-ID evidence. Format and project rules are replaced by 0042.
 
 ## 0019 Updates
-[0019](decisions/0019-updates.md): Tauri's updater, checks on by default until 1.0, signed; offers never take Enter; release naming; one Windows package.
+[0019](decisions/0019-updates.md): Tauri's updater, checks on by default until 1.0, signed; offers never take Enter; release naming; one Windows package; native apps update quietly and restart when no citation is in progress.
 
 ## 0021 Interface foundation
 [0021](decisions/0021-interface-foundation.md): React Aria only inside `ui/`, hand-written tokens, Ibis's own icon set.
