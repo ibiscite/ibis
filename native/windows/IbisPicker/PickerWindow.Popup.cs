@@ -47,13 +47,15 @@ public sealed partial class PickerWindow
         }
     }
 
-    internal void ShowPopup()
+    internal void ShowPopup(bool fromShortcut = false)
     {
         if (closing.IsCancellationRequested)
             return;
         if (settingsWindow is { } settings)
         {
             settings.Activate();
+            if (fromShortcut)
+                SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
             return;
         }
 
@@ -66,6 +68,8 @@ public sealed partial class PickerWindow
         else
             Activate();
 
+        if (fromShortcut)
+            SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
     }
@@ -91,10 +95,14 @@ public sealed partial class PickerWindow
         if (active || formatMenuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
+        nint foreground = GetForegroundWindow();
+        if (foreground == Handle)
+            return;
+
         if (settingsWindow is not null)
         {
             // Settings and its file picker are separate windows in this process.
-            GetWindowThreadProcessId(GetForegroundWindow(), out uint owner);
+            GetWindowThreadProcessId(foreground, out uint owner);
             if (owner != 0 && owner != (uint)Environment.ProcessId)
                 HidePopup();
             return;
@@ -147,7 +155,8 @@ public sealed partial class PickerWindow
     {
         if (message == HotKeyMessage && key == OpenPickerHotKey)
         {
-            dispatcher.TryEnqueue(ShowPopup);
+            // Windows grants foreground activation to the registered hotkey handler.
+            ShowPopup(fromShortcut: true);
             return 0;
         }
 
@@ -173,6 +182,10 @@ public sealed partial class PickerWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint hwnd);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetWindowThreadProcessId(nint hwnd, out uint process);
