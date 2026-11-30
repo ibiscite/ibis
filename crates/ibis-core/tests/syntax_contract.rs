@@ -436,6 +436,7 @@ fn default_consumers_preserve_literal_affix_text() {
     }
     let mut case = seed();
     for note in [
+        "#< >",
         "a -- \"b\" ...",
         "`single` and ``double''",
         "[] {} & % $ # _ ~ ^ \\ @; |<>",
@@ -568,6 +569,7 @@ fn biblatex_suffix_only_postnotes_never_acquire_page_labels() {
             ("XIV", "XIV"),
             ("12, 14", "12, 14"),
             ("12 special", "12 special"),
+            ("#< >", r"\#\textless{} \textgreater{}"),
         ] {
             case.request.items.truncate(1);
             case.request.items[0].locator = None;

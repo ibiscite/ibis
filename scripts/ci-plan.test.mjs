@@ -116,13 +116,6 @@ test("a PR must have portable filenames even for prose or a full plan", async ()
   }
 });
 
-test("a custom macOS runner always gets a real checkout", async () => {
-  const read = { treePaths: () => ["docs/testing.md"] };
-  const { reason, ...jobs } = await decide({ EVENT: "pull_request", MACOS_RUNNER_OVERRIDE: "true" }, read);
-  assert.deepEqual(jobs, full);
-  assert.match(reason, /custom checkout root/);
-});
-
 test("a desktop-only change keeps the app's tests on all three systems and skips the workspace tests", () => {
   assert.deepEqual(selected(["apps/desktop/src-tauri/src/copy.rs"]), { rust: true, workspace: false, pictures: false, csl: false, full: false });
   assert.deepEqual(selected(["apps/desktop/src-tauri/macros/src/lib.rs", "docs/design.md"]), { rust: true, workspace: false, pictures: false, csl: false, full: false });

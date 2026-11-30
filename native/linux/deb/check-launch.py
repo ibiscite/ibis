@@ -15,13 +15,16 @@ spec = importlib.util.spec_from_file_location("ibis_picker_check", Path(__file__
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-installed, package, entry, fixture, evidence = sys.argv[1:]
+installed, package, entry, fixture, evidence, *scenario = sys.argv[1:]
+assert scenario in ([], ["--saved-preferences"])
+saved_preferences = bool(scenario)
 prefix = Path(installed)
 nightly = package == "ibis-nightly"
+assert not saved_preferences or nightly
 title = "Ibis Nightly" if nightly else "Ibis"
 app = prefix / "usr/lib" / package / "ibis-gtk"
 engine = app.with_name("ibis")
-expected = b"(Taylor, 2026)"
+expected = b"(Taylor 2026)" if saved_preferences else b"(Taylor, 2026)"
 
 
 def executable(pid):
@@ -99,7 +102,7 @@ def prove():
         try:
             check.wait(lambda: "window id #" in check.output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"),
                        "Openbox did not start")
-            for launch in range(3 if nightly else 1):
+            for launch in range(3 if nightly and not saved_preferences else 1):
                 if nightly and launch == 2:
                     selection.unlink()
                 files = [] if nightly else [fixture]
@@ -107,14 +110,17 @@ def prove():
                 window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
                 child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
                 args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-                assert args[:2] == [os.fsencode(engine), b"__picker_stdio"]
+                invocation = [os.fsencode(engine), b"__picker_stdio"]
+                if nightly:
+                    invocation.append(b"--nightly")
+                assert args == [*invocation, b""]
 
                 check.output("xdotool", "windowactivate", "--sync", window)
                 desktop = pyatspi.Registry.getDesktop(0)
                 frame = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME), "no accessible Ibis window")
                 if nightly and launch == 2:
                     check.wait(lambda: missing_library(frame), "the missing saved library was not reported")
-                if nightly and launch in (0, 2):
+                if nightly and not saved_preferences and launch in (0, 2):
                     if launch == 0:
                         choose_library(frame, desktop, invalid)
                     choose_library(frame, desktop, selection if launch == 0 else fixture)
@@ -126,6 +132,10 @@ def prove():
                 check.type_text("Synthetic signals")
                 check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")
                 check.wait(lambda: check.named(frame, expected.decode()), "the engine preview was absent")
+                if saved_preferences:
+                    assert check.named(frame, "Format, Chicago (author-date)"), "the saved format was not selected"
+                    assert not any(node.name == "Choose Library…" and node.getState().contains(pyatspi.STATE_SHOWING)
+                                   for node in check.walk(frame)), "the saved library triggered setup"
                 copy_text = expected
                 if nightly and launch == 2:
                     format_control = check.wait(lambda: check.named(frame, "Format, APA"), "Format was not ready after recovery")
@@ -146,7 +156,9 @@ def prove():
                 check.key("Alt+F4")
                 check.wait(lambda: executable(pid) != app and executable(child) != engine,
                            "closing the window left an installed process running")
-            if nightly:
+            if saved_preferences:
+                print("The installed picker opened the saved Nightly library and Chicago author-date format without setup.")
+            elif nightly:
                 print("An invalid first choice could be retried. The valid choice survived a fresh desktop launch.")
                 print("A missing library recovered without a stale warning. The former login flag exited before GTK startup.")
                 print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
