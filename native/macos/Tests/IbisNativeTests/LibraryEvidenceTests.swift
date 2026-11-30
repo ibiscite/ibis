@@ -61,6 +61,21 @@ final class LibraryEvidenceTests: XCTestCase {
         let citation = try await engine.cite(match)
         XCTAssertEqual(citation, "(Lee, 2026, p. 2)")
 
+        let reader = ReaderClient(binary: fixture.binary, file: selected.file, configuration: fixture.configuration)
+        let readerEngine = LibraryEngine(binary: fixture.binary, file: selected.file,
+                                         configuration: fixture.configuration, reader: reader)
+        let readerAttachments = try await readerEngine.attachments(of: source)
+        let readerAttachment = try XCTUnwrap(readerAttachments.first { $0.text.canSearch })
+        let readerMatches = try await readerEngine.find(.init(attachment: readerAttachment, query: search.query))
+        let readerMatch = try XCTUnwrap(readerMatches.matches.first)
+        let anchor = try XCTUnwrap(readerMatch.readerAnchor)
+        let (header, bytes) = try await reader.page(anchor, load: 1, passage: readerMatch.passage)
+        XCTAssertEqual(header.page, 3)
+        XCTAssertEqual(header.citePage, "2")
+        XCTAssertEqual(bytes, try Data(contentsOf: pdf))
+        let boundCitation = try await readerEngine.cite(readerMatch)
+        XCTAssertEqual(boundCitation, citation)
+
         let oldSource = LibrarySource(item: source.item, title: source.title, citeFingerprint: String(repeating: "0", count: 64))
         let oldAttachments = try await engine.attachments(of: oldSource)
         let oldAttachment = try XCTUnwrap(oldAttachments.first { $0.text.canSearch })
@@ -69,6 +84,12 @@ final class LibraryEvidenceTests: XCTestCase {
             _ = try await engine.cite(XCTUnwrap(oldMatch.matches.first))
             XCTFail("An obsolete picker fingerprint must require opening the reference again.")
         } catch LibraryEvidenceError.referenceChanged { }
+
+        try Data("Invented file without a PDF header".utf8).write(to: pdf, options: .atomic)
+        do {
+            _ = try await readerEngine.cite(readerMatch)
+            XCTFail("An unreadable replacement must retire the earlier reader evidence.")
+        } catch LibraryEvidenceError.changed { }
 
         try atlasPDF(printedPages: false).write(to: pdf, options: .atomic)
         do {

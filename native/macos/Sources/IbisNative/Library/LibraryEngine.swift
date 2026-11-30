@@ -264,7 +264,7 @@ final class LibraryEngine: @unchecked Sendable {
                 guard current.anchor == anchor, current.found.passages.contains(match.passage) else {
                     throw LibraryEvidenceError.changed
                 }
-            } catch let failure as ReaderFailure where failure.code == "not-found" {
+            } catch let failure as ReaderFailure where ["not-found", "source-unavailable"].contains(failure.code) {
                 throw LibraryEvidenceError.changed
             }
             return
