@@ -64,6 +64,7 @@ public sealed partial class PickerWindow
             PlacePopup(GetForegroundWindow());
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
+            ShowNotice();
         }
         else
             Activate();
@@ -139,6 +140,7 @@ public sealed partial class PickerWindow
 
     private void HidePopup()
     {
+        ClearCopyConfirmation();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
     }

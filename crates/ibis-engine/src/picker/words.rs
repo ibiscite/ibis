@@ -2,6 +2,8 @@
 use crate::catalogue::Language;
 use std::collections::BTreeMap;
 
+pub(super) const COPIED: &str = "picker-native-copied";
+
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
@@ -140,7 +142,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("searchGlyphMagnifier", "picker-native-search-glyph-magnifier"),
         ("searchGlyphNone", "picker-native-search-glyph-none"),
         ("settingsSearchGlyphWords", "picker-native-search-glyph-words"),
-        ("copied", "picker-native-copied"),
+        ("copied", COPIED),
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
         ("copyFailed", "picker-native-copy-failed"),

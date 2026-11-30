@@ -105,6 +105,7 @@ pub struct PickerOpenResult {
     pub locators: Vec<PickerLocator>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
+    pub copy_confirmation: String,
     pub appearance: settings::Appearance,
     pub density: settings::Density,
     pub larger_text: bool,
@@ -263,6 +264,10 @@ pub fn open_result(
             })
             .collect(),
         paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        copy_confirmation: word(language, words::COPIED, &[]).replace(
+            "⌘V",
+            &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
+        ),
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),

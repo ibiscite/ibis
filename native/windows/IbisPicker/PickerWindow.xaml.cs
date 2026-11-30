@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.ApplicationModel.DataTransfer;
@@ -30,6 +31,8 @@ public sealed partial class PickerWindow : Window
     private PickerSettings? savedSettings;
     private PickerLibrary? library;
     private string? libraryProblem;
+    private string? copyConfirmation;
+    private PickerNotice? notice;
     private PickerPreview? preview;
     private bool running;
     private bool applying;
@@ -86,7 +89,7 @@ public sealed partial class PickerWindow : Window
         AppWindow.ResizeClient(new SizeInt32(Pixels(560, scale), Pixels(ClientHeight(text), scale)));
     }
 
-    private static double ClientHeight(double text) => 232 + 128 * (text - 1);
+    private static double ClientHeight(double text) => 284 + 144 * (text - 1);
 
     private static int Pixels(double effective, double scale) => (int)Math.Ceiling(effective * scale);
 
@@ -152,6 +155,7 @@ public sealed partial class PickerWindow : Window
     private async Task OpenLibrary(PickerEngine client, bool initial, PickerSettings? confirmed = null)
     {
         PickerOpen? opened = null;
+        PickerState? state = null;
         try
         {
             confirmed ??= await client.SettingsAsync(new SettingsPatch(), closing.Token);
@@ -161,16 +165,30 @@ public sealed partial class PickerWindow : Window
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
             string? sample = confirmed.Library is null ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
-            opened = await client.OpenAsync(sample, closing.Token, reload: !initial);
+            string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            if (language is not ("de" or "ar"))
+                language = "en-US";
+
+            opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: language);
+            if (closing.IsCancellationRequested)
+                return;
+
+            // This shell always copies. Report the capability once per engine opening.
+            var reason = opened.PasteEnabled ? PickerNoticeCopyReason.CopyOnly : PickerNoticeCopyReason.PasteOff;
+            state = opened.Library?.Condition == "ready"
+                ? await client.SetCopyNoticeContextAsync(reason, closing.Token)
+                : opened.State;
         }
         catch (PickerRequestException error)
         {
+            opened = null;
             libraryProblem = error.Message;
         }
         if (closing.IsCancellationRequested)
             return;
 
         bool ready = opened?.Library?.Condition == "ready";
+        copyConfirmation = opened?.CopyConfirmation;
         if (opened is not null)
         {
             library = opened.Library;
@@ -178,14 +196,17 @@ public sealed partial class PickerWindow : Window
             ShowSearchGlyph(opened.SearchGlyph);
         }
 
-        if (ready && opened is not null)
+        if (ready && opened is not null && state is not null)
         {
             ShowFormats(opened.Formats);
-            Show(opened.State, currentInput: true);
+            Show(state, currentInput: true);
             Search.IsEnabled = true;
         }
         else
-            Status.Text = libraryProblem ?? "";
+        {
+            SetNotice(state?.Notice);
+            Status.Text = libraryProblem == notice?.Text ? "" : libraryProblem ?? "";
+        }
 
         opening = false;
         UpdateLibrarySettings();
@@ -221,6 +242,7 @@ public sealed partial class PickerWindow : Window
         queryRevision++;
         inputRevision++;
         InvalidatePreview();
+        SetNotice(null);
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         inputQuery = "";
@@ -242,6 +264,7 @@ public sealed partial class PickerWindow : Window
 
         inputQuery = Search.Text;
         queryRevision++;
+        SetNotice(null);
         Preview.Text = "";
         SubmitAct(new { intent = "type", query = inputQuery });
     }
@@ -393,6 +416,7 @@ public sealed partial class PickerWindow : Window
         long query = queryRevision;
         long input = ++inputRevision;
         InvalidatePreview();
+        SetNotice(null);
         Preview.Text = "";
         Enqueue(async engine =>
         {
@@ -460,7 +484,10 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException)
         {
             if (!closing.IsCancellationRequested && input == inputRevision)
+            {
+                SetNotice(null);
                 Status.Text = "Nothing was copied. Search again.";
+            }
             return;
         }
 
@@ -477,11 +504,10 @@ public sealed partial class PickerWindow : Window
         }
 
         await Act(engine, new { intent = "type", query = inputQuery }, queryRevision, input);
-        if (!closing.IsCancellationRequested && input == inputRevision)
+        if (!closing.IsCancellationRequested && input == inputRevision && active)
         {
-            Status.Text = "Copied citation.";
-            if (active)
-                Search.Focus(FocusState.Programmatic);
+            SetNoticeBar(copyConfirmation, InfoBarSeverity.Success);
+            Search.Focus(FocusState.Programmatic);
         }
     }
 
@@ -539,7 +565,7 @@ public sealed partial class PickerWindow : Window
 
             if (currentInput)
             {
-                if (formats.TryGetValue(state.Format, out var format))
+                if (state.Format is { } id && formats.TryGetValue(id, out var format))
                 {
                     format.IsChecked = true;
                     FormatLabel.Text = format.Text;
@@ -547,11 +573,15 @@ public sealed partial class PickerWindow : Window
                 }
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
+                SetNotice(state.Notice);
+                string? status = state.Status.FirstOrDefault()?.Text;
+                if (status == state.Notice?.Text)
+                    status = null;
+                Status.Text = status ?? state.CountLabel ?? "";
             }
 
-            preview = selected >= 0 && currentInput ? state.Preview : null;
+            preview = selected >= 0 && currentInput && state.Preview is { IsReady: true } ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
-            Status.Text = state.Status.FirstOrDefault()?.Text ?? state.CountLabel ?? "";
         }
         finally
         {
@@ -563,6 +593,40 @@ public sealed partial class PickerWindow : Window
     {
         preview = null;
         CopyCitation.IsEnabled = false;
+        ClearCopyConfirmation();
+    }
+
+    private void SetNotice(PickerNotice? value)
+    {
+        notice = value;
+        ShowNotice();
+    }
+
+    private void ShowNotice() => SetNoticeBar(notice?.Text,
+        notice?.Kind == "problem" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
+
+    private void ClearCopyConfirmation()
+    {
+        if (NoticeBar.Severity == InfoBarSeverity.Success)
+            SetNoticeBar(null);
+    }
+
+    private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    {
+        if (message is null)
+        {
+            NoticeBar.IsOpen = false;
+            return;
+        }
+
+        if (NoticeBar.IsOpen && NoticeBar.Message == message && NoticeBar.Severity == severity)
+            return;
+
+        // Opening the InfoBar announces its content, including a replacement message.
+        NoticeBar.IsOpen = false;
+        NoticeBar.Message = message;
+        NoticeBar.Severity = severity;
+        NoticeBar.IsOpen = true;
     }
 
     private static bool PutOnClipboard(string text)
@@ -605,6 +669,7 @@ public sealed partial class PickerWindow : Window
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
         InvalidatePreview();
+        SetNotice(null);
         Results.ItemsSource = null;
         Preview.Text = "";
         Status.Text = EngineConnectionMessage;
