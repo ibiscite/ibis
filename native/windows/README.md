@@ -9,9 +9,12 @@ Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
 
-The picker opens at a height that fits two results and the citation bar.
-Resize it with the standard window controls to see more rows. Search uses
-the Ibis mark and supports Windows text size and contrast settings.
+The picker opens as a borderless Acrylic popup near the upper third of
+the active display. Use Ctrl+Shift+Y to reopen it when the shortcut is
+available. Clicking outside the picker or pressing Escape with an empty
+search dismisses it. Escape clears a typed search first. Alt+F4 quits the picker. Search uses the Ibis mark
+and follows Windows text size and contrast settings. Results put the date
+at the trailing edge and leave it blank when the source has no date.
 
 Open **Settings** beside Search or press Ctrl+, when the picker is active.
 The same window groups Library, Appearance and General. Under Library, use
@@ -41,7 +44,7 @@ This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI runs the picker session on its private standard streams so search,
 preview, checked copy and acknowledgement share one turn sequence. The
 sample-library build also serves as the first step toward personal library
-setup, a global shortcut, paste delivery, and an installed MSIX package.
+setup, paste delivery, and an installed MSIX package.
 
 ## Compare the two transports
 

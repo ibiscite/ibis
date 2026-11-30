@@ -2,13 +2,15 @@
 // No trust changes, app execution, repository secrets or personal app data.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, readFileSync, readdirSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 const script = fileURLToPath(new URL("./macos-sign.sh", import.meta.url));
+const buildDmg = fileURLToPath(new URL("./native-macos-dmg.sh", import.meta.url));
+const layout = fileURLToPath(new URL("./native-macos-dmg/", import.meta.url));
 const enabled = process.platform === "darwin" && process.env.IBIS_TEST_MACOS_SIGNING === "1";
 
 test("two real signed DMGs and update archives retain the same requirement", { skip: !enabled }, () => {
@@ -27,7 +29,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
     const requirements = [];
     for (const version of [1, 2]) {
       const source = join(dir, `source${version}`);
-      const app = join(source, "Ibis Signing Test.app");
+      const app = join(source, "Ibis Nightly.app");
       mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
       writeFileSync(join(dir, "main.c"), `int main(void) { return ${version}; }\n`);
       run("clang", [join(dir, "main.c"), "-o", join(app, "Contents", "MacOS", "test")]);
@@ -37,8 +39,8 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       run("codesign", ["--force", "--sign", "-", app]);
       const dist = join(dir, `dist${version}`);
       mkdirSync(dist);
-      run("tar", ["-czf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", source, "Ibis Signing Test.app"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
-      run("hdiutil", ["create", "-srcfolder", source, "-volname", "Ibis signing test", "-format", "UDZO", join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
+      run("tar", ["-czf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", source, "Ibis Nightly.app"], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+      run("bash", [buildDmg, app, join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       writeFileSync(join(dist, "ibis-macOS-Apple-silicon.tar.gz"), "unchanged CLI fixture");
       const env = { ...process.env, MACOS_SIGNING_P12: readFileSync(join(dir, "identity.p12")).toString("base64"), MACOS_SIGNING_P12_PASSWORD: "disposable-test", MACOS_SIGNING_LEAF: leaf };
       run("bash", [script, "sign", dist, "macOS-Apple-silicon", "com.ibiscite.ibis.native"], { env });
@@ -47,7 +49,7 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       const extracted = join(dir, `extracted${version}`);
       mkdirSync(extracted);
       run("tar", ["-xzf", join(dist, "Ibis-macOS-Apple-silicon.app.tar.gz"), "-C", extracted]);
-      const signed = join(extracted, "Ibis Signing Test.app");
+      const signed = join(extracted, "Ibis Nightly.app");
       run("bash", [script, "requirement", signed, "com.ibiscite.ibis.native", leaf]);
       run("codesign", ["--verify", "--strict", `-R=certificate leaf = H"${leaf}"`, join(signed, "Contents", "MacOS", "ibis")]);
       // codesign writes its display output to stderr.
@@ -57,7 +59,11 @@ test("two real signed DMGs and update archives retain the same requirement", { s
       const mount = join(dir, `mount${version}`);
       run("hdiutil", ["attach", "-readonly", "-nobrowse", "-mountpoint", mount, join(dist, "Ibis-macOS-Apple-silicon.dmg")]);
       try {
-        run("bash", [script, "requirement", join(mount, "Ibis Signing Test.app"), "com.ibiscite.ibis.native", leaf]);
+        run("bash", [script, "requirement", join(mount, "Ibis Nightly.app"), "com.ibiscite.ibis.native", leaf]);
+        assert.deepEqual(readdirSync(mount).filter(name => !name.startsWith(".")).sort(), ["Applications", "Ibis Nightly.app"]);
+        assert.equal(readlinkSync(join(mount, "Applications")), "/Applications");
+        assert.deepEqual(readFileSync(join(mount, ".DS_Store")), readFileSync(join(layout, "FinderLayout.dsstore")));
+        assert.deepEqual(readFileSync(join(mount, ".background.tiff")), readFileSync(join(layout, "Background.tiff")));
       } finally {
         run("hdiutil", ["detach", mount]);
       }

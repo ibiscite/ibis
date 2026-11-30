@@ -3,7 +3,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -48,19 +47,27 @@ public sealed partial class PickerWindow : Window
     {
         InitializeComponent();
         dispatcher = DispatcherQueue;
-        SystemBackdrop = new MicaBackdrop();
-        if (AppWindowTitleBar.IsCustomizationSupported())
-            AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
+        ConfigurePopup();
         SetInitialSize();
         FormatMenu.Opened += (_, _) => formatMenuOpen = true;
-        FormatMenu.Closed += (_, _) => formatMenuOpen = false;
+        FormatMenu.Closed += (_, _) =>
+        {
+            formatMenuOpen = false;
+            dispatcher.TryEnqueue(HideIfInactive);
+        };
         usualFormat.Click += (_, _) => SelectFormat(null);
         Layout.Loaded += Open;
         appearance.TextScaleFactorChanged += TextScaleChanged;
-        Activated += (_, args) => active = args.WindowActivationState != WindowActivationState.Deactivated;
+        Activated += (_, args) =>
+        {
+            active = args.WindowActivationState != WindowActivationState.Deactivated;
+            if (!active)
+                dispatcher.TryEnqueue(HideIfInactive);
+        };
         Closed += (_, _) =>
         {
             closing.Cancel();
+            ReleasePopupShortcut();
             appearance.TextScaleFactorChanged -= TextScaleChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
@@ -289,12 +296,17 @@ public sealed partial class PickerWindow : Window
             (chooser, file) => Enqueue(client => ApplySettings(client, new SettingsPatch(LibraryFile: file), chooser)),
             ReloadLibrary);
         settingsWindow = window;
+        window.Activated += (_, args) =>
+        {
+            if (args.WindowActivationState == WindowActivationState.Deactivated)
+                dispatcher.TryEnqueue(HideIfInactive);
+        };
         window.Closed += (_, _) =>
         {
             settingsWindow = null;
             if (closing.IsCancellationRequested)
                 return;
-            Activate();
+            ShowPopup();
             dispatcher.TryEnqueue(() =>
             {
                 if (!closing.IsCancellationRequested && settingsWindow is null && !origin.Focus(FocusState.Programmatic))

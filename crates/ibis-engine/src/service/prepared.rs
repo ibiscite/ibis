@@ -2,6 +2,7 @@
 use super::{Cancellation, Engine, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectRead, error};
 use ibis_core::citable::{CitableFields, FieldProjection};
 use ibis_core::contract::*;
+use ibis_csl::CitationRepresentations;
 
 pub struct PreparedCitation {
     context: super::receipt::CitationContext,
@@ -190,7 +191,13 @@ impl PreparedCitation {
             output: output.clone(),
             ..self.request.clone()
         };
-        let result = engine.cite_resolved(&self.context, &resolve(&request)?, CitableFields::new, cancel)?;
+        let result = engine.cite_resolved(
+            &self.context,
+            &resolve(&request)?,
+            CitableFields::new,
+            CitationRepresentations::Clipboard,
+            cancel,
+        )?;
         if self.sample && result.copy_content(request.items.len()).is_some() {
             sample_marked(result, request.items.len())
         } else {
@@ -294,18 +301,9 @@ impl Engine {
         every_library: bool,
         cancel: &Cancellation,
     ) -> Result<PreparedCitation, EngineError> {
-        self.prepare_with_fields(request, every_library, CitableFields::new, cancel)
-    }
-    pub(super) fn prepare_with_fields(
-        &self,
-        request: &CitationRequest,
-        every_library: bool,
-        project_fields: FieldProjection,
-        cancel: &Cancellation,
-    ) -> Result<PreparedCitation, EngineError> {
         cancel.check()?;
         let state = self.state()?;
-        self.prepare_in_state(&state, request, every_library, project_fields, cancel)
+        self.prepare_in_state(&state, request, every_library, CitableFields::new, cancel)
     }
 
     /// Render a request whose items were resolved against this immutable state.
@@ -315,6 +313,44 @@ impl Engine {
         request: &CitationRequest,
         every_library: bool,
         project_fields: FieldProjection,
+        cancel: &Cancellation,
+    ) -> Result<PreparedCitation, EngineError> {
+        self.prepare_projected_in_state(
+            state,
+            request,
+            every_library,
+            project_fields,
+            CitationRepresentations::Clipboard,
+            cancel,
+        )
+    }
+
+    /// Format the projected fields for a reference pack's reading list or BibTeX.
+    pub(super) fn prepare_pack_in_state(
+        &self,
+        state: &super::State,
+        request: &CitationRequest,
+        every_library: bool,
+        cancel: &Cancellation,
+    ) -> Result<super::health::Checked<CitationResult>, EngineError> {
+        self.prepare_projected_in_state(
+            state,
+            request,
+            every_library,
+            CitableFields::for_shared_file,
+            CitationRepresentations::ReadingList,
+            cancel,
+        )
+        .map(PreparedCitation::into_checked)
+    }
+
+    fn prepare_projected_in_state(
+        &self,
+        state: &super::State,
+        request: &CitationRequest,
+        every_library: bool,
+        project_fields: FieldProjection,
+        representations: CitationRepresentations,
         cancel: &Cancellation,
     ) -> Result<PreparedCitation, EngineError> {
         let context = super::receipt::CitationContext::capture(state, request);
@@ -347,7 +383,7 @@ impl Engine {
                 .take()
                 .or_else(|| pick.annotation.as_ref().and_then(held));
         }
-        let result = self.cite_resolved(&context, &resolved, project_fields, cancel)?;
+        let result = self.cite_resolved(&context, &resolved, project_fields, representations, cancel)?;
         let prepared = PreparedCitation {
             context,
             zotero_generation: uses_zotero.then_some(state.zotero_generation),

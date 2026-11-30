@@ -55,6 +55,7 @@ mod service;
 pub use catalog::{Curated, LocaleEntry, Release, StyleEntry, StylePage, curated, files, styles};
 use ibis_core::citable::FieldProjection;
 use ibis_core::contract::{CitationForm, CitationRequest, CitationResult, OutputSpec, Snapshot};
+pub use input::CitationRepresentations;
 pub use service::{CancellationToken, FormatTask};
 use std::sync::Arc;
 use std::time::Duration;
@@ -191,6 +192,7 @@ impl Formatter {
         request: CitationRequest,
         output: &ResolvedOutput,
         project_fields: FieldProjection,
+        representations: CitationRepresentations,
     ) -> Result<FormatTask, FormatError> {
         self.service.submit(input::prepare_resolved(
             &snapshot,
@@ -198,6 +200,7 @@ impl Formatter {
             self.service.limits(),
             output,
             project_fields,
+            representations,
         )?)
     }
     pub fn submit(&self, snapshot: Arc<Snapshot>, request: CitationRequest) -> Result<FormatTask, FormatError> {
