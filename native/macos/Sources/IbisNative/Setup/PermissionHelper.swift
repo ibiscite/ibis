@@ -149,6 +149,7 @@ struct PermissionCard: View {
                 .truncationMode(.middle)
                 .help(path)
             Button(PickerWords.text(.showInFinder), action: showAppInFinder)
+                .buttonStyle(.link)
                 .pickerText(.body, grid)
             Text(PickerWords.text(.accessWait, Self.appName))
                 .pickerText(.quiet, grid)

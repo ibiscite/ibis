@@ -562,9 +562,15 @@ private struct EmptyStateView: View {
 
     @ViewBuilder private var actions: some View {
         if let primary = content.primary {
-            Button(primary) { store.emptyAction(primary: true) }
-                .buttonStyle(.borderedProminent)
-                .tint(PickerGrid.selectionFill)
+            if store.isKey {
+                Button(primary) { store.emptyAction(primary: true) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(PickerGrid.selectionFill)
+            } else {
+                Button(primary) { store.emptyAction(primary: true) }
+                    .buttonStyle(.link)
+                    .pickerText(.key, grid)
+            }
         }
         if let secondary = content.secondary {
             Button(secondary) { store.emptyAction(primary: false) }.buttonStyle(.link)
