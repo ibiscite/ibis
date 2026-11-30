@@ -27,19 +27,13 @@ struct PickerPracticeLine: View {
             }
             Spacer(minLength: 0)
             if result?.preview != nil, result?.completed == nil {
-                Button { store.deliver() } label: {
-                    HStack(spacing: 5 * grid.s) {
-                        Text(PickerWords.text(.practiceConfirm))
-                        KeyCap("↩", grid: grid, selected: true)
-                    }
+                PickerTextAction(PickerWords.text(.practiceConfirm), grid: grid, style: .prominent, key: "↩") {
+                    store.deliver()
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(PickerGrid.selectionFill)
                 .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }
-            Button(PickerWords.text(.ownLibrary)) { store.choosePickerLibrary() }
-                .buttonStyle(.link)
+            PickerTextAction(PickerWords.text(.ownLibrary), grid: grid) { store.choosePickerLibrary() }
         }
         .pickerText(.body, grid)
         .padding(.leading, grid.edge)

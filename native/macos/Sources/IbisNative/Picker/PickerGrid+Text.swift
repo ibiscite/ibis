@@ -3,22 +3,22 @@ import SwiftUI
 
 extension PickerGrid {
     enum TextStyle: CaseIterable {
-        case query, title, panelTitle, body, quiet, heading, key, citation
+        case query, title, panelTitle, body, quiet, heading, key, action, citation, citationScript
 
         fileprivate var size: CGFloat {
             switch self {
             case .query: 22
             case .panelTitle: 15
             case .title: 14
-            case .body, .citation: 13
-            case .quiet, .heading, .key: 12
+            case .body, .action, .citation: 13
+            case .quiet, .heading, .key, .citationScript: 12
             }
         }
 
         fileprivate var weight: Font.Weight {
             switch self {
             case .panelTitle, .heading: .semibold
-            case .title, .key: .medium
+            case .title, .key, .action: .medium
             default: .regular
             }
         }
@@ -57,7 +57,8 @@ extension PickerGrid {
         var color = labelInk
         appearance.performAsCurrentDrawingAppearance {
             let label = labelInk.usingColorSpace(.sRGB) ?? labelInk
-            color = label.blended(withFraction: 0.1, of: .windowBackgroundColor) ?? label
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            color = label.blended(withFraction: dark ? 0.13 : 0.2, of: .windowBackgroundColor) ?? label
         }
         return color
     }

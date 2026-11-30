@@ -558,7 +558,17 @@ final class PickerStore: ObservableObject {
     // MARK: Practice
 
     func startPractice() {
-        guard !libraryReady, !isOpening, !practicing, let opening else { return }
+        guard emptyState == .practiceOffer else { return }
+        beginPractice()
+    }
+
+    func startReviewPractice() {
+        guard ReviewState.requested == .practice, emptyState == .choose else { return }
+        beginPractice()
+    }
+
+    private func beginPractice() {
+        guard let opening else { return }
         practicing = true
         query = ""
         state = nil

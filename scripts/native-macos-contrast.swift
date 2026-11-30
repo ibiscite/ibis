@@ -45,7 +45,7 @@ private struct Screenshot {
             for x in left..<right { values.append(luminance(x: x, y: y)) }
         }
         values.sort()
-        // The glass fills most of the line box. The high-contrast end of the
+        // The glass fills most of the word box. The high-contrast end of the
         // distribution contains glyph interiors. Ignore isolated extreme pixels
         // and antialiasing around the strokes.
         let background = values[values.count / 2]
@@ -56,7 +56,9 @@ private struct Screenshot {
     }
 }
 
-private func measure(_ url: URL) throws -> [(text: String, ratio: Double)] {
+private typealias Reading = (text: String, ratio: Double)
+
+private func measure(_ url: URL) throws -> [[Reading]] {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -74,10 +76,16 @@ private func measure(_ url: URL) throws -> [(text: String, ratio: Double)] {
         }
     }
     try VNImageRequestHandler(cgImage: image).perform([request])
-    return (request.results ?? []).compactMap { observation in
-        guard let text = observation.topCandidates(1).first?.string,
-              let ratio = pixels.contrast(in: observation.boundingBox) else { return nil }
-        return (text, ratio)
+    return (request.results ?? []).compactMap { observation -> [Reading]? in
+        guard let text = observation.topCandidates(1).first else { return nil }
+        let words = text.string.split(whereSeparator: \.isWhitespace).compactMap { token -> Reading? in
+            // Vision can identify an icon or visual separator as punctuation.
+            guard token.contains(where: { $0.isLetter || $0.isNumber }),
+                  let word = try? text.boundingBox(for: token.startIndex..<token.endIndex),
+                  let ratio = pixels.contrast(in: word.boundingBox) else { return nil }
+            return (String(token), ratio)
+        }
+        return words.isEmpty ? nil : words
     }
 }
 
@@ -87,13 +95,14 @@ for path in screenshots {
     let url = URL(fileURLWithPath: path)
     let shot = url.deletingPathExtension().lastPathComponent
     do {
-        let readings = try measure(url)
-        guard readings.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
+        let lines = try measure(url)
+        let readings = lines.flatMap { $0 }
+        guard lines.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
             fputs("contrast \(shot): no readable text regions\n", stderr)
             passed = false
             continue
         }
-        print(String(format: "contrast %@: %.2f:1 minimum across %d regions", shot, weakest.ratio, readings.count))
+        print(String(format: "contrast %@: %.2f:1 minimum across %d words", shot, weakest.ratio, readings.count))
         // Settings keeps the OS's own type and controls. Measure its pictures
         // as well, with the body-text gate applied to the picker and its panels.
         if !shot.contains("-settings-") {

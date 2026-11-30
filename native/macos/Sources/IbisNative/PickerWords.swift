@@ -91,7 +91,6 @@ enum PickerWord {
     case moveEarlier
     case moveLater
     case newerEngine
-    case noDate
     case noEngine
     case noLibrarySelected
     case noMatchesHint
@@ -302,7 +301,6 @@ enum PickerWords {
             .moveEarlier: "نقل إلى الأمام",
             .moveLater: "نقل إلى الخلف",
             .newerEngine: "يعمل إصدار أحدث من محرك Ibis. ابنِ التطبيق الأصلي بالإصدار الأحدث.",
-            .noDate: "بلا تاريخ",
             .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
             .noLibrarySelected: "لم تُختر أي مكتبة",
             .noMatchesHint: "جرّب اسم عائلة أو سنة أو كلمات أقل.",
@@ -500,7 +498,6 @@ enum PickerWords {
             .moveEarlier: "Nach vorne",
             .moveLater: "Nach hinten",
             .newerEngine: "Eine neuere Ibis-Engine läuft. Bauen Sie die native App mit der neueren Version.",
-            .noDate: "Ohne Datum",
             .noEngine: "Ibis konnte seine lokale Engine nicht starten.",
             .noLibrarySelected: "Keine Bibliothek gewählt",
             .noMatchesHint: "Versuchen Sie einen Nachnamen, ein Jahr oder weniger Wörter.",
@@ -698,7 +695,6 @@ enum PickerWords {
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
             .newerEngine: "A newer Ibis engine is running. Build the native app with the newer Ibis.",
-            .noDate: "No date",
             .noEngine: "Ibis could not start its local engine.",
             .noLibrarySelected: "No library chosen",
             .noMatchesHint: "Try a surname, year or fewer words.",

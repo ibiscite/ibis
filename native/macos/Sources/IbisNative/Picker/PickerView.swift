@@ -562,18 +562,12 @@ private struct EmptyStateView: View {
 
     @ViewBuilder private var actions: some View {
         if let primary = content.primary {
-            if store.isKey {
-                Button(primary) { store.emptyAction(primary: true) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(PickerGrid.selectionFill)
-            } else {
-                Button(primary) { store.emptyAction(primary: true) }
-                    .buttonStyle(.link)
-                    .pickerText(.key, grid)
+            PickerTextAction(primary, grid: grid, style: store.isKey ? .prominent : .link) {
+                store.emptyAction(primary: true)
             }
         }
         if let secondary = content.secondary {
-            Button(secondary) { store.emptyAction(primary: false) }.buttonStyle(.link)
+            PickerTextAction(secondary, grid: grid) { store.emptyAction(primary: false) }
         }
     }
 
@@ -609,16 +603,9 @@ private struct Footer: View {
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            Button { store.openFormatMenu() } label: {
-                HStack(spacing: 3 * grid.s) {
-                    Text(store.formatName).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").pickerSymbol(.chevron, grid)
-                }
+            PickerTextAction(store.formatName, grid: grid, style: .menu) { store.openFormatMenu() }
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
-            }
-            .buttonStyle(.borderless)
-            .pickerText(.body, grid)
             .disabled(!store.canChooseFormat)
             .help(store.formatContext.isEmpty ? store.formatName : store.formatContext)
             .accessibilityLabel(PickerWords.text(.formatValue, store.formatName))
@@ -643,14 +630,9 @@ private struct Footer: View {
             .layoutPriority(1)
             .anchor(.delivery)
 
-            Button { store.openActionsMenu() } label: {
-                HStack(spacing: 5 * grid.s) {
-                    Text(PickerWords.text(.actionsTitle)).lineLimit(1)
-                    KeyCap("⌘K", grid: grid)
-                }
+            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K") {
+                store.openActionsMenu()
             }
-            .buttonStyle(.borderless)
-            .pickerText(.quiet, grid)
             .fixedSize()
             .help(PickerWords.text(.actionsTitle))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
@@ -663,18 +645,9 @@ private struct Footer: View {
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        Button { store.deliver(copyOnly: store.optionHeld) } label: {
-            HStack(spacing: 5 * grid.s) {
-                if let icon = store.destinationIcon {
-                    Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
-                        .accessibilityHidden(true)
-                }
-                Text(title).lineLimit(1)
-                KeyCap(store.deliveryKey, grid: grid)
-            }
+        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon) {
+            store.deliver(copyOnly: store.optionHeld)
         }
-        .buttonStyle(.borderless)
-        .pickerText(.key, grid)
         .fixedSize()
         .disabled(!store.canDeliver)
         .accessibilityLabel(store.deliveryTitle)
@@ -704,15 +677,10 @@ private struct CitationPreview: View {
                     .onTapGesture { store.citationClicked() }
             }
             if added.count > 1 {
-                Button { store.openCitationMenu() } label: {
-                    HStack(spacing: 2 * grid.s) {
-                        Text(PickerWords.text(.referenceCount, added.count.formatted()))
-                        Image(systemName: "chevron.up.chevron.down").pickerSymbol(.chevron, grid)
-                    }
-                    .fixedSize()
+                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu) {
+                    store.openCitationMenu()
                 }
-                .buttonStyle(.borderless)
-                .pickerText(.quiet, grid)
+                .fixedSize()
             }
         }
     }
@@ -835,7 +803,7 @@ enum CitationText {
         for (run, item) in runs {
             let shift = run.script == .superscript ? 1 : (run.script == .`subscript` ? -1 : 0)
             var part = AttributedString(run.text.replacingOccurrences(of: "\n", with: " "))
-            var font = grid.textFont(shift == 0 ? .citation : .quiet, bold: run.bold == true)
+            var font = grid.textFont(shift == 0 ? .citation : .citationScript, bold: run.bold == true)
             if run.italic == true { font = font.italic() }
             if run.smallCaps == true { font = font.lowercaseSmallCaps() }
             part[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = font

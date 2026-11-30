@@ -21,13 +21,7 @@ struct PickerNoticeLine: View {
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if let actionTitle {
-                Button(action: perform) {
-                    HStack(spacing: 5 * grid.s) {
-                        Text(actionTitle).lineLimit(1)
-                        if let actionKey { KeyCap(actionKey, grid: grid) }
-                    }
-                }
-                .buttonStyle(.link)
+                PickerTextAction(actionTitle, grid: grid, key: actionKey, perform: perform)
                 .focusable(false)
                 .help(actionTitle)
                 .accessibilityHint(actionKey ?? "")
@@ -35,8 +29,7 @@ struct PickerNoticeLine: View {
             }
             if let dismiss {
                 if offersLogin {
-                    Button(PickerWords.text(.loginOfferNotNow), action: dismiss)
-                        .buttonStyle(.link)
+                    PickerTextAction(PickerWords.text(.loginOfferNotNow), grid: grid, perform: dismiss)
                         .focusable(false)
                         .accessibilityIdentifier("ibis.picker.login-offer.not-now")
                         .layoutPriority(1)

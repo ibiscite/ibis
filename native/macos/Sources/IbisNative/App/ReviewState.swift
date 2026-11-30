@@ -103,7 +103,7 @@ enum ReviewState: String, CaseIterable {
                 return
             }
         case .practice:
-            store.startPractice()
+            store.startReviewPractice()
             await settle(store)
             store.type("lantern")
             await settle(store)

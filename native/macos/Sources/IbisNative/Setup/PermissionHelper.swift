@@ -148,9 +148,7 @@ struct PermissionCard: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .help(path)
-            Button(PickerWords.text(.showInFinder), action: showAppInFinder)
-                .buttonStyle(.link)
-                .pickerText(.body, grid)
+            PickerTextAction(PickerWords.text(.showInFinder), grid: grid, perform: showAppInFinder)
             Text(PickerWords.text(.accessWait, Self.appName))
                 .pickerText(.quiet, grid)
         }

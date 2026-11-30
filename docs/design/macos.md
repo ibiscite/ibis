@@ -55,7 +55,9 @@ nothing that macOS already draws.
 - **Type on glass:** named styles in `PickerGrid` set the font and ink for
   the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
   notices use a quiet colour derived from the system label. On the selection,
-  the system accent determines which ink has stronger contrast.
+  the system accent determines which ink has stronger contrast. Inline text
+  actions use medium-weight label ink with an underline. Filled buttons and
+  menu controls keep their native cues.
 - **Footer:** the footer stays while a library is ready. The citation uses
   primary text on the panel's own glass. Pending references use the quiet
   style, and the count includes added references. The delivery button owns
@@ -71,7 +73,7 @@ nothing that macOS already draws.
   follows ↑ and ↓.
 - **Review:** `scripts/native-macos.sh shots` saves every review state in light
   and dark from the invented [review library](../../native/macos/Review.csljson).
-  It checks column alignment and measures contrast from the composited PNGs
+  It checks column alignment and measures each word from the composited PNGs
   against a 4.5:1 floor for picker and Peek text. A state the engine never
   caught up with prints `settle timeout STATE`.
 
