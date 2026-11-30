@@ -118,7 +118,9 @@ file lock. A recents save rewrites only the apps that engine recorded and
 keeps every other app's list, so two engines never drop each other's history. Paste approvals in
 `apps.json` belong to `ibis_engine::grants`, which keeps no copy in memory:
 every answer reads the file and every change rewrites it under
-`apps.json.lock`, so two processes never undo each other's choices.
+`apps.json.lock`, so two processes never undo each other's choices. A writer
+that times out waiting for the delivery lock retries once if another writer
+saved during the wait.
 
 The [WinUI picker](../native/windows/README.md) uses `ibis __picker_stdio`
 for search, preview, and checked clipboard delivery in one connection. The
