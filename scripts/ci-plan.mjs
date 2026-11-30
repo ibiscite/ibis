@@ -156,10 +156,9 @@ export function plan(paths, workspace) {
 }
 
 /** Everything runs except on a pull request without the label or the rollback variable. */
-export function wantsFull({ event, labels = [], selection = "", macosRunnerOverride = "" }) {
+export function wantsFull({ event, labels = [], selection = "" }) {
   if (event !== "pull_request") return `a ${event || "unknown"} run`;
   if (selection === "full") return "CI_SELECTION is full";
-  if (macosRunnerOverride === "true") return "the macOS runner has a custom checkout root";
   if (!Array.isArray(labels) || labels.some((label) => typeof label !== "string")) return "the labels could not be read";
   if (labels.includes("ci:full")) return "the ci:full label";
   return "";
@@ -248,7 +247,7 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   }
   let labels = [];
   try { labels = JSON.parse(env.LABELS || "[]"); } catch { return { ...FULL, full: true, reason: "the labels could not be read" }; }
-  const why = wantsFull({ event: env.EVENT, labels, selection: env.SELECTION, macosRunnerOverride: env.MACOS_RUNNER_OVERRIDE });
+  const why = wantsFull({ event: env.EVENT, labels, selection: env.SELECTION });
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();

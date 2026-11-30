@@ -30,6 +30,57 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeCompletesWithoutSavingAndReturnsToLibraryOpening() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let picker = fixture.client()
+        let settings = fixture.client()
+        let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
+                                        reload: nil, resume: nil, site: nil)
+        let regular = try await picker.open(opening)
+        XCTAssertNil(regular.library)
+        let practice = try await picker.practice(.open(language: .enUS))
+        XCTAssertEqual(practice.state.query, "")
+        let search = try await picker.practice(.type(query: "lantern"))
+        XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
+        XCTAssertNil(search.state.preview)
+        let completed = try await picker.practice(.complete)
+        XCTAssertEqual(completed.completed, "(Vale, 2024) [Sample]")
+        XCTAssertNil(completed.state.preview)
+        let beforeChoice = try await settings.settings(.readOnly)
+        XCTAssertNil(beforeChoice.library)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.settings.path))
+
+        let capture = PickerCapturePolicyRequest(app: "com.apple.TextEdit", identity: nil)
+        do {
+            _ = try await picker.capturePolicy(capture)
+            XCTFail("An active practice connection must refuse ordinary capture.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(error.code, -32601)
+        }
+        do {
+            _ = try await picker.act(.dismiss)
+            XCTFail("An active practice connection must refuse ordinary dismissal.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(error.code, -32601)
+        }
+
+        try await picker.leavePractice()
+        _ = try await picker.capturePolicy(capture)
+        let resuming = PickerOpenRequest(app: capture.app, file: nil, identity: nil, language: .enUS,
+                                         reload: nil, resume: true, site: nil)
+        let empty = try await picker.open(resuming)
+        XCTAssertNil(empty.library)
+        _ = try await settings.chooseLibrary(fixture.library)
+
+        let reopenedPicker = fixture.client()
+        let reopened = try await reopenedPicker.open(opening)
+        XCTAssertEqual(reopened.library?.condition, .ready)
+        let real = try await reopenedPicker.typed("north")
+        XCTAssertEqual(real.preview?.text, "(Vale, 2024)")
+    }
+
+    @MainActor
     func testSavedLibrarySurvivesNewClientAndRejectedReplacement() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -76,6 +127,35 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(recovered.library?.name, missing.lastPathComponent)
         let reopened = try await fixture.client().open(opening)
         XCTAssertEqual(reopened.library?.condition, .ready)
+    }
+
+    @MainActor
+    func testLostZoteroChoiceReplyDoesNotConfirmAnExistingZoteroLibrary() async throws {
+        let fixture = try Fixture()
+        let helper = fixture.root.appendingPathComponent("lost-reply-engine")
+        try #"""
+        #!/bin/sh
+        [ "$1" = __picker_stdio ] || exit 69
+        IFS= read -r header || exit 1
+        IFS= read -r separator || exit 1
+        count=$(printf '%s' "$header" | tr -dc '0-9')
+        request=$(dd bs=1 count="$count" 2>/dev/null)
+        case "$request" in *restore-nightly*) exit 0;; esac
+        reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","library":{"name":"Existing Zotero","missing":false},"library_extensions":[],"version":"fixture"}}'
+        printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
+        """#.write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
+        let client = fixture.client(binary: helper)
+
+        do {
+            _ = try await client.chooseZotero(restoreNightly: true)
+            XCTFail("Reading a different Zotero choice cannot confirm the lost write.")
+            return
+        } catch let error as DaemonError {
+            XCTAssertEqual(error, .disconnected)
+        }
+        let actual = try await client.settings(.readOnly)
+        XCTAssertEqual(actual.library?.name, "Existing Zotero")
     }
 
     @MainActor
