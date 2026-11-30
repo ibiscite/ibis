@@ -30,11 +30,11 @@ struct PickerPracticeLine: View {
                 Button { store.deliver() } label: {
                     HStack(spacing: 5 * grid.s) {
                         Text(PickerWords.text(.practiceConfirm))
-                        KeyCap("↩", grid: grid)
+                        KeyCap("↩", grid: grid, selected: true)
                     }
                 }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(nsColor: .selectedContentBackgroundColor))
+                .tint(PickerGrid.selectionFill)
                 .disabled(!store.settled)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }

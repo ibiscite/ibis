@@ -3,12 +3,13 @@ import SwiftUI
 
 extension PickerGrid {
     enum TextStyle: CaseIterable {
-        case query, title, body, quiet, heading, key, citation
+        case query, title, panelTitle, body, quiet, heading, key, citation
 
         fileprivate var size: CGFloat {
             switch self {
             case .query: 22
-            case .title: 15
+            case .panelTitle: 15
+            case .title: 14
             case .body, .citation: 13
             case .quiet, .heading, .key: 12
             }
@@ -16,8 +17,8 @@ extension PickerGrid {
 
         fileprivate var weight: Font.Weight {
             switch self {
-            case .title, .heading: .semibold
-            case .key: .medium
+            case .panelTitle, .heading: .semibold
+            case .title, .key: .medium
             default: .regular
             }
         }
@@ -33,6 +34,8 @@ extension PickerGrid {
     func fieldFont(_ style: TextStyle) -> NSFont { .systemFont(ofSize: pointSize(style)) }
 
     private func pointSize(_ style: TextStyle) -> CGFloat { max(12, style.size * s) }
+
+    static var selectionFill: Color { Color(nsColor: .selectedContentBackgroundColor) }
 
     func textColor(_ style: TextStyle, selected: Bool = false) -> Color {
         Color(nsColor: selected ? Self.selectedInk : fieldColor(style))

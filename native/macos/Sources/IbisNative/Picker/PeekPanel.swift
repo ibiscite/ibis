@@ -60,7 +60,7 @@ private struct PeekView: View {
             Label(row.kindLabel, systemImage: row.kind.symbol)
                 .pickerText(.heading, grid)
             Text(row.title ?? PickerWords.text(.untitled))
-                .pickerText(.title, grid)
+                .pickerText(.panelTitle, grid)
                 .fixedSize(horizontal: false, vertical: true)
             if !row.authors.isEmpty {
                 Text(row.authors.joined(separator: ", "))

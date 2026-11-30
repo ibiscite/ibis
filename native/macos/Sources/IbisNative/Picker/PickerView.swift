@@ -107,6 +107,7 @@ private struct SearchHeader: View {
     let grid: PickerGrid
 
     var body: some View {
+        let placeholder = PickerWords.text(store.searchNeedsLibrary ? .chooseHint : .search)
         HStack(spacing: 0) {
             if store.searchGlyph != .none {
                 SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
@@ -116,8 +117,8 @@ private struct SearchHeader: View {
             NativeTextField(
                 text: store.query,
                 selectAllOnChange: store.selectionSeed,
-                placeholder: PickerWords.text(store.searchNeedsLibrary ? .chooseHint : .search),
-                label: PickerWords.text(.search),
+                placeholder: placeholder,
+                label: placeholder,
                 style: .plain,
                 font: grid.fieldFont(.query),
                 textColor: grid.fieldColor(.query),
@@ -361,7 +362,7 @@ struct ResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .mask {
                 HStack(spacing: 0) {
-                    Rectangle()
+                    Rectangle().fill(.white)
                     if showsActions {
                         LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
                             .frame(width: 16 * grid.s)
@@ -425,7 +426,7 @@ struct ResultRow: View {
     }
 
     private var fill: Color {
-        if emphasized { return Color(nsColor: .selectedContentBackgroundColor) }
+        if emphasized { return PickerGrid.selectionFill }
         if highlighted { return Color(nsColor: .unemphasizedSelectedContentBackgroundColor) }
         return hovered ? Color.primary.opacity(0.06) : .clear
     }
@@ -523,7 +524,7 @@ private struct EmptyStateView: View {
         Group {
             if state == .noMatches {
                 VStack(spacing: 3 * grid.s) {
-                    Text(content.title).pickerText(.title, grid)
+                    Text(content.title).pickerText(.panelTitle, grid)
                     Text(PickerWords.text(content.hint)).pickerText(.quiet, grid)
                     HStack(spacing: 12 * grid.s) { actions }
                         .pickerText(.body, grid)
@@ -539,9 +540,9 @@ private struct EmptyStateView: View {
     private var card: some View {
         ContentUnavailableView {
             if let symbol = content.symbol {
-                Label(content.title, systemImage: symbol).pickerText(.title, grid)
+                Label(content.title, systemImage: symbol).pickerText(.panelTitle, grid)
             } else {
-                Text(content.title).pickerText(.title, grid)
+                Text(content.title).pickerText(.panelTitle, grid)
             }
         } description: {
             Text(PickerWords.text(content.hint)).pickerText(.quiet, grid)
@@ -564,7 +565,7 @@ private struct EmptyStateView: View {
         if let primary = content.primary {
             Button(primary) { store.emptyAction(primary: true) }
                 .buttonStyle(.borderedProminent)
-                .tint(Color(nsColor: .selectedContentBackgroundColor))
+                .tint(PickerGrid.selectionFill)
         }
         if let secondary = content.secondary {
             Button(secondary) { store.emptyAction(primary: false) }.buttonStyle(.link)
@@ -724,9 +725,9 @@ private struct DetailsPopover: View {
         let options = store.catalog?.locators ?? []
         let term = store.locatorKind(for: item)
         let name = options.first { $0.term == term }?.name ?? PickerWords.text(.page)
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 10 * grid.s) {
         if let title = entry?.row.title {
-            Text(title).pickerText(.title, grid).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(title).pickerText(.panelTitle, grid).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
         Form {
             LabeledContent {
@@ -737,7 +738,7 @@ private struct DetailsPopover: View {
                     register: { store.locatorField = $0 },
                     change: { value in store.changeLocator(item, value: value) }
                 )
-                .frame(width: 120)
+                .frame(width: 120 * grid.s)
             } label: {
                 // The locator's kind is the row's label, so "Page" is said once.
                 Picker(PickerWords.text(.locatorType), selection: Binding(
@@ -775,8 +776,8 @@ private struct DetailsPopover: View {
         .formStyle(.columns)
         .pickerText(.body, grid)
         }
-        .padding(16)
-        .frame(width: 340)
+        .padding(16 * grid.s)
+        .frame(width: 340 * grid.s)
         .fixedSize(horizontal: false, vertical: true)
         .onSubmit { store.closeEditing() }
     }
@@ -800,14 +801,17 @@ private struct DetailsPopover: View {
 struct KeyCap: View {
     let key: String
     let grid: PickerGrid
-    init(_ key: String, grid: PickerGrid) {
+    let selected: Bool
+
+    init(_ key: String, grid: PickerGrid, selected: Bool = false) {
         self.key = key
         self.grid = grid
+        self.selected = selected
     }
 
     var body: some View {
         Text(key)
-            .pickerText(.key, grid)
+            .pickerText(.key, grid, selected: selected)
             .padding(.horizontal, 5 * grid.s)
             .padding(.vertical, 2 * grid.s)
             .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous).fill(Color.primary.opacity(0.07)))

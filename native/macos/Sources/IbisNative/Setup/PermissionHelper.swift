@@ -138,7 +138,7 @@ struct PermissionCard: View {
         let grid = PickerGrid(s: 1)
         VStack(alignment: .leading, spacing: 10) {
             Text(PickerWords.text(.accessTitle, Self.appName))
-                .pickerText(.title, grid)
+                .pickerText(.panelTitle, grid)
                 .padding(.trailing, 20)
             Text(PickerWords.text(.accessAdd, appFile))
                 .pickerText(.body, grid)
