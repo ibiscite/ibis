@@ -139,7 +139,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   git(primary, "add", ".gitignore");
   git(primary, "commit", "-qm", "synthetic base");
   const paths = Object.fromEntries(
-    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent", "late-single", "late-bulk"].map((name) => [name, join(managed, name)]),
+    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent", "late-single", "late-bulk", "reused-single", "reused-bulk", "failed-removal"].map((name) => [name, join(managed, name)]),
   );
   paths.external = join(root, "external");
   paths.nested = join(managed, "other", "nested");
@@ -194,8 +194,17 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     exec /bin/rmdir "$@"
   `, { mode: 0o755 });
   writeFileSync(join(bin, "git"), `#!/usr/bin/env bash
-    if [ "$1" = update-ref ] && [ "$4" = refs/heads/advanced ]; then
-      "$REAL_GIT" update-ref refs/heads/advanced "$ADVANCED_SHA"
+    if [ "$1:$2" = worktree:remove ] && [[ "$4" == */.retire-failed-removal.*/checkout ]]; then exit 77; fi
+    if [ "$1" = update-ref ]; then
+      case "$4" in
+        refs/heads/advanced) "$REAL_GIT" update-ref refs/heads/advanced "$ADVANCED_SHA";;
+        refs/heads/reused-single|refs/heads/reused-bulk)
+          branch=\${4#refs/heads/}
+          printf '%s\\n' "$branch" >> "$ATTEMPTS"
+          "$REAL_GIT" -C "$PRIMARY" worktree prune --expire=now
+          "$REAL_GIT" -C "$PRIMARY" worktree add -q "$MANAGED/second-$branch" "$branch"
+          ;;
+      esac
     fi
     exec "$REAL_GIT" "$@"
   `, { mode: 0o755 });
@@ -204,7 +213,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     cwd, encoding: "utf8", timeout: 15000,
     env: {
       ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged, ADVANCED_SHA: advanced,
-      MANAGED: managed, PRIMARY: primary,
+      MANAGED: managed, PRIMARY: primary, ATTEMPTS: join(root, "branch-attempts"),
       REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
     },
   });
@@ -214,9 +223,12 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   const late = end("late-single", primary);
   assert.equal(late.status, 1, late.stdout + late.stderr);
   assert.match(late.stderr, /Preserving late-single because it contains a nested checkout/);
+  const reused = end("reused-single", primary);
+  assert.equal(reused.status, 0, reused.stdout + reused.stderr);
+  assert.match(reused.stdout, /Retired reused-single/);
   const result = end("--merged", paths.merged);
   assert.equal(result.status, 2, result.stdout + result.stderr);
-  for (const name of ["merged", "also-merged"]) {
+  for (const name of ["merged", "also-merged", "reused-single", "reused-bulk"]) {
     assert.equal(existsSync(paths[name]), false, name);
     assert.equal(git(primary, "branch", "--list", name), "");
   }
@@ -238,6 +250,11 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   assert.equal(readFileSync(join(paths["racing-data"], ".local/record"), "utf8"), "late local data");
   assert.equal(git(paths.paused, "rev-parse", "MERGE_HEAD").trim(), advanced);
   assert.equal(git(primary, "rev-parse", "refs/heads/advanced").trim(), advanced);
+  assert.equal(git(paths.advanced, "rev-parse", "HEAD").trim(), advanced);
+  assert.equal(git(primary, "rev-parse", "refs/heads/failed-removal").trim(), merged);
+  assert.match(result.stderr, /Preserving files for failed-removal/);
+  assert.deepEqual(readFileSync(join(root, "branch-attempts"), "utf8").trim().split("\n"), ["reused-single", "reused-bulk"]);
+  for (const name of ["reused-single", "reused-bulk"]) assert.equal(existsSync(join(managed, `second-${name}`)), false);
 });
 
 test("each failed local check stops before push or PR changes", posix, (t) => {

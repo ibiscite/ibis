@@ -85,8 +85,17 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     fi
   }
 
+  restore_locked_checkout() {
+    local worktree=$1 staging=$2 parked="$2/checkout"
+    mkdir -p -- "$parked" &&
+      move_contents "$staging/files" "$parked" &&
+      git worktree unlock -- "$parked" &&
+      git worktree move -- "$parked" "$worktree" &&
+      rmdir "$staging/files" "$staging"
+  }
+
   retire() {
-    local worktree=$1 name=$2 current head filter merged staging parked
+    local worktree=$1 name=$2 ref="refs/heads/$2" current head filter merged staging parked
     if contains_registered_worktree "$worktree"; then
       printf 'Preserving %s because it contains a registered worktree.\n' "$name" >&2
       return 1
@@ -112,24 +121,41 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
       rmdir "$staging/files" "$staging"
       return 2
     fi
-    # Detach the original path before removal. An atomic rmdir refuses local data
-    # even if it arrived after the check. Git then removes only the registration.
+    # Keep the branch claimed until deletion, even if Git prunes worktrees while
+    # the parked directory is absent.
+    if ! git worktree lock --reason 'Retiring merged worktree' -- "$parked"; then
+      if git worktree move -- "$parked" "$worktree"; then
+        rmdir "$staging/files" "$staging"
+      else
+        printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      fi
+      return 2
+    fi
+    # An atomic rmdir refuses local data even if it arrived after the last check.
     if ! { move_contents "$parked" "$staging/files" &&
            clean_worktree "$staging/files" "$name" &&
            [ "$(git -C "$staging/files" rev-parse --abbrev-ref HEAD)" = "$current" ] &&
            [ "$(git -C "$staging/files" rev-parse HEAD)" = "$head" ] &&
            discardable_contents "$staging/files" "$name" &&
            rmdir "$parked"; }; then
-      if move_contents "$staging/files" "$parked" && git worktree move -- "$parked" "$worktree"; then
-        rmdir "$staging/files" "$staging"
+      if restore_locked_checkout "$worktree" "$staging"; then
         printf 'Preserving %s because the worktree changed during cleanup.\n' "$name" >&2
         return 1
       fi
       printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
       return 2
     fi
-    if ! git worktree remove -- "$parked" ||
-       { [ "$current" = "$name" ] && ! git update-ref --no-deref -d "refs/heads/$name" "$head"; }; then
+    if [ "$current" = "$name" ] && ! git update-ref --no-deref -d "$ref" "$head"; then
+      if restore_locked_checkout "$worktree" "$staging"; then
+        printf 'Preserving %s because its branch changed during cleanup.\n' "$name" >&2
+      else
+        printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
+      fi
+      return 2
+    fi
+    if ! git worktree unlock -- "$parked" || ! git worktree remove -- "$parked"; then
+      # Restore the ref only if nobody has created it since deletion.
+      if [ "$current" = "$name" ]; then git update-ref --no-deref "$ref" "$head" "" || :; fi
       printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
       return 2
     fi
