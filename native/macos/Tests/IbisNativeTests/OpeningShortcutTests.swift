@@ -31,13 +31,18 @@ final class OpeningShortcutTests: XCTestCase {
         }, perform: { selected.append($0) })
         let menu = presenter.menu
 
-        for binding in [nil, "Command+Shift+Y"] {
+        var bindings: [String?] = [nil, "Command+Shift+Y"]
+        // Physical Y shares the default chord only on layouts that resolve Y to that position.
+        if OpeningShortcut.repoDefault.resolvedCode() == kVK_ANSI_Y {
+            bindings.append("Command+Shift+KeyY")
+        }
+        for binding in bindings {
             shortcuts.restore(binding)
             presenter.menuWillOpen(menu)
             presenter.menuDidClose(menu)
             XCTAssertNil(shortcuts.active)
             XCTAssertEqual(shortcuts.issue, .shortcutInUse)
-            XCTAssertEqual(shortcuts.registrationIssue, .shortcutInUse)
+            XCTAssertEqual(shortcuts.registrationIssue, .shortcutInUse, binding ?? "unset")
             XCTAssertNotNil(menu.item(withTitle: PickerWords.text(.shortcutInUse)))
             let open = try XCTUnwrap(menu.items.first { ($0.representedObject as? StatusItemMenu.Action) == .open })
             XCTAssertTrue(open.isEnabled)
