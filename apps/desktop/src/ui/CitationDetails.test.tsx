@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
+import { LOCATOR_TERMS } from "../bindings";
 import type { Locator, CitationForm, FormUnavailable } from "../bindings";
 import { CitationDetails } from "./CitationDetails";
 
@@ -33,6 +34,15 @@ test("Show as names each form this output can print, with the text it would past
   expect(await forms()).toEqual([["Name in brackets", "(Example, 2026)"], ["Name in the sentence", "Example (2026)"], ["Year only", "(2026)"]]);
   fireEvent.click(screen.getByRole("menuitemradio", { name: "Year only" }));
   expect(screen.getByRole("button", { name: /^Show as / }).textContent).toBe("Year only");
+});
+
+test("the locator menu starts with the usual choices and includes every CSL locator type", async () => {
+  render(<Editor />);
+  fireEvent.click(screen.getByRole("button", { name: "Locator type: Page" }));
+  const terms = (await screen.findAllByRole("menuitemradio")).map((row) => row.dataset.item);
+  const firstChoices = ["page", "chapter", "section", "paragraph", "line", "verse", "volume", "book", "part", "figure", "table", "note"];
+  expect(terms.slice(0, firstChoices.length)).toEqual(firstChoices);
+  expect([...terms].sort()).toEqual([...LOCATOR_TERMS].sort());
 });
 
 test("the locator's type is a pop-up inside the field: a new type keeps the value, and a cleared value keeps the type", async () => {

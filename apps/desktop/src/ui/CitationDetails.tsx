@@ -1,4 +1,4 @@
-import { CITATION_FORMS, LOCATOR_TERMS } from "../bindings";
+import { CITATION_FORMS } from "../bindings";
 import { Input, Label, Text, TextField } from "react-aria-components";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import type { Locator, LocatorTerm, FormDetails, CitationForm } from "../bindings";
@@ -12,8 +12,12 @@ import "./CitationDetails.css";
 /** Each form by its one name; the engine writes its example. */
 const FORMS = CITATION_FORMS.map((form) => ({ value: form, label: say(`form-${form}`) }));
 
-/** Put the default locator first, then follow the catalogue order. */
-const TERMS: readonly LocatorTerm[] = ["page", ...LOCATOR_TERMS.filter((term) => term !== "page")];
+/** Keep the locator menu's display order, with Page and the common choices first. */
+const LOCATOR_MENU_TERMS: readonly LocatorTerm[] = [
+  "page", "chapter", "section", "paragraph", "line", "verse", "volume", "book", "part", "figure", "table", "note",
+  "appendix", "article-locator", "canon", "column", "elocation", "equation", "folio", "issue", "opus", "rule", "scene",
+  "sub-verbo", "supplement", "timestamp", "title-locator", "version", "act",
+];
 const termName = (term: LocatorTerm) => say(`locator-${term}` as MessageId);
 const termShort = (term: LocatorTerm) => say(`locator-short-${term}` as MessageId);
 /** The locator field's words, from its chosen type alone: the visible label, the
@@ -89,9 +93,9 @@ export function CitationDetails({ locator, form, prefix, suffix, locatorRef, cho
       <div className="citation-locator">
         <ToolbarMenu buttonRef={typeButton} returnFocusRef={field} placement="bottom start" label={say("citation-details-locator-type")} value={termName(term)} selectedKey={term}
           filterLabel={say("citation-details-locator-filter")} button={{ className: "citation-locator-type", label: `${say("citation-details-locator-type")}: ${termName(term)}`, content: termShort(term), quiet: true }}
-          sections={[{ id: "terms", items: TERMS.map((option) => ({ id: option, label: termName(option), sample: termShort(option) })) }]}
+          sections={[{ id: "terms", items: LOCATOR_MENU_TERMS.map((option) => ({ id: option, label: termName(option), sample: termShort(option) })) }]}
           onAction={(key) => {
-            const chosen = TERMS.find((option) => option === key);
+            const chosen = LOCATOR_MENU_TERMS.find((option) => option === key);
             if (!chosen) return;
             setTerm(chosen);
             if (locator) onLocatorChange({ ...locator, term: chosen });
