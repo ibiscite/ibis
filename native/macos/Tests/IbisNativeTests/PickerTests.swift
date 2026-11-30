@@ -10,7 +10,7 @@ final class PickerTests: XCTestCase {
     func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
         let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
                             bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
-                            citationKey: "aster-report", cite: "fixture", firstAuthor: "Aster",
+                            citationKey: "aster-report", cite: "fixture", dateText: nil, firstAuthor: "Aster",
                             fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
                             id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
                             journal: "Estuary Institute", kind: .report, kindLabel: "Report",

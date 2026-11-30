@@ -134,7 +134,108 @@ fn sections_count_the_untruncated_search_and_fill_recent_sections() {
     assert_eq!(recents.sections[1].kind, PickerSectionKind::RecentlyAdded);
     assert_eq!(recents.sections[1].rows.len(), 12);
     assert!(recents.sections[1].rows.iter().all(|row| row.id != selected.id));
-    assert_ne!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+    assert_eq!(recents.sections[0].rows[0].full_byline, selected.full_byline);
+}
+
+#[test]
+fn picker_projects_journal_and_web_details_from_a_ris_library() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/ris/picker-row-metadata.ris");
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+
+    let article = inspect("lantern survey");
+    assert_eq!(article.journal.as_deref(), Some("Journal of Imaginary Quays"));
+    assert_eq!(article.date_text.as_deref(), Some("2024"));
+    assert_eq!(article.bylines[0], "Mira Vale · Journal of Imaginary Quays 12(3)");
+    assert_eq!(
+        article.full_byline,
+        "Mira Vale · 2024 · Journal of Imaginary Quays 12(3)"
+    );
+
+    let published = inspect("tide calendar");
+    assert_eq!(published.year.as_deref(), Some("2025"));
+    assert_eq!(published.date_text.as_deref(), Some("2025-02-19"));
+    assert_eq!(
+        published.bylines,
+        [
+            "Imaginary Harbour Observatory · harbour.example.org",
+            "Imaginary Harbour Observatory"
+        ]
+    );
+    assert_eq!(
+        published.full_byline,
+        "Imaginary Harbour Observatory · 2025-02-19 · harbour.example.org"
+    );
+
+    let accessed = inspect("tide report");
+    assert!(accessed.year.is_none());
+    assert!(accessed.journal.is_none());
+    assert_eq!(accessed.date_text.as_deref(), Some("read 2025-03-04"));
+    assert_eq!(accessed.bylines[0], "Tavi Fen · tides.example.org");
+    assert_eq!(accessed.full_byline, "Tavi Fen · read 2025-03-04 · tides.example.org");
+    let german = find(&engine, "tide report", &[], Language::German);
+    assert_eq!(
+        german.sections[0].rows[0].date_text.as_deref(),
+        Some("gelesen am 2025-03-04")
+    );
+
+    let missing = inspect("untimed notice");
+    assert!(missing.date_text.is_none());
+    assert!(missing.journal.is_none());
+    assert!(missing.full_byline.is_empty() && missing.bylines.is_empty());
+
+    let book = inspect("bridge book");
+    assert_eq!(book.bylines[0], "Ada Linn · Invented Society Press");
+    assert_eq!(book.date_text.as_deref(), Some("2021"));
+}
+
+#[test]
+fn picker_keeps_only_the_publication_details_given_by_csl() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"article", "title":"Invented issue only", "type":"article-journal",
+            "issue":3, "publisher":"Fictional Press"}),
+        json!({"id":"page", "title":"Invented monthly bulletin", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]]}, "accessed":{"date-parts":[[2025,4,1]]}}),
+        json!({"id":"accessed", "title":"Invented annual report page", "type":"webpage",
+            "accessed":{"date-parts":[[2025]]}}),
+    ]);
+    let inspect = |query| find(&engine, query, &[], Language::English).sections[0].rows[0].clone();
+    let article = inspect("issue only");
+    assert_eq!(article.bylines, ["(3)"]);
+    assert!(article.journal.is_none() && article.date_text.is_none());
+    assert_eq!(inspect("monthly bulletin").date_text.as_deref(), Some("2025-03"));
+    assert_eq!(inspect("annual report").date_text.as_deref(), Some("read 2025"));
+}
+
+#[test]
+fn picker_web_date_gives_raw_precedence_over_a_conflicting_literal() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"invented", "title":"Invented lantern calendar", "type":"webpage",
+        "issued":{"raw":"2025-03-04", "literal":"1998"}
+    })]);
+    let result = find(&engine, "lantern calendar", &[], Language::English);
+    let row = &result.sections[0].rows[0];
+    assert_eq!(row.year.as_deref(), Some("2025"));
+    assert_eq!(row.date_text.as_deref(), Some("2025-03-04"));
+    assert_eq!(row.full_byline, "2025-03-04");
+}
+
+#[test]
+fn picker_web_date_keeps_numeric_and_string_circa_flags() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"numeric", "title":"Invented numeric flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":1}}),
+        json!({"id":"string", "title":"Invented string flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":"1"}}),
+        json!({"id":"exact", "title":"Invented exact flag", "type":"webpage",
+            "issued":{"date-parts":[[2025,3]], "circa":0}}),
+    ]);
+    let dates = ["numeric flag", "string flag", "exact flag"].map(|query| {
+        let result = find(&engine, query, &[], Language::English);
+        result.sections[0].rows[0].date_text.clone().unwrap()
+    });
+    assert_eq!(dates, ["~2025-03", "~2025-03", "2025-03"]);
 }
 
 #[test]

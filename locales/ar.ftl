@@ -1119,6 +1119,7 @@ picker-references = المراجع
 picker-search-results = نتائج البحث
 picker-results = النتائج
 picker-no-date = بلا تاريخ
+picker-native-read-date = قُرئ في { $date }
 picker-added-to-citation = أُضيف إلى الاستشهاد
 picker-add-named = إضافة { $name } إلى الاستشهاد
 picker-remove-named = إزالة { $name } من الاستشهاد
