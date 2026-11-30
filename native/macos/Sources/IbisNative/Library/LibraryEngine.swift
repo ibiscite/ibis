@@ -164,6 +164,10 @@ final class LibraryEngine: @unchecked Sendable {
                 try Task.checkCancellation()
             }
         }
+        return try await findText(search)
+    }
+
+    private func findText(_ search: LibraryPassageSearch) async throws -> LibraryPassages {
         struct Find: Encodable {
             let attachment: String
             let query: String
@@ -254,9 +258,20 @@ final class LibraryEngine: @unchecked Sendable {
     }
 
     private func confirm(_ match: LibraryMatch) async throws {
-        // find-in checks the attachment's identity against the current content.
-        let current = try await find(match.search)
-        guard current.matches.contains(where: { $0.passage == match.passage && $0.readerAnchor == match.readerAnchor }) else {
+        if let anchor = match.readerAnchor, let reader {
+            do {
+                let current = try await reader.find(attachment: match.search.attachment.id, query: match.search.query)
+                guard current.anchor == anchor, current.found.passages.contains(match.passage) else {
+                    throw LibraryEvidenceError.changed
+                }
+            } catch let failure as ReaderFailure where failure.code == "not-found" {
+                throw LibraryEvidenceError.changed
+            }
+            return
+        }
+        // Text-only matches are confirmed against the same evidence path.
+        let current = try await findText(match.search)
+        guard current.matches.contains(where: { $0.passage == match.passage }) else {
             throw LibraryEvidenceError.changed
         }
     }

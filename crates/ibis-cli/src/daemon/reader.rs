@@ -74,8 +74,6 @@ pub(super) fn serve(mut framed: Framed, host: &Host) -> io::Result<()> {
         Ok(permit) => permit,
         Err(error) => {
             send_frame(&mut framed.writer, &Err::<Reply, _>(error))?;
-            // Keep the server end alive until the client has read the reply.
-            let _ = framed.reader.read(&mut [0]);
             return Ok(());
         }
     };
@@ -84,16 +82,16 @@ pub(super) fn serve(mut framed: Framed, host: &Host) -> io::Result<()> {
         let cancel = Cancellation::default();
         let close = cancel.clone();
         let reader = &mut framed.reader;
+        let writer = framed.writer.try_clone()?;
         let closed = thread::Builder::new()
             .name("ibis-reader-close".into())
             .spawn_scoped(scope, move || {
                 let _ = reader.read(&mut [0]);
                 close.cancel();
+                writer.stop_writing();
             })?;
         let result = send(&mut framed.writer, answer(host, request, &cancel), &cancel, deadline);
-        if result.is_err() {
-            framed.writer.stop_reading();
-        }
+        framed.writer.stop_reading();
         let _ = closed.join();
         drop(permit);
         result
@@ -136,14 +134,8 @@ fn send(
                 let mut remaining = chunk;
                 while !remaining.is_empty() {
                     check(cancel, deadline)?;
-                    writer.set_timeouts(
-                        None,
-                        WRITE_TIMEOUT.min(
-                            deadline
-                                .saturating_duration_since(Instant::now())
-                                .max(Duration::from_millis(1)),
-                        ),
-                    )?;
+                    let remaining_time = deadline.saturating_duration_since(Instant::now());
+                    writer.set_write_timeout(WRITE_TIMEOUT.min(remaining_time.max(Duration::from_millis(1))))?;
                     match writer.write(remaining) {
                         Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                         Ok(count) => remaining = &remaining[count..],

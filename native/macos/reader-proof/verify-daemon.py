@@ -66,6 +66,7 @@ def read_page(match, identifier, page, printed, file):
         assert header["kind"] == "page"
         assert (header["load"], header["page"], header["cite_page"]) == (identifier, page, printed)
         assert stream.read(header["byte_count"]) == library.with_name(file).read_bytes()
+        assert stream.read(1) == b"", "the server held an idle successful transfer open"
 
 
 atlas = find("atlas")
@@ -93,8 +94,8 @@ with connect(load(large, 1, 6)) as (first, first_stream):
         with connect(load(atlas, 3, 8)) as (_, stream):
             assert receive(stream)["Err"]["code"] == "resource-limit"
         before = time.monotonic()
-        second.shutdown(socket.SHUT_RDWR)
-        first.shutdown(socket.SHUT_RDWR)
+        second.shutdown(socket.SHUT_WR)
+        first.shutdown(socket.SHUT_WR)
         while True:
             with connect(load(atlas, 3, 9)) as (_, stream):
                 reply = receive(stream)

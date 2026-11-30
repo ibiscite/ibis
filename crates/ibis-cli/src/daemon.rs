@@ -12,6 +12,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 pub(crate) mod mcp;
 pub(crate) mod picker;
+#[cfg(target_os = "macos")]
 mod reader;
 
 #[cfg(unix)]
@@ -84,6 +85,7 @@ enum Mode {
     Rpc,
     Cli,
     PickerPreview,
+    #[cfg(target_os = "macos")]
     Reader,
     #[cfg(target_os = "macos")]
     Picker,
@@ -586,6 +588,7 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
+        #[cfg(target_os = "macos")]
         Mode::Reader => reader::serve(framed, host),
         Mode::PickerPreview => picker::serve(
             &mut framed,

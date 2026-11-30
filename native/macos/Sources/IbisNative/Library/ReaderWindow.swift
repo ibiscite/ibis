@@ -10,7 +10,7 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
 
     let assets: URL
     let page: ReaderPageHeader
-    let data: Data
+    private var data: Data?
 
     init(assets: URL, page: ReaderPageHeader, data: Data) {
         self.assets = assets
@@ -35,6 +35,8 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
                 bytes = try JSONEncoder().encode(page)
                 mime = "application/json"
             case "/attachment":
+                guard let data else { throw URLError(.resourceUnavailable) }
+                self.data = nil
                 bytes = data
                 mime = "application/octet-stream"
             default:
@@ -69,6 +71,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
     private var web: WKWebView?
     private var reading: Task<Void, Never>?
     private var load: UInt64 = 0
+    private var expectedPage: UInt32?
     private var paintDeadline: Task<Void, Never>?
     weak var owner: NSWindow?
     private var restoringFocus = true
@@ -133,6 +136,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
         invalidate()
         title.stringValue = source
         let current = load
+        expectedPage = page
         status.stringValue = String(localized: "Opening PDF page \(page)…")
         placeBesideLibrary()
         window.makeKeyAndOrderFront(nil)
@@ -175,6 +179,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
 
     func invalidate() {
         load += 1
+        expectedPage = nil
         paintDeadline?.cancel()
         paintDeadline = nil
         fit.isEnabled = false
@@ -244,7 +249,8 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
               let evidence = message.body as? [String: Any] else { return }
         if evidence["failed"] as? Bool == true {
             fail(String(localized: "This PDF page could not be rendered."))
-        } else if evidence["load"] as? UInt64 == load {
+        } else if evidence["load"] as? UInt64 == load,
+                  let page = evidence["page"] as? UInt32, page == expectedPage {
             paintDeadline?.cancel()
             paintDeadline = nil
             fit.isEnabled = true

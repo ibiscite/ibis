@@ -269,6 +269,7 @@ struct LibraryView: View {
         } catch where !Task.isCancelled && self.search == search && self.selection == selection {
             problem = error.localizedDescription
             if case LibraryEvidenceError.changed = error {
+                reader?.invalidate()
                 self.results = nil
                 citation = nil
                 preview = nil

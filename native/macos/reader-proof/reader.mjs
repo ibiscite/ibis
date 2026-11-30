@@ -14,19 +14,17 @@ const stop = () => {
 addEventListener("pagehide", stop, { once: true });
 globalThis.stopPreview = stop;
 
-let step = "fetch";
 try {
   const info = await (await fetch("/page.json")).json();
   const data = await (await fetch("/attachment")).arrayBuffer();
   if (!stopped) {
-    step = "worker";
     worker = new Worker(new URL("./worker.mjs", import.meta.url), {type: "module"});
     await new Promise((resolve, reject) => {
       worker.addEventListener("error", reject, { once: true });
       worker.addEventListener("message", ({ data }) => {
         if (data.policyChecked) {
           if (data.fetchRefused && data.wasmRefused) resolve();
-          else { step = "worker policy fetch-refused=" + data.fetchRefused + " wasm-refused=" + data.wasmRefused; reject(); }
+          else reject();
         }
       });
     });
@@ -36,10 +34,8 @@ try {
       disableRange: true, disableStream: true, disableAutoFetch: true, enableXfa: false,
       isOffscreenCanvasSupported: false, maxImageSize: 10_000_000, canvasMaxAreaInBytes: 16_000_000,
       stopAtErrors: true });
-    step = "document";
     const pdf = await documentTask.promise;
-    if (info.page < 1 || info.page > pdf.numPages) throw Error("page");
-    step = "page";
+    if (pdf.numPages > 10_000 || info.page < 1 || info.page > pdf.numPages) throw Error("page");
     const page = await pdf.getPage(info.page);
     const natural = page.getViewport({scale: 1});
     if (natural.width <= 0 || natural.height <= 0) throw Error("page size");
@@ -58,24 +54,19 @@ try {
     text.className = "textLayer";
     text.style.setProperty("--scale-factor", scale);
     text.style.setProperty("--page-width", natural.width / viewport.userUnit);
-    step = "pixels";
     render = page.render({ canvas, viewport, annotationMode: 0 });
     await render.promise;
-    step = "text";
     textLayer = new TextLayer({ textContentSource: page.streamTextContent(), container: text, viewport });
     await textLayer.render();
     if (!stopped) {
       sheet.append(canvas, text);
       preview.replaceChildren(sheet);
-      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
-      const hasInk = pixels.some((channel, index) => index % 4 !== 3 && channel < 240);
-      webkit.messageHandlers.readerEvidence.postMessage({ load: info.load, page: page.pageNumber,
-        hasInk, textItems: text.querySelectorAll("span").length, text: text.textContent.slice(0, 1000) });
+      webkit.messageHandlers.readerEvidence.postMessage({ load: info.load, page: page.pageNumber });
     }
   }
 } catch {
   if (!stopped) {
     preview.textContent = "This PDF page could not be rendered.";
-    webkit.messageHandlers.readerEvidence.postMessage({ failed: true, step });
+    webkit.messageHandlers.readerEvidence.postMessage({ failed: true });
   }
 }

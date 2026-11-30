@@ -194,6 +194,14 @@ impl Stream {
     pub fn stop_reading(&self) {
         let _ = self.0.shutdown(Shutdown::Read);
     }
+    #[cfg(target_os = "macos")]
+    pub fn stop_writing(&self) {
+        let _ = self.0.shutdown(Shutdown::Write);
+    }
+    #[cfg(target_os = "macos")]
+    pub fn set_write_timeout(&self, timeout: Duration) -> io::Result<()> {
+        self.0.set_write_timeout(Some(timeout))
+    }
     pub fn settle_on_interrupt(&self) -> io::Result<ibis_sources::adapter::ClientOperation> {
         let socket = self.0.try_clone()?;
         Ok(ibis_sources::adapter::ClientOperation::start(move || {

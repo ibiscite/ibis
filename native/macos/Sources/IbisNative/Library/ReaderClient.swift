@@ -34,8 +34,13 @@ struct ReaderPageHeader: Codable, Sendable {
     }
 }
 
-struct ReaderFailure: Decodable, Error {
+struct ReaderFailure: Decodable, LocalizedError {
     let code: String
+
+    var errorDescription: String? {
+        if code == "resource-limit" { return String(localized: "PDF preview is busy. Try again.") }
+        return String(localized: "Ibis couldn’t verify this PDF right now.")
+    }
 }
 
 struct ReaderClient: Sendable {
