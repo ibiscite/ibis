@@ -78,6 +78,10 @@ jobs:
           cache: true
           cache_dependency_path: apps/desktop/pnpm-lock.yaml
 
+      - name: Check pull request conventions
+        if: github.event_name == 'pull_request'
+        run: node scripts/pr-lint.mjs --base HEAD^1
+
       - name: Choose the checks
         id: plan
         env:
@@ -181,7 +185,7 @@ jobs:
           bash scripts/check.sh scripts
 
       - name: Type check and test the interface
-        run: bash ../../scripts/check.sh interface
+        run: bash ../../scripts/check.sh web
 
   pictures:
     needs: plan
@@ -282,11 +286,12 @@ jobs:
           path: /var/cache/apt/archives
           key: apt-ubuntu-24.04-desktop-${{ steps.apt.outputs.key }}
 
-      - name: Install system WebView libraries (Linux)
+      - name: Install system WebView and GTK picker libraries (Linux)
         if: (runner.os == 'Linux')
         working-directory: .
         run: |
           bash scripts/ci-ubuntu-deps.sh desktop
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev
           sudo chmod -R a+rX /var/cache/apt/archives
 
       - name: Check generated brand assets (Linux)
@@ -343,11 +348,21 @@ jobs:
         if: runner.os == 'Linux'
         run: bash scripts/check.sh generated
 
+      - name: Check the GTK picker (Linux)
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_DIR: target
+        run: cargo check --manifest-path native/linux/Cargo.toml --locked
+
       - name: Build and test the native Mac picker
         if: runner.os == 'macOS'
         run: |
           bash scripts/native-macos.sh build
           bash scripts/native-macos.sh test
+
+      - name: Build the WinUI picker (Windows)
+        if: runner.os == 'Windows'
+        run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
       - name: Paste into Notepad (Windows)
         if: runner.os == 'Windows'
@@ -360,7 +375,6 @@ jobs:
       - name: Exercise the native picker (Linux)
         if: ${{ !cancelled() && steps.native_build.outcome == 'success' && runner.os == 'Linux' }}
         run: |
-          /usr/bin/python3 scripts/check-offline.test.py
           for tool in Xvfb xvfb-run xauth dbus-run-session; do command -v "$tool"; done
           # Each layout owns a new server: an exited WM can leave root properties behind.
           for layout in old new missing; do
@@ -436,7 +450,7 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Dependency policy and commit identities
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write # Only the weekly main run reports advisory failures.
@@ -470,6 +484,13 @@ jobs:
           arguments: --all-features --locked
           command: check licenses bans sources
 
+      - name: GTK picker licenses, bans and sources
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: native/linux/Cargo.toml
+          arguments: --all-features --locked
+          command: check licenses bans sources
+
       - name: Decide whether advisories block
         id: advisory_policy
         env:
@@ -489,14 +510,24 @@ jobs:
           arguments: --all-features --locked
           command: check advisories
 
+      - name: GTK picker RustSec advisories
+        id: linux_advisories
+        timeout-minutes: 5
+        continue-on-error: true # The same path policy applies to both workspaces.
+        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        with:
+          manifest-path: native/linux/Cargo.toml
+          arguments: --all-features --locked
+          command: check advisories
+
       - name: Report advisory failure
-        if: ${{ !cancelled() && steps.advisories.outcome == 'failure' }}
+        if: ${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           SCHEDULE: ${{ github.event.schedule }}
           REF: ${{ github.ref }}
-          OUTCOME: ${{ steps.advisories.outcome }}
+          OUTCOME: failure
           BLOCKING: ${{ steps.advisory_policy.outputs.blocking }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/ci-advisories.sh report

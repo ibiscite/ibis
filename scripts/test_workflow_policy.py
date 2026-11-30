@@ -140,7 +140,8 @@ class CiResultTest(unittest.TestCase):
         conditional = {step["name"] for step in steps if "needs.plan.outputs.workspace" in str(step.get("if", ""))}
         self.assertEqual(conditional, {"Lint the workspace", "Test", "Install Pandoc", "Compare rendering from BibTeX and from CSL export"})
         by_name = {step.get("name"): step for step in steps}
-        for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format"]:
+        for name in ["Lint the app", "Test and build the app", "Check generated files (Linux)", "Format",
+                     "Check the GTK picker (Linux)", "Build the WinUI picker (Windows)"]:
             self.assertNotIn("needs.plan", str(by_name[name].get("if", "")), name)
 
     def test_selected_conformance_job_runs_the_suite(self):
@@ -154,16 +155,19 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["dependencies"]["name"], "Dependency policy and commit identities")
         steps = jobs["dependencies"]["steps"]
         policy = [step for step in steps if step.get("with", {}).get("command") == "check licenses bans sources"]
-        self.assertEqual(len(policy), 1)
-        self.assertFalse(policy[0].get("continue-on-error", False))
-        self.assertNotIn("if", policy[0])
+        self.assertCountEqual([step["with"].get("manifest-path", "Cargo.toml") for step in policy],
+                              ["Cargo.toml", "native/linux/Cargo.toml"])
+        for step in policy:
+            self.assertFalse(step.get("continue-on-error", False))
+            self.assertNotIn("if", step)
         advisories = [step for step in steps if step.get("with", {}).get("command") == "check advisories"]
-        self.assertEqual(len(advisories), 1)
-        self.assertEqual(advisories[0]["id"], "advisories")
-        self.assertIs(advisories[0]["continue-on-error"], True)
-        self.assertLess(advisories[0]["timeout-minutes"], jobs["dependencies"]["timeout-minutes"])
+        self.assertEqual({step["id"]: step["with"].get("manifest-path", "Cargo.toml") for step in advisories},
+                         {"advisories": "Cargo.toml", "linux_advisories": "native/linux/Cargo.toml"})
+        for step in advisories:
+            self.assertIs(step["continue-on-error"], True)
+        self.assertLess(sum(step["timeout-minutes"] for step in advisories), jobs["dependencies"]["timeout-minutes"])
         reporter = next(step for step in steps if step.get("run") == "bash scripts/ci-advisories.sh report")
-        self.assertEqual(reporter["if"], "${{ !cancelled() && steps.advisories.outcome == 'failure' }}")
+        self.assertEqual(reporter["if"], "${{ !cancelled() && (steps.advisories.outcome == 'failure' || steps.linux_advisories.outcome == 'failure') }}")
         self.assertEqual(reporter["env"]["BLOCKING"], "${{ steps.advisory_policy.outputs.blocking }}")
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")
