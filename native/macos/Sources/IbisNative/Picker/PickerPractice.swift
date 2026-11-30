@@ -35,7 +35,7 @@ struct PickerPracticeLine: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(PickerGrid.selectionFill)
-                .disabled(!store.settled)
+                .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }
             Button(PickerWords.text(.ownLibrary)) { store.choosePickerLibrary() }
