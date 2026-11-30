@@ -5,7 +5,7 @@ mod shortcut;
 
 use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
-use gtk::{gdk, gio, glib};
+use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -591,8 +591,7 @@ impl Picker {
     fn show_library_problem(&self) {
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
-        self.status.set_text(&word("picker-native-request-failed"));
-        self.status.set_visible(true);
+        self.set_status(&word("picker-native-request-failed"));
     }
 
     fn close(&self) {
@@ -651,7 +650,10 @@ impl Picker {
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
                 Input::Copy => {
-                    let Some(ticket) = self.ticket.take() else { continue };
+                    let Some(ticket) = self.ticket.take() else {
+                        self.announce_status();
+                        continue;
+                    };
                     Turn::Copy(ticket, glib::uuid_string_random().replace('-', ""))
                 }
             };
@@ -793,8 +795,7 @@ impl Picker {
                         } else {
                             "picker-native-request-failed"
                         };
-                        picker.status.set_text(&word(id));
-                        picker.status.set_visible(true);
+                        picker.set_status(&word(id));
                     }
                     picker.next();
                 }
@@ -811,6 +812,7 @@ impl Picker {
         }
 
         self.format.confirm(state.format.as_deref());
+        let notice = state.notice_text().map(str::to_owned);
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -840,33 +842,49 @@ impl Picker {
             adjustment.clamp_page(f64::from(bounds.y()), f64::from(bounds.y() + bounds.height()));
         }
 
-        let library_status = self.library_status.borrow();
-        let status = if let Some(status) = state.status.first() {
-            status.text.clone()
-        } else if !library_status.is_empty() {
-            library_status.clone()
-        } else if self.rows.borrow().is_empty() {
-            word(if state.query.is_empty() {
-                "picker-type-to-find"
+        let announce = notice.as_deref().is_some_and(|text| self.status.text() != text);
+        let status = notice.unwrap_or_else(|| {
+            let library_status = self.library_status.borrow();
+            if !library_status.is_empty() {
+                library_status.clone()
+            } else if self.rows.borrow().is_empty() {
+                word(if state.query.is_empty() {
+                    "picker-type-to-find"
+                } else {
+                    "picker-no-matches"
+                })
             } else {
-                "picker-no-matches"
-            })
-        } else {
-            String::new()
-        };
-        self.status.set_text(&status);
-        self.status.set_visible(!status.is_empty());
+                String::new()
+            }
+        });
+        self.set_status(&status);
+        if announce {
+            self.announce_status();
+        }
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
-        self.copy.set_sensitive(state.preview.is_some());
+        let ticket = state.preview.and_then(Preview::checked);
+        self.copy.set_sensitive(ticket.is_some());
         if results_changed && let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() {
             // GTK retains the last window height. Fit the new list without
             // resizing the window when only the selected row changes.
             window.set_default_size(window.default_width(), -1);
         }
-        self.ticket.replace(state.preview);
+        self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         self.next();
+    }
+
+    fn announce_status(&self) {
+        let text = self.status.text();
+        if !text.is_empty() {
+            self.search.announce(&text, gtk::AccessibleAnnouncementPriority::Medium);
+        }
+    }
+
+    fn set_status(&self, text: &str) {
+        self.status.set_text(text);
+        self.status.set_visible(!text.is_empty());
     }
 
     fn disconnected(&self) {
@@ -885,16 +903,15 @@ impl Picker {
         self.choose_library.set_sensitive(false);
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
-        self.status.set_text(&word("picker-native-engine-disconnected"));
-        self.status.set_visible(true);
+        self.set_status(&word("picker-native-engine-disconnected"));
     }
 }
 
 fn make_row(row: &Row) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
-    let year = row.year.as_deref().map_or("", str::trim);
+    let date = row.date();
     let title = row.title.as_deref().unwrap_or_default();
-    let title = if title.is_empty() && byline.is_empty() && year.is_empty() {
+    let title = if title.is_empty() && byline.is_empty() && date.is_none() {
         word("picker-native-untitled")
     } else {
         title.to_owned()
@@ -907,22 +924,28 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
         .build();
     let byline_label = gtk::Label::builder()
         .label(byline)
-        .ellipsize(gtk::pango::EllipsizeMode::End)
+        .ellipsize(pango::EllipsizeMode::End)
         .xalign(0.0)
         .hexpand(true)
         .css_classes(["dim-label"])
         .build();
-    let year_label = gtk::Label::builder()
-        .label(year)
-        .visible(!year.is_empty())
+    let date_label = gtk::Label::builder()
+        .label(date.unwrap_or_default())
+        .ellipsize(pango::EllipsizeMode::End)
+        .max_width_chars(20)
+        .visible(date.is_some())
         .css_classes(["dim-label", "numeric"])
         .build();
+    if let Some(date) = date {
+        date_label.set_tooltip_text(Some(date));
+        date_label.update_property(&[gtk::accessible::Property::Label(date)]);
+    }
     let metadata = gtk::Box::builder()
         .spacing(12)
-        .visible(!byline.is_empty() || !year.is_empty())
+        .visible(!byline.is_empty() || date.is_some())
         .build();
     metadata.append(&byline_label);
-    metadata.append(&year_label);
+    metadata.append(&date_label);
     let content = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .margin_top(8)
@@ -936,7 +959,7 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
     row.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
         title.upcast_ref(),
         byline_label.upcast_ref(),
-        year_label.upcast_ref(),
+        date_label.upcast_ref(),
     ])]);
     row
 }
@@ -952,5 +975,48 @@ fn set_search_mark(search: &gtk::Entry, dark: bool) {
     if let Ok(mark) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, 32, 32, true, gio::Cancellable::NONE) {
         let texture = gdk::Texture::for_pixbuf(&mark);
         search.set_icon_from_paintable(gtk::EntryIconPosition::Primary, Some(&texture));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
+        let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
+        let reference = Row {
+            id: ItemRef {
+                library: ibis_core::contract::LibraryId::new("invented").unwrap(),
+                key: "lanterns".into(),
+            },
+            title: Some("Lantern gardens".into()),
+            bylines: vec!["Imani Vale".into()],
+            year: None,
+            date_text: Some(literal_date.into()),
+        };
+        let row = make_row(&reference);
+        let date = row
+            .child()
+            .unwrap()
+            .last_child()
+            .unwrap()
+            .last_child()
+            .unwrap()
+            .downcast::<gtk::Label>()
+            .unwrap();
+        let (_, width, _, _) = date.measure(gtk::Orientation::Horizontal, -1);
+        let (_, height, _, _) = date.measure(gtk::Orientation::Vertical, width);
+        date.allocate(width, height, -1, None);
+
+        assert!(date.layout().is_ellipsized());
+        assert_eq!(date.text(), literal_date);
+        assert_eq!(date.tooltip_text().as_deref(), Some(literal_date));
+        assert!(gtk::test_accessible_has_property(&date, gtk::AccessibleProperty::Label));
+        assert!(gtk::test_accessible_has_relation(
+            &row,
+            gtk::AccessibleRelation::LabelledBy
+        ));
     }
 }
