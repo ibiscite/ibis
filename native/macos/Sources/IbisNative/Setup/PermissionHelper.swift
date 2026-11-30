@@ -112,21 +112,30 @@ struct PermissionCard: View {
     let close: () -> Void
 
     var appFile: String { appURL.lastPathComponent }
-    var folderPath: String { appURL.deletingLastPathComponent().path }
+
+    var displayFolderPath: String {
+        let path = appURL.deletingLastPathComponent().path
+        // Keep the slash-separated components in left-to-right order while each
+        // folder name follows its own writing direction.
+        let components = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
+            .map { $0.isEmpty ? "" : "\u{2068}\(String($0))\u{2069}" }
+        return "\u{2066}\(components.joined(separator: "/"))\u{2069}"
+    }
 
     var body: some View {
+        let path = displayFolderPath
         VStack(alignment: .leading, spacing: 10) {
             Text(PickerWords.text(.accessTitle, Self.appName))
                 .font(.headline)
                 .padding(.trailing, 20)
             Text(PickerWords.text(.accessAdd, appFile))
                 .font(.callout)
-            Text(verbatim: folderPath)
+            Text(verbatim: path)
                 .font(.callout.monospaced())
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
                 .truncationMode(.middle)
-                .help(folderPath)
+                .help(path)
             Button(PickerWords.text(.showInFinder), action: showAppInFinder)
                 .controlSize(.small)
             Text(PickerWords.text(.accessWait, Self.appName))
