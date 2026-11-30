@@ -2132,6 +2132,7 @@ app-failure-disconnect-agent-app = { ai-apps-failed }
 picker-native-app = Ibis
 picker-native-panel = Ibis, citation picker
 picker-native-open = Open Ibis
+picker-native-reset-position = Reset Position
 picker-native-quit = Quit Ibis
 picker-native-allow-paste = Allow Paste…
 picker-native-paste-copy-mode = Ibis copies citations. Press ⌘V to paste.

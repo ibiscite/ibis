@@ -2217,6 +2217,7 @@ app-failure-disconnect-agent-app = { ai-apps-failed }
 picker-native-app = Ibis
 picker-native-panel = Ibis، منتقي الاستشهادات
 picker-native-open = فتح Ibis
+picker-native-reset-position = إعادة تعيين الموضع
 picker-native-quit = إنهاء Ibis
 picker-native-allow-paste = السماح باللصق…
 picker-native-paste-copy-mode = ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.

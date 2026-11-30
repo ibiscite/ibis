@@ -2113,6 +2113,7 @@ app-failure-disconnect-agent-app = { ai-apps-failed }
 picker-native-app = Ibis
 picker-native-panel = Ibis, Zitationsauswahl
 picker-native-open = Ibis öffnen
+picker-native-reset-position = Position zurücksetzen
 picker-native-quit = Ibis beenden
 picker-native-allow-paste = Einfügen erlauben…
 picker-native-paste-copy-mode = Ibis kopiert Zitate. Drücken Sie ⌘V zum Einfügen.

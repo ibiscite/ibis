@@ -41,6 +41,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("closeWindow", "picker-native-close-window"),
         ("panel", "picker-native-panel"),
         ("open", "picker-native-open"),
+        ("resetPosition", "picker-native-reset-position"),
         ("shortcuts", "settings-shortcuts"),
         ("recordShortcut", "shortcuts-record"),
         ("restoreShortcut", "shortcuts-use-default"),

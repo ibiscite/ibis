@@ -163,6 +163,11 @@ final class StatusItemMenuTests: XCTestCase {
                        "\(PickerWords.text(.app)), \(PickerWords.text(.noLibrarySelected))")
         XCTAssertNotNil(command(.recover(.choose)))
         XCTAssertNotNil(command(.allowPaste))
+        let reset = try XCTUnwrap(command(.resetPosition))
+        XCTAssertEqual(reset.title, PickerWords.text(.resetPosition))
+        XCTAssertTrue(reset.isEnabled)
+        menu.performActionForItem(at: menu.index(of: reset))
+        XCTAssertEqual(actions.popLast(), .resetPosition)
 
         state.choseLibrary(try await engine.chooseLibrary(fixture.library))
         let store = PickerStore(engine: engine, file: fixture.library)
