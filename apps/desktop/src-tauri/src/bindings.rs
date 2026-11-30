@@ -192,6 +192,7 @@ fn contract() -> Value {
         "output": closed_codes(schemas.output.take_definitions(true)),
         "constants": {
             "CITATION_FORMS": ibis_core::contract::CitationForm::ALL,
+            "LOCATOR_TERMS": ibis_core::contract::LocatorTerm::ALL,
             "OUTPUTS": ibis_engine::outputs::outputs().iter().map(|output| json!({
                 "id": output.id,
                 "name": output.name,

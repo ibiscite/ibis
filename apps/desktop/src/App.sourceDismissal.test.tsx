@@ -1,7 +1,8 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
+import type { Density } from "./api";
 import { backend, chooseFromMore, resetApp, result } from "./testing/app";
 
 afterEach(resetApp);
@@ -36,4 +37,71 @@ test("an accepted file drop leaves Choose Library and shows the dropped library'
   expect(document.activeElement).toBe(search());
   commandO();
   await waitFor(() => expect(open).toHaveBeenCalledOnce());
+});
+
+test("changing density after dismissing Choose Library updates shortcuts in the remounted list", async () => {
+  let density: Density = "compact";
+  const results = Array.from({ length: 4 }, (_, index) => result(`row-${index}`, `Invented reference ${index + 1}`));
+  backend({
+    library_status: () => library,
+    search: () => results,
+    picker_preferences: () => ({ output: "pandoc", density }),
+  });
+
+  const viewport = new DOMRect(0, 0, 300, 100);
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".results-area, .picker-content")) return viewport;
+    if (this.matches("#results [role='option']")) {
+      const height = this.dataset.density === "compact" ? 25 : 50;
+      const index = Number(this.id.slice("result-".length));
+      return new DOMRect(0, index * height, 300, height);
+    }
+    return getRect.call(this);
+  });
+
+  const observers = new Map<() => void, Set<Element>>();
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(private readonly notify: () => void) {}
+    observe(target: Element) {
+      const targets = observers.get(this.notify) ?? new Set();
+      targets.add(target);
+      observers.set(this.notify, targets);
+    }
+    disconnect() { observers.delete(this.notify); }
+  });
+  const observing = (list: Element) => [...observers].filter(([, targets]) => targets.has(list));
+  const shortcuts = (list: HTMLElement) => within(list).getAllByRole("option").map((row) => row.getAttribute("aria-keyshortcuts"));
+  const { unmount } = render(<App />);
+  try {
+    const original = await screen.findByRole("listbox", { name: "Results" });
+    const originalShortcuts = shortcuts(original);
+    expect(originalShortcuts.filter(Boolean)).toHaveLength(4);
+    await chooseSources();
+    await screen.findByRole("option", { name: /^Use Zotero/ });
+    expect(original.isConnected).toBe(false);
+    act(() => fileRow().focus());
+    press("Escape");
+
+    const remounted = await screen.findByRole("listbox", { name: "Results" });
+    expect(remounted).not.toBe(original);
+    expect(shortcuts(remounted)).toEqual(originalShortcuts);
+    density = "comfortable";
+    await act(async () => { await emit("preferences:changed", {}); });
+    await waitFor(() => expect(within(remounted).getAllByRole("option")[0]?.dataset.density).toBe("comfortable"));
+    await act(async () => {
+      // Only the list grows. Its enclosing viewport and scroll position stay fixed.
+      for (const [notify] of observing(remounted)) notify();
+      await new Promise(requestAnimationFrame);
+    });
+    expect(shortcuts(remounted)).toEqual([...originalShortcuts.slice(0, 2), null, null]);
+    expect(observing(original)).toHaveLength(0);
+    expect(observing(remounted)).toHaveLength(1);
+    unmount();
+    expect(observing(remounted)).toHaveLength(0);
+  } finally {
+    unmount();
+    geometry.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

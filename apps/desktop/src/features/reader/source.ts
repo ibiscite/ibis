@@ -1,8 +1,4 @@
-import { createContext, useContext } from "react";
-import type { CitationReference } from "../picker/choice";
-
-/** Reader pages and rendering. Only the canvas and tests supply a source;
- * the planned PDF adapter follows decision 0036. */
+/** Reader pages and rendering for the canvas prototype. */
 export type PageSource = {
   /** Stable for one opening of one file: a content hash for a PDF. */
   id: string;
@@ -12,13 +8,6 @@ export type PageSource = {
    * leaves the view is cancelled, never drawn late. */
   draw: (index: number, into: HTMLElement) => () => void;
 };
-
-/** Which source, if any, belongs to a reference. Absent means no reader. */
-export const PageSources = createContext<((reference: CitationReference) => PageSource | null) | null>(null);
-export function usePageSource(reference: CitationReference | undefined): PageSource | null {
-  const find = useContext(PageSources);
-  return reference && find ? find(reference) : null;
-}
 
 const words = ["garden", "lantern", "orchard", "evening", "path", "quiet", "map", "cloud", "harbour", "season", "letter", "field", "light", "river", "walk", "notebook"];
 /** Invented text only: a sentence made from page and line numbers. */
