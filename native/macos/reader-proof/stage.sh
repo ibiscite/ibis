@@ -10,15 +10,12 @@ source_dir=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$source_dir/../../.." && pwd)
 product="$stage/Ibis Reader Check.app"
 assets="$product/Contents/Resources/Reader"
-test ! -e "$product" && test ! -e "$stage/package"
+test ! -e "$product"
 touch "$stage/.metadata_never_index"
-npm pack --offline --ignore-scripts --pack-destination "$stage" pdfjs-dist@6.5.438 >/dev/null
-tar -xzf "$stage/pdfjs-dist-6.5.438.tgz" -C "$stage"
 ditto "$root/target/native-macos/Ibis.app" "$product"
-mkdir "$assets"
-cp "$source_dir"/index.html "$source_dir"/reader.css "$source_dir"/reader.mjs "$assets/"
-cp "$stage/package/build/pdf.mjs" "$stage/package/LICENSE" "$assets/"
-{ cat "$stage/package/build/pdf.worker.mjs"; printf '\n'; cat "$source_dir/worker-policy.mjs"; } > "$assets/worker.mjs"
+if [[ ! -d "$assets" ]]; then
+  bash "$source_dir/../Reader/stage-assets.sh" "$assets"
+fi
 plutil -replace CFBundleIdentifier -string 'org.ibiscite.ibis.reader-check' "$product/Contents/Info.plist"
 plutil -replace CFBundleName -string 'Ibis Reader Check' "$product/Contents/Info.plist"
 plutil -replace CFBundleDisplayName -string 'Ibis Reader Check' "$product/Contents/Info.plist"

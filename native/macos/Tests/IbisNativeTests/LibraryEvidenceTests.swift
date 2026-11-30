@@ -69,10 +69,11 @@ final class LibraryEvidenceTests: XCTestCase {
         let readerMatches = try await readerEngine.find(.init(attachment: readerAttachment, query: search.query))
         let readerMatch = try XCTUnwrap(readerMatches.matches.first)
         let anchor = try XCTUnwrap(readerMatch.readerAnchor)
-        let (header, bytes) = try await reader.page(anchor, load: 1, passage: readerMatch.passage)
+        let (header, bytes, digest) = try await reader.page(anchor, load: 1, passage: readerMatch.passage)
         XCTAssertEqual(header.page, 3)
         XCTAssertEqual(header.citePage, "2")
         XCTAssertEqual(bytes, try Data(contentsOf: pdf))
+        XCTAssertEqual(digest.count, 32)
         let boundCitation = try await readerEngine.cite(readerMatch)
         XCTAssertEqual(boundCitation, citation)
 

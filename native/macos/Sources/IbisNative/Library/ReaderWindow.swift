@@ -6,7 +6,7 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
     static let origin = "ibis-reader://preview"
     static let url = URL(string: origin + "/index.html")!
     static let workerPolicy = "default-src 'none'; script-src ibis-reader://preview; connect-src 'none'; worker-src 'none'"
-    static let policy = "default-src 'none'; script-src ibis-reader://preview; worker-src ibis-reader://preview; style-src ibis-reader://preview 'unsafe-inline'; connect-src ibis-reader://preview/page.json ibis-reader://preview/attachment; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'"
+    static let policy = "default-src 'none'; script-src ibis-reader://preview; worker-src ibis-reader://preview; style-src ibis-reader://preview 'unsafe-inline'; connect-src ibis-reader://preview/page.json ibis-reader://preview/attachment ibis-reader://preview/cmaps/ ibis-reader://preview/fonts/; img-src blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'"
 
     let assets: URL
     let page: ReaderPageHeader
@@ -31,6 +31,9 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
             case "/index.html", "/reader.css", "/reader.mjs", "/worker.mjs", "/pdf.mjs":
                 bytes = try Data(contentsOf: assets.appendingPathComponent(url.lastPathComponent))
                 mime = url.pathExtension == "html" ? "text/html" : url.pathExtension == "css" ? "text/css" : "text/javascript"
+            case "/decoders/jbig2_nowasm_fallback.js", "/decoders/openjpeg_nowasm_fallback.js":
+                bytes = try Data(contentsOf: assets.appendingPathComponent("decoders").appendingPathComponent(url.lastPathComponent))
+                mime = "text/javascript"
             case "/page.json":
                 bytes = try JSONEncoder().encode(page)
                 mime = "application/json"
@@ -40,9 +43,17 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
                 bytes = data
                 mime = "application/octet-stream"
             default:
-                throw URLError(.resourceUnavailable)
+                let filename = url.lastPathComponent
+                let folder = switch url.path {
+                case "/cmaps/" + filename where filename.range(of: #"^[A-Za-z0-9_-]+\.bcmap$"#, options: .regularExpression) != nil: "cmaps"
+                case "/fonts/" + filename where filename.range(of: #"^Foxit[A-Za-z]+\.pfb$"#, options: .regularExpression) != nil: "fonts"
+                default: throw URLError(.resourceUnavailable)
+                }
+                bytes = try Data(contentsOf: assets.appendingPathComponent(folder).appendingPathComponent(filename))
+                mime = "application/octet-stream"
             }
-            let policy = url.path == "/worker.mjs" ? Self.workerPolicy : Self.policy
+            let isWorkerScript = url.path == "/worker.mjs" || url.path.hasPrefix("/decoders/")
+            let policy = isWorkerScript ? Self.workerPolicy : Self.policy
             let headers = ["Content-Type": mime, "Content-Security-Policy": policy,
                            "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store"]
             guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: headers) else {
@@ -61,6 +72,7 @@ private final class LocalPage: NSObject, WKURLSchemeHandler {
 
 @MainActor
 final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    private static var crashedDocuments = Set<Data>()
     private let client: ReaderClient
     private let assets: URL
     private let window: NSWindow
@@ -72,6 +84,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
     private var reading: Task<Void, Never>?
     private var load: UInt64 = 0
     private var expectedPage: UInt32?
+    private var displayedDigest: Data?
     private var paintDeadline: Task<Void, Never>?
     weak var owner: NSWindow?
     private var restoringFocus = true
@@ -147,9 +160,14 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
         }
         reading = Task { [weak self, client] in
             do {
-                let (header, data) = try await client.page(anchor, load: current, passage: match.passage)
+                let (header, data, digest) = try await client.page(anchor, load: current, passage: match.passage)
                 guard let self, self.load == current, !Task.isCancelled else { return }
                 reading = nil
+                guard !Self.crashedDocuments.contains(digest) else {
+                    fail(String(localized: "Preview stopped on this PDF earlier."))
+                    return
+                }
+                displayedDigest = digest
                 render(header, data)
             } catch where !Task.isCancelled {
                 guard let self, self.load == current else { return }
@@ -180,6 +198,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
     func invalidate() {
         load += 1
         expectedPage = nil
+        displayedDigest = nil
         paintDeadline?.cancel()
         paintDeadline = nil
         fit.isEnabled = false
@@ -190,7 +209,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
             web.navigationDelegate = nil
             web.removeFromSuperview()
             self.web = nil
-            web.evaluateJavaScript("globalThis.stopPreview?.()") { _, _ in web.stopLoading() }
+            web.evaluateJavaScript("globalThis.stopPreview?.()") { [weak web] _, _ in web?.stopLoading() }
         }
         status.stringValue = String(localized: "Choose Preview Page in Library")
     }
@@ -206,6 +225,7 @@ final class ReaderWindow: NSObject, NSWindowDelegate, WKNavigationDelegate, WKSc
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard webView === web else { return }
+        if let displayedDigest { Self.crashedDocuments.insert(displayedDigest) }
         fail(String(localized: "The PDF preview stopped."))
     }
 

@@ -14,6 +14,22 @@ const stop = () => {
 addEventListener("pagehide", stop, { once: true });
 globalThis.stopPreview = stop;
 
+class BundledBinaryData {
+  async fetch({ kind, filename }) {
+    let folder;
+    if (kind === "cMapUrl" && /^[A-Za-z0-9_-]+\.bcmap$/.test(filename)) {
+      folder = "cmaps";
+    } else if (kind === "standardFontDataUrl" && /^Foxit[A-Za-z]+\.pfb$/.test(filename)) {
+      folder = "fonts";
+    } else {
+      throw Error("Unavailable renderer asset");
+    }
+    const response = await fetch(`/${folder}/${filename}`);
+    if (!response.ok) throw Error("Unavailable renderer asset");
+    return new Uint8Array(await response.arrayBuffer());
+  }
+}
+
 try {
   const info = await (await fetch("/page.json")).json();
   const data = await (await fetch("/attachment")).arrayBuffer();
@@ -31,6 +47,11 @@ try {
     if (stopped) throw Error("closed");
     const pdfWorker = new PDFWorker({ port: worker });
     documentTask = getDocument({ data, worker: pdfWorker, useWasm: false, useSystemFonts: true,
+      useWorkerFetch: false, BinaryDataFactory: BundledBinaryData,
+      cMapUrl: new URL("./cmaps/", import.meta.url).href,
+      standardFontDataUrl: new URL("./fonts/", import.meta.url).href,
+      wasmUrl: new URL("./decoders/", import.meta.url).href,
+      isImageDecoderSupported: false,
       disableRange: true, disableStream: true, disableAutoFetch: true, enableXfa: false,
       isOffscreenCanvasSupported: false, maxImageSize: 10_000_000, canvasMaxAreaInBytes: 16_000_000,
       stopAtErrors: true });

@@ -30,6 +30,12 @@ The desktop interface uses **Project Fluent** (`@fluent/bundle` 0.19.1 and
 2.0 ([upstream licence](https://github.com/projectfluent/fluent.js/blob/main/LICENSE)).
 Exact package versions and integrity hashes are in `apps/desktop/pnpm-lock.yaml`.
 
+The native Mac reader uses **PDF.js** 6.5.438, Copyright Mozilla Foundation,
+under Apache License 2.0. It bundles the Adobe CMaps and Foxit standard fonts
+with their BSD notices, and the JavaScript OpenJPEG and JBIG2 decoders with
+their upstream BSD and Apache notices. The full notices accompany the renderer.
+The version and archive checksum are pinned in `native/macos/Reader/stage-assets.sh`.
+
 Ibis's CSL conformance test driver adapts code from Frank Bennett's
 `citeproc-test-runner` under the MIT License.
 [Upstream test driver](https://github.com/Juris-M/citeproc-test-runner/blob/5fe8142784874cd814735e3d5554137520820c0f/lib/sys.js)

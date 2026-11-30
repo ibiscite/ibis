@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 struct ReaderAnchor: Equatable, Sendable {
@@ -74,7 +75,7 @@ struct ReaderClient: Sendable {
         }
     }
 
-    func page(_ anchor: ReaderAnchor, load: UInt64, passage: LibraryPassage) async throws -> (ReaderPageHeader, Data) {
+    func page(_ anchor: ReaderAnchor, load: UInt64, passage: LibraryPassage) async throws -> (ReaderPageHeader, Data, Data) {
         struct Load: Encodable, Sendable {
             struct Page: Encodable, Sendable {
                 let attachment: String
@@ -94,7 +95,8 @@ struct ReaderClient: Sendable {
                   header.page <= header.totalPages, header.totalPages <= 10_000, header.citePage == passage.citePage else {
                 throw LibraryEvidenceError.changed
             }
-            return (header, try socket.receiveBytes(count: header.byteCount))
+            let bytes = try socket.receiveBytes(count: header.byteCount)
+            return (header, bytes, Data(SHA256.hash(data: bytes)))
         }
     }
 
