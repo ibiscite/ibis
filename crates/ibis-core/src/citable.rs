@@ -276,7 +276,7 @@ fn normalize_date_parts(value: &mut Value) -> bool {
     !dates.is_empty()
 }
 
-fn date_precision(parts: &mut [Value]) -> usize {
+pub(crate) fn date_precision(parts: &mut [Value]) -> usize {
     let Some(year) = parts.first_mut().and_then(integer_date_part) else {
         return 0;
     };

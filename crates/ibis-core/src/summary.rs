@@ -120,13 +120,60 @@ fn date_text(issued: Option<&Value>, plain: fn(&str) -> String) -> Option<String
     if let Some(year) = issued_year(issued) {
         return Some(year.to_string());
     }
-    let issued = issued?;
+    literal_date_text(issued?, plain).map(|text| capped(&text, DATE_TEXT_LIMIT))
+}
+
+fn literal_date_text(issued: &Value, plain: fn(&str) -> String) -> Option<String> {
     ["literal", "raw"]
         .into_iter()
         .filter_map(|part| issued.get(part).and_then(Value::as_str))
         .map(|text| plain(text).split_whitespace().collect::<Vec<_>>().join(" "))
         .find(|text| !text.is_empty())
-        .map(|text| capped(&text, DATE_TEXT_LIMIT))
+}
+
+/// A source date at its stated precision. Structured calendar dates use year,
+/// month and day only when given; a literal date keeps the source's wording.
+pub fn full_date_text(date: Option<&Value>) -> Option<String> {
+    let date = date?;
+    let parts = date.get("date-parts").and_then(Value::as_array);
+    let Some(start) = parts.and_then(|parts| calendar_date_text(parts.first()?)) else {
+        return literal_date_text(date, strip_markup);
+    };
+    let text = match parts.and_then(|parts| parts.get(1)).and_then(calendar_date_text) {
+        Some(end) => format!("{start}–{end}"),
+        None => start,
+    };
+    if date.get("circa").and_then(Value::as_bool) == Some(true) {
+        return Some(format!("~{text}"));
+    }
+    Some(text)
+}
+
+fn calendar_date_text(parts: &Value) -> Option<String> {
+    let mut parts: Vec<_> = parts.as_array()?.iter().take(3).cloned().collect();
+    let precision = crate::citable::date_precision(&mut parts);
+    parts.truncate(precision);
+    let year = parts.first()?.as_i64()?;
+    // CSL also uses the month position for seasons. They are not calendar months.
+    let month = parts.get(1).and_then(Value::as_i64).filter(|month| *month <= 12);
+    let day = parts.get(2).and_then(Value::as_i64);
+    Some(match (month, day) {
+        (Some(month), Some(day)) => format!("{year}-{month:02}-{day:02}"),
+        (Some(month), None) => format!("{year}-{month:02}"),
+        _ => year.to_string(),
+    })
+}
+
+/// The host of a web reference, without its path, credentials or other URL parts.
+pub fn website_host(address: &str) -> Option<String> {
+    let url = url::Url::parse(address.trim()).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let url::Host::Domain(host) = url.host()? else {
+        return None;
+    };
+    Some(host.trim_end_matches('.').to_owned())
 }
 
 fn digits_year(text: &str) -> Option<i32> {
@@ -201,6 +248,25 @@ mod tests {
 
     fn summary(csl: Value) -> RecordSummary {
         RecordSummary::of(|field| csl.get(field))
+    }
+
+    #[test]
+    fn full_dates_keep_their_calendar_precision_and_source_text() {
+        for (date, expected) in [
+            (json!({"date-parts":[[2025]]}), Some("2025")),
+            (json!({"date-parts":[[2025,"3"]]}), Some("2025-03")),
+            (json!({"date-parts":[[2024,2,29]]}), Some("2024-02-29")),
+            (json!({"date-parts":[[2025,2,29]]}), Some("2025-02")),
+            (json!({"date-parts":[[2025,13]]}), Some("2025")),
+            (json!({"date-parts":[[2025,3],[2025,4,2]]}), Some("2025-03–2025-04-02")),
+            (json!({"date-parts":[[2025,3]],"circa":true}), Some("~2025-03")),
+            (json!({"literal":"<i>Spring</i>   2025"}), Some("Spring 2025")),
+            (json!({"raw":"2025/03/04"}), Some("2025/03/04")),
+            (json!({"date-parts":[[]]}), None),
+        ] {
+            assert_eq!(full_date_text(Some(&date)).as_deref(), expected, "{date}");
+        }
+        assert_eq!(full_date_text(None), None);
     }
 
     #[test]

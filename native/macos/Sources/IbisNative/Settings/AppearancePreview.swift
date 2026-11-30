@@ -49,7 +49,8 @@ struct AppearancePreview: View {
 
     private static func sample(_ key: String, _ title: String, _ byline: String, _ year: String?,
                                _ kind: PickerRowKind) -> PickerRow {
-        PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, firstAuthor: nil,
+        PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, dateText: year,
+                  firstAuthor: nil,
                   fullByline: byline, id: ItemRef(key: key, library: "sample"), itemType: nil, journal: nil,
                   kind: kind, kindLabel: "", matchReasons: [], title: title, year: year)
     }
