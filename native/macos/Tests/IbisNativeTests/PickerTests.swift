@@ -242,8 +242,10 @@ final class PickerTests: XCTestCase {
         defer { panel.dismiss() }
         try await eventually { store.catalog != nil }
         XCTAssertFalse(store.libraryReady)
-        XCTAssertEqual(store.emptyState, .choose)
-        try send("\r", key: UInt16(kVK_Return), to: panel)
+        XCTAssertNil(store.catalog?.library)
+        // Return can now lead with practice. The library command works with
+        // or without a detected Zotero source.
+        try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
         XCTAssertTrue(choseLibrary)
         _ = try await engine.chooseLibrary(fixture.library)
         store.useSavedLibrary()

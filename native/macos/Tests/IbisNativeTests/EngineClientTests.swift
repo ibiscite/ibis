@@ -30,6 +30,57 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
+    func testPracticeCompletesWithoutSavingAndReturnsToLibraryOpening() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let picker = fixture.client()
+        let settings = fixture.client()
+        let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
+                                        reload: nil, resume: nil, site: nil)
+        let regular = try await picker.open(opening)
+        XCTAssertNil(regular.library)
+        let practice = try await picker.practice(.open(language: .enUS))
+        XCTAssertEqual(practice.state.query, "")
+        let search = try await picker.practice(.type(query: "lantern"))
+        XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
+        XCTAssertNil(search.state.preview)
+        let completed = try await picker.practice(.complete)
+        XCTAssertEqual(completed.completed, "(Vale, 2024) [Sample]")
+        XCTAssertNil(completed.state.preview)
+        let beforeChoice = try await settings.settings(.readOnly)
+        XCTAssertNil(beforeChoice.library)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.settings.path))
+
+        let capture = PickerCapturePolicyRequest(app: "com.apple.TextEdit", identity: nil)
+        do {
+            _ = try await picker.capturePolicy(capture)
+            XCTFail("An active practice connection must refuse ordinary capture.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(error.code, -32601)
+        }
+        do {
+            _ = try await picker.act(.dismiss)
+            XCTFail("An active practice connection must refuse ordinary dismissal.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(error.code, -32601)
+        }
+
+        try await picker.leavePractice()
+        _ = try await picker.capturePolicy(capture)
+        let resuming = PickerOpenRequest(app: capture.app, file: nil, identity: nil, language: .enUS,
+                                         reload: nil, resume: true, site: nil)
+        let empty = try await picker.open(resuming)
+        XCTAssertNil(empty.library)
+        _ = try await settings.chooseLibrary(fixture.library)
+
+        let reopenedPicker = fixture.client()
+        let reopened = try await reopenedPicker.open(opening)
+        XCTAssertEqual(reopened.library?.condition, .ready)
+        let real = try await reopenedPicker.typed("north")
+        XCTAssertEqual(real.preview?.text, "(Vale, 2024)")
+    }
+
+    @MainActor
     func testSavedLibrarySurvivesNewClientAndRejectedReplacement() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

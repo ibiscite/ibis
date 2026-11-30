@@ -11,7 +11,7 @@ import SwiftUI
 @MainActor
 final class PickerStore: ObservableObject {
     enum EmptyState: Equatable {
-        case newLibrary, noMatches, choose
+        case newLibrary, noMatches, choose, practiceOffer, practiceSearch
         case missing(title: String, name: String)
         case unreadable(String)
     }
@@ -34,6 +34,8 @@ final class PickerStore: ObservableObject {
 
     // The shell's own.
     @Published private(set) var query = ""
+    @Published private(set) var practicing = false
+    @Published private(set) var practiceResult: PickerPracticeResult?
     @Published private(set) var isOpening = false
     @Published private(set) var isDelivering = false
     @Published private(set) var isChangingFormat = false
@@ -72,6 +74,8 @@ final class PickerStore: ObservableObject {
     var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
     private let engine: EngineClient
+    private lazy var practiceEngine = engine.practiceConnection()
+    private var offersPractice = false
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
@@ -114,7 +118,7 @@ final class PickerStore: ObservableObject {
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
     var resumed: String? { isOpening ? nil : state?.resumed }
-    var citation: [PickerEntry] { state?.citation ?? [] }
+    var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
     var libraryReady: Bool { catalog?.library?.condition == .ready }
     var settled: Bool { pump == nil && outbox.isEmpty && state?.query == query && !isOpening }
@@ -190,12 +194,13 @@ final class PickerStore: ObservableObject {
 
     var emptyState: EmptyState? {
         guard rows.isEmpty, !isOpening else { return nil }
+        if practicing { return .practiceSearch }
         // A search that misses says so even beside references already added.
         if !citation.isEmpty {
             return libraryReady && !query.trimmingCharacters(in: .whitespaces).isEmpty ? .noMatches : nil
         }
         guard let catalog else { return notice == nil ? nil : .choose }
-        guard let library = catalog.library else { return .choose }
+        guard let library = catalog.library else { return offersPractice ? .practiceOffer : .choose }
         switch library.condition {
         case .missing: return .missing(title: catalog.status.first?.text ?? library.name, name: library.name)
         case .unreadable: return .unreadable(catalog.status.first?.text ?? library.name)
@@ -226,7 +231,7 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (problem == nil ? 0 : grid.status) + (showsFooter ? 1 + grid.footer : 0)
+        (problem == nil ? 0 : grid.status) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
     /// The panel's height follows its content, as Spotlight's does.
@@ -254,7 +259,8 @@ final class PickerStore: ObservableObject {
     // MARK: Opening and closing
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async -> PasteChoice? {
-        try? await engine.capturePolicy(request)
+        await dismissal?.value
+        return try? await engine.capturePolicy(request)
     }
 
     /// Opens for the app in front. `capture` reads its site and, once, the
@@ -283,6 +289,7 @@ final class PickerStore: ObservableObject {
     }
 
     func useSavedLibrary() {
+        endPractice()
         file = nil
         guard let opening else { return }
         catalog = nil
@@ -313,6 +320,9 @@ final class PickerStore: ObservableObject {
                 chosenKind = [:]
                 let opened = try await engine.open(request)
                 try Task.checkCancellation()
+                let sources = opened.library == nil ? try? await engine.discoverZotero() : nil
+                try Task.checkCancellation()
+                offersPractice = sources?.zoteroPresence == .absent && sources?.previousNightlyZotero == nil
                 catalog = opened
                 appearance = opened.appearance
                 density = opened.density
@@ -347,6 +357,7 @@ final class PickerStore: ObservableObject {
     func dismiss(forDelivery: Bool = false) {
         openingGeneration &+= 1
         let wasOpen = opening != nil
+        endPractice()
         let discardSeed = selectionSeed
         selectionSeed = false
         selectionSearch = nil
@@ -395,6 +406,105 @@ final class PickerStore: ObservableObject {
         textPercent = min(200, max(100, textPercent + offset))
     }
 
+    // MARK: Practice
+
+    func startPractice() {
+        guard emptyState == .practiceOffer, let opening else { return }
+        practicing = true
+        query = ""
+        state = nil
+        selectionSeed = false
+        pendingReturn = nil
+        notice = nil
+        isOpening = true
+        let closing = dismissal
+        openingTask = Task {
+            do {
+                await closing?.value
+                try Task.checkCancellation()
+                let reply = try await practiceEngine.practice(.open(language: opening.language))
+                try Task.checkCancellation()
+                isOpening = false
+                practiceResult = reply
+                apply(reply.state)
+                if !query.isEmpty {
+                    let submitted = pendingReturn
+                    send(.type(query: query))
+                    pendingReturn = submitted
+                } else {
+                    consumePendingReturn()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                endPractice()
+                notice = pickerError(error)
+            }
+        }
+        focusSearch()
+    }
+
+    private func endPractice() {
+        guard practicing else { return }
+        let previous = dismissal
+        let starting = openingTask
+        let turns = pump
+        starting?.cancel()
+        turns?.cancel()
+        pump = nil
+        outbox.removeAll()
+        pendingReturn = nil
+        practicing = false
+        practiceResult = nil
+        query = ""
+        state = catalog?.state
+        isOpening = false
+        dismissal = Task { [practiceEngine] in
+            await previous?.value
+            await starting?.value
+            await turns?.value
+            try? await practiceEngine.leavePractice()
+        }
+    }
+
+    func choosePickerLibrary(locate: Bool = false) {
+        guard !choosingLibrary else { return }
+        guard practicing else {
+            panel?.chooseLibrary(locate: locate)
+            return
+        }
+
+        choosingLibrary = true
+        endPractice()
+        let generation = openingGeneration
+        let closing = dismissal
+        Task { [weak self] in
+            await closing?.value
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation else { return }
+            panel?.chooseLibrary(locate: locate)
+        }
+    }
+
+    private func completePractice() {
+        guard practiceResult?.preview != nil, practiceResult?.completed == nil else { return }
+        let submitted = query
+        pump = Task {
+            do {
+                let reply = try await practiceEngine.practice(.complete)
+                try Task.checkCancellation()
+                if query == submitted {
+                    practiceResult = reply
+                    apply(reply.state)
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                notice = pickerError(error)
+            }
+            await drain()
+        }
+    }
+
     // MARK: Intents
 
     func type(_ text: String, selectionSeed: Bool = false) {
@@ -410,7 +520,8 @@ final class PickerStore: ObservableObject {
     /// Intents go to the engine one at a time, in order. Typing coalesces:
     /// only the newest text waits behind the request in flight.
     func send(_ intent: PickerIntent) {
-        guard opening != nil, libraryReady, !isOpening, !isDelivering else { return }
+        guard opening != nil, !isOpening, !isDelivering else { return }
+        guard practicing ? intent.practiceRequest != nil : libraryReady else { return }
         // New input replaces whatever an early Return was pressed on.
         pendingReturn = nil
         if case let .details(details, item) = intent { sentDetails[item] = details }
@@ -427,7 +538,15 @@ final class PickerStore: ObservableObject {
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
             do {
-                let next = try await engine.act(intent)
+                let next: PickerState
+                if practicing, let request = intent.practiceRequest {
+                    let reply = try await practiceEngine.practice(request)
+                    try Task.checkCancellation()
+                    practiceResult = reply
+                    next = reply.state
+                } else {
+                    next = try await engine.act(intent)
+                }
                 guard !Task.isCancelled else { return }
                 // A reply to the newest details sent for a reference ends its wait.
                 if case let .details(_, item) = intent, !outbox.contains(where: { $0.changesDetails(of: item) }) {
@@ -440,6 +559,11 @@ final class PickerStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
+                if error as? DaemonError == .changed, practicing {
+                    endPractice()
+                    notice = pickerError(error)
+                    return
+                }
                 notice = pickerError(error)
                 pendingReturn = nil
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
@@ -486,7 +610,7 @@ final class PickerStore: ObservableObject {
 
     /// Tab: what is typed and highlighted joins the citation; the field clears.
     func add() {
-        guard !rows.isEmpty, editing == nil else { return }
+        guard !practicing, !rows.isEmpty, editing == nil else { return }
         query = ""
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -575,6 +699,7 @@ final class PickerStore: ObservableObject {
 
     /// Escape: the popover, then Peek, then the field's text; else the picker closes.
     func escape() -> Bool {
+        if practicing { return false }
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
         guard !query.isEmpty else { return false }
@@ -623,6 +748,7 @@ final class PickerStore: ObservableObject {
             pendingReturn = (copyOnly, query, shown)
             return
         }
+        if practicing { completePractice(); return }
         guard canDeliver, let preview = state?.preview else { return }
         refreshPasteDecision()
         let current = pasteDecision
@@ -780,7 +906,7 @@ final class PickerStore: ObservableObject {
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        guard let item = item ?? highlight else { return }
+        guard !practicing, let item = item ?? highlight else { return }
         if item != highlight { highlight(item) }
         peek = peek == item ? nil : item
     }
