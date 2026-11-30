@@ -202,7 +202,10 @@ co-authors on different managers working from one reference set.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
 - **Google Docs:** direct insertion of an editable citation into an open
-  Google Doc is required for 1.0. Word-to-Docs transfer remains an
+  Google Doc is required for 1.0. Trial a narrow, opt-in integration scoped
+  to one document, with no Ibis account. Have two coauthors prove that they
+  can reopen the document, edit a citation locator and refresh the bibliography
+  before choosing a distribution route. Word-to-Docs transfer remains an
   interoperability test for an editable manuscript and its citations.
   [Direct editable insertion in Google Docs (#2196)](https://github.com/ibiscite/ibis/issues/2196).
 - **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Word,

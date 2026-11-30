@@ -158,6 +158,8 @@ person's front ends.
 
 ## Not doing
 
-No Ibis field code in Word or Google Docs (0059). No document parser in the
-app's process. No footnotes, headers or text boxes in `format` yet; they
-are listed as left unchanged. No writing of library records.
+See [0059](0059-works-with-nothing-better-with-more.md#not-doing) for Word
+fields and the [roadmap](../../ROADMAP.md#c-05-your-document) for the Google
+Docs trial. No document parser in the app's process. No footnotes, headers
+or text boxes in `format` yet; they are listed as left unchanged. No writing
+of library records.

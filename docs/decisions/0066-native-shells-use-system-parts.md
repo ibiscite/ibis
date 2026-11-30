@@ -54,20 +54,14 @@ plan for a native feel on every system later. It refines the shell part of
    maintainer, 2026-11-28). Windows follows Mac parity in WinUI 3 (C#, Mica
    and Fluent controls, a Store MSIX); Linux follows Windows in GTK 4 with
    libadwaita (gtk4-rs). Each is a thin client of `ibisd` with the contract
-   generated for its language, and each follows this decision. The Tauri
-   app gets fixes only, no new UI logic. It is not rebuilt as a daemon
-   client: it keeps its in-process engine and shares the engine's files
-   (settings, recents, paste approvals) rather than its memory. Each system
-   drops it once its native app reaches parity on the same user journeys,
-   never on a version number. Measurements of the Tauri app (0032's hidden
-   memory, wake-ups and summon to typeable) are the baseline each native app
-   must beat.
+   generated for its language. [0065](0065-one-warm-engine-thin-shells.md)
+   defines the performance baseline and the
+   [Tauri maintenance and native cutover policy](0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
 5. **macOS 15 and later** (the maintainer, 2026-11-28, revising the same
    day's choice of 26): one app for every supported Mac. It uses Liquid Glass
    on macOS 26 and the standard materials before it, through availability
    checks in the shared parts (`SystemGlass`); no API that exists only on 26
-   is used without a fallback. No Tauri build is kept for older Macs; the Mac
-   drops Tauri once the native app reaches parity.
+   is used without a fallback. No Tauri build is kept for older Macs.
 6. **The app is always called Ibis** (the maintainer, 2026-11-28, replacing
    the working name "Ibis Native"). Until it replaces the Mac nightly, the
    repo build keeps its own bundle ID (`com.ibiscite.ibis.native`) and
@@ -84,7 +78,7 @@ plan for a native feel on every system later. It refines the shell part of
    states side by side with the same sample library. Check that the hierarchy
    and actions hold in light and dark, with larger text, high contrast and the
    native screen reader. Use the system integrations that help people cite,
-   and measure each shell against the performance baseline in point 4.
+   and measure each shell against the performance baseline linked in point 4.
 
 ## Consequences
 

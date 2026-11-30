@@ -83,5 +83,7 @@ PDFs, which the person can see and take elsewhere.
 ## Not doing
 
 No new crate and no published crate before 1.0. No citation fields of Ibis's
-own in Word or Google Docs: Zotero keeps managed copies live. No Ibis Zotero
-plugin before 1.0: exact selection comes from Better BibTeX where present.
+own in Word. Zotero keeps managed copies live. No Ibis Zotero plugin before
+1.0. Exact selection comes from Better BibTeX where present.
+
+The [roadmap](../../ROADMAP.md#c-05-your-document) defines the Google Docs trial.

@@ -16,9 +16,8 @@ from #2052: the Mac app "does not feel native", and the problem is structural.
 A web view draws its own copy of every Mac control, so text, controls,
 menus, scrolling, focus and window chrome stay imitations that drift with
 each macOS release. **The native macOS shell goes ahead now**; it no longer
-waits for the measurement below. The Tauri shell over `ibisd` continues on
-Windows and Linux and stays on the Mac until the native one reaches parity.
-No more effort goes into making the web view imitate macOS.
+waits for the measurement below. See [Tauri maintenance and native
+cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
 
 ## Why
 
@@ -102,14 +101,7 @@ No more effort goes into making the web view imitate macOS.
      on demand.
    - **Windows and Linux: native apps follow the Mac** (amended 2026-11-28,
      [0066](0066-native-shells-use-system-parts.md) point 4): WinUI 3 after
-     Mac parity, then GTK 4 with libadwaita, each over the same socket. Until
-     each reaches parity on the same user journeys, the Tauri app serves that
-     system with fixes only, in its own neutral recipe. **It is not converted
-     to an `ibisd` client** (amended 2026-11-28): it keeps its engine until a
-     native app replaces it on that system, and shares the daemon's files
-     (settings, recents, paste approvals) rather than its memory. A Draft,
-     paste approvals and delivered-once records live in files the engine
-     owns, so a daemon restart loses none of them.
+     Mac parity, then GTK 4 with libadwaita, each over the same socket.
    - **Measurement is the baseline:** whole-process memory, idle wake-ups,
      and summon time to typeable on a 10k and a 100k library, for every
      shell, measured against 0032's budgets. Each native app must beat the
@@ -124,11 +116,26 @@ No more effort goes into making the web view imitate macOS.
    - Ibis is the best companion to Pandoc, Quarto, Typst, LaTeX and Overleaf.
      Note styles, ibid. and legal citations are delegated to their compilers
      where they already solve them.
-   - Word and Google Docs get formatted paste and the existing copy pipeline;
-     Ibis builds no live fields or add-ins of its own (ROADMAP › Do not
-     build).
+   - Word and Google Docs get formatted paste and the existing copy pipeline.
+     The [roadmap](../../ROADMAP.md#c-05-your-document) defines the Google Docs
+     trial.
    - Mendeley and Citavi arrive through their exports, which Ibis already
      reads.
+
+## Tauri maintenance and native cutover
+
+Amended 2026-11-30.
+
+- Tauri (`apps/desktop`) keeps its in-process engine and receives only
+  essential Windows and Linux maintenance until the native app replaces it
+  on each system at parity on the same user journeys. This covers install,
+  startup, update, security, crashes and regressions in existing workflows,
+  and mechanical binding updates needed to keep packages working. Native
+  apps receive all new desktop features and UI polish.
+- On every OS, the native app starts with a fresh profile at cutover. Users
+  reconnect their libraries and set their preferences again. There are no
+  Tauri-to-native settings or state migration shims before 1.0. The settings
+  reader safely ignores unknown keys in saved JSON.
 
 ## The daemon's contract
 
@@ -164,8 +171,7 @@ No more effort goes into making the web view imitate macOS.
 ## Order
 
 1. Build `ibisd` beside `ibis serve`. The same method table serves both. The
-   CLI, MCP and the native apps are clients; the Tauri app shares its files
-   instead (amended 2026-11-28).
+   CLI, MCP and the native apps are clients.
 2. Grow the macOS native shell from the spike to parity (amended
    2026-11-26: now, not after a measurement):
    1. picker;
