@@ -96,6 +96,9 @@ pub enum PickerIntent {
         copy: Option<PickerNoticeCopyReason>,
         offers: Vec<NoticePrompt>,
         tip: bool,
+        /// Real deliveries observed by this shell. The engine decides when to offer.
+        #[serde(default)]
+        completed_deliveries: u64,
     },
     NoticeFeedback {
         opening: u64,
@@ -169,6 +172,7 @@ pub struct PickerSession {
     copy_notice: Option<PickerNoticeCopyReason>,
     notice_offers: Vec<NoticePrompt>,
     notice_tip: bool,
+    notice_completed_deliveries: u64,
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
@@ -251,8 +255,11 @@ impl PickerSession {
     }
 
     /// Confirm a shell effect against the prompt in this opening.
-    pub fn shows_notice_prompt(&self, opening: u64, prompt: NoticePrompt) -> bool {
-        self.notice_generation != 0 && self.notice_generation == opening && self.notice_prompt == Some(prompt)
+    pub fn accepts_notice_feedback(&self, opening: u64, prompt: NoticePrompt, feedback: NoticeFeedback) -> bool {
+        self.notice_generation != 0
+            && self.notice_generation == opening
+            && (self.notice_prompt == Some(prompt)
+                || matches!(feedback, NoticeFeedback::Shown) && self.notice_opening.selected(prompt))
     }
 
     /// Resume a warm dismissal once, or refresh the current opening.
@@ -351,17 +358,23 @@ impl PickerSession {
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         use PickerIntent::*;
         match intent {
-            NoticeContext { copy, offers, tip } => {
+            NoticeContext {
+                copy,
+                offers,
+                tip,
+                completed_deliveries,
+            } => {
                 self.copy_notice = copy;
                 self.notice_offers = offers;
                 self.notice_tip = tip;
+                self.notice_completed_deliveries = completed_deliveries;
             }
             NoticeFeedback {
                 opening,
                 prompt,
                 feedback,
             } => {
-                if !self.shows_notice_prompt(opening, prompt) {
+                if !self.accepts_notice_feedback(opening, prompt, feedback) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.notice_memory.record(prompt, feedback);
@@ -774,7 +787,10 @@ impl PickerSession {
             .iter()
             .filter_map(|prompt| {
                 let text = match prompt {
-                    NoticePrompt::OpenAtLogin => word(language, "picker-native-login-offer", &[]),
+                    NoticePrompt::OpenAtLogin if self.notice_completed_deliveries >= 3 => {
+                        word(language, "picker-native-login-offer", &[])
+                    }
+                    NoticePrompt::OpenAtLogin => return None,
                     NoticePrompt::RestartToUpdate => word(language, "picker-native-notice-restart", &[]),
                     NoticePrompt::ShorthandTip => return None,
                 };

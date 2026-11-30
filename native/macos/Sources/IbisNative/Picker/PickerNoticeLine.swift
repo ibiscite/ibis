@@ -26,7 +26,13 @@ struct PickerNoticeLine: View {
                     .help(actionTitle)
                     .layoutPriority(1)
             }
-            if notice.dismissible {
+            if notice.dismissible, notice.prompt == .openAtLogin {
+                Button(PickerWords.text(.loginOfferNotNow), action: dismiss)
+                    .buttonStyle(.link)
+                    .focusable(false)
+                    .accessibilityIdentifier("ibis.picker.login-offer.not-now")
+                    .layoutPriority(1)
+            } else if notice.dismissible {
                 let label = PickerWords.text(.cancel)
                 Button(action: dismiss) {
                     Label(label, systemImage: "xmark")

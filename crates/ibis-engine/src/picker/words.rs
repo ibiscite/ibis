@@ -60,6 +60,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("practiceConfirm", "picker-native-practice-confirm"),
         ("practiceResult", "picker-native-practice-result"),
         ("loginOfferTurnOn", "picker-native-login-offer-turn-on"),
+        ("loginOfferNotNow", "picker-native-login-offer-not-now"),
         ("noticeRestartAction", "picker-native-notice-restart-action"),
         ("chooseTitle", "picker-native-choose-title"),
         ("useZotero", "choice-use-zotero"),

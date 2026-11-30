@@ -349,7 +349,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
-    case noticeContext(copy: PickerNoticeCopyReason?, offers: [NoticePrompt], tip: Bool)
+    case noticeContext(completedDeliveries: UInt64?, copy: PickerNoticeCopyReason?, offers: [NoticePrompt], tip: Bool)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
     case startOver
@@ -362,6 +362,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case details = "details"
         case on = "on"
         case id = "id"
+        case completedDeliveries = "completed_deliveries"
         case copy = "copy"
         case offers = "offers"
         case tip = "tip"
@@ -408,8 +409,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
-        case let .noticeContext(copy, offers, tip):
+        case let .noticeContext(completedDeliveries, copy, offers, tip):
             try container.encode("notice-context", forKey: .intent)
+            try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
             try container.encodeIfPresent(copy, forKey: .copy)
             try container.encode(offers, forKey: .offers)
             try container.encode(tip, forKey: .tip)

@@ -2135,6 +2135,7 @@ picker-native-practice-confirm = Zitat ausprobieren
 picker-native-practice-result = Dein Übungszitat
 picker-native-login-offer = Ibis bei der Anmeldung öffnen?
 picker-native-login-offer-turn-on = Aktivieren
+picker-native-login-offer-not-now = Nicht jetzt
 picker-native-notice-restart = Ein Ibis-Update ist bereit.
 picker-native-notice-restart-action = Zum Aktualisieren neu starten
 picker-native-choose-hint = Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.

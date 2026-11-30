@@ -403,7 +403,7 @@ pub(crate) fn serve(
                     if !matches!(access, Access::Full(_)) {
                         return Err(ErrorCode::Usage.into());
                     }
-                    if picker.session.shows_notice_prompt(*opening, *prompt) {
+                    if picker.session.accepts_notice_feedback(*opening, *prompt, *feedback) {
                         let owner = host.settings_for(picker.settings.clone(), |_| {});
                         if owner
                             .change(|saved| {

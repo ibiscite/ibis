@@ -62,7 +62,7 @@ enum ReviewState: String, CaseIterable {
         case .search, .copyReason: store.type("shore")
         case .noticeOffer:
             store.type("shore")
-            store.offerNotices([.openAtLogin])
+            store.offerNotices([.openAtLogin], completedDeliveries: 3)
         case .noMatches: store.type("zzqxv")
         case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:

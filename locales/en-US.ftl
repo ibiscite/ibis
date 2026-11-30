@@ -2154,6 +2154,7 @@ picker-native-practice-confirm = Practice Citation
 picker-native-practice-result = Your practice citation
 picker-native-login-offer = Open Ibis at login?
 picker-native-login-offer-turn-on = Turn On
+picker-native-login-offer-not-now = Not Now
 picker-native-notice-restart = An Ibis update is ready.
 picker-native-notice-restart-action = Restart to Update
 picker-native-choose-hint = Choose Zotero or a library file to search.

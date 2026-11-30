@@ -2243,6 +2243,7 @@ picker-native-practice-confirm = جرّب الاقتباس
 picker-native-practice-result = اقتباسك التجريبي
 picker-native-login-offer = هل تريد فتح Ibis عند تسجيل الدخول؟
 picker-native-login-offer-turn-on = تفعيل
+picker-native-login-offer-not-now = ليس الآن
 picker-native-notice-restart = يتوفر تحديث لـ Ibis.
 picker-native-notice-restart-action = إعادة التشغيل للتحديث
 picker-native-choose-hint = اختر Zotero أو ملف مكتبة للبحث فيه.

@@ -84,6 +84,7 @@ enum PickerWord {
     case loginItemRefused
     case loginItemRemove
     case loginItemUnavailable
+    case loginOfferNotNow
     case loginOfferTurnOn
     case missingHint
     case missingShortcut
@@ -284,6 +285,7 @@ enum PickerWords {
             .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginItemRemove: "إزالة عنصر تسجيل الدخول",
             .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginOfferNotNow: "ليس الآن",
             .loginOfferTurnOn: "تفعيل",
             .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
@@ -471,6 +473,7 @@ enum PickerWords {
             .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
             .loginItemRemove: "Anmeldeobjekt entfernen",
             .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
+            .loginOfferNotNow: "Nicht jetzt",
             .loginOfferTurnOn: "Aktivieren",
             .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
@@ -658,6 +661,7 @@ enum PickerWords {
             .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
             .loginItemRemove: "Remove Login Item",
             .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
+            .loginOfferNotNow: "Not Now",
             .loginOfferTurnOn: "Turn On",
             .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",

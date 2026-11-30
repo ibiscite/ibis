@@ -185,6 +185,10 @@ impl NoticeOpening {
         }
     }
 
+    pub fn selected(&self, prompt: NoticePrompt) -> bool {
+        self.selected_offer == Some(prompt)
+    }
+
     pub fn choose<T>(&mut self, candidates: NoticeCandidates<T>, query: &str, memory: &NoticeMemory) -> Option<T> {
         if let Some(notice) = candidates.problem.or(candidates.copy).or(candidates.resumed) {
             return Some(notice);
@@ -219,12 +223,11 @@ impl NoticeMemory {
     }
 
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
-        match feedback {
-            NoticeFeedback::Shown if prompt != NoticePrompt::ShorthandTip => self.previous_opening_offered = true,
-            NoticeFeedback::Answered | NoticeFeedback::Dismissed => {
-                self.retired.insert(prompt);
-            }
-            NoticeFeedback::Shown => {}
+        if prompt != NoticePrompt::ShorthandTip {
+            self.previous_opening_offered = true;
+        }
+        if !matches!(feedback, NoticeFeedback::Shown) {
+            self.retired.insert(prompt);
         }
     }
 }
