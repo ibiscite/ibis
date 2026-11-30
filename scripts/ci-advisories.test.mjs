@@ -69,9 +69,13 @@ test("main diffs include nested manifests and both sides of renames", posix, (t)
     assert.equal(result.status, 0, result.stderr);
     return result.stdout;
   };
-  for (const [path, blocking] of [["README.md", false], ["crates/example/Cargo.toml", true], ["Cargo.lock", true], ["deny.toml", true], ["docs/deny.toml", false], ["Cargo.toml.orig", false]]) {
+  for (const [path, blocking] of [
+    ["README.md", false], ["crates/example/Cargo.toml", true], ["Cargo.lock", true],
+    ["native/linux/src/main.rs", false], ["native/linux/Cargo.toml", true], ["native/linux/Cargo.lock", true],
+    ["deny.toml", true], ["docs/deny.toml", false], ["Cargo.toml.orig", false],
+  ]) {
     const head = commit(path, "synthetic content\n");
-    for (const event of ["push"]) assert.equal(run(event, head), `blocking=${blocking}\n`, path);
+    for (const event of ["push", "pull_request"]) assert.equal(run(event, head), `blocking=${blocking}\n`, path);
     base = head;
   }
   git("mv", "Cargo.toml", "old-manifest"); git("commit", "-qm", "synthetic rename away");

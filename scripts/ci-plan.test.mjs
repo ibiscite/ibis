@@ -1,18 +1,23 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { canvasInputs, checkPortablePaths, crates, decide, plan, wantsFull } from "./ci-plan.mjs";
 
 // The workspace's shape: core at the bottom, the desktop app and its macros apart.
 const metadata = {
   workspace_root: "/work/ibis",
-  workspace_default_members: ["core-id", "cli-id", "sources-id", "csl-id", "engine-id"],
+  workspace_default_members: ["core-id", "cli-id", "sources-id", "csl-id", "engine-id", "native-id"],
   packages: [
     ["core-id", "ibis-core", "crates/ibis-core", []],
     ["cli-id", "ibis", "crates/ibis-cli", ["ibis-core", "ibis-engine", "ibis-sources"]],
     ["engine-id", "ibis-engine", "crates/ibis-engine", ["ibis-core", "ibis-csl", "ibis-sources"]],
     ["csl-id", "ibis-csl", "crates/ibis-csl", ["ibis-core"]],
     ["sources-id", "ibis-sources", "crates/ibis-sources", ["ibis-core"]],
+    ["native-id", "ibis-native", "crates/ibis-native", []],
     ["desktop-id", "ibis-desktop", "apps/desktop/src-tauri", ["ibis-core", "ibis-desktop-macros", "ibis-engine"]],
     ["macros-id", "ibis-desktop-macros", "apps/desktop/src-tauri/macros", []],
     ["fuzz-id", "ibis-fuzz", "fuzz", ["ibis", "ibis-core", "ibis-sources"]],
@@ -23,7 +28,8 @@ const metadata = {
 };
 const workspace = crates(metadata);
 const selected = (paths) => { const { reason, ...jobs } = plan(paths, workspace); return jobs; };
-const full = { rust: true, workspace: true, pictures: true, csl: true, full: true };
+const none = { rust: false, workspace: false, pictures: false, csl: false, gtk: false, winui: false, full: false };
+const full = { rust: true, workspace: true, pictures: true, csl: true, gtk: true, winui: true, full: true };
 
 test("crates come from cargo metadata with their workspace dependencies", () => {
   assert.deepEqual(workspace.find((crate) => crate.name === "ibis-desktop"), { name: "ibis-desktop", dir: "apps/desktop/src-tauri", deps: ["ibis-core", "ibis-desktop-macros", "ibis-engine"], workspace: false });
@@ -33,7 +39,60 @@ test("crates come from cargo metadata with their workspace dependencies", () => 
 });
 
 test("documentation alone runs no Rust or picture job", () => {
-  assert.deepEqual(selected(["docs/testing.md", "README.md", "docs/design/picker.md", "docs/decisions/0049-local-gate.md", ".agents/skills/verify/SKILL.md", ".claude/skills", ".github/pull_request_template.md"]), { rust: false, workspace: false, pictures: false, csl: false, full: false });
+  assert.deepEqual(selected(["docs/testing.md", "README.md", "docs/design/picker.md", "docs/decisions/0049-local-gate.md", ".agents/skills/verify/SKILL.md", ".claude/skills", ".github/pull_request_template.md"]), none);
+});
+
+test("known prose edits skip canvas discovery while deletions still run pictures", async () => {
+  const paths = ["docs/testing.md", "docs/design/picker.md", "README.md", "CONTRIBUTING.md"];
+  let discoveries = 0;
+  const read = {
+    treePaths: () => paths,
+    changedPaths: () => paths,
+    workspaceCrates: () => workspace,
+    pictureInputs: async () => { discoveries++; return new Set(); },
+  };
+  const prose = await decide({ EVENT: "pull_request" }, read);
+  assert.equal(prose.pictures, false);
+  assert.equal(prose.full, false);
+  const removed = await decide({ EVENT: "pull_request" }, { ...read, treePaths: () => paths.slice(1) });
+  assert.equal(removed.pictures, true);
+  assert.match(removed.reason, /docs\/testing.md was removed/);
+  for (const path of ["docs/cli.md", "new note.md", "docs/illustration.png"]) {
+    const result = await decide({ EVENT: "pull_request" }, {
+      ...read, changedPaths: () => [path], treePaths: () => [path],
+    });
+    assert.equal(result.full, true, path);
+  }
+  assert.equal(discoveries, 0);
+});
+
+test("local portability checks staged and untracked paths and ignores working-tree deletions", {
+  skip: process.platform === "win32", // The fixture creates a Windows-reserved name.
+}, (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ibis-ci-plan-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", [
+    "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
+  ], { cwd });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  mkdirSync(join(cwd, "docs"));
+  const path = "docs/aux.md";
+  writeFileSync(join(cwd, path), "synthetic prose");
+  const script = fileURLToPath(new URL("./ci-plan.mjs", import.meta.url));
+  const run = () => spawnSync(process.execPath, [script, "--local"], { cwd, encoding: "utf8" });
+  const untracked = run();
+  assert.equal(untracked.status, 1);
+  assert.match(untracked.stderr, /Non-portable filename on windows-2025: "docs\/aux.md"/);
+  git("add", path);
+  const staged = run();
+  assert.equal(staged.status, 1);
+  assert.match(staged.stderr, /Non-portable filename on windows-2025: "docs\/aux.md"/);
+  git("commit", "-qm", "add reserved filename");
+  rmSync(join(cwd, path));
+  const deleted = run();
+  assert.equal(deleted.status, 0, deleted.stderr);
 });
 
 test("Windows rejects reserved names, forbidden characters and trailing dots or spaces", () => {
@@ -117,35 +176,52 @@ test("a PR must have portable filenames even for prose or a full plan", async ()
 });
 
 test("a desktop-only change keeps the app's tests on all three systems and skips the workspace tests", () => {
-  assert.deepEqual(selected(["apps/desktop/src-tauri/src/copy.rs"]), { rust: true, workspace: false, pictures: false, csl: false, full: false });
-  assert.deepEqual(selected(["apps/desktop/src-tauri/macros/src/lib.rs", "docs/design.md"]), { rust: true, workspace: false, pictures: false, csl: false, full: false });
+  assert.deepEqual(selected(["apps/desktop/src-tauri/src/copy.rs"]), { ...none, rust: true });
+  assert.deepEqual(selected(["apps/desktop/src-tauri/macros/src/lib.rs", "docs/design.md"]), { ...none, rust: true });
 });
 
 test("a workspace crate change tests every crate that depends on it", () => {
-  assert.deepEqual(selected(["crates/ibis-cli/tests/lookup.rs"]), { rust: true, workspace: true, pictures: false, csl: false, full: false });
+  assert.deepEqual(selected(["crates/ibis-cli/tests/lookup.rs"]), { ...none, rust: true, workspace: true, winui: true });
   assert.match(plan(["crates/ibis-csl/src/lib.rs"], workspace).reason, /ibis, ibis-csl, ibis-desktop, ibis-engine, ibis-fuzz/);
   assert.doesNotMatch(plan(["crates/ibis-cli/src/lib.rs"], workspace).reason, /ibis-desktop/);
 });
 
+test("native shell and packaging changes select their platform's build", () => {
+  for (const path of ["native/linux/src/main.rs", "native/linux/deb/build.sh"]) {
+    assert.deepEqual(selected([path]), { ...none, rust: true, gtk: true }, path);
+  }
+  for (const path of ["native/windows/IbisPicker/App.xaml", "native/windows/package/package.py"]) {
+    assert.deepEqual(selected([path]), { ...none, rust: true, winui: true }, path);
+  }
+  assert.deepEqual(selected(["crates/ibis-native/src/lib.rs"]), { ...none, rust: true, workspace: true, gtk: true });
+  for (const path of [
+    "native/linux/Cargo.lock", "crates/ibis-engine/src/picker.rs", "crates/ibis-core/src/protocol.rs",
+    "fixtures/engine-contract.schema.json", "locales/en-US.ftl",
+  ]) {
+    const { rust, gtk, winui } = selected([path]);
+    assert.deepEqual({ rust, gtk, winui }, { rust: true, gtk: true, winui: true }, path);
+  }
+});
+
 test("an editor plugin change runs the command line's tests, which run the plugin", () => {
   for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js"]) {
-    assert.deepEqual(selected([path]), { rust: true, workspace: true, pictures: false, csl: false, full: false }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, winui: true }, path);
     assert.match(plan([path], workspace).reason, /\bibis\b/, path);
   }
 });
 
 test("the CSL suite runs for changes to the formatter and its dependencies", () => {
   for (const path of ["crates/ibis-core/src/lib.rs", "crates/ibis-csl/vendor/README.md", "crates/ibis-csl/tests/conformance/driver.js"]) {
-    assert.deepEqual(selected([path]), { rust: true, workspace: true, pictures: false, csl: true, full: false }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, csl: true, gtk: true, winui: true }, path);
   }
   assert.equal(selected(["crates/ibis-engine/src/lib.rs"]).csl, false);
 });
 
 test("an interface change runs the pictures and the app that embeds it", () => {
   for (const path of ["apps/desktop/src/App.tsx", "apps/desktop/src/tokens.css", "apps/desktop/package.json", "apps/desktop/canvas/scenarios.ts"]) {
-    assert.deepEqual(selected([path]), { rust: true, workspace: false, pictures: true, csl: false, full: false }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, pictures: true }, path);
   }
-  assert.deepEqual(selected(["apps/desktop/src/App.tsx", "crates/ibis-engine/src/lib.rs"]), { rust: true, workspace: true, pictures: true, csl: false, full: false });
+  assert.deepEqual(selected(["apps/desktop/src/App.tsx", "crates/ibis-engine/src/lib.rs"]), { ...none, rust: true, workspace: true, pictures: true, gtk: true, winui: true });
 });
 
 test("the canvas build can select pictures for a native asset it imports", async () => {
@@ -157,7 +233,7 @@ test("the canvas build can select pictures for a native asset it imports", async
     pictureInputs: async (paths) => new Set(paths.filter((path) => path === icon)),
   };
   const { reason, ...jobs } = await decide({ EVENT: "pull_request" }, read);
-  assert.deepEqual(jobs, { rust: true, workspace: false, pictures: true, csl: false, full: false });
+  assert.deepEqual(jobs, { ...none, rust: true, pictures: true });
   assert.match(reason, /is a canvas build input/);
 });
 
@@ -172,9 +248,9 @@ test("Vite reports the icon imported by the settings canvas", {
 
 test("static website copy uses the existing web checks", () => {
   for (const path of ["website/pages/home.html", "website/pages/cli.html", "website/content/status.json"]) {
-    assert.deepEqual(selected([path]), { rust: false, workspace: false, pictures: false, csl: false, full: false }, path);
+    assert.deepEqual(selected([path]), none, path);
     assert.deepEqual(selected([path, "crates/ibis-engine/src/lib.rs"]),
-      { rust: true, workspace: true, pictures: false, csl: false, full: false }, path);
+      { ...none, rust: true, workspace: true, gtk: true, winui: true }, path);
   }
 });
 
@@ -226,7 +302,12 @@ test("unreadable selection inputs widen to the full suite", async () => {
   for (const broken of [
     { ...docs, changedPaths: () => { throw new Error("git diff failed"); } },
     { ...docs, workspaceCrates: () => { throw new Error("cargo metadata failed"); } },
-    { ...docs, pictureInputs: async () => { throw new Error("canvas build failed"); } },
+    {
+      ...docs,
+      treePaths: () => ["apps/desktop/src-tauri/icons/128x128.png"],
+      changedPaths: () => ["apps/desktop/src-tauri/icons/128x128.png"],
+      pictureInputs: async () => { throw new Error("canvas build failed"); },
+    },
   ]) {
     const result = await decide({ EVENT: "pull_request", LABELS: "[]" }, broken);
     assert.deepEqual({ ...result, reason: undefined }, { ...full, reason: undefined });

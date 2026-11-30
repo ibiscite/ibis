@@ -17,6 +17,7 @@ from unittest.mock import patch
 NATIVE_TOOLS = ("Xvfb", "xvfb-run", "xauth", "dbus-run-session", "cc", "xdotool", "xprop", "openbox", "xdpyinfo")
 GTK_PREFLIGHT = """
 import gi
+gi.require_version('Gdk', '3.0')
 gi.require_version('Gtk', '3.0')
 gi.require_version('GdkX11', '3.0')
 from gi.repository import Gdk, GdkX11, Gtk
@@ -125,6 +126,7 @@ class FixtureCompletionTests(unittest.TestCase):
 
 def fixture(layout):
     import gi
+    gi.require_version("Gdk", "3.0")
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gdk, GLib, Gtk
     picker = Gtk.Window(title="Ibis")

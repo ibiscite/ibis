@@ -29,8 +29,20 @@ test("retains bot and GitHub Revert handling", () => {
   assert.ok(lint({ title: 'Revert "fix: x"', branch: "fix/11-notes" }).errors.length > 0);
 });
 
-test("body, files, forks and ordinary branch names have no rules", () => {
+test("body, forks and ordinary branch names have no rules", () => {
   for (const body of [null, "", "Requested by someone\n## Paused here\nTest changes: removed", "x".repeat(10000)]) {
-    assert.deepEqual(lint({ title: "fix: keep entries", body, branch: "anything", fork: true, files: [{ filename: "tests/example.rs", patch: "-assert!(false);" }] }), clean);
+    assert.deepEqual(lint({ title: "fix: keep entries", body, branch: "anything", fork: true }), clean);
+  }
+});
+
+test("feature titles allow native changes and generated bindings, but no other Tauri UI changes", () => {
+  const native = ["native/macos/Sources/IbisNative/Picker.swift", "apps/desktop/src/bindings.ts", "apps/desktop/src-tauri/src/lib.rs"];
+  const paths = [...native, "apps/desktop/src/ui/Picker.tsx"];
+  for (const title of ["feat: add a picker", "feat(picker): add a picker", "feat(picker)!: add a picker"]) {
+    assert.deepEqual(lint({ title, paths: native }), clean);
+    assert.match(lint({ title, paths }).errors[0], /Tauri is on life support under the native-first rule/);
+  }
+  for (const type of ["fix", "refactor", "chore", "test", "perf", "revert", "docs", "ci", "build"]) {
+    assert.deepEqual(lint({ title: `${type}(picker): update the picker`, paths }), clean);
   }
 });
