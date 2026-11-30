@@ -25,7 +25,8 @@ client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
 `Settings/`, `Setup/` (the permission card) and `Shared/` (`SystemGlass`, the
 text field). `shots` runs each `ReviewState` in an
-isolated profile and saves the PNGs under `target/native-macos/shots`.
+isolated profile and saves the PNGs under `target/native-macos/shots`. It checks column
+alignment and measures text contrast directly from the PNGs.
 `screencapture` needs Screen Recording permission for the terminal once.
 
 The build produces `target/native-macos/Ibis.app` with the bundle ID
@@ -52,7 +53,8 @@ references. Type `lantern` and press Return to show the citation in Ibis.
 **Use Your Own Library** (⇧⌘O) opens the chooser. The exercise leaves the
 system clipboard and saved library untouched.
 
-Choose a library in the picker or in Settings › Library. When Ibis detects
+Before a library is chosen, typing in the picker opens the chooser. You can
+also choose a library in Settings › Library. When Ibis detects
 Zotero, choose **Use Zotero** to search your library while Zotero is open or
 closed. If the previous Nightly had a Zotero library and the native app still
 needs a library, choose **Use Zotero from Previous Nightly** to keep the

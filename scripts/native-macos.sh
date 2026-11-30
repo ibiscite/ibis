@@ -208,44 +208,69 @@ if [[ "$mode" == dev ]]; then
 fi
 
 if [[ "$mode" == shots ]]; then
-  # One isolated profile and daemon for every state; nothing touches your own settings.
+  # Each state gets its own isolated settings and invented input.
   out=${1:-"$root/target/native-macos/shots"}
   mkdir -p "$out"
   config=$(mktemp -d)
-  states=(results search draft details peek no-matches larger choose
+  pid=
+  cleanup_shots() {
+    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
+    "$lsregister" -u "$app" 2>/dev/null || true
+    rm -rf "$config"
+  }
+  trap cleanup_shots EXIT
+  printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
+  states=(results search draft details peek no-matches larger choose copy-reason notice-offer
+          missing-library unreadable-library practice refused-paste permission-card
           settings-general settings-appearance settings-library)
-  # The picker takes keys without activating, so wait while someone is typing.
-  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000); exit}'; }
+  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000)}'; }
+  pictures=()
+  status=0
   for appearance in light dark; do
     for state in "${states[@]}"; do
+      # The picker takes keys without activating. Give the person time to stop typing.
       for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
       args=(--state "$state" --appearance "$appearance")
-      [[ "$state" == choose ]] || args+=(--file "$review")
-      log="$config/$state.log"
-      IBIS_CONFIG_DIR="$config" "$app/Contents/MacOS/IbisNative" "${args[@]}" >"$log" 2>"$config/$state.err" &
+      case "$state" in
+        choose|practice|permission-card) ;;
+        missing-library) args+=(--file "$config/Missing.csljson");;
+        unreadable-library) args+=(--file "$config/Unreadable.csljson");;
+        *) args+=(--file "$review");;
+      esac
+      profile="$config/$appearance-$state"
+      mkdir -p "$profile"
+      IBIS_CONFIG_DIR="$profile" "$app/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
       pid=$!
-      for _ in $(seq 600); do grep -q '^ready' "$log" && break; sleep 0.2; done
-      # `ready WINDOW` names one window; `ready rect X,Y,W,H` a screen area
-      # holding the picker with its Peek or popover.
-      ready=$(awk '/^ready/ {print $2, $3; exit}' "$log")
+      for _ in $(seq 300); do
+        grep -q '^ready ' "$profile/run.log" && break
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.2
+      done
+      # A window ID captures Settings. A rect includes composited glass and its backdrop.
+      ready=$(awk '/^ready / {print $2, $3; exit}' "$profile/run.log")
+      picture="$out/$appearance-$state.png"
+      rm -f "$picture"
       if [[ "$ready" == rect* ]]; then
-        screencapture -o -x -R "${ready#rect }" "$out/$appearance-$state.png"
+        screencapture -o -x -R "${ready#rect }" "$picture" || status=1
       elif [[ -n "$ready" ]]; then
-        screencapture -o -x -l "${ready% }" "$out/$appearance-$state.png"
+        screencapture -o -x -l "${ready% }" "$picture" || status=1
       else
         printf 'No window for %s (%s)\n' "$state" "$appearance" >&2
-        cat "$config/$state.err" >&2
+        cat "$profile/error.log" >&2
+        status=1
       fi
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
-      # A state the engine never caught up with is named, so a flaky shot is visible.
-      grep -h 'settle timeout\|^columns\|column mismatch' "$config/$state.err" >&2 || true
+      pid=
+      grep -h '^columns' "$profile/error.log" >&2 || true
+      if grep -h 'settle timeout\|column mismatch' "$profile/error.log" >&2; then status=1; fi
+      if [[ -s "$picture" ]]; then pictures+=("$picture"); else status=1; fi
     done
   done
-  # Running the build copy registers it; only the installed copy may stay registered.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "$app" 2>/dev/null || true
+  xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
+  "$config/contrast" "${pictures[@]}" || status=1
   printf 'Screenshots in %s\n' "$out"
-  exit
+  exit "$status"
 fi
 
 if [[ "$mode" == run ]]; then

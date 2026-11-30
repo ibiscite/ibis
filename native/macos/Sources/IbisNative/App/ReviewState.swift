@@ -11,6 +11,11 @@ enum ReviewState: String, CaseIterable {
     case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
     case larger, choose
+    case missingLibrary = "missing-library"
+    case unreadableLibrary = "unreadable-library"
+    case practice
+    case refusedPaste = "refused-paste"
+    case permissionCard = "permission-card"
     case settingsGeneral = "settings-general"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
@@ -37,6 +42,14 @@ enum ReviewState: String, CaseIterable {
             (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
                 .map { CGDisplayIsBuiltin($0) != 0 } ?? false
         } ?? NSScreen.main
+        if self == .permissionCard {
+            guard let screen else { return }
+            let card = PermissionHelper.shared.showForReview(on: screen)
+            backdrop(behind: card)
+            await pause(500)
+            if let place = area(of: [card]) { report(place) }
+            return
+        }
         if let settingsPane {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
@@ -56,21 +69,49 @@ enum ReviewState: String, CaseIterable {
         let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
         let name = self == .copyReason ? "Preview" : "TextEdit"
         let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
-        store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) },
-                                   self == .copyReason ? IbisCopyOnly : IbisPasted)
+        let decision = switch self {
+        case .copyReason: IbisCopyOnly
+        case .refusedPaste: IbisSecureField
+        default: IbisPasted
+        }
+        store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) }, decision)
         panel.pinned = (id, name, screen)
+        // Keep the captured panel open if another app becomes active.
+        panel.choosingLibrary = true
         panel.summon()
         backdrop(behind: panel)
         await settle(store)
         // The same format in every shot, whichever app is in front.
-        if self != .choose { store.useFormatOnce("apa") }
+        if store.libraryReady { store.useFormatOnce("apa") }
         switch self {
         case .results: store.type("invented")
-        case .search, .copyReason: store.type("shore")
+        case .search, .copyReason, .refusedPaste: store.type("shore")
         case .noticeOffer:
             store.type("shore")
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
-        case .noMatches: store.type("zzqxv")
+        case .noMatches:
+            store.type("shore")
+            await settle(store)
+            let priorHeight = store.anchors[.results]?.height
+            store.type("zzqxv")
+            await settle(store)
+            await pause(350)
+            guard let priorHeight, let emptyHeight = store.anchors[.results]?.height,
+                  store.emptyState == .noMatches, abs(priorHeight - emptyHeight) <= 0.5,
+                  store.anchors[.delivery] != nil else {
+                trace("results height or footer changed on no matches")
+                return
+            }
+        case .practice:
+            store.startReviewPractice()
+            await settle(store)
+            store.type("lantern")
+            await settle(store)
+            guard store.practiceResult?.preview != nil else { trace("practice preview missing"); return }
+        case .missingLibrary:
+            guard case .missing = store.emptyState else { trace("missing library state absent"); return }
+        case .unreadableLibrary:
+            guard case .unreadable = store.emptyState else { trace("unreadable library state absent"); return }
         case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:
             store.type("shore")
@@ -104,9 +145,15 @@ enum ReviewState: String, CaseIterable {
         await pause(500)
         guard columnsLineUp(store), resultsFit(panel) else { exit(1) }
         if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
-        report(area(of: NSApp.windows.filter {
+        if self == .refusedPaste, store.engineNotice?.kind != .copy {
+            trace("paste refusal notice missing")
+            return
+        }
+        let windows = NSApp.windows.filter {
             $0.isVisible && $0.level >= .floating && $0 !== Self.backdropWindow && !$0.className.contains("StatusBar")
-        }))
+        }
+        guard panel.isVisible, let place = area(of: windows) else { trace("review window missing"); return }
+        report(place)
     }
 
     /// An invented shoreline behind the picker, so a shot shows the glass over
@@ -135,7 +182,8 @@ enum ReviewState: String, CaseIterable {
     private static var backdropWindow: NSWindow?
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
-    private func area(of windows: [NSWindow]) -> String {
+    private func area(of windows: [NSWindow]) -> String? {
+        guard !windows.isEmpty else { return nil }
         let union = windows.map(\.frame).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -24, dy: -24)
         let top = NSScreen.screens.first?.frame.maxY ?? union.maxY
         return "rect \(Int(union.minX)),\(Int(top - union.maxY)),\(Int(union.width)),\(Int(union.height))"
@@ -196,14 +244,14 @@ enum ReviewState: String, CaseIterable {
         let bounds = CGRect(origin: .zero, size: panel.frame.size).insetBy(dx: -0.5, dy: -0.5)
         let expected = store.resultsLayout.viewport
         let anchors = store.anchors
-        let controls: [PickerStore.Anchor] = [.query, .format, .delivery, .actions]
+        let controls: [PickerStore.Anchor] = store.showsFooter ? [.query, .format, .delivery, .actions] : [.query]
         guard let results = anchors[.results], abs(results.minY - expected.minY) <= 0.5,
               abs(results.height - expected.height) <= 0.5,
               controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
             FileHandle.standardError.write(Data("results layout mismatch \(rawValue)\n".utf8))
             return false
         }
-        if store.problem != nil {
+        if store.hasNotice {
             guard let status = anchors[.status], let delivery = anchors[.delivery],
                   results.maxY <= status.minY + 0.5, status.maxY <= delivery.minY + 0.5 else {
                 FileHandle.standardError.write(Data("status layout mismatch \(rawValue)\n".utf8))

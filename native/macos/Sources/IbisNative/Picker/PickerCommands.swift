@@ -53,6 +53,18 @@ enum PickerCommand: CaseIterable {
         }
     }
 
+    var keyGlyph: String? {
+        guard let (key, modifiers) = key else { return nil }
+        let prefix = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
+            .filter { modifiers.contains($0.0) }.map(\.1).joined()
+        let glyph = switch key {
+        case "\r": "↩"
+        case "\u{7f}": "⌫"
+        default: key.uppercased()
+        }
+        return prefix + glyph
+    }
+
     static func matching(_ key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
         guard let key else { return nil }
         if key == "+" || key == "=", modifiers == [.command] || modifiers == [.command, .shift] { return .largerText }

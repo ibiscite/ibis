@@ -12,6 +12,8 @@ struct NativeTextField: NSViewRepresentable {
     var label = ""
     var style = Style.rounded
     var font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+    var textColor: NSColor?
+    var placeholderColor: NSColor?
     var register: (NSTextField) -> Void = { _ in }
     let change: (String) -> Void
 
@@ -41,7 +43,13 @@ struct NativeTextField: NSViewRepresentable {
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
         if field.font != font { field.font = font }
-        if field.placeholderString != placeholder { field.placeholderString = placeholder }
+        if let textColor, field.textColor != textColor { field.textColor = textColor }
+        if let placeholderColor {
+            let attributed = NSAttributedString(string: placeholder, attributes: [.foregroundColor: placeholderColor, .font: font])
+            if field.placeholderAttributedString != attributed { field.placeholderAttributedString = attributed }
+        } else if field.placeholderString != placeholder {
+            field.placeholderString = placeholder
+        }
         field.setAccessibilityLabel(label.isEmpty ? placeholder : label)
         if field.stringValue != text {
             field.stringValue = text
