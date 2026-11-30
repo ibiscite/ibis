@@ -105,11 +105,20 @@ private struct SearchHeader: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
 
+    private var drag: some Gesture {
+        WindowDragGesture().onEnded { _ in store.panel?.rememberPosition() }
+    }
+
     var body: some View {
         let placeholder = PickerWords.text(store.searchNeedsLibrary ? .chooseToSearch : .search)
         HStack(spacing: 0) {
             if store.searchGlyph != .none {
                 SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
+                    .contentShape(Rectangle())
+                    .gesture(drag)
+                    .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() },
+                                         isEnabled: store.searchGlyph == .bird)
+                    .allowsWindowActivationEvents()
                     .anchor(.glyph)
                     .padding(.trailing, grid.title - grid.edge - grid.icon)
             }
@@ -133,7 +142,11 @@ private struct SearchHeader: View {
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.header)
-        .background(WindowDragArea())
+        .background {
+            Color.clear.contentShape(Rectangle())
+                .gesture(drag)
+                .allowsWindowActivationEvents()
+        }
     }
 }
 
@@ -838,15 +851,4 @@ private extension View {
             Color.clear.preference(key: AnchorFrames.self, value: recorded ? [anchor: geometry.frame(in: .global)] : [:])
         })
     }
-}
-
-/// Lets the header move the window, as a title bar would.
-private struct WindowDragArea: NSViewRepresentable {
-    final class Area: NSView {
-        override var mouseDownCanMoveWindow: Bool { false }
-        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
-    }
-
-    func makeNSView(context: Context) -> Area { Area() }
-    func updateNSView(_ view: Area, context: Context) {}
 }
