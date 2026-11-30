@@ -42,6 +42,11 @@ final class EngineClient: @unchecked Sendable {
         self.configuration = configuration
     }
 
+    /// The same daemon, with a private picker session for the sample exercise.
+    func practiceConnection() -> EngineClient {
+        EngineClient(binary: binary, configuration: configuration)
+    }
+
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
         try await onQueue { try self.read(PickerCapturePolicyMethod.self, request, restoring: false) }
     }

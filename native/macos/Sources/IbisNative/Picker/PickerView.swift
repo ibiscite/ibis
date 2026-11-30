@@ -75,7 +75,10 @@ struct PickerView: View {
                 if let problem = store.problem {
                     StatusLine(problem: problem, store: store, grid: grid).anchor(.status)
                 }
-                if store.showsFooter {
+                if store.practicing {
+                    Divider().frame(height: 1)
+                    PickerPracticeLine(store: store, grid: grid)
+                } else if store.showsFooter {
                     Divider().frame(height: 1)
                     Footer(store: store, grid: grid)
                 }
@@ -209,9 +212,10 @@ private struct ResultsList: View {
         let view = ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && store.isKey,
                          added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
-                         actions: RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
+                         actions: store.practicing ? RowActions() :
+                            RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
             .onTapGesture { click(row) }
-            .contextMenu { rowMenu(row, added: added) }
+            .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
         if highlighted, ReviewState.requested == .larger {
             view.anchor(.selectedRow)
         } else {
@@ -227,7 +231,7 @@ private struct ResultsList: View {
 
     private func click(_ row: PickerRow) {
         let event = NSApp.currentEvent
-        if event?.modifierFlags.contains(.command) == true {
+        if !store.practicing, event?.modifierFlags.contains(.command) == true {
             store.toggle(row.id)
         } else if (event?.clickCount ?? 1) >= 2, row.id == store.highlight {
             store.deliver()
@@ -545,7 +549,7 @@ private struct EmptyStateView: View {
         .controlSize(grid.s >= 1.4 ? .large : .regular)
         // A library file dragged from Finder opens as the chooser would open it.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard state == .choose, let provider = providers.first else { return false }
+            guard state == .choose || state == .practiceOffer, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
                 DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
@@ -562,6 +566,11 @@ private struct EmptyStateView: View {
             // The field already shows the search glyph; the message needs none of its own.
             (nil, PickerWords.text(.noMatchesIn, store.libraryName), .noMatchesHint, PickerWords.text(.clear),
              PickerWords.text(.openLibrary))
+        case .practiceOffer:
+            ("quote.bubble", PickerWords.text(.sampleReferences), .sampleIntro, PickerWords.text(.trySamples),
+             PickerWords.text(.ownLibrary))
+        case .practiceSearch:
+            (nil, PickerWords.text(.sampleReferences), .sampleSearchHint, nil, nil)
         case .choose:
             ("books.vertical", PickerWords.text(.chooseTitle), .chooseHint, PickerWords.text(.choose), nil)
         case let .missing(title, name):

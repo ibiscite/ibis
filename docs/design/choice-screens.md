@@ -1,12 +1,13 @@
 # First run and choice screens
 
-## Native Mac first run (planned)
+## Native Mac first run
 
-On first launch with no detected library, offer one practice citation using
-clearly labelled Sample References. The exercise delivers to a line in Ibis.
-**Use Your Own Library** is available from the start and becomes the next
-action after the sample citation. A later paste into a writing app follows
-that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+On the first picker opening with no detected library, Return starts **Try
+Sample References**. Type `lantern`, use the arrow keys to select a result,
+and press Return to confirm the citation in Ibis. **Use Your Own Library**
+or ⇧⌘O opens the library chooser from any step. Cancel returns to the
+library choices. Escape closes the picker and ends the exercise. A later
+paste into a writing app follows that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
 
 Each later step comes when it is needed, never as a setup checklist (the
 maintainer, 2026-11-29): the library right after the practice; paste permission
