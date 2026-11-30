@@ -148,6 +148,26 @@ fn trait_attribute(attrs: &str, key: &str) -> Option<String> {
     Some(decoded)
 }
 
+/// Which representations the caller uses. A reading list uses checked text
+/// and HTML to build its display tree and has no RTF destination.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CitationRepresentations {
+    Clipboard,
+    ReadingList,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RenderKind {
+    Citation(CitationRepresentations),
+    Document,
+}
+
+impl RenderKind {
+    pub(crate) fn includes_rtf(self) -> bool {
+        self == Self::Citation(CitationRepresentations::Clipboard)
+    }
+}
+
 pub(crate) struct Prepared {
     pub json: String,
     /// The rules to run, unpacked once and shared with the worker.
@@ -162,8 +182,7 @@ pub(crate) struct Prepared {
     /// Candidates lack details: prove output support before refusing their metadata.
     pub missing_details: bool,
     pub empty: bool,
-    /// Formatted as one document's citations, in order (see `document`).
-    pub document: bool,
+    pub kind: RenderKind,
 }
 
 /// Whether the requested style and locale exist, before any item is looked at.
@@ -232,7 +251,14 @@ pub(crate) fn prepare(
         return Err(FormatError::UnsupportedStyle);
     };
     let resolved = ResolvedOutput::new(style, request.output_locale.as_deref())?;
-    prepare_resolved(snapshot, request, limits, &resolved, CitableFields::new)
+    prepare_resolved(
+        snapshot,
+        request,
+        limits,
+        &resolved,
+        CitableFields::new,
+        CitationRepresentations::Clipboard,
+    )
 }
 
 /// Compile only trusted formatting material, without waiting for a library.
@@ -251,7 +277,7 @@ pub(crate) fn warm(style: &str, locale: Option<&str>) -> Result<Prepared, Format
         warnings: vec![],
         missing_details: false,
         empty: false,
-        document: false,
+        kind: RenderKind::Citation(CitationRepresentations::Clipboard),
     })
 }
 
@@ -261,8 +287,17 @@ pub(crate) fn prepare_resolved(
     limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
+    representations: CitationRepresentations,
 ) -> Result<Prepared, FormatError> {
-    prepare_with(snapshot, request, limits, resolved, project_fields, None)
+    prepare_with(
+        snapshot,
+        request,
+        limits,
+        resolved,
+        project_fields,
+        representations,
+        None,
+    )
 }
 
 /// A document's citations as one sequence: `clusters` are the indices of
@@ -287,7 +322,15 @@ pub(crate) fn prepare_document(
     if clusters.iter().any(Vec::is_empty) || seen.contains(&false) || resolved.style.traits.note {
         return Err(FormatError::InvalidRequest);
     }
-    prepare_with(snapshot, request, limits, resolved, CitableFields::new, Some(clusters))
+    prepare_with(
+        snapshot,
+        request,
+        limits,
+        resolved,
+        CitableFields::new,
+        CitationRepresentations::Clipboard,
+        Some(clusters),
+    )
 }
 
 fn prepare_with(
@@ -296,6 +339,7 @@ fn prepare_with(
     limits: &Limits,
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
+    representations: CitationRepresentations,
     clusters: Option<&[Vec<usize>]>,
 ) -> Result<Prepared, FormatError> {
     let style = &*resolved.style;
@@ -610,7 +654,11 @@ fn prepare_with(
         missing_details,
         // A document is formatted whole or not at all.
         empty: cites.is_empty() || document && cites.len() != request.items.len(),
-        document,
+        kind: if document {
+            RenderKind::Document
+        } else {
+            RenderKind::Citation(representations)
+        },
     })
 }
 

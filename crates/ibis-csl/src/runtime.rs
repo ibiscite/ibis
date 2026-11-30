@@ -1,4 +1,10 @@
-use crate::{FormatError, Limits, input::Prepared, output, output::Formatted, service::Control};
+use crate::{
+    FormatError, Limits,
+    input::{Prepared, RenderKind},
+    output,
+    output::Formatted,
+    service::Control,
+};
 use rquickjs::{Context, Function, Module, Runtime};
 use std::collections::BTreeMap;
 
@@ -84,7 +90,7 @@ impl Session {
         }
         install_interrupt(&self.runtime, control);
         let json = self
-            .render(&prepared.json, &prepared.xml)
+            .render(prepared)
             .map_err(|error| control.error().unwrap_or(error.public()))?;
         if let Some(error) = control.error() {
             return Err(error);
@@ -92,7 +98,7 @@ impl Session {
         if json.len() > limits.output_bytes {
             return Err(FormatError::ResourceLimit);
         }
-        let formatted = if prepared.document {
+        let formatted = if prepared.kind == RenderKind::Document {
             output::document(&json, prepared.outcomes.len()).map(Formatted::Document)
         } else {
             output::result(&json, prepared, &self.superscripts).map(|result| Formatted::Citation(Box::new(result)))
@@ -102,12 +108,12 @@ impl Session {
             eprintln!("CSL failure phase=output class=validation");
         })
     }
-    fn render(&self, json: &str, xml: &str) -> Result<String, JsFailure> {
+    fn render(&self, prepared: &Prepared) -> Result<String, JsFailure> {
         self.context.with(|ctx| {
             let rendered = (|| {
                 let function: Function = ctx.globals().get("__ibisFormat")?;
-                let value = ctx.json_parse(json.as_bytes())?;
-                function.call::<_, String>((value, xml))
+                let value = ctx.json_parse(prepared.json.as_bytes())?;
+                function.call::<_, String>((value, prepared.xml.as_ref(), prepared.kind.includes_rtf()))
             })();
             rendered.map_err(|error| failure(&ctx, "render", &error))
         })
@@ -221,6 +227,66 @@ mod tests {
     }
 
     #[test]
+    fn reading_lists_skip_rtf_and_keep_the_clipboard_display() {
+        use crate::{CitationRepresentations, ResolvedOutput, input};
+        use ibis_core::{citable::CitableFields, contract::*};
+
+        on_worker_stack(|| {
+            let limits = Limits::default();
+            let control = control();
+            let mut session = Session::new(&limits, &control).unwrap();
+            session.with_context(&control, |ctx| {
+                ctx.eval::<(), _>(
+                    r#"
+                    globalThis.bibliographyModes = [];
+                    const make = CSL.Engine.prototype.makeBibliography;
+                    CSL.Engine.prototype.makeBibliography = function (...args) {
+                        bibliographyModes.push(this.opt.mode);
+                        return make.apply(this, args);
+                    };
+                "#,
+                )
+                .unwrap();
+            });
+            let case: GoldenCase =
+                serde_json::from_str(include_str!("../../../fixtures/cases/02-pandoc.json")).unwrap();
+            let mut request = case.request;
+            request.form = CitationForm::BibliographyOnly;
+            request.output = OutputSpec::Csl { style: "apa".into() };
+            let output = ResolvedOutput::new("apa", None).unwrap();
+            let mut render = |representations| {
+                let prepared = input::prepare_resolved(
+                    &case.library,
+                    &request,
+                    &limits,
+                    &output,
+                    CitableFields::new,
+                    representations,
+                )
+                .unwrap();
+                let Formatted::Citation(result) = session.run(&prepared, &limits, &control).unwrap() else {
+                    panic!("expected a formatted bibliography");
+                };
+                result
+            };
+            let clipboard = render(CitationRepresentations::Clipboard);
+            let list = render(CitationRepresentations::ReadingList);
+            let next = render(CitationRepresentations::Clipboard);
+            let modes: Vec<String> = session.with_context(&control, |ctx| ctx.eval("bibliographyModes").unwrap());
+            assert_eq!(modes, ["text", "html", "rtf", "text", "html", "text", "html", "rtf"]);
+            assert!(list.copy_content(request.items.len()).is_some());
+            assert_eq!(list.text, clipboard.text);
+            assert_eq!(list.html, clipboard.html);
+            assert_eq!(list.display, clipboard.display);
+            assert_eq!(list.outcomes, clipboard.outcomes);
+            assert!(list.rtf.is_none());
+            assert!(clipboard.rtf.is_some());
+            assert_eq!(next.content_hash, clipboard.content_hash);
+            assert_eq!(next.display, clipboard.display);
+        });
+    }
+
+    #[test]
     fn interrupts_unbounded_script_and_fresh_runtime_recovers() {
         on_worker_stack(|| {
             let limits = Limits::default();
@@ -263,7 +329,7 @@ mod tests {
                     warnings: vec![],
                     missing_details: false,
                     empty: false,
-                    document: false,
+                    kind: RenderKind::Citation(crate::CitationRepresentations::Clipboard),
                 };
                 assert!(matches!(
                     session.run(&prepared, &limits, &control),

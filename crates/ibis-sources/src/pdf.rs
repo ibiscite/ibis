@@ -142,6 +142,11 @@ enum Ask {
     Details,
 }
 
+enum PdfInput {
+    File(std::fs::File),
+    Snapshot(Arc<Vec<u8>>),
+}
+
 /// A refusal the child sent. Those that belong to the parent, never the
 /// child, mean its answer cannot be trusted.
 fn child_refusal(refusal: Refusal) -> Refusal {
@@ -202,6 +207,10 @@ impl PdfReader {
     ) -> Result<PdfDocument, Refusal> {
         let ask = if labels_only { Ask::Labels } else { Ask::Text };
         let (answer, before) = self.exchange(path, ask, cancelled)?;
+        Self::checked_read(answer, &before, labels_only)
+    }
+
+    fn checked_read(answer: Answer, before: &str, labels_only: bool) -> Result<PdfDocument, Refusal> {
         let mut document = match answer {
             Answer::Read(extracted) => checked(extracted, labels_only)?,
             Answer::Details(_) => return Err(Refusal::Damaged),
@@ -209,6 +218,54 @@ impl PdfReader {
         };
         document.revision = Fingerprint::of_bytes(format!("{before}:{}", document.revision.as_str()).as_bytes());
         Ok(document)
+    }
+
+    /// Read a frozen resident PDF and verify its page evidence against those
+    /// same bytes in the extractor child. The caller owns the returned bytes.
+    pub fn read_snapshot(
+        &self,
+        path: &Path,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<(PdfDocument, Vec<u8>), Refusal> {
+        use crate::zotero_local::closed::{ClosedError, with_local_file};
+        let reader = self.clone();
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, self.deadline, move |mut file| {
+            let before = share_stamp(&mut file)?;
+            let revision = (before.bytes, Some(before.modified));
+            let capacity = usize::try_from(before.bytes).map_err(|_| Refusal::TooLarge)?;
+            let mut bytes = Vec::new();
+            bytes.try_reserve_exact(capacity).map_err(|_| Refusal::TooLarge)?;
+            let mut remaining = (&mut file).take(before.bytes);
+            let mut chunk = [0; 64 * 1024];
+            loop {
+                if stop() || started.elapsed() >= reader.deadline {
+                    return Err(Refusal::TimedOut);
+                }
+                let count = remaining.read(&mut chunk).map_err(|_| Refusal::NotLocal)?;
+                if count == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&chunk[..count]);
+            }
+            if bytes.len() as u64 != before.bytes || share_stamp(&mut file)? != before {
+                return Err(Refusal::NotLocal);
+            }
+            let bytes = Arc::new(bytes);
+            let answer = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &*stop)?;
+            let document = Self::checked_read(answer, &format!("{revision:?}"), false)?;
+            if stop() || share_stamp(&mut file)? != before {
+                return Err(Refusal::NotLocal);
+            }
+            Ok((document, Arc::try_unwrap(bytes).map_err(|_| Refusal::Unavailable)?))
+        })
+        .map_err(|error| match error {
+            ClosedError::NotFound => Refusal::Missing,
+            ClosedError::TimedOut | ClosedError::Cancelled => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })?
+        .ok_or(Refusal::Missing)?
     }
 
     /// What the PDF at `path` says about itself (decision 0061).
@@ -237,7 +294,12 @@ impl PdfReader {
         let stop = cancelled.clone();
         with_local_file(path, cancelled, self.deadline, move |mut file| {
             let before = stamp(&mut file)?;
-            let answer = reader.run(file.try_clone().map_err(|_| Refusal::NotLocal)?, ask, started, &*stop)?;
+            let answer = reader.run(
+                PdfInput::File(file.try_clone().map_err(|_| Refusal::NotLocal)?),
+                ask,
+                started,
+                &*stop,
+            )?;
             // A file changed while parsing cannot publish what was read.
             if stamp(&mut file)? != before {
                 return Err(Refusal::NotLocal);
@@ -254,7 +316,7 @@ impl PdfReader {
 
     fn run(
         &self,
-        file: std::fs::File,
+        input: PdfInput,
         ask: Ask,
         started: Instant,
         cancelled: &dyn Fn() -> bool,
@@ -291,8 +353,12 @@ impl PdfReader {
         #[cfg(unix)]
         inheritance::restrict(&mut command).map_err(|_| Refusal::Unavailable)?;
         ceiling::Ceiling::prepare(&mut command);
+        let (stdin, snapshot) = match input {
+            PdfInput::File(file) => (Stdio::from(file), None),
+            PdfInput::Snapshot(bytes) => (Stdio::piped(), Some(bytes)),
+        };
         let mut child = command
-            .stdin(Stdio::from(file))
+            .stdin(stdin)
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -305,9 +371,29 @@ impl PdfReader {
                 return Err(Refusal::Unavailable);
             }
         };
+        let writer = if let Some(bytes) = snapshot {
+            use std::io::Write;
+            let writer = child.stdin.take().and_then(|mut stdin| {
+                std::thread::Builder::new()
+                    .name("ibis-pdf-input".into())
+                    .spawn(move || stdin.write_all(&bytes))
+                    .ok()
+            });
+            if writer.is_none() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(Refusal::Unavailable);
+            }
+            writer
+        } else {
+            None
+        };
         let Some(stdout) = child.stdout.take() else {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
             return Err(Refusal::Unavailable);
         };
         // Read while waiting, so a full pipe cannot stall the child.
@@ -320,6 +406,9 @@ impl PdfReader {
         let Ok(reader) = reader else {
             let _ = child.kill();
             let _ = child.wait();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
             return Err(Refusal::Unavailable);
         };
         let deadline = started + self.deadline;
@@ -342,6 +431,7 @@ impl PdfReader {
         }
         // The child has exited, so its pipe is closed and the reader ends.
         let bytes = reader.join().ok().and_then(Result::ok);
+        let write_ok = writer.is_none_or(|writer| writer.join().is_ok_and(|result| result.is_ok()));
         if !status?.success() {
             // On Windows a refused commit ends the child before a sample.
             return Err(if ceiling.was_exceeded() {
@@ -349,6 +439,9 @@ impl PdfReader {
             } else {
                 Refusal::Damaged
             });
+        }
+        if !write_ok {
+            return Err(Refusal::Damaged);
         }
         let bytes = bytes.ok_or(Refusal::Damaged)?;
         if bytes.len() as u64 > MAX_ANSWER_BYTES {
@@ -667,6 +760,32 @@ mod tests {
         let stop = Arc::new(move || ready.exists());
         assert_eq!(reader.read(&file, false, stop), Err(Refusal::TimedOut));
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "Polls only the invented child fixture's ready marker."
+    )]
+    fn cancelling_a_stalled_snapshot_input_releases_the_bytes() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let root = crate::zotero_local::closed::trusted_folder(folder.path());
+        let program = root.join("stalled-ibis");
+        // No read from stdin. Exec keeps one child rather than leaving a shell
+        // descendant holding the pipes.
+        std::fs::write(&program, "#!/bin/sh\n: > \"$0.ready\"\nexec /bin/sleep 30\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ready = program.with_extension("ready");
+        let reader = PdfReader::new(program).with_deadline(Duration::from_secs(5));
+        let bytes = Arc::new(vec![0; 4 * 1024 * 1024]);
+        let started = Instant::now();
+        let stop = || ready.exists() && started.elapsed() >= Duration::from_millis(100);
+        let result = reader.run(PdfInput::Snapshot(bytes.clone()), Ask::Text, started, &stop);
+        assert!(matches!(result, Err(Refusal::TimedOut)));
+        assert!(started.elapsed() < Duration::from_secs(3));
+        assert_eq!(Arc::strong_count(&bytes), 1);
     }
 
     /// Stands in for the extractor: past a test-sized ceiling unless stopped.
