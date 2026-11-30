@@ -2,11 +2,17 @@
 
 ## Native macOS app
 
-Settings is a resizable native window reached from the Ibis menu, the menu bar item or ⌘,. It is laid out like System Settings: an AppKit split view with the search field at the top of the sidebar, pane icons as white symbols on coloured tiles, and grouped `Form` cards with switches, pop-ups and a segmented theme control. The sidebar keeps General, Appearance and Library in reach. General groups the shortcut and paste behavior. Appearance shows a live preview below its display controls, using the picker's search mark, result rows and invented references. Theme, Search field symbol, Rows and Larger text save through the daemon and update the picker. Larger text also scales the Settings search field, sidebar and grouped form together. ⌘+ and ⌘− are temporary picker zoom. The Ibis menu opens the standard About window.
+Settings is a resizable native window opened from the Ibis menu, the menu bar item or ⌘,. An AppKit split view keeps search at the top of the sidebar. Its pages use grouped native controls. The Ibis menu opens the standard About window.
+
+**Start Here** shows the shortcut macOS has registered, whether Ibis will copy or can paste, the library in use, and a summary of the picker’s appearance. Its rows open **Opening & Pasting**, **Library**, and **Appearance**. Opening & Pasting groups the shortcut, automatic paste and access status, and Open at Login.
+
+**Appearance** shows a live preview beneath its display controls, using the picker’s search symbol and result rows with invented references. Theme, Search field symbol, Rows and Larger text save through the daemon and update the picker. Larger text also scales the Settings search field, sidebar and grouped form together. ⌘+ and ⌘− are temporary picker zoom.
 
 An open Peek follows the picker’s text size as it changes through Larger text or the keyboard shortcuts. It shows the venue and year when available.
 
-Library shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, Find opens the chooser for a replacement. The picker shows the source it is actually searching, including temporary overrides. Press ⌘F to search Settings by name or task. Return reveals the actual control on its page. In Library, Return focuses Choose Library or Find. Space opens the chooser and Escape returns focus to the same action. The source name and status are readable separately from the button.
+**Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. The picker shows which source it is searching. The source name and status are readable separately from the action.
+
+Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. In Library, Return focuses **Choose Library** or **Find**. Space opens the chooser, and Escape returns focus to the same action.
 
 Shortcuts shows the working key for Open Ibis. Activate the button and type a new shortcut in the Settings window. Escape, Tab and leaving the recorder cancel. Ibis keeps the working shortcut until macOS has registered the replacement and the daemon has confirmed the saved choice. Use Default restores ⌥⇧⌘Y. The menu-bar item follows the active registration.
 
