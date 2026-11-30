@@ -37,7 +37,7 @@ app's shortcut so both can run side by side.
 Quit this build before running a rebuilt bundle or supplying a new
 `--file` argument to a fresh launch.
 
-In Settings › Opening & Pasting, **Open at login** keeps the shortcut ready after
+In Settings › General, **Open at login** keeps the shortcut ready after
 you log in. Ibis starts in the menu bar. If approval is needed, open
 Login Items in System Settings from the same card. After three successfully
 pasted or copied citations, reopen the picker to see **Open at login** when

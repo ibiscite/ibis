@@ -11,8 +11,7 @@ enum ReviewState: String, CaseIterable {
     case noticeOffer = "notice-offer"
     case noMatches = "no-matches"
     case larger, choose
-    case settingsStart = "settings-start"
-    case settingsOpening = "settings-opening"
+    case settingsGeneral = "settings-general"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
 
@@ -25,8 +24,7 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsStart: .start
-        case .settingsOpening: .general
+        case .settingsGeneral: .general
         case .settingsAppearance: .appearance
         case .settingsLibrary: .library
         default: nil

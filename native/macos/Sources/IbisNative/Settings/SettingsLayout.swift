@@ -5,8 +5,7 @@ struct SettingsPaneIcon: View {
 
     private var symbol: String {
         switch pane {
-        case .start: "house"
-        case .general: "command"
+        case .general: "gearshape"
         case .library: "books.vertical"
         case .appearance: "circle.lefthalf.filled"
         }
@@ -20,22 +19,17 @@ struct SettingsPaneIcon: View {
 }
 
 enum SettingsPasteReadiness {
-    case unknown, copyOnly, accessNeeded, ready
+    case copyOnly, accessNeeded, ready
 
-    var wording: PickerWord? {
+    var wording: PickerWord {
         switch self {
-        case .unknown: nil
         case .copyOnly: .settingsCopyOnly
         case .accessNeeded: .settingsPasteAccessNeeded
         case .ready: .settingsPasteReady
         }
     }
 
-    init(savedPaste: Bool?, pasteGranted: Bool) {
-        switch savedPaste {
-        case nil: self = .unknown
-        case false?: self = .copyOnly
-        case true?: self = pasteGranted ? .ready : .accessNeeded
-        }
+    init(savedPaste: Bool, pasteGranted: Bool) {
+        self = savedPaste ? (pasteGranted ? .ready : .accessNeeded) : .copyOnly
     }
 }

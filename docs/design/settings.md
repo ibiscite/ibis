@@ -4,15 +4,15 @@
 
 Settings is a resizable native window opened from the Ibis menu, the menu bar item or ⌘,. An AppKit split view keeps search at the top of the sidebar. Its pages use grouped native controls. The Ibis menu opens the standard About window.
 
-**Start Here** shows the shortcut macOS has registered, whether Ibis will copy or can paste, the library in use, and a summary of the picker’s appearance. Its rows open **Opening & Pasting**, **Library**, and **Appearance**. Opening & Pasting groups the shortcut, automatic paste and access status, and Open at Login.
+Settings opens on **General**, which groups the working shortcut, automatic paste and its access status, and Open at Login. **Library** and **Appearance** are available in the sidebar.
 
 **Appearance** shows a live preview beneath its display controls, using the picker’s search symbol and result rows with invented references. Theme, Search field symbol, Rows and Larger text save through the daemon and update the picker. Larger text also scales the Settings search field, sidebar and grouped form together. ⌘+ and ⌘− are temporary picker zoom.
 
 An open Peek follows the picker’s text size as it changes through Larger text or the keyboard shortcuts. It shows the venue and year when available.
 
-**Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. Each file source includes its path so you can tell files with the same name apart. The picker shows which source it is searching. The source name, path and status are readable separately from the action.
+**Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. Each file source includes its path so you can tell files with the same name apart. Settings reflects what the picker last confirmed for that source, including unreadable files. A successful replacement through Settings or the picker clears the previous replacement error. The source name, path and status are readable separately from the action.
 
-Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. In Library, Return focuses **Choose Library**, **Replace Library**, or **Find**. Space opens the chooser, and Escape returns focus to the same action.
+Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. Space changes a focused switch. In Library, Return focuses **Choose Library**, **Replace Library**, or **Find**. Space opens the chooser, and Escape returns focus to the same action.
 
 Shortcuts shows the working key for Open Ibis. Activate the button and type a new shortcut in the Settings window. Escape, Tab and leaving the recorder cancel. Ibis keeps the working shortcut until macOS has registered the replacement and the daemon has confirmed the saved choice. Use Default restores ⌥⇧⌘Y. The menu-bar item follows the active registration.
 

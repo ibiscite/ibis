@@ -149,10 +149,9 @@ enum PickerWord {
     case settings
     case settingsAppearanceWords
     case settingsCopyOnly
-    case settingsLoading
+    case settingsGeneral
     case settingsLoginWords
     case settingsNoResults
-    case settingsOpeningAndPasting
     case settingsPasteAccessNeeded
     case settingsPasteReady
     case settingsPasteWords
@@ -168,8 +167,6 @@ enum PickerWord {
     case settingsSourceMissing
     case settingsSourceUnchecked
     case settingsSourceUnreadable
-    case settingsStandardText
-    case settingsStartHere
     case settingsTextSize
     case shortcutInUse
     case shortcutInvalid
@@ -362,10 +359,9 @@ enum PickerWords {
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
             .settingsCopyOnly: "نسخ فقط",
-            .settingsLoading: "جارٍ تحميل الإعدادات…",
+            .settingsGeneral: "عام",
             .settingsLoginWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
-            .settingsOpeningAndPasting: "الفتح واللصق",
             .settingsPasteAccessNeeded: "النسخ فقط · يلزم الإذن",
             .settingsPasteReady: "إذن اللصق متاح",
             .settingsPasteWords: "لصق نسخ الحافظة Enter",
@@ -381,8 +377,6 @@ enum PickerWords {
             .settingsSourceMissing: "الملف مفقود",
             .settingsSourceUnchecked: "يُفحص عند فتح أداة الاقتباس",
             .settingsSourceUnreadable: "تعذّر فتح الملف",
-            .settingsStandardText: "حجم النص العادي",
-            .settingsStartHere: "ابدأ هنا",
             .settingsTextSize: "حجم النص",
             .shortcutInUse: "قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.",
             .shortcutInvalid: "لا يستطيع Ibis استخدام تركيبة المفاتيح هذه. جرّب اختصارًا آخر.",
@@ -562,10 +556,9 @@ enum PickerWords {
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
             .settingsCopyOnly: "Nur kopieren",
-            .settingsLoading: "Einstellungen werden geladen…",
+            .settingsGeneral: "Allgemein",
             .settingsLoginWords: "autostart start neustart anmelden anmeldung systemstart",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
-            .settingsOpeningAndPasting: "Öffnen & Einfügen",
             .settingsPasteAccessNeeded: "Nur kopieren · Zugriff fehlt",
             .settingsPasteReady: "Einfügezugriff verfügbar",
             .settingsPasteWords: "einfügen kopieren zwischenablage enter",
@@ -581,8 +574,6 @@ enum PickerWords {
             .settingsSourceMissing: "Datei fehlt",
             .settingsSourceUnchecked: "Wird beim Öffnen der Zitationssuche geprüft",
             .settingsSourceUnreadable: "Datei konnte nicht geöffnet werden",
-            .settingsStandardText: "Standardtext",
-            .settingsStartHere: "Erste Schritte",
             .settingsTextSize: "Textgröße",
             .shortcutInUse: "Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.",
             .shortcutInvalid: "Ibis kann diese Tastenkombination nicht verwenden. Versuchen Sie ein anderes Tastenkürzel.",
@@ -762,10 +753,9 @@ enum PickerWords {
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsCopyOnly: "Copy Only",
-            .settingsLoading: "Loading settings…",
+            .settingsGeneral: "General",
             .settingsLoginWords: "startup launch restart login",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
-            .settingsOpeningAndPasting: "Opening & Pasting",
             .settingsPasteAccessNeeded: "Copy only · access needed",
             .settingsPasteReady: "Paste access ready",
             .settingsPasteWords: "paste copy clipboard Enter",
@@ -781,8 +771,6 @@ enum PickerWords {
             .settingsSourceMissing: "File is missing",
             .settingsSourceUnchecked: "Checked when the picker opens",
             .settingsSourceUnreadable: "File could not be opened",
-            .settingsStandardText: "Standard text",
-            .settingsStartHere: "Start Here",
             .settingsTextSize: "Text size",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",

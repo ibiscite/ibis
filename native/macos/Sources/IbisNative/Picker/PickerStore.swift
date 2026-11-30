@@ -41,11 +41,13 @@ final class PickerStore: ObservableObject {
     @Published private(set) var isChangingFormat = false
     private enum Failure {
         case operation(Error)
+        case libraryChoice(LibrarySources)
         case copy
 
-        var text: String {
+        @MainActor var text: String? {
             switch self {
             case .operation(let error): pickerError(error)
+            case .libraryChoice(let libraries): libraries.replacementProblem
             case .copy: PickerWords.text(.copyFailed)
             }
         }
@@ -254,7 +256,7 @@ final class PickerStore: ObservableObject {
 
     /// Native failures that cannot be included in an engine reply.
     var clientProblem: Problem? {
-        if let failure { return Problem(text: failure.text, status: nil) }
+        if let text = failure?.text { return Problem(text: text, status: nil) }
         return nil
     }
 
@@ -407,15 +409,15 @@ final class PickerStore: ObservableObject {
     func useSavedLibrary() {
         endPractice()
         file = nil
+        failure = nil
         guard let opening else { return }
         catalog = nil
         state = nil
-        failure = nil
         open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
-    func reportLibraryChoice(_ error: Error) { failure = .operation(error) }
+    func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
         opening = request

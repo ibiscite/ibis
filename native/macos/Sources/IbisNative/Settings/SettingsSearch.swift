@@ -1,10 +1,9 @@
 enum SettingsPane: CaseIterable {
-    case start, general, library, appearance
+    case general, library, appearance
 
     var title: String {
         switch self {
-        case .start: PickerWords.text(.settingsStartHere)
-        case .general: PickerWords.text(.settingsOpeningAndPasting)
+        case .general: PickerWords.text(.settingsGeneral)
         case .appearance: PickerWords.text(.appearanceSettings)
         case .library: PickerWords.text(.library)
         }

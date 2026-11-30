@@ -67,13 +67,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         if let settingsWindow { return settingsWindow }
         let window = NativeSettingsWindow(
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
+            libraries: libraries,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
-            sessionLibrary: { [weak self] in
-                guard let store = self?.store, let file = store.file else { return nil }
-                let opened = store.catalog?.library
-                let openedURL = opened?.file.map { URL(fileURLWithPath: $0).standardizedFileURL }
-                return SettingsSessionLibrary(file: file, library: openedURL == file.standardizedFileURL ? opened : nil)
-            },
             applied: { [weak self] saved, resetText in
                 guard let self else { return }
                 store.applySettings(saved, resetTextSize: resetText)
@@ -102,7 +97,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var menuState = StatusItemMenu.State()
+    private lazy var libraries = LibrarySources(sessionFile: launch.file)
+    private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: ibis_native_secure_input_enabled(),
@@ -398,11 +394,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
         guard !restartingForUpdate else { return }
         panel.choosingLibrary = true
-        if fromSettings { settings.setLibraryBusy(true) }
+        libraries.beginReplacement()
         Task {
             defer {
                 panel.choosingLibrary = false
-                if fromSettings { settings.setLibraryBusy(false) }
+                libraries.finishReplacement()
             }
             do {
                 let saved: SettingsResult
@@ -419,11 +415,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                     else { panel.summon() }
                 }
             } catch {
-                if fromSettings {
-                    settings.didRejectLibrary(error)
-                } else {
+                libraries.rejectReplacement(error)
+                if !fromSettings {
                     if !panel.pickerIsOpen { panel.summon() }
-                    store.reportLibraryChoice(error)
+                    store.reportLibraryChoice(libraries)
                 }
             }
         }

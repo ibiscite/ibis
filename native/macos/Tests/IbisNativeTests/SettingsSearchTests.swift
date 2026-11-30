@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import ServiceManagement
 import XCTest
 @testable import IbisNative
 
@@ -57,7 +58,7 @@ final class SettingsSearchTests: XCTestCase {
         let field = settings.searchField
         let editor = NSTextView()
         let originalFrame = window.frame
-        XCTAssertEqual(window.title, SettingsPane.start.title)
+        XCTAssertEqual(window.title, SettingsPane.general.title)
 
         field.stringValue = PickerWords.text(.compact)
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
@@ -79,6 +80,51 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         XCTAssertEqual(window.title, SettingsPane.library.title)
         XCTAssertEqual(window.frame, originalFrame)
+        settings.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window))
+        XCTAssertEqual(window.title, SettingsPane.general.title)
+    }
+
+    @MainActor
+    func testSearchReturnAndSpaceActivateAllSettingsSwitches() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let initial = try await engine.settings(.patch(largerText: false, paste: false))
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        var systemStatus: SMAppService.Status = .notRegistered
+        let login = LoginItem(readStatus: { systemStatus }, register: { systemStatus = .enabled },
+                              unregister: { systemStatus = .notRegistered })
+        var saved: SettingsResult?
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login) { reply, _ in
+            saved = reply
+        }
+        let window = try XCTUnwrap(settings.window)
+        settings.showWindow(nil)
+        defer { window.orderOut(nil) }
+        try await eventually { saved == initial }
+
+        func searchAndActivate(_ row: SettingsSearchRow) async throws {
+            let field = settings.searchField
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            field.stringValue = row.title
+            settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+            XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+            try await eventually(details: "Search should move keyboard focus to \(row.title).") {
+                guard let responder = window.firstResponder else { return false }
+                return responder !== window && responder !== editor && responder !== field
+            }
+            try pressSpace(in: window)
+        }
+
+        try await searchAndActivate(.paste)
+        try await eventually { saved?.paste == true }
+        try await searchAndActivate(.largerText)
+        try await eventually { saved?.largerText == true }
+        try await searchAndActivate(.loginItem)
+        try await eventually { systemStatus == .enabled }
     }
 
     @MainActor
@@ -124,15 +170,9 @@ final class SettingsSearchTests: XCTestCase {
             libraryActionHasFocus()
         }
 
-        let space = try [NSEvent.EventType.keyDown, .keyUp].map { type in
-            try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                                          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                                          context: nil, characters: " ", charactersIgnoringModifiers: " ",
-                                          isARepeat: false, keyCode: 49))
-        }
-        space.forEach(window.sendEvent)
+        try pressSpace(in: window)
         XCTAssertEqual(requested, 1)
-        space.forEach(window.sendEvent)
+        try pressSpace(in: window)
         XCTAssertEqual(requested, 2)
         XCTAssertTrue(window.attachedSheet === sheet)
         XCTAssertTrue(window.makeFirstResponder(nil))
@@ -142,9 +182,20 @@ final class SettingsSearchTests: XCTestCase {
         try await eventually(details: "The sheet should restore the native Library button.") {
             window.attachedSheet == nil && libraryActionHasFocus()
         }
-        space.forEach(window.sendEvent)
+        try pressSpace(in: window)
         XCTAssertEqual(requested, 3)
         let readback = try await engine.settings(.readOnly)
         XCTAssertEqual(readback.library, saved.library)
+    }
+
+    @MainActor
+    private func pressSpace(in window: NSWindow) throws {
+        for type in [NSEvent.EventType.keyDown, .keyUp] {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                                       windowNumber: window.windowNumber, context: nil, characters: " ",
+                                                       charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
+            window.sendEvent(event)
+        }
     }
 }
