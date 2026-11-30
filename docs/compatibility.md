@@ -114,12 +114,10 @@ Test closed → visible → hidden → visible with the same build/channel.
 | Windows and Linux X11 | Ctrl+Shift+Y |
 
 On either Mac build, click its icon in the menu bar and choose **Open Ibis**
-if the shortcut is unavailable. Settings › Shortcuts changes the opening
-shortcut. Conflicts produce a warning. An explicitly saved shortcut is kept.
-
-In Mac Nightly, go to **Settings → Shortcuts** to change the shortcut. If
-Nightly reports a shortcut conflict, choose **Shortcuts…** from its menu bar
-icon. If you run Ibis and Ibis Nightly together, give each app its own shortcut.
+if the shortcut is unavailable. Change the opening shortcut in **Settings →
+Shortcuts**; an explicitly saved shortcut is kept. If Mac Nightly reports a
+shortcut conflict, choose **Shortcuts…** from its menu bar icon. If you run Ibis
+and Ibis Nightly together, give each app its own shortcut.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.
