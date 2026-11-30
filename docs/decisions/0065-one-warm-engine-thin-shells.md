@@ -1,22 +1,15 @@
 # 0065 One warm engine, thin native shells
 
-**Decided** 2026-11-26 by the maintainer ("be bold and think of the future; do
-not let the past cloud judgement"), after:
-- two research reports (shell architecture, and what 1.0 must do);
-- an outside critique;
-- a native macOS spike (SwiftUI picker and Settings › General over
-  `ibis serve`).
+**Decided** 2026-11-26 after research, outside review and a native macOS
+prototype using `ibis serve`.
 
 It supersedes the shell part of [0004](0004-desktop-shell.md). It builds on
 [0057](0057-one-method-table.md), [0064](0064-one-citation-one-status-generated-surfaces.md)
 and the connection runtime planned for 0.7.
 
-**Amended** 2026-11-26 by the maintainer, after testing the nightly built
-from #2052: the Mac app "does not feel native", and the problem is structural.
-A web view draws its own copy of every Mac control, so text, controls,
-menus, scrolling, focus and window chrome stay imitations that drift with
-each macOS release. **The native macOS shell goes ahead now**; it no longer
-waits for the measurement below. See [Tauri maintenance and native
+**Amended** 2026-11-26 after testing the Tauri Mac Nightly. The native Mac shell
+goes ahead because the web view's recreation of platform controls drifts with
+macOS releases. See [Tauri maintenance and native
 cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
 
 ## Why
@@ -87,14 +80,6 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
      grant, hiding before posting and 0029's timing proofs belong to the
      app people granted. A native shell links it through a narrow Rust
      interface and never reimplements it in Swift.
-   - **The switch is earned by measurement** (superseded 2026-11-26: the native Mac shell goes ahead now; see the amendment above). After `ibisd` is extracted,
-     the Tauri shell must meet 0032's hidden-memory budget and its summon
-     budget (≤100 ms p95 to typeable) together, on the 10k fixture. Hidden
-     Settings and Reader web views are destroyed when closed. A web view
-     kept warm costs about 184 MB; one recreated per summon misses the
-     latency budget. If both cannot hold together, the native Mac shell goes
-     ahead, starting with the picker. Otherwise Tauri stays on the Mac and
-     this decision is revised.
    - **The Reader stays an isolated web view** in every shell
      ([0036](0036-reader-trust-boundary.md)): PDF.js receives raw bytes, and
      no native PDF parser runs beside the library. A native shell embeds it
@@ -116,9 +101,9 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
    - Ibis is the best companion to Pandoc, Quarto, Typst, LaTeX and Overleaf.
      Note styles, ibid. and legal citations are delegated to their compilers
      where they already solve them.
-   - Word and Google Docs get formatted paste and the existing copy pipeline.
-     The [roadmap](../../ROADMAP.md#c-05-your-document) defines the Google Docs
-     trial.
+   - Formatted paste and copy are available in Word and Google Docs. The
+     [roadmap](../../ROADMAP.md#definition-of-done-for-10) defines editable
+     citation requirements for 1.0.
    - Mendeley and Citavi arrive through their exports, which Ibis already
      reads.
 
@@ -132,10 +117,11 @@ Amended 2026-11-30.
   startup, update, security, crashes and regressions in existing workflows,
   and mechanical binding updates needed to keep packages working. Native
   apps receive all new desktop features and UI polish.
-- On every OS, the native app starts with a fresh profile at cutover. Users
-  reconnect their libraries and set their preferences again. There are no
-  Tauri-to-native settings or state migration shims before 1.0. The settings
-  reader safely ignores unknown keys in saved JSON.
+- At cutover, each native app starts with a fresh profile. Users reconnect
+  their libraries and set their preferences again. Mac Nightly offers
+  [reconnecting Zotero libraries from the previous Nightly](../../native/macos/README.md)
+  during setup. General Tauri settings and state migration are out of scope
+  before 1.0. See [0016](0016-settings.md) for settings compatibility.
 
 ## The daemon's contract
 
@@ -160,8 +146,9 @@ Amended 2026-11-30.
   - On a mismatch the newer side asks the daemon to drain and restart.
   - Updates (Sparkle, the Tauri updater, packages) restart it.
 - **Crashes:** a crash ends its parser children (process groups or Job
-  Objects, as 0029 does). Clients reconnect with backoff. A Draft is held in
-  memory only and is lost with the daemon; the shell says so once.
+  Objects, as 0029 does). Clients reconnect with backoff. Live picker sessions
+  end with the connection. Saved drafts, paste approvals and delivery records
+  are kept in engine-owned files.
 - **Ownership:**
   - `ibisd` owns `settings.json` writes, keeps watching for hand edits, and
     is the only writer of recents and sessions.
@@ -172,23 +159,17 @@ Amended 2026-11-30.
 
 1. Build `ibisd` beside `ibis serve`. The same method table serves both. The
    CLI, MCP and the native apps are clients.
-2. Grow the macOS native shell from the spike to parity (amended
-   2026-11-26: now, not after a measurement):
+2. Grow the macOS native shell from the spike to parity:
    1. picker;
    2. delivery and paste;
    3. Settings;
    4. Sparkle;
    5. signing.
 
-   One stream (the maintainer, 2026-11-26: "keep it simple and all in one
-   stream nightly"): there is no separate native app for testers. Once the
-   native picker and paste work, the Mac nightly is the native app, and the
-   Tauri Mac build is retired from it; Settings, Sparkle and signing follow in
-   later nightlies.
+   The native app has replaced Tauri in the single Mac Nightly stream. The
+   complete writing workflows remain the parity target.
 3. Measure every shell against 0032 (memory, wake-ups, summon to typeable).
-4. Move paste approvals, the Draft and delivery records into files the
-   engine owns, and the editor endpoint out of the Tauri app (amended
-   2026-11-28).
+4. Move the editor endpoint out of the Tauri app.
 5. Build the Windows app in WinUI 3, then the Linux app in GTK 4 with
-   libadwaita. Each system drops the Tauri app at parity.
-5. Add system extensions as thin clients.
+   libadwaita.
+6. Add system extensions as thin clients.

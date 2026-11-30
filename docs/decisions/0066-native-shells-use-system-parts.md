@@ -1,10 +1,8 @@
 # 0066 Native shells use the system's own parts
 
-**Decided** 2026-11-28 by the maintainer, after testing the native Mac draft
-(#2063): the interface felt "basic, badly emulated". His answers: rebuild
-every screen at once, use real macOS controls with system materials
-(Spotlight-like) rather than a custom-drawn look, review once at the end, and
-plan for a native feel on every system later. It refines the shell part of
+**Decided** 2026-11-28 after testing the native Mac draft (#2063). Use
+platform controls and materials throughout the app, and review the result
+as a whole. This refines the shell part of
 [0065](0065-one-warm-engine-thin-shells.md).
 
 ## Why
@@ -62,10 +60,9 @@ plan for a native feel on every system later. It refines the shell part of
    on macOS 26 and the standard materials before it, through availability
    checks in the shared parts (`SystemGlass`); no API that exists only on 26
    is used without a fallback. No Tauri build is kept for older Macs.
-6. **The app is always called Ibis** (the maintainer, 2026-11-28, replacing
-   the working name "Ibis Native"). Until it replaces the Mac nightly, the
-   repo build keeps its own bundle ID (`com.ibiscite.ibis.native`) and
-   settings profile so it runs beside the Tauri app.
+6. **The app is called Ibis.** The native Mac Nightly uses the
+   `com.ibiscite.ibis.native` bundle ID and a separate settings profile, so it
+   can run alongside the numbered preview.
 
 7. **The same Ibis, built with each system's parts** (the maintainer,
    2026-11-29). Keep the visual hierarchy, labels and workflow familiar across
