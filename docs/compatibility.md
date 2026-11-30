@@ -108,9 +108,15 @@ Test closed → visible → hidden → visible with the same build/channel.
 
 ## Picker shortcuts
 
-The default is Command+Shift+Y on macOS and Ctrl+Shift+Y on Windows/X11.
-Settings › Shortcuts changes the opening shortcut. Conflicts produce a warning.
-An explicitly saved shortcut is kept; unset uses the default.
+| Build | Default opening shortcut |
+| --- | --- |
+| Mac numbered preview (Ibis) | Shift+Command+Y (⇧⌘Y) |
+| Current native Mac Nightly (Ibis Nightly) | Option+Shift+Command+Y (⌥⇧⌘Y) |
+| Windows and Linux X11 | Ctrl+Shift+Y |
+
+On either Mac build, click its icon in the menu bar and choose **Open Ibis**
+if the shortcut is unavailable. Settings › Shortcuts changes the opening
+shortcut. Conflicts produce a warning. An explicitly saved shortcut is kept.
 
 On macOS, letter shortcuts follow the active keyboard layout and its Command
 layer. If no key types the letter, Ibis uses its US-key position and says so.

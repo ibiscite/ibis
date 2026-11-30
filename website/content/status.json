@@ -2,7 +2,7 @@
   "current": [
     {
       "text": "Your reference library",
-      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files. The native Mac Nightly can reuse Zotero libraries chosen in the previous Nightly."
+      "note": "Zotero open or closed, with saved profile search while sharing is off. Also BibTeX, BibLaTeX, CSL-JSON, RIS and CSV files."
     },
     {
       "text": "Citation keys",
@@ -54,7 +54,7 @@
     },
     {
       "text": "A folder of PDFs as a library",
-      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder. Nightly leaves a bibliography created during the first save in place."
+      "note": "New in 0.3.13, with the ibis command: each PDF’s own details are kept in a .bib inside the folder."
     },
     {
       "text": "EndNote 21",
@@ -66,6 +66,10 @@
     }
   ],
   "nightly": [
+    {
+      "text": "A native picker for macOS",
+      "note": "Ibis Nightly installs alongside the numbered preview on macOS 15 or later. It can reuse Zotero libraries chosen in the previous Nightly."
+    },
     {
       "text": "Try a citation in the native Mac picker",
       "note": "With no detected library, open the picker and press Return to try sample references. Type “lantern” and press Return to confirm the citation inside Ibis. Use Your Own Library opens the chooser."
@@ -81,6 +85,10 @@
     {
       "text": "Check a manuscript before it builds",
       "note": "With the ibis command: keys no library holds, records that changed since the project’s reference set, and quotations not on the cited page"
+    },
+    {
+      "text": "Keep a folder’s existing bibliography",
+      "note": "When saving a folder of PDFs as a library for the first time, the ibis command leaves a bibliography created during the save in place."
     }
   ],
   "planned": [
@@ -91,16 +99,28 @@
       "text": "Complete citation forms, with real style previews."
     },
     {
-      "text": "A native picker for macOS",
-      "note": "The repo build keeps Search at the top and groups the citation, Page and Format in a stable delivery tray. Settings has searchable navigation."
+      "text": "Automatic Mac updates with Sparkle",
+      "note": "Restart to Update will install a verified update when you’re ready. About Ibis will show what changed."
     },
     {
       "text": "Find and cite PDF passages in the native Mac Library",
       "note": "In the development build, choose Actions › Library for a reference from a library file. Matches appear under their source. Read a matching page’s text or cite its printed page in APA."
     },
     {
+      "text": "A built-in PDF viewer in the native Mac Library",
+      "note": "Open the PDF at the matching page and cite its printed page number."
+    },
+    {
+      "text": "A session reference list in the native Mac picker",
+      "note": "Copy the references you cited in the current app since opening Ibis, in your chosen style."
+    },
+    {
       "text": "A native picker for Windows",
       "note": "The resizable WinUI 3 development build searches a sample library, changes citation format, and copies the checked citation with Return or the Copy citation button. Settings chooses and reopens a library, saves the search field symbol, and can reconnect to the bundled engine."
+    },
+    {
+      "text": "A native picker for Linux",
+      "note": "The GTK development build supports search and copying citations."
     },
     {
       "text": "Search Zotero highlights and notes, with the page they came from."
