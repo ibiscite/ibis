@@ -24,6 +24,15 @@ except ImportError:  # Linux runners and the Linux container always have it.
 
 
 FORK_GUARD = "github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository"
+PREVIEW_TARGETS = {
+    "linux": "x86_64-unknown-linux-gnu",
+    "windows": "x86_64-pc-windows-msvc",
+    "macos-intel": "x86_64-apple-darwin",
+    "apple-silicon": "aarch64-apple-darwin",
+}
+PREVIEW_BUILDS = [f"build-{target}" for target in PREVIEW_TARGETS]
+PREVIEW_VERIFIERS = [f"verify-{target}" for target in PREVIEW_TARGETS]
+PREVIEW_SIGNERS = ["sign-macos-intel", "sign-apple-silicon"]
 
 
 def result_job(workflow):
@@ -203,30 +212,63 @@ class CiResultTest(unittest.TestCase):
             self.assertEqual(jobs[name]["if"], gate)
         # Reject conflicting Preview options before building. Every package
         # carries the notices folder (#1271), so build also needs its success.
-        self.assertEqual(jobs["build"]["needs"], ["inputs", "nightly-commit", "notices"])
         build_gate = gate.replace("!inputs.update_test", "needs.inputs.result == 'skipped' && !inputs.update_test")
-        self.assertEqual(jobs["build"]["if"], build_gate.replace(" }}", " && needs.notices.result == 'success' }}"))
-        self.assertEqual(jobs["nightly"]["if"], "${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) && needs.build.result == 'success' && needs.verify.result == 'success' && needs.sbom.result == 'success' && needs.install.result == 'success' }}")
+        for name in PREVIEW_BUILDS:
+            self.assertEqual(jobs[name]["needs"], ["inputs", "nightly-commit", "notices"])
+            self.assertEqual(jobs[name]["if"], build_gate.replace(" }}", " && needs.notices.result == 'success' }}"))
+        nightly_checks = PREVIEW_BUILDS + PREVIEW_VERIFIERS + ["sbom", "install"]
+        self.assertEqual(jobs["nightly"]["needs"], nightly_checks)
+        self.assertEqual(jobs["nightly"]["if"],
+                         "${{ !cancelled() && github.ref == 'refs/heads/main' "
+                         "&& (github.event_name == 'schedule' || inputs.publish) && "
+                         + " && ".join(f"needs.{name}.result == 'success'" for name in nightly_checks) + " }}")
         # build needs the nightly choice, which a tag skips; anything after build that
         # relied on the implicit success() check would be skipped with it.
-        for name in ["sign-macos", "verify", "sbom", "install", "publish", "stable-feed", "nightly"]:
+        for name in PREVIEW_SIGNERS + PREVIEW_VERIFIERS + ["sbom", "install", "publish", "stable-feed", "nightly"]:
             self.assertTrue(jobs[name]["if"].startswith("${{ !cancelled() && "), name)
         self.assertEqual(jobs["update-e2e"]["if"], "github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)")
+
+    def test_preview_targets_build_sign_and_verify_independently(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        for target, triple in PREVIEW_TARGETS.items():
+            with self.subTest(target=target):
+                build = f"build-{target}"
+                sign = f"sign-{target}"
+                verify = f"verify-{target}"
+                self.assertEqual(jobs[build]["steps"], jobs["build-linux"]["steps"])
+                self.assertEqual(jobs[verify]["steps"], jobs["verify-linux"]["steps"])
+                self.assertEqual(jobs[verify]["if"], "${{ !cancelled() && needs." + build + ".result == 'success' }}")
+                lane = [build, verify]
+                if sign in PREVIEW_SIGNERS:
+                    lane.append(sign)
+                    self.assertEqual(jobs[sign]["needs"], build)
+                    self.assertEqual(jobs[sign]["if"],
+                                     "${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) "
+                                     "&& vars.MACOS_SIGNING_LEAF != '' && needs." + build + ".result == 'success' }}")
+                    self.assertEqual(jobs[sign]["environment"], "macos-signing")
+                    self.assertEqual(jobs[sign]["permissions"], jobs["sign-macos-intel"]["permissions"])
+                    self.assertEqual(jobs[sign]["steps"], jobs["sign-macos-intel"]["steps"])
+                    self.assertEqual(jobs[verify]["needs"], [build, sign])
+                    self.assertEqual(jobs[verify]["env"]["SIGNING"], "${{ needs." + sign + ".result }}")
+                else:
+                    self.assertNotIn(sign, jobs)
+                    self.assertEqual(jobs[verify]["needs"], build)
+                for name in lane:
+                    self.assertEqual([row["target"] for row in jobs[name]["strategy"]["matrix"]["include"]], [triple])
 
     def test_nothing_installs_or_publishes_an_unverified_package(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
-        verify = jobs["verify"]
-        self.assertEqual(verify["needs"], ["build", "sign-macos"])
-        targets = {entry["target"] for entry in verify["strategy"]["matrix"]["include"]}
-        self.assertEqual(targets, {entry["target"] for entry in jobs["build"]["strategy"]["matrix"]["include"]})
+        verify = jobs["verify-linux"]
         run = next(step for step in verify["steps"] if step.get("name") == "Verify every package")["run"]
         self.assertIn("--self-test", run)
         self.assertNotIn("continue-on-error", str(verify))
         # Each consumer names the verification and requires its success explicitly.
         for name in ["install", "publish", "nightly"]:
-            self.assertIn("verify", jobs[name]["needs"], name)
-            self.assertIn("needs.verify.result == 'success'", jobs[name]["if"], name)
+            for required in PREVIEW_BUILDS + PREVIEW_VERIFIERS:
+                self.assertIn(required, jobs[name]["needs"], name)
+                self.assertIn(f"needs.{required}.result == 'success'", jobs[name]["if"], name)
         # The verifier holds no secret and writes nothing.
         self.assertNotIn("secrets.", str(verify))
         self.assertNotIn("permissions", verify)
@@ -237,14 +279,14 @@ class CiResultTest(unittest.TestCase):
         jobs = workflow["jobs"]
         sbom = jobs["sbom"]
         # Attested on the final bytes, after macOS signing, by a job without secrets.
-        self.assertEqual(sbom["needs"], ["build", "sign-macos"])
+        self.assertEqual(sbom["needs"], PREVIEW_BUILDS + PREVIEW_SIGNERS)
         self.assertEqual(sbom["permissions"], {"contents": "read", "id-token": "write", "attestations": "write"})
         self.assertNotIn("secrets.", str(sbom))
         attests = [step for step in sbom["steps"] if str(step.get("uses", "")).startswith("actions/attest@")]
         self.assertEqual(len(attests), 2)
         self.assertTrue(all("sbom-path" in step["with"] for step in attests))
         targets = {entry["target"] for entry in sbom["strategy"]["matrix"]["include"]}
-        self.assertEqual(targets, {entry["target"] for entry in jobs["build"]["strategy"]["matrix"]["include"]})
+        self.assertEqual(targets, set(PREVIEW_TARGETS.values()))
         for name in ["publish", "nightly"]:
             self.assertIn("sbom", jobs[name]["needs"], name)
             self.assertIn("needs.sbom.result == 'success'", jobs[name]["if"], name)
@@ -255,7 +297,7 @@ class CiResultTest(unittest.TestCase):
             check = next(i for i, step in enumerate(jobs[name]["steps"]) if "verify-sboms" in step.get("run", ""))
             self.assertLess(check, steps.index("Sign the update packages"), name)
         # No new tool or action reaches a job that holds a signing key.
-        for name in ["sign-macos", "publish", "nightly"]:
+        for name in PREVIEW_SIGNERS + ["publish", "nightly"]:
             uses = {str(step.get("uses", "")).split("@")[0] for step in jobs[name]["steps"] if step.get("uses")}
             self.assertNotIn("actions/attest", uses, name)
 

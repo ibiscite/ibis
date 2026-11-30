@@ -238,32 +238,28 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  build:
+  build-linux:
     name: Build (${{ matrix.name }})
     # The update test alone builds and publishes nothing; every later
-    # publishing job needs this one, so it is skipped with it.
-    needs: [inputs, nightly-commit, notices]
-    if: ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
+    # publishing job requires every target build, so it is skipped with them.
+    needs: &build-needs [inputs, nightly-commit, notices]
+    if: &build-if ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    permissions:
+    permissions: &attest-permissions
       contents: read
       id-token: write
       attestations: write
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
-          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
           - { name: Linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
-    defaults:
+    defaults: &bash-defaults
       run:
         shell: bash
-    env:
+    env: &build-env
       NATIVE_MACOS: ${{ contains(matrix.target, '-apple-darwin') && !startsWith(github.ref, 'refs/tags/v') }}
-    steps:
+    steps: &build-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -509,6 +505,51 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  build-windows:
+    name: Build (${{ matrix.name }})
+    needs: *build-needs
+    if: *build-if
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
+    defaults: *bash-defaults
+    env: *build-env
+    steps: *build-steps
+
+  build-macos-intel:
+    name: Build (${{ matrix.name }})
+    needs: *build-needs
+    if: *build-if
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    strategy:
+      matrix:
+        include:
+          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
+    defaults: *bash-defaults
+    env: *build-env
+    steps: *build-steps
+
+  build-apple-silicon:
+    name: Build (${{ matrix.name }})
+    needs: *build-needs
+    if: *build-if
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    strategy:
+      matrix:
+        include:
+          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
+    defaults: *bash-defaults
+    env: *build-env
+    steps: *build-steps
+
   release-checks:
     name: Release checks (Linux)
     if: startsWith(github.ref, 'refs/tags/v') && !inputs.update_test
@@ -621,34 +662,27 @@ jobs:
   # to preserve paste permission across updates (qualification: #1242). The
   # certificate never meets the build's dependencies. Without the certificate
   # (forks, before setup) the packages stay ad-hoc signed.
-  sign-macos:
+  sign-macos-intel:
     # A missing repository pin means signing is disabled. Do not even refer to
     # the environment until configured: GitHub would otherwise create it.
     # Every job after build names its needs: a skipped ancestor (the nightly
     # commit choice on a tag) would otherwise skip it silently.
-    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-macos-intel.result == 'success' }}
     name: Sign (${{ matrix.name }})
-    needs: build
+    needs: build-macos-intel
     runs-on: macos-15
     timeout-minutes: 15
     # Holds the signing certificate; deployable only from main and v tags.
     environment: macos-signing
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
+    permissions: *attest-permissions
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple silicon), target: aarch64-apple-darwin, platform: macOS-Apple-silicon }
           - { name: macOS (Intel), target: x86_64-apple-darwin, platform: macOS-Intel }
-    defaults:
-      run:
-        shell: bash
-    env:
+    defaults: *bash-defaults
+    env: &sign-env
       IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || 'com.ibiscite.ibis.native' }}
-    steps:
+    steps: &sign-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -732,36 +766,44 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  sign-apple-silicon:
+    if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-apple-silicon.result == 'success' }}
+    name: Sign (${{ matrix.name }})
+    needs: build-apple-silicon
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment: macos-signing
+    permissions: *attest-permissions
+    strategy:
+      matrix:
+        include:
+          - { name: macOS (Apple silicon), target: aarch64-apple-darwin, platform: macOS-Apple-silicon }
+    defaults: *bash-defaults
+    env: *sign-env
+    steps: *sign-steps
+
   # Opens every package on its own system, after signing and as people will
   # download it, before anything installs or publishes it (#227): checksums,
   # notices, the version it states and embeds, its processor, the macOS
   # signature and identity, and the command line it runs. Planted bad copies
   # of the same packages must be refused first, so the check cannot pass by
   # opening nothing. Intel macOS is checked here, on Apple silicon, but never
-  # started. Windows and Linux do not wait on macOS signing.
-  verify:
+  # started. Each target verifies after its own build and any signing decision.
+  verify-linux:
     name: Verify packages (${{ matrix.name }})
-    needs: [build, sign-macos]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: build-linux
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
-      fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
-          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
           - { name: Linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-    defaults:
-      run:
-        shell: bash
-    steps:
+    defaults: *bash-defaults
+    steps: &verify-steps
       # A signing failure leaves unsigned macOS packages, which must not pass.
       - name: Require the signed macOS packages
         if: contains(matrix.target, 'apple')
-        env:
-          SIGNING: ${{ needs.sign-macos.result }}
         run: |
           if [ "$SIGNING" != success ] && [ "$SIGNING" != skipped ]; then
             echo "::error::macOS signing ended with $SIGNING; its packages are not verified."
@@ -806,13 +848,58 @@ jobs:
           "$python" scripts/verify-packages.py dist "$TARGET" notices --version "$version" --build "$build" \
             --identifier "$IDENTIFIER" --product "$PRODUCT" "${signed[@]}" --self-test
 
+  verify-windows:
+    name: Verify packages (${{ matrix.name }})
+    needs: build-windows
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
+    defaults: *bash-defaults
+    steps: *verify-steps
+
+  verify-macos-intel:
+    name: Verify packages (${{ matrix.name }})
+    needs: [build-macos-intel, sign-macos-intel]
+    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
+    defaults: *bash-defaults
+    env:
+      SIGNING: ${{ needs.sign-macos-intel.result }}
+    steps: *verify-steps
+
+  verify-apple-silicon:
+    name: Verify packages (${{ matrix.name }})
+    needs: [build-apple-silicon, sign-apple-silicon]
+    if: ${{ !cancelled() && needs.build-apple-silicon.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
+    defaults: *bash-defaults
+    env:
+      SIGNING: ${{ needs.sign-apple-silicon.result }}
+    steps: *verify-steps
+
   # Binds each package to its SBOM with a GitHub SBOM attestation, on the
   # final bytes (after macOS signing); publishing verifies them and attaches
   # the SBOM files to the release (#50). Holds no secret.
   sbom:
     name: Attest SBOMs (${{ matrix.name }})
-    needs: [build, sign-macos]
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon]
+    if: >-
+      ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -832,7 +919,7 @@ jobs:
       - name: Require the signed macOS packages
         if: contains(matrix.target, 'apple')
         env:
-          SIGNING: ${{ needs.sign-macos.result }}
+          SIGNING: ${{ matrix.target == 'aarch64-apple-darwin' && needs.sign-apple-silicon.result || needs.sign-macos-intel.result }}
         run: |
           if [ "$SIGNING" != success ] && [ "$SIGNING" != skipped ]; then
             echo "::error::macOS signing ended with $SIGNING; its packages get no SBOM attestation."
@@ -881,8 +968,17 @@ jobs:
   # but not installed: this job uses only Apple silicon runners.
   install:
     name: Install and start (${{ matrix.name }})
-    needs: [build, sign-macos, windows-paste, verify]
-    if: ${{ !cancelled() && needs.build.result == 'success' && needs.windows-paste.result == 'success' && (needs.sign-macos.result == 'success' || needs.sign-macos.result == 'skipped') && needs.verify.result == 'success' }}
+    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
+            sign-macos-intel, sign-apple-silicon, windows-paste,
+            verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon]
+    if: >-
+      ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.windows-paste.result == 'success'
+      && (needs.sign-macos-intel.result == 'success' || needs.sign-macos-intel.result == 'skipped')
+      && (needs.sign-apple-silicon.result == 'success' || needs.sign-apple-silicon.result == 'skipped')
+      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
+      && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
@@ -940,8 +1036,17 @@ jobs:
 
   publish:
     name: Publish release
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish) && needs.build.result == 'success' && needs.verify.result == 'success' && needs.sbom.result == 'success' && needs.install.result == 'success' && needs.release-checks.result == 'success' && needs.style-changes.result == 'success' }}
-    needs: [build, verify, sbom, install, release-checks, style-changes]
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
+      && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
+      && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
+      && needs.sbom.result == 'success' && needs.install.result == 'success'
+      && needs.release-checks.result == 'success' && needs.style-changes.result == 'success' }}
+    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
+            verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon,
+            sbom, install, release-checks, style-changes]
     # The Latest read and publish must not interleave.
     concurrency:
       group: publish-numbered-release
@@ -1086,8 +1191,16 @@ jobs:
 
   nightly:
     name: Publish nightly pre-release
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish) && needs.build.result == 'success' && needs.verify.result == 'success' && needs.sbom.result == 'success' && needs.install.result == 'success' }}
-    needs: [build, verify, sbom, install]
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
+      && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
+      && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
+      && needs.sbom.result == 'success' && needs.install.result == 'success' }}
+    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
+            verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon,
+            sbom, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Holds the nightly update signing key, which Ibis (stable) never trusts.
