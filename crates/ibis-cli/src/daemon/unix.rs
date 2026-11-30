@@ -201,8 +201,21 @@ impl Stream {
         }))
     }
     pub fn set_timeouts(&mut self, read: Option<Duration>, write: Duration) -> io::Result<()> {
-        self.0.set_read_timeout(read)?;
-        self.0.set_write_timeout(Some(write))
+        let result = self
+            .0
+            .set_read_timeout(read)
+            .and_then(|()| self.0.set_write_timeout(Some(write)));
+        #[cfg(target_os = "macos")]
+        let result = result.map_err(|error| {
+            // Darwin rejects socket options with EINVAL after both directions close.
+            // The retiring daemon can close this peer between connect and the hello.
+            if error.raw_os_error() == Some(nix::libc::EINVAL) {
+                io::Error::new(io::ErrorKind::ConnectionReset, error)
+            } else {
+                error
+            }
+        });
+        result
     }
 }
 
@@ -250,6 +263,17 @@ impl Process {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn timeouts_on_a_closed_peer_report_a_reset() {
+        let (client, peer) = UnixStream::pair().unwrap();
+        drop(peer);
+
+        let timeout = Duration::from_secs(2);
+        let error = Stream(client).set_timeouts(Some(timeout), timeout).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionReset);
+    }
 
     #[test]
     fn a_different_peer_uid_is_refused() {
