@@ -47,16 +47,24 @@ final class OpeningShortcuts: ObservableObject {
     }
 
     private func registerSavedShortcut() {
-        let failure: PickerWord?
-        do {
-            let wanted = try savedBinding.map(OpeningShortcut.parse) ?? .repoDefault
-            failure = hotKey.register(wanted) ? nil : .shortcutInUse
-        } catch {
-            failure = .shortcutInvalid
+        let fallback = OpeningShortcut.repoDefault
+        let wanted: OpeningShortcut?
+        if let savedBinding {
+            wanted = try? OpeningShortcut.parse(savedBinding)
+        } else {
+            wanted = fallback
         }
-        registrationIssue = failure
-        if failure != nil, hotKey.registered == nil, !hotKey.register(.repoDefault) {
-            registrationIssue = .missingShortcut
+        if let wanted {
+            registrationIssue = hotKey.register(wanted) ? nil : .shortcutInUse
+        } else {
+            registrationIssue = .shortcutInvalid
+        }
+        if registrationIssue != nil, hotKey.registered == nil {
+            let matchesDefault = wanted?.carbonModifiers == fallback.carbonModifiers
+                && wanted?.resolvedCode() == fallback.resolvedCode()
+            if !matchesDefault, !hotKey.register(fallback) {
+                registrationIssue = .missingShortcut
+            }
         }
         issue = registrationIssue
         publish()

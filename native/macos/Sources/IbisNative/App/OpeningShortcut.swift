@@ -33,7 +33,7 @@ struct OpeningShortcut: Equatable {
     private var registeredCode: UInt16?
 
     static let repoDefault = Self(key: Key(kVK_ANSI_Y, "KeyY", "y"), followsLetter: true,
-                                  modifiers: [.command, .shift, .option])
+                                  modifiers: [.command, .shift])
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.key == rhs.key && lhs.followsLetter == rhs.followsLetter && lhs.modifiers == rhs.modifiers
