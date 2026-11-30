@@ -27,6 +27,7 @@ test("density changes update shortcut indices in a fixed, scrolled viewport", as
 
   const ref = { current: area };
   const { result, unmount } = renderHook(() => useShownRows(ref, results));
+  act(() => result.current.listRef(list));
   const resizeList = (height: number) => act(async () => {
     rowHeight = height;
     // The list grows, while the viewport box and scroll offset stay put.
@@ -34,11 +35,11 @@ test("density changes update shortcut indices in a fixed, scrolled viewport", as
     await new Promise(requestAnimationFrame);
   });
   try {
-    expect(result.current).toEqual({ first: 2, count: 3 });
+    expect(result.current.numbered).toEqual({ first: 2, count: 3 });
     await resizeList(50);
-    expect(result.current).toEqual({ first: 1, count: 1 });
+    expect(result.current.numbered).toEqual({ first: 1, count: 1 });
     await resizeList(25);
-    expect(result.current).toEqual({ first: 2, count: 3 });
+    expect(result.current.numbered).toEqual({ first: 2, count: 3 });
   } finally {
     unmount();
     vi.unstubAllGlobals();

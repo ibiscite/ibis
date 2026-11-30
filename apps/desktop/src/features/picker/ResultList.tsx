@@ -31,7 +31,8 @@ type RowHandlers = {
 
 /** The result list: one option per search result, the highlighted one active.
  * Rows are memoised; moving the highlight re-renders only the rows it leaves and reaches. */
-export function ResultList({ results, active, selected, density, hoverAllowed = false, libraryOf, project = null, numbered = { first: 0, count: 0 }, onMouseMove, onChoose, onToggle, onContext }: {
+export function ResultList({ ref, results, active, selected, density, hoverAllowed = false, libraryOf, project = null, numbered = { first: 0, count: 0 }, onMouseMove, onChoose, onToggle, onContext }: {
+  ref?: React.Ref<HTMLUListElement>;
   results: SearchResult[];
   /** The rows ⌘1–9 picks: the first one's index and how many (useShownRows). */
   numbered?: { first: number; count: number };
@@ -81,7 +82,7 @@ export function ResultList({ results, active, selected, density, hoverAllowed = 
   }, []);
   const handlers = useMemo<RowHandlers>(() => ({ onPointerDown, onClick, onTileClick, onContext: context }), [onPointerDown, onClick, onTileClick, context]);
   return (
-    <ul id="results" role="listbox" aria-label={say("picker-results")} onMouseMove={onMouseMove}>
+    <ul ref={ref} id="results" role="listbox" aria-label={say("picker-results")} onMouseMove={onMouseMove}>
       {results.map((r, i) => <ResultGroup key={idKey(r.id)} record={r} previous={results[i - 1]}>
         <ResultRow record={r} index={i} active={i === active} added={selected.has(idKey(r.id))}
           density={density} hoverAllowed={hoverAllowed} library={libraryOf(r.source ?? "")} project={bibliographyText(r, project)} handlers={handlers}

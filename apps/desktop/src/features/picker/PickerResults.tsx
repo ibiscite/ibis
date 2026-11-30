@@ -1,5 +1,5 @@
 import type * as nativeApi from "../../api";
-import type { RefObject } from "react";
+import type { Ref, RefObject } from "react";
 import { LibrarySetup, SampleLibraryExit } from "../../LibrarySetup";
 import { say } from "../../i18n";
 import { keysFor } from "../../keys";
@@ -24,7 +24,7 @@ const noLibrary = () => null;
 
 export function PickerResults({
   api, libraryState, searchState, state, source, scope, shortcut, perform, focusHome, pointer, rows, density,
-  resultArea, setQuery, peck, project, numbered, referenceList,
+  resultArea, listRef, setQuery, peck, project, numbered, referenceList,
 }: {
   /** Paste Reference List, offered on the opening screen once this app has citations from this run. */
   referenceList?: { label: string; help: string; run: () => void } | null;
@@ -47,6 +47,7 @@ export function PickerResults({
   rows: Pick<ReturnType<typeof useCitationRows>, "onChoose" | "onContext" | "onToggle">;
   density: Density;
   resultArea: RefObject<HTMLDivElement | null>;
+  listRef: Ref<HTMLUListElement>;
 }) {
   const { choosingLibrary, setupApi, setWelcomeShown, library, libraryChoices, busy, blocked, showCitations } = libraryState;
   const { active, selected } = state;
@@ -96,7 +97,7 @@ export function PickerResults({
       {showCitations ? announcement : ""}
     </p>
     {busy && emptyState}
-    {showCitations && <ResultList results={results} active={active} selected={selected} density={density} hoverAllowed={pointer.hoverAllowed}
+    {showCitations && <ResultList ref={listRef} results={results} active={active} selected={selected} density={density} hoverAllowed={pointer.hoverAllowed}
       libraryOf={severalLibraries ? libraryOf : noLibrary} project={project} numbered={numbered} onMouseMove={pointer.onMouseMove}
       onChoose={rows.onChoose} onContext={rows.onContext} onToggle={rows.onToggle} />}
     {!busy && emptyState}
