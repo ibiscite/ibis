@@ -134,8 +134,8 @@ if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 # Workflow, script, updater and app-permission changes merge only after another
 # session records its review of this exact head on the PR. Scripts call one another,
 # so every file under scripts/ counts.
-# IbisApplication supplies the predicate that permits the updater to restart.
-guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.)|native/windows/package/|native/linux/deb/|native/macos/(.*/)?([^/]*Updater[^/]*\.swift|[^/]*\.entitlements|Info\.plist|IbisApplication\.swift)$)'
+# The application, picker panel and picker store decide when a restart is safe.
+guarded='^(\.github/|scripts/|apps/desktop/src-tauri/(src/updater|capabilities/|permissions/|tauri\.)|native/windows/package/|native/linux/deb/|native/macos/(.*/)?([^/]*Updater[^/]*\.swift|[^/]*\.entitlements|Info\.plist|IbisApplication\.swift|Picker(Store|Panel)\.swift)$)'
 changed=$(git -c core.quotePath=false diff --no-renames --name-only "origin/main...$sha")
 if grep -Eq "$guarded" <<< "$changed"; then
   marker="Independent review: no P1 or P2 at $sha"

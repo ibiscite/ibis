@@ -135,6 +135,8 @@ test("native updater, bundle metadata and packaging changes require review of th
   for (const CHANGED_PATHS of [
     "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
     "native/macos/Sources/IbisNative/App/IbisApplication.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerPanel.swift",
     "native/macos/PackageUpdaterChecks.swift",
     "native/macos/Resources/Info.plist",
     "native/macos/Ibis.entitlements",
