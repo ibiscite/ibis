@@ -4,6 +4,7 @@ import SwiftUI
 struct LibraryView: View {
     let source: LibrarySource
     let engine: LibraryEngine
+    var reader: ReaderWindow?
 
     @State private var attachments: [LibraryAttachment]?
     @State private var attachment: String?
@@ -115,13 +116,14 @@ struct LibraryView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding()
             } else if let selection, let results = currentResults, results.matches.indices.contains(selection) {
-                let passage = results.matches[selection].passage
+                let match = results.matches[selection]
+                let passage = match.passage
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(source.title).font(.headline)
                         Text(pageLabel(passage)).foregroundStyle(.secondary)
                         Text(passage.text).textSelection(.enabled)
-                        passageActions(passage)
+                        passageActions(match)
                         if action != nil { ProgressView().controlSize(.small) }
                         if let citation { Text(citation).textSelection(.enabled) }
                         if let preview, let page = preview.pdfPage {
@@ -170,12 +172,16 @@ struct LibraryView: View {
         }
     }
 
-    private func passageActions(_ passage: LibraryPassage?) -> some View {
+    private func passageActions(_ match: LibraryMatch?) -> some View {
         HStack {
-            Button("Read Page Text") { action = .preview }
-                .disabled(passage?.pdfPage == nil)
+            if let reader, let match, match.readerAnchor != nil, match.passage.pdfPage != nil {
+                Button("Preview Page") { reader.show(match, source: source.title) }
+            } else {
+                Button("Read Page Text") { action = .preview }
+                    .disabled(match?.passage.pdfPage == nil)
+            }
             Button("Cite Passage") { action = .cite }
-                .disabled(passage?.citePage == nil)
+                .disabled(match?.passage.citePage == nil)
         }
         .disabled(action != nil)
     }
@@ -233,6 +239,7 @@ struct LibraryView: View {
     }
 
     private func clearAction() {
+        reader?.invalidate()
         action = nil
         citation = nil
         preview = nil

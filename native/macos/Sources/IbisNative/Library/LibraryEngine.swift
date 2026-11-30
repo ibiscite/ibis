@@ -64,6 +64,7 @@ struct LibraryPassageSearch: Hashable, Sendable {
 
 struct LibraryMatch: Sendable {
     let passage: LibraryPassage
+    let readerAnchor: ReaderAnchor?
     fileprivate let search: LibraryPassageSearch
 }
 
@@ -104,14 +105,16 @@ final class LibraryEngine: @unchecked Sendable {
     private let binary: URL
     private let file: URL
     private let configuration: URL?
+    private let reader: ReaderClient?
     private let queue = DispatchQueue(label: "Ibis Library engine", qos: .userInitiated)
     private var connection: Connection?
     private var nextID: UInt64 = 0
 
-    init(binary: URL, file: URL, configuration: URL? = nil) {
+    init(binary: URL, file: URL, configuration: URL? = nil, reader: ReaderClient? = nil) {
         self.binary = binary
         self.file = file
         self.configuration = configuration
+        self.reader = reader
     }
 
     func attachments(of source: LibrarySource) async throws -> [LibraryAttachment] {
@@ -147,6 +150,20 @@ final class LibraryEngine: @unchecked Sendable {
     }
 
     func find(_ search: LibraryPassageSearch) async throws -> LibraryPassages {
+        if let reader {
+            do {
+                let result = try await reader.find(attachment: search.attachment.id, query: search.query)
+                return LibraryPassages(matches: result.found.passages.map {
+                    LibraryMatch(passage: $0, readerAnchor: result.anchor, search: search)
+                }, complete: result.found.complete)
+            } catch let failure as ReaderFailure where failure.code == "not-found" {
+                throw LibraryEvidenceError.changed
+            } catch let failure as ReaderFailure where ["source-unavailable", "resource-limit"].contains(failure.code) {
+                try Task.checkCancellation()
+            } catch is DaemonError {
+                try Task.checkCancellation()
+            }
+        }
         struct Find: Encodable {
             let attachment: String
             let query: String
@@ -161,7 +178,7 @@ final class LibraryEngine: @unchecked Sendable {
         do {
             let result: FindResult = try await call("find-in", Find(attachment: id, query: search.query))
             guard result.attachment == id else { throw DaemonError.invalidFrame }
-            return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, search: search) },
+            return LibraryPassages(matches: result.passages.map { LibraryMatch(passage: $0, readerAnchor: nil, search: search) },
                                    complete: result.complete)
         } catch let rejection as Rejected where rejection.attachmentChanged {
             throw LibraryEvidenceError.changed
@@ -239,7 +256,7 @@ final class LibraryEngine: @unchecked Sendable {
     private func confirm(_ match: LibraryMatch) async throws {
         // find-in checks the attachment's identity against the current content.
         let current = try await find(match.search)
-        guard current.matches.contains(where: { $0.passage == match.passage }) else {
+        guard current.matches.contains(where: { $0.passage == match.passage && $0.readerAnchor == match.readerAnchor }) else {
             throw LibraryEvidenceError.changed
         }
     }

@@ -1,39 +1,32 @@
-# Native PDF reader proof
+# Native PDF reader qualification
 
-The native Library keeps its results and citation actions visible. **Preview Page** opens the selected passage in a companion window in the same application. With room, the reader opens beside Library. The reader is resizable, fits the whole page by default, offers Fit Width and returns focus to Library when closed. Selecting another passage clears the previous preview. The proof is a standalone executable on this branch, per [#1252](https://github.com/ibiscite/ibis/issues/1252) and [decision 0036](../../../docs/decisions/0036-reader-trust-boundary.md).
+This branch stages the real native Library and bundles a private reader for qualification. **Preview Page** opens the selected passage in a resizable companion, with Fit Page and Fit Width. It opens beside Library when space is available. The status shows the physical PDF page and any verified printed label. A different search, selection, or attachment clears the previous page. Closing the Library closes its reader. The Library's **Cite Passage** action uses the captured passage and printed label.
 
-The command accepts an engine-issued attachment ID, library generation, load ID and one-based physical page. An opaque part of the attachment ID binds the match to the exact PDF bytes. The broker replies with one metadata line and the raw PDF bytes. The engine uses its existing extraction, passage matching and printed-label checks for those same bytes. The WebView receives the bytes and page information. It mounts one canvas and one selectable text layer. Real PDF.js runs in an explicit same-origin worker. The worker probe checks that fetch and WebAssembly compilation are refused before drawing.
+Public engine calls return reading evidence. The private reader connection uses the local daemon's per-user socket and build handshake. A result carries the content-bound attachment and library generation. A page request receives metadata followed by its exact raw bytes. Connection close cancels the load. WKWebView receives the bytes through the reader's own origin and draws one page in an explicit worker. The worker checks that fetch and WebAssembly compilation are refused before drawing.
 
-The external viewer action belongs to [#359](https://github.com/ibiscite/ibis/issues/359). Native integration can reuse the Library's selected passage and existing citation action once the production reader and qualified viewer are available. The Windows and Linux proof can reuse the broker framing and renderer, with each platform qualifying its own WebView and native window lifecycle.
+The original standalone [#1252](https://github.com/ibiscite/ibis/issues/1252) prototype and its replay instructions are preserved at `81757bc7`. The staging procedure below uses the real Library and the private daemon connection.
 
-## Run with invented fixtures
+## Stage and verify with invented documents
 
-From the checkout root, with Xcode, Python, Cargo and `pdfjs-dist@6.5.438` in the npm cache:
+From the checkout root, with Xcode, Python, Cargo and `pdfjs-dist@6.5.438` in the local npm cache:
 
 ```sh
-proof=$(mktemp -d /tmp/ibis-reader.XXXXXX)
-source_dir="$PWD/native/macos/reader-proof"
-mkdir -p "$proof/assets"
-npm pack --offline --pack-destination "$proof" pdfjs-dist@6.5.438
-tar -xzf "$proof/pdfjs-dist-6.5.438.tgz" -C "$proof"
-cp "$source_dir"/index.html "$source_dir"/reader.css "$source_dir"/reader.mjs "$proof/assets/"
-cp "$proof/package/build/pdf.mjs" "$proof/assets/"
-{ cat "$proof/package/build/pdf.worker.mjs"; printf '\n'; cat "$source_dir/worker-policy.mjs"; } > "$proof/assets/worker.mjs"
-python3 "$source_dir/fixtures.py" "$proof/fixtures"
-export IBIS_CONFIG_DIR="$proof/config"
-
-CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked \
-  -p ibis --bin ibis -p ibis-engine --features ibis-engine/reader-preview --example reader_preview
-xcrun swiftc -swift-version 5 -parse-as-library "$source_dir/Preview.swift" -o "$proof/ReaderProof"
-broker="$PWD/target/debug/examples/reader_preview"
-extractor="$PWD/target/debug/ibis"
-library="$proof/fixtures/atlas.bib"
-python3 "$source_dir/verify.py" "$broker" "$extractor" "$library"
-"$proof/ReaderProof" "$broker" "$extractor" "$library" atlas 'brass lantern' "$proof/assets" --atlas
-"$proof/ReaderProof" "$broker" "$extractor" "$library" atlas 'brass lantern' "$proof/assets" --live
-"$proof/ReaderProof" "$broker" "$extractor" "$library" scan 'brass lantern' "$proof/assets" --scan
+CARGO_BUILD_JOBS=1 bash scripts/native-macos.sh build
+stage=$(mktemp -d /tmp/ibis-library-reader.XXXXXX)
+bash native/macos/reader-proof/stage.sh "$stage"
+app="$stage/Ibis Reader Check.app"
+export IBIS_CONFIG_DIR="$stage/profile"
+python3 native/macos/reader-proof/verify-daemon.py "$app/Contents/MacOS/ibis" "$stage/fixtures/atlas.bib"
 ```
 
-The engine check distinguishes physical pages 2 and 3 from printed pages 1 and 2, confirms the image-only page has no printed label, rejects stale IDs after the same-size artwork changes, and cancels a small read, a 48 MiB read and a stalled transfer. The native checks assert which text actually rendered, supersede a pending load, replace a visible page in the same window, and draw the image-only page. Omit the final flag to operate the native list and reader. Use `--show` with the atlas to capture the reader window. The line for physical page 3 reports its native window number for `screencapture -x -o -l WINDOW`.
+The daemon check reads pages 2 and 3, distinguishes printed pages 1 and 2, reads an image-only page, rejects a stale generation and cancels both an early load and a stalled 48 MiB transfer.
 
-Production qualification still needs macOS dataless-file suppression, screen-reader and selection checks, the post-close worker/process and memory budgets, the signed application's window/bridge isolation, and the chosen viewer's exact-page route. This proof uses only the local cached PDF.js distribution. Its Apache-2.0 license stays with that distribution.
+For a coordinated interactive test, open the staged app with a disposable profile:
+
+```sh
+open -n --env "IBIS_CONFIG_DIR=$stage/profile" "$app" --args --file "$stage/fixtures/atlas.bib" --show
+```
+
+Find Invented Field Atlas in the picker and choose **Open Library** in Actions. Search for `brass lantern` and preview the two results. Check that South Quay and its footer render while Library cites printed page 2. Change results during a load, then close the reader and confirm that Library keeps its selected passage. Close Library while the reader is open and confirm both windows close. Stop only the staged executable.
+
+This staging procedure uses an ad hoc signature and its own bundle ID. Distribution signing and bridge isolation, a live File Provider placeholder, VoiceOver and selection, and post-close process and memory behaviour still need qualification before release. The staged PDF.js distribution carries its Apache-2.0 license. The chosen external viewer route is owned by [#359](https://github.com/ibiscite/ibis/issues/359).
