@@ -11,10 +11,11 @@ struct SettingsLibrarySources: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let session {
-                source(sessionTitle, name: session.name, detail: session.detail)
+                source(sessionTitle, name: session.name, path: session.file.path, detail: session.detail)
             }
             if let saved {
-                source(savedTitle, name: saved.name, detail: savedDetail(saved))
+                source(savedTitle, name: saved.name, path: saved.file,
+                       detail: saved.missing ? PickerWords.text(.settingsSourceMissing) : nil)
             } else if session == nil {
                 source(PickerWords.text(.noLibrarySelected), detail: PickerWords.text(.chooseHint))
             }
@@ -23,22 +24,19 @@ struct SettingsLibrarySources: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func savedDetail(_ library: SettingsLibrary) -> String? {
-        if library.missing { return PickerWords.text(.settingsSourceMissing) }
-        return library.file.map { ($0 as NSString).abbreviatingWithTildeInPath }
-    }
-
-    private func source(_ title: String, name: String? = nil, detail: String? = nil) -> some View {
+    private func source(_ title: String, name: String? = nil, path: String? = nil, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).fontWeight(.medium)
             if let name { Text(name) }
-            if let detail {
-                Text(detail)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+            Group {
+                if let path {
+                    Text(verbatim: (path as NSString).abbreviatingWithTildeInPath)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let detail { Text(detail) }
             }
+            .font(.callout)
+            .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }

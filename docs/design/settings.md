@@ -10,7 +10,7 @@ Settings is a resizable native window opened from the Ibis menu, the menu bar it
 
 An open Peek follows the picker’s text size as it changes through Larger text or the keyboard shortcuts. It shows the venue and year when available.
 
-**Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. The picker shows which source it is searching. The source name and status are readable separately from the action.
+**Library** shows the saved source and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. A source opened just for this session is identified separately from the saved source. Each file source includes its path so you can tell files with the same name apart. The picker shows which source it is searching. The source name, path and status are readable separately from the action.
 
 Press ⌘F to search Settings by name or task. Up and Down move through matches. Return opens the page and focuses the matching control. In Library, Return focuses **Choose Library**, **Replace Library**, or **Find**. Space opens the chooser, and Escape returns focus to the same action.
 

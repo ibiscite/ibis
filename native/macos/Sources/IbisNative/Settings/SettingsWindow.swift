@@ -313,29 +313,25 @@ final class NativePreferences: ObservableObject {
         let revision = libraryRevision
         Task {
             defer { busy = false }
-            do {
-                let reply = try await engine.settings(request, confirming: matches)
-                if revision == libraryRevision {
-                    useSaved(reply, resetText: request.largerText != nil && matches?(reply) == true)
-                } else if let matches {
-                    // A concurrent source choice supplied a newer snapshot. Refresh after both writes.
-                    let latestRevision = libraryRevision
-                    guard let latest = try? await engine.settings(.readOnly),
-                          latestRevision == libraryRevision else { return }
-                    useSaved(latest, resetText: request.largerText != nil && matches(latest))
-                }
-            } catch {
+            var reply = try? await engine.settings(request, confirming: matches)
+            if matches != nil, reply == nil || revision != libraryRevision {
+                // Resolve a lost reply or refresh after a concurrent library choice.
                 let latestRevision = libraryRevision
-                if matches != nil {
-                    let latest = try? await engine.settings(.readOnly)
-                    if latestRevision == libraryRevision {
-                        if let latest { useSaved(latest, resetText: false) }
-                        else if revision == libraryRevision { saved = nil }
-                    }
-                } else {
-                    guard revision == libraryRevision else { return }
-                    saved = nil
-                }
+                let latest = try? await engine.settings(.readOnly)
+                guard latestRevision == libraryRevision else { return }
+                // If the write replied, keep the newer library snapshot when refresh fails.
+                guard latest != nil || reply == nil else { return }
+                reply = latest
+            } else {
+                guard revision == libraryRevision else { return }
+            }
+
+            if let reply {
+                let confirmed = matches?(reply) ?? true
+                useSaved(reply, resetText: request.largerText != nil && confirmed)
+                if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
+            } else {
+                if revision == libraryRevision { saved = nil }
                 problem = PickerWords.text(matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
             }
         }

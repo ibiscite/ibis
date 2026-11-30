@@ -189,6 +189,11 @@ final class EngineClientTests: XCTestCase {
           esac
           calls="$(dirname "$0")/calls"
           if grep -q write "$calls" 2>/dev/null; then
+            # The first write committed, but its reply and two readbacks disconnect.
+            if [ "$(grep -c '^write$' "$calls")" -eq 1 ] && [ "$(grep -c '^drop$' "$calls")" -lt 2 ]; then
+              echo drop >> "$calls"
+              exit 0
+            fi
             preferences='"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"search_glyph":"magnifier"'
           else
             preferences='"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird"'
@@ -210,6 +215,7 @@ final class EngineClientTests: XCTestCase {
 
         preferences.change(appearance: .dark, density: .comfortable, largerText: true, paste: false, searchGlyph: .magnifier)
         try await eventually { !preferences.busy }
+        XCTAssertEqual(preferences.saved?.largerText, true)
         XCTAssertNil(preferences.problem)
         XCTAssertEqual(textResets, [false, true])
 
@@ -219,7 +225,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(preferences.problem, PickerWords.text(.settingsSaveFailed))
         XCTAssertEqual(preferences.saved?.paste, false)
         XCTAssertEqual(textResets, [false, true, false])
-        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\nread\nwrite\nread\nread\n")
+        XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\ndrop\ndrop\nread\nwrite\nread\nread\n")
     }
 
     @MainActor
