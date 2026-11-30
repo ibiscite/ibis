@@ -1,0 +1,4 @@
+# The dependency wildcard in Cargo.toml excludes workspace members. Optimize
+# the source readers for debug picker runs while keeping debug assertions.
+[profile.dev.package.ibis-sources]
+opt-level = 2

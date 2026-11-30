@@ -3,7 +3,7 @@ import Foundation
 
 enum PickerWord {
     case about
-    case accessDrag
+    case accessAdd
     case accessTitle
     case accessWait
     case actionWordsChoose
@@ -24,10 +24,12 @@ enum PickerWord {
     case beforeExample
     case best
     case busy
+    case cancel
     case changeFormat
     case changed
     case choose
     case chooseHint
+    case chooseLibraryFile
     case chooseTitle
     case cited
     case citedHere
@@ -76,6 +78,12 @@ enum PickerWord {
     case libraryMissing
     case light
     case locatorType
+    case loginItem
+    case loginItemDescription
+    case loginItemNeedsApproval
+    case loginItemRefused
+    case loginItemRemove
+    case loginItemUnavailable
     case missingHint
     case missingShortcut
     case moveEarlier
@@ -90,6 +98,7 @@ enum PickerWord {
     case openLibrary
     case openSource
     case openSystemSettings
+    case ownLibrary
     case page
     case panel
     case paste
@@ -110,6 +119,10 @@ enum PickerWord {
     case pasted
     case peek
     case pickerPreferences
+    case practiceConfirm
+    case practiceResult
+    case previousZoteroGroupUnavailable
+    case previousZoteroUnreadable
     case quit
     case recentlyAdded
     case recordShortcut
@@ -122,6 +135,9 @@ enum PickerWord {
     case requestFailed
     case restoreShortcut
     case returnKey
+    case sampleIntro
+    case sampleReferences
+    case sampleSearchHint
     case search
     case searchGlyph
     case searchGlyphBird
@@ -130,6 +146,7 @@ enum PickerWord {
     case secureInputShortcut
     case settings
     case settingsAppearanceWords
+    case settingsLoginWords
     case settingsNoResults
     case settingsPasteWords
     case settingsReadFailed
@@ -147,16 +164,27 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
+    case showInFinder
     case startOver
     case system
     case textLarger
     case textSmaller
     case token
     case tryAgain
+    case trySamples
     case undo
     case untitled
+    case usePreviousZotero
+    case useZotero
     case windowMenu
     case wrongPeer
+    case zoteroLibraryHint
+    case zoteroNeedsOpening
+    case zoteroNoSpace
+    case zoteroNotFound
+    case zoteroPresenceUnknown
+    case zoteroProfileNeeded
+    case zoteroSharingOff
 }
 
 enum PickerWords {
@@ -173,9 +201,9 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .ar: [
             .about: "حول Ibis",
-            .accessDrag: "إن لم يكن في القائمة، اسحب هذه الأيقونة إليها.",
+            .accessAdd: "إذا لم يظهر في القائمة، اضغط على + في تسهيلات الاستخدام، وحدّد هذه النسخة من {IBIS_VALUE}، ثم اضغط على «فتح».",
             .accessTitle: "شغّل {IBIS_VALUE}",
-            .accessWait: "تُغلق هذه النافذة وحدها عند التشغيل. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
+            .accessWait: "إذا كانت الصلاحية مفعّلة، أغلق {IBIS_VALUE} وافتحه مجددًا. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
             .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
             .actionWordsText: "تكبير النص أو تصغيره",
             .actionsCitation: "هذا الاستشهاد",
@@ -194,10 +222,12 @@ enum PickerWords {
             .beforeExample: "انظر",
             .best: "أفضل التطابقات",
             .busy: "هناك عملية تسليم أخرى في Ibis.",
+            .cancel: "إلغاء",
             .changeFormat: "تغيير التنسيق…",
             .changed: "تغيّر الاستشهاد. راجعه قبل المحاولة مجددًا.",
             .choose: "اختيار المكتبة…",
-            .chooseHint: "اختر ملف BibTeX أو CSL JSON أو RIS أو CSV للبحث فيه.",
+            .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
+            .chooseLibraryFile: "اختيار ملف مكتبة…",
             .chooseTitle: "اختر مكتبة",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد بها هنا مؤخرًا",
@@ -246,6 +276,12 @@ enum PickerWords {
             .libraryMissing: "تعذّر العثور على {IBIS_VALUE}",
             .light: "فاتح",
             .locatorType: "نوع الموضع",
+            .loginItem: "الفتح عند تسجيل الدخول",
+            .loginItemDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
+            .loginItemNeedsApproval: "ينتظر macOS موافقتك. فعّل {IBIS_VALUE} في إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
+            .loginItemRemove: "إزالة عنصر تسجيل الدخول",
+            .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "نقل إلى الأمام",
@@ -260,6 +296,7 @@ enum PickerWords {
             .openLibrary: "فتح المكتبة",
             .openSource: "فتح المصدر",
             .openSystemSettings: "فتح إعدادات النظام",
+            .ownLibrary: "استخدام مكتبتك",
             .page: "صفحة",
             .panel: "Ibis، منتقي الاستشهادات",
             .paste: "لصق في {IBIS_VALUE}",
@@ -280,6 +317,10 @@ enum PickerWords {
             .pasted: "القائمة الملصقة",
             .peek: "لمحة عن المرجع",
             .pickerPreferences: "منتقي الاستشهادات",
+            .practiceConfirm: "جرّب الاقتباس",
+            .practiceResult: "اقتباسك التجريبي",
+            .previousZoteroGroupUnavailable: "إحدى مجموعات Zotero من إصدار Nightly السابق غير متاحة. اختر مكتبة أخرى.",
+            .previousZoteroUnreadable: "تعذّر على Ibis قراءة إعدادات المكتبة من إصدار Nightly السابق. اختر مكتبة للبحث فيها.",
             .quit: "إنهاء Ibis",
             .recentlyAdded: "أُضيفت مؤخرًا",
             .recordShortcut: "اكتب اختصارًا…",
@@ -292,6 +333,9 @@ enum PickerWords {
             .requestFailed: "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
             .restoreShortcut: "استخدام الافتراضي",
             .returnKey: "مفتاح الإدخال",
+            .sampleIntro: "جرّب اقتباسًا هنا قبل اختيار مكتبة.",
+            .sampleReferences: "مراجع نموذجية",
+            .sampleSearchHint: "ابحث عن «lantern»، واختر مرجع «Lantern gardens»، ثم اضغط Enter.",
             .search: "البحث في المراجع",
             .searchGlyph: "رمز حقل البحث",
             .searchGlyphBird: "طائر Ibis",
@@ -300,6 +344,7 @@ enum PickerWords {
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
+            .settingsLoginWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
             .settingsPasteWords: "لصق نسخ الحافظة Enter",
             .settingsReadFailed: "تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات للمحاولة مرة أخرى.",
@@ -317,22 +362,33 @@ enum PickerWords {
             .shortcutReserved: "هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.",
             .shortcuts: "الاختصارات",
             .showAs: "طريقة العرض",
+            .showInFinder: "إظهار في Finder",
             .startOver: "البدء من جديد",
             .system: "النظام",
             .textLarger: "تكبير النص",
             .textSmaller: "تصغير النص",
             .token: "استشهاد: {IBIS_VALUE}",
             .tryAgain: "إعادة المحاولة",
+            .trySamples: "تجربة مراجع نموذجية",
             .undo: "تراجع",
             .untitled: "بلا عنوان",
+            .usePreviousZotero: "استخدام Zotero من إصدار Nightly السابق",
+            .useZotero: "استخدام Zotero",
             .windowMenu: "نافذة",
             .wrongPeer: "تعذّر على Ibis التحقق من محركه المحلي.",
+            .zoteroLibraryHint: "مكتبة Zotero لديك، سواء كان Zotero مفتوحًا أم مغلقًا",
+            .zoteroNeedsOpening: "لا يمكن قراءة مكتبة Zotero الخاصة بك وZotero مغلق.",
+            .zoteroNoSpace: "لا توجد مساحة فارغة كافية لقراءة Zotero وهو مغلق.",
+            .zoteroNotFound: "لم يُعثر على مكتبة Zotero على هذا الكمبيوتر.",
+            .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
+            .zoteroProfileNeeded: "Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملف تعريف من ملفاته يقرأ.",
+            .zoteroSharingOff: "Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.",
         ],
         .de: [
             .about: "Über Ibis",
-            .accessDrag: "Falls es nicht in der Liste steht, ziehen Sie dieses Symbol hinein.",
+            .accessAdd: "Falls die App fehlt, klicken Sie in „Bedienungshilfen“ auf +, wählen Sie diese Kopie von {IBIS_VALUE} aus und klicken Sie auf „Öffnen“.",
             .accessTitle: "{IBIS_VALUE} einschalten",
-            .accessWait: "Dies schließt sich, sobald es eingeschaltet ist. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
+            .accessWait: "Wenn der Schalter schon an ist, beenden Sie {IBIS_VALUE} und öffnen Sie es erneut. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
             .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
             .actionWordsText: "Text vergrößern oder verkleinern",
             .actionsCitation: "Diese Zitation",
@@ -351,10 +407,12 @@ enum PickerWords {
             .beforeExample: "siehe",
             .best: "Beste Treffer",
             .busy: "Ibis fügt gerade ein anderes Zitat ein.",
+            .cancel: "Abbrechen",
             .changeFormat: "Format ändern…",
             .changed: "Das Zitat hat sich geändert. Prüfen Sie es vor dem nächsten Versuch.",
             .choose: "Bibliothek wählen…",
-            .chooseHint: "Wählen Sie eine BibTeX-, CSL-JSON-, RIS- oder CSV-Datei zum Durchsuchen.",
+            .chooseHint: "Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.",
+            .chooseLibraryFile: "Bibliotheksdatei wählen…",
             .chooseTitle: "Bibliothek auswählen",
             .cited: "Im Zitat",
             .citedHere: "Hier zuletzt zitiert",
@@ -403,6 +461,12 @@ enum PickerWords {
             .libraryMissing: "{IBIS_VALUE} wurde nicht gefunden",
             .light: "Hell",
             .locatorType: "Art der Fundstelle",
+            .loginItem: "Beim Anmelden öffnen",
+            .loginItemDescription: "Hält das Tastenkürzel nach einem Neustart bereit.",
+            .loginItemNeedsApproval: "macOS wartet auf Ihre Zustimmung. Aktivieren Sie {IBIS_VALUE} in Systemeinstellungen > Allgemein > Anmeldeobjekte.",
+            .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
+            .loginItemRemove: "Anmeldeobjekt entfernen",
+            .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
             .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
             .moveEarlier: "Nach vorne",
@@ -417,6 +481,7 @@ enum PickerWords {
             .openLibrary: "Bibliothek öffnen",
             .openSource: "Quelle öffnen",
             .openSystemSettings: "Systemeinstellungen öffnen",
+            .ownLibrary: "Eigene Bibliothek verwenden",
             .page: "Seite",
             .panel: "Ibis, Zitationsauswahl",
             .paste: "In {IBIS_VALUE} einfügen",
@@ -437,6 +502,10 @@ enum PickerWords {
             .pasted: "Eingefügte Liste",
             .peek: "Kurzansicht der Referenz",
             .pickerPreferences: "Auswahlfenster",
+            .practiceConfirm: "Zitat ausprobieren",
+            .practiceResult: "Dein Übungszitat",
+            .previousZoteroGroupUnavailable: "Eine Zotero-Gruppe aus der vorherigen Nightly ist nicht verfügbar. Wählen Sie eine andere Bibliothek.",
+            .previousZoteroUnreadable: "Ibis konnte die Bibliothekseinstellungen der vorherigen Nightly nicht lesen. Wählen Sie eine Bibliothek zum Durchsuchen.",
             .quit: "Ibis beenden",
             .recentlyAdded: "Zuletzt hinzugefügt",
             .recordShortcut: "Tastenkürzel eingeben…",
@@ -449,6 +518,9 @@ enum PickerWords {
             .requestFailed: "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
             .restoreShortcut: "Standard verwenden",
             .returnKey: "Eingabetaste",
+            .sampleIntro: "Probiere hier ein Zitat aus, bevor du eine Bibliothek wählst.",
+            .sampleReferences: "Beispielreferenzen",
+            .sampleSearchHint: "Suchen Sie nach „lantern“, wählen Sie die Referenz „Lantern gardens“ und drücken Sie Enter.",
             .search: "Referenzen suchen",
             .searchGlyph: "Symbol im Suchfeld",
             .searchGlyphBird: "Ibis-Vogel",
@@ -457,6 +529,7 @@ enum PickerWords {
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
+            .settingsLoginWords: "autostart start neustart anmelden anmeldung systemstart",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
             .settingsPasteWords: "einfügen kopieren zwischenablage enter",
             .settingsReadFailed: "Ibis konnte Ihre Einstellungen nicht lesen; öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen.",
@@ -474,22 +547,33 @@ enum PickerWords {
             .shortcutReserved: "Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.",
             .shortcuts: "Tastenkürzel",
             .showAs: "Anzeigen als",
+            .showInFinder: "Im Finder zeigen",
             .startOver: "Neu beginnen",
             .system: "System",
             .textLarger: "Größere Schrift",
             .textSmaller: "Kleinere Schrift",
             .token: "Zitat: {IBIS_VALUE}",
             .tryAgain: "Erneut versuchen",
+            .trySamples: "Beispielreferenzen ausprobieren",
             .undo: "Rückgängig",
             .untitled: "Ohne Titel",
+            .usePreviousZotero: "Zotero aus der vorherigen Nightly verwenden",
+            .useZotero: "Zotero verwenden",
             .windowMenu: "Fenster",
             .wrongPeer: "Ibis konnte seine lokale Engine nicht überprüfen.",
+            .zoteroLibraryHint: "Ihre Zotero-Bibliothek, ob Zotero offen ist oder nicht",
+            .zoteroNeedsOpening: "Ihre Zotero-Bibliothek kann nicht gelesen werden, solange Zotero geschlossen ist.",
+            .zoteroNoSpace: "Es ist nicht genug Speicherplatz frei, um Zotero bei geschlossener App zu lesen.",
+            .zoteroNotFound: "Auf diesem Computer wurde keine Zotero-Bibliothek gefunden.",
+            .zoteroPresenceUnknown: "Zotero konnte nicht geprüft werden.",
+            .zoteroProfileNeeded: "Zotero ist geschlossen, und Ibis muss wissen, welches seiner Profile es lesen soll.",
+            .zoteroSharingOff: "Zotero ist geöffnet, gibt Ihre Bibliothek aber nicht für andere Apps frei.",
         ],
         .enUS: [
             .about: "About Ibis",
-            .accessDrag: "If it’s not in the list, drag this icon in.",
+            .accessAdd: "If it’s missing, click + in Accessibility, select this copy of {IBIS_VALUE}, and click Open.",
             .accessTitle: "Switch on {IBIS_VALUE}",
-            .accessWait: "This closes by itself once it’s on. Until then, citations are copied for ⌘V.",
+            .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
             .actionWordsChoose: "library file bib zotero open switch change",
             .actionWordsText: "Make text larger or smaller",
             .actionsCitation: "This citation",
@@ -508,10 +592,12 @@ enum PickerWords {
             .beforeExample: "see",
             .best: "Best matches",
             .busy: "Another Ibis delivery is in progress.",
+            .cancel: "Cancel",
             .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
-            .chooseHint: "Choose a BibTeX, CSL JSON, RIS or CSV file to search.",
+            .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -560,6 +646,12 @@ enum PickerWords {
             .libraryMissing: "{IBIS_VALUE} can’t be found",
             .light: "Light",
             .locatorType: "Locator type",
+            .loginItem: "Open at login",
+            .loginItemDescription: "Keeps the shortcut ready after a restart.",
+            .loginItemNeedsApproval: "macOS is waiting for your approval. Turn on {IBIS_VALUE} in System Settings > General > Login Items.",
+            .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
+            .loginItemRemove: "Remove Login Item",
+            .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
             .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
@@ -574,6 +666,7 @@ enum PickerWords {
             .openLibrary: "Open Library",
             .openSource: "Open Source",
             .openSystemSettings: "Open System Settings",
+            .ownLibrary: "Use Your Own Library",
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
@@ -594,6 +687,10 @@ enum PickerWords {
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .pickerPreferences: "Picker",
+            .practiceConfirm: "Practice Citation",
+            .practiceResult: "Your practice citation",
+            .previousZoteroGroupUnavailable: "A Zotero group from the previous Nightly is unavailable. Choose another library.",
+            .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
             .recentlyAdded: "Recently added",
             .recordShortcut: "Type a shortcut…",
@@ -606,6 +703,9 @@ enum PickerWords {
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
+            .sampleIntro: "Try one citation here before choosing a library.",
+            .sampleReferences: "Sample references",
+            .sampleSearchHint: "Search for “lantern”, choose the lantern gardens reference, then press Enter.",
             .search: "Search references",
             .searchGlyph: "Search field symbol",
             .searchGlyphBird: "Ibis bird",
@@ -614,6 +714,7 @@ enum PickerWords {
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsLoginWords: "startup launch restart login",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsReadFailed: "Ibis could not read your settings; reopen Settings to try again.",
@@ -631,16 +732,27 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
+            .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
             .textLarger: "Larger Text",
             .textSmaller: "Smaller Text",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
+            .trySamples: "Try Sample References",
             .undo: "Undo",
             .untitled: "Untitled",
+            .usePreviousZotero: "Use Zotero from Previous Nightly",
+            .useZotero: "Use Zotero",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
+            .zoteroLibraryHint: "Your Zotero library, open or closed",
+            .zoteroNeedsOpening: "Your Zotero library cannot be read while Zotero is closed.",
+            .zoteroNoSpace: "There is not enough free space to read Zotero while it is closed.",
+            .zoteroNotFound: "No Zotero library was found on this computer.",
+            .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
+            .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
         ],
     ]
 }

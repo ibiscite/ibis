@@ -15,23 +15,34 @@ impl PreparedCitation {
     /// Caller owns the selected bibliography and binds it to this task's
     /// immutable context. Rechecking never consumes or changes the preview.
     /// A check is advice: only a key known to name a different work withholds the citation.
-    pub fn project_evidence(&self, read: &ProjectRead) -> ProjectAssessment {
-        let checks = self.project_checks(read).into_iter().map(|(_, check)| check).collect();
-        let conflicts: Vec<_> = if self.uses_citation_keys() {
-            self.request
-                .items
-                .iter()
-                .filter_map(|pick| {
-                    let LibraryObject::Record(record) = &self.context.snapshot.get(&pick.item)?.object else {
-                        return None;
-                    };
-                    let key = record.citation_key().ok().flatten()?;
-                    read.conflicts(key, record).then(|| key.to_owned())
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+    pub(crate) fn project_evidence(
+        &self,
+        read: &ProjectRead,
+        mut observe: impl FnMut(usize, &ProjectKey),
+    ) -> ProjectAssessment {
+        let mut checks = Vec::new();
+        let mut conflicts = Vec::new();
+        if self.uses_citation_keys() {
+            for (item, pick) in self.request.items.iter().enumerate() {
+                let Some(LibraryObject::Record(record)) =
+                    self.context.snapshot.get(&pick.item).map(|value| &value.object)
+                else {
+                    continue;
+                };
+                let Some(key) = record.citation_key().ok().flatten() else {
+                    continue;
+                };
+                if read.conflicts(key, record) {
+                    conflicts.push(key.to_owned());
+                }
+                let checked = ProjectKey {
+                    key: key.to_owned(),
+                    check: read.check(key, Some(record)),
+                };
+                observe(item, &checked);
+                checks.push(checked);
+            }
+        }
         let name = read.name();
         let (state, message) = if !conflicts.is_empty() {
             (
@@ -57,32 +68,6 @@ impl PreparedCitation {
     pub fn uses_citation_keys(&self) -> bool {
         ibis_core::syntax::capabilities(&self.request.output)
             .is_ok_and(|capabilities| !capabilities.exports_records && !capabilities.zotero_items)
-    }
-    /// Check exactly the emitted keys and record fields that made this receipt,
-    /// even if a later source snapshot has renamed or replaced a reference.
-    /// Each check comes with the request item whose key it is.
-    pub fn project_checks(&self, read: &ProjectRead) -> Vec<(usize, ProjectKey)> {
-        if !self.uses_citation_keys() {
-            return Vec::new();
-        }
-        self.request
-            .items
-            .iter()
-            .enumerate()
-            .filter_map(|(item, pick)| {
-                let LibraryObject::Record(record) = &self.context.snapshot.get(&pick.item)?.object else {
-                    return None;
-                };
-                let key = record.citation_key().ok().flatten()?;
-                Some((
-                    item,
-                    ProjectKey {
-                        key: key.to_owned(),
-                        check: read.check(key, Some(record)),
-                    },
-                ))
-            })
-            .collect()
     }
     pub fn result(&self) -> &CitationResult {
         &self.result
