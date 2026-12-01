@@ -881,7 +881,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             })
         };
         let mut engine = PrivateEngine::start(&home);
-        let open = || json!({"language":"en-US","app":"com.apple.TextEdit"});
+        let open = || json!({"language":"en-US"});
         let search = || json!({"intent":"type","query":"lantern"});
         let deliver = |preview: &Value| {
             json!({
@@ -949,7 +949,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         external["paste"] = json!(true);
         for (method, params) in [
             ("picker/deliver", external),
-            ("picker/capture-policy", json!({"app":"com.apple.TextEdit"})),
+            ("picker/capture-policy", json!({"app":"org.example.InventedEditor"})),
             ("picker/act", search()),
             ("settings", json!({"library_file":file})),
         ] {
@@ -1123,7 +1123,7 @@ fn a_private_picker_refuses_a_citation_from_an_edited_file() {
         let mut engine = PrivateEngine::start(&home);
         let open = |reload| {
             json!({
-                "app":"com.apple.TextEdit","file":library,"language":"en-US","reload":reload,
+                "file":library,"language":"en-US","reload":reload,
             })
         };
         let search = || json!({"intent":"type","query":"lantern"});
