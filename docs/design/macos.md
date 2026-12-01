@@ -92,7 +92,8 @@ order; this page stays the design they follow.
   [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
   Applications to show the picker, including when Ibis is already running.
   With no saved library, the picker offers the first-run choices. Open at
-  Login starts Ibis quietly in the menu bar.
+  Login starts Ibis quietly in the menu bar. If Settings is the main window,
+  clicking Ibis in the Dock brings Settings forward.
 - **Settings open on General.** On 2026-11-30 the maintainer chose General as
   the opening pane. The working shortcut and its status appear on the shortcut
   row, paste readiness on the paste row, and the current and saved sources on

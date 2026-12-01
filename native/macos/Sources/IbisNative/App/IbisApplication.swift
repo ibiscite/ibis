@@ -25,7 +25,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     private struct Launch {
         let file: URL?
-        let show: Bool
         let appearance: NSAppearance.Name?
 
         init() {
@@ -34,7 +33,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                 guard arguments.indices.contains(index + 1) else { return nil }
                 return URL(fileURLWithPath: arguments[index + 1]).standardizedFileURL
             }
-            show = arguments.contains("--show")
             appearance = arguments.firstIndex(of: "--appearance").flatMap { index in
                 guard arguments.indices.contains(index + 1) else { return nil }
                 return arguments[index + 1] == "dark" ? .darkAqua : .aqua
@@ -159,7 +157,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         if let state = ReviewState.requested {
             Task { await state.run(panel: panel, settings: settings) }
         } else {
-            showPicker(for: .launch(event: event, showRequested: launch.show, pendingToggle: !requests.isEmpty))
+            showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty))
         }
         requests.forEach { _ = answerToggle($0) }
         #if canImport(Sparkle)
@@ -168,6 +166,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if hasVisibleWindows, settingsWindow?.window?.isMainWindow == true { return true }
         showPicker(for: .reopen)
         return false
     }
