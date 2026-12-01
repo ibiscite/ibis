@@ -824,6 +824,25 @@ impl PrivateEngine {
 }
 
 #[test]
+fn native_settings_read_back_a_change_whose_reply_was_lost() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let patch = json!({"operation":"apply","patch":{"appearance":"dark","paste":false}});
+    write_frame(
+        &mut engine.input,
+        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":patch}),
+    )
+    .unwrap();
+    engine.close(); // Let the engine finish without receiving its reply.
+
+    let mut reconnected = PrivateEngine::start(&home);
+    let saved = reconnected.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(saved["appearance"], "dark");
+    assert_eq!(saved["paste"], false);
+    reconnected.close();
+}
+
+#[test]
 fn picker_preview_preserves_the_full_pickers_saved_citation() {
     let home = Home::new();
     let library = home.0.path().join("invented.bib");
@@ -890,7 +909,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             })
         };
         let normal_preview = if saved_library {
-            engine.call("settings", json!({"library_file":file}));
+            engine.call("settings/change", json!({"operation":"choose-file","file":file}));
             engine.call("picker/open", open());
             let state = engine.call("picker/act", search());
             let preview = &state["preview"];
@@ -951,7 +970,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             ("picker/deliver", external),
             ("picker/capture-policy", json!({"app":"org.example.InventedEditor"})),
             ("picker/act", search()),
-            ("settings", json!({"library_file":file})),
+            ("settings/change", json!({"operation":"choose-file","file":file})),
         ] {
             let refused = engine.reply(method, params);
             assert_eq!(refused["error"]["data"]["code"], "usage", "{refused}");

@@ -290,7 +290,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     @objc private func showAbout() {
         Task {
-            let saved = try? await engine.settings(.readOnly)
+            let saved = try? await engine.readSettings()
             var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
             if let saved { options[.applicationVersion] = saved.version }
             #if canImport(Sparkle)
