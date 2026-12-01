@@ -6,7 +6,7 @@ struct LoginItemNotice: View {
     var body: some View {
         if let message {
             VStack(alignment: .leading, spacing: 8) {
-                Text(message).foregroundStyle(.secondary)
+                Text(message)
                 Button(PickerWords.text(.openSystemSettings)) { item.openSystemSettings() }
                 if item.status == .needsApproval {
                     Button(PickerWords.text(.loginItemRemove), role: .destructive) {

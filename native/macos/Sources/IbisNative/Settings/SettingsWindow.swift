@@ -57,7 +57,9 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         window.center()
         window.delegate = self
         let prompt = PickerWords.text(.settingsSearch)
-        searchField.placeholderString = prompt
+        searchField.placeholderAttributedString = NSAttributedString(
+            string: prompt, attributes: [.foregroundColor: NSColor.labelColor]
+        )
         searchField.setAccessibilityLabel(prompt)
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
@@ -116,6 +118,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     }
 
     var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.largerText }
+
+    var reviewReadFailed: Bool {
+        !preferences.busy && preferences.saved == nil && preferences.problem != nil
+    }
 
     func useLargerTextForReview() { preferences.change(largerText: true) }
 
@@ -465,7 +471,6 @@ private struct SettingsSidebar: View {
         List {
             if preferences.search.matches.isEmpty {
                 Text(PickerWords.text(.settingsNoResults, preferences.search.query))
-                    .foregroundStyle(.secondary)
             }
             ForEach(preferences.search.matches) { row in
                 SearchResultRow(row: row, highlighted: row == preferences.search.highlighted) { reveal(row) }
@@ -559,10 +564,10 @@ private struct NativeSettingsForm: View {
                         LabeledContent {
                             Button(PickerWords.text(.tryAgain)) { preferences.read() }
                         } label: {
-                            Text(problem).foregroundStyle(.secondary)
+                            Text(problem)
                         }
                     } else {
-                        Text(problem).foregroundStyle(.secondary)
+                        Text(problem)
                     }
                 }
             } else if preferences.busy && saved == nil {
@@ -606,8 +611,10 @@ private struct NativeSettingsForm: View {
 
     @ViewBuilder private func loginRow(_ row: SettingsRow) -> some View {
         control(row.id, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
-            Text(SettingsDeclaration.text(row.label))
-            Text(SettingsDeclaration.text(row.help))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(SettingsDeclaration.text(row.label))
+                Text(SettingsDeclaration.text(row.help)).font(.callout)
+            }
         }
         .disabled(!loginItem.status.canToggle)
         LoginItemNotice(item: loginItem)
@@ -695,13 +702,13 @@ private struct NativeSettingsForm: View {
         }
         let status = VStack(alignment: .leading, spacing: 8) {
             Text(SettingsDeclaration.text(row.label))
-            Text(PickerWords.text(wording)).foregroundStyle(.secondary)
+            Text(PickerWords.text(wording)).font(.callout)
         }
         return VStack(alignment: .leading, spacing: 8) {
             if needsAccess {
                 status
-                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
-                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+                Text(PickerWords.text(.pasteNeedsAccess))
+                Text(PickerWords.text(.pasteTryAgain))
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
                 }
@@ -740,7 +747,7 @@ private struct SearchResultRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                 if row.title != row.pane.title {
-                    Text(row.pane.title).font(.caption).opacity(0.7)
+                    Text(row.pane.title).font(.caption)
                 }
             }
         }

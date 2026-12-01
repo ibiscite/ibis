@@ -19,7 +19,7 @@ struct SettingsLibrarySources: View {
             } else if libraries.sessionFile == nil {
                 source(PickerWords.text(.noLibrarySelected), detail: PickerWords.text(.chooseHint))
             }
-            if let problem = libraries.replacementProblem { Text(problem).foregroundStyle(.secondary) }
+            if let problem = libraries.replacementProblem { Text(problem) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -44,7 +44,6 @@ struct SettingsLibrarySources: View {
                 if let detail { Text(detail) }
             }
             .font(.callout)
-            .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }

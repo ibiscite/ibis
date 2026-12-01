@@ -73,9 +73,12 @@ nothing that macOS already draws.
   follows ↑ and ↓.
 - **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
   offline [gallery](../../native/macos/README.md) with light and dark captures
-  of the picker, Settings and first run. The captures use invented data.
-  The command checks column alignment and measures text from the composited
-  PNGs against a 4.5:1 floor for picker and Peek text.
+  of the picker, Settings and first run, including Settings at Larger Text,
+  with Increase Contrast, in a right-to-left layout and after a failed engine
+  read. The captures use invented data. The command checks column alignment
+  and measures text from every composited PNG against a 4.5:1 floor. See the
+  [departures table](../design.md#where-ibis-departs-from-macos) for any
+  system-drawn text the checker excludes.
 
 ### Native app direction
 

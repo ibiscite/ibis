@@ -56,7 +56,7 @@ private struct Screenshot {
     }
 }
 
-private typealias Reading = (text: String, ratio: Double)
+private typealias Reading = (text: String, ratio: Double, box: CGRect)
 
 private func measure(_ url: URL) throws -> [[Reading]] {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -83,34 +83,61 @@ private func measure(_ url: URL) throws -> [[Reading]] {
             guard token.contains(where: { $0.isLetter || $0.isNumber }),
                   let word = try? text.boundingBox(for: token.startIndex..<token.endIndex),
                   let ratio = pixels.contrast(in: word.boundingBox) else { return nil }
-            return (String(token), ratio)
+            return (String(token), ratio, word.boundingBox)
         }
         return words.isEmpty ? nil : words
     }
 }
 
+/// Vision can read the Settings magnifier and sidebar symbols as letters.
+private func isSettingsIcon(_ box: CGRect, rightToLeft: Bool) -> Bool {
+    let iconColumn = CGRect(x: rightToLeft ? 0.943 : 0.020, y: 0.55, width: 0.037, height: 0.31)
+    return iconColumn.contains(box)
+}
+
+/// The selected System segment retains the system's own drawing. Locate the
+/// segment by its neighbours so this also works at Larger Text and in RTL.
+private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Reading]) -> Bool {
+    guard reading.text == "System" else { return false }
+    return ["Light", "Dark"].allSatisfy { label in
+        readings.contains { candidate in
+            candidate.text == label && abs(candidate.box.midY - reading.box.midY) < reading.box.height / 2
+                && abs(candidate.box.midX - reading.box.midX) < reading.box.width * 4
+        }
+    }
+}
+
+private let minimumContrast = 4.5
 private let screenshots = CommandLine.arguments.dropFirst()
 private var passed = !screenshots.isEmpty
 for path in screenshots {
     let url = URL(fileURLWithPath: path)
     let shot = url.deletingPathExtension().lastPathComponent
     do {
-        let lines = try measure(url)
-        let readings = lines.flatMap { $0 }
+        let state = shot.split(separator: "-", maxSplits: 1).last ?? ""
+        let settings = state.hasPrefix("settings-")
+        let lines = try measure(url).map { line in
+            line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: state == "settings-right-to-left") }
+        }.filter { !$0.isEmpty }
+        let words = lines.flatMap { $0 }
+        let readings = words.filter { word in
+            guard settings, word.ratio < minimumContrast, isSelectedAppearanceSegment(word, among: words) else {
+                return true
+            }
+            print(String(format: "contrast %@: %.2f:1 for the native selected Appearance segment (documented departure)",
+                         shot, word.ratio))
+            return false
+        }
         guard lines.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
             fputs("contrast \(shot): no readable text regions\n", stderr)
             passed = false
             continue
         }
         print(String(format: "contrast %@: %.2f:1 minimum across %d words", shot, weakest.ratio, readings.count))
-        // Settings keeps the OS's own type and controls. Measure its pictures
-        // as well, with the body-text gate applied to the picker and its panels.
-        if !shot.contains("-settings-") {
-            for reading in readings where reading.ratio < 4.5 {
-                fputs(String(format: "contrast %@: %.2f:1 for %@ (minimum 4.5:1)\n",
-                             shot, reading.ratio, reading.text), stderr)
-                passed = false
-            }
+        for reading in readings where reading.ratio < minimumContrast {
+            fputs(String(format: "contrast %@: %.2f:1 for %@ (minimum %.1f:1)\n",
+                         shot, reading.ratio, reading.text, minimumContrast), stderr)
+            passed = false
         }
     } catch {
         fputs("contrast \(shot): \(error.localizedDescription)\n", stderr)
