@@ -82,8 +82,10 @@ extension EngineClient {
     func typed(_ query: String) async throws -> PickerState { try await act(.type(query: query)) }
 }
 
+/// Poll on the caller's actor so window and view state stays on the main thread.
 func eventually(details: @autoclosure () -> String = "", _ condition: () -> Bool,
-                file: StaticString = #filePath, line: UInt = #line) async throws {
+                file: StaticString = #filePath, line: UInt = #line,
+                isolation: isolated (any Actor)? = #isolation) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while !condition() {
         guard ContinuousClock.now < deadline else {
