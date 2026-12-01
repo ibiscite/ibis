@@ -652,7 +652,15 @@ final class PickerTests: XCTestCase {
         panel.keyboardFocus?.wrappedValue = .citation
         try await eventually { panel.keyboardFocus?.wrappedValue == .citation && !search.hasFocus }
         store.type("zzqxv")
-        try await eventually { store.settled && !store.canDeliver && search.hasFocus }
+        try await eventually(
+            details: "Search should regain keyboard focus when the citation control disappears.",
+            observed: "\(panel.focusSnapshot), pickerOpen=\(panel.pickerIsOpen), "
+                + "keyboardFocus=\(String(describing: panel.keyboardFocus?.wrappedValue)), "
+                + "searchFocus=\(search.hasFocus), currentSearchField=\(panel.searchField === search), "
+                + "settled=\(store.settled), canDeliver=\(store.canDeliver)"
+        ) {
+            store.settled && !store.canDeliver && search.hasFocus
+        }
         XCTAssertEqual(store.query, "zzqxv")
 
         store.type("north")
