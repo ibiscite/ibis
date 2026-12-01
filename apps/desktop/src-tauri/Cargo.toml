@@ -12,7 +12,7 @@ publish = false
 tauri-build = { version = "2.6", features = [] }
 
 [dependencies]
-getrandom = "0.3"
+getrandom = "0.4"
 ibis-core = { path = "../../../crates/ibis-core" }
 ibis-os = { path = "../../../crates/ibis-os" }
 ibis-desktop-macros = { path = "macros" }
@@ -40,7 +40,7 @@ raw-window-handle = "0.6.2"
 # using GTK's safe window API; never an environment variable or a WebView event.
 gtk = "0.18.2"
 # Already locked through Tauri; bounded local session-bus portal calls.
-zbus = "5.19.0"
+zbus = "6.5.0"
 tokio = { version = "1.52", features = ["time"] }
 x11rb = { version = "0.14.0", default-features = false, features = ["xkb", "randr"] }
 
