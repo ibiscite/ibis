@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -84,6 +84,29 @@ test("CLI source edits and deletions, with or without prose, skip canvas discove
   });
   assert.equal(result.pictures, true);
   assert.match(result.reason, /was removed/);
+});
+
+test("an empty claim merge selects the inexpensive checks", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "ibis-claim-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync("git", [
+    "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
+  ], { cwd, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "base");
+  const base = git("rev-parse", "HEAD"), tree = git("rev-parse", "HEAD^{tree}");
+  const claim = git("commit-tree", tree, "-p", base, "-m", "empty claim");
+  const merge = git("commit-tree", tree, "-p", base, "-p", claim, "-m", "synthetic PR merge");
+  git("update-ref", "HEAD", merge);
+  const script = fileURLToPath(new URL("./ci-plan.mjs", import.meta.url));
+  const output = join(cwd, "outputs");
+  const result = spawnSync(process.execPath, [script], {
+    cwd, encoding: "utf8", env: { ...process.env, EVENT: "pull_request", LABELS: "[]", SELECTION: "", GITHUB_OUTPUT: output },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Selected: identical trees/);
+  assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"),
+    Object.keys(none).filter((name) => name !== "full").map((name) => `${name}=false`));
 });
 
 test("local portability checks staged and untracked paths and ignores working-tree deletions", {

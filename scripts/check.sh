@@ -9,6 +9,12 @@
 # daily qualification; the ci:full label has no effect here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+source scripts/ci-checked-head.sh
+checked_key=''
+if [ "$#" -eq 0 ] && checked_file=$(checked_gate_file); then
+  rm -f -- "$checked_file"
+  if working_tree_clean; then checked_key=$(checked_gate_key) || checked_key=''; fi
+fi
 python=python3
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) python=python;; esac
 
@@ -99,4 +105,9 @@ for part in "${parts[@]}"; do
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done
+if [ -n "$checked_key" ] && working_tree_clean && [ "$(checked_gate_key)" = "$checked_key" ]; then
+  if ! printf '%s\n' "$checked_key" > "$checked_file"; then
+    echo 'The checks passed. The worktree could not save the checked head.' >&2
+  fi
+fi
 printf '\nPassed: %s\n' "${parts[*]}"

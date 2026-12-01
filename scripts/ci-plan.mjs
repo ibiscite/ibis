@@ -191,11 +191,20 @@ function treePaths() {
   return git("ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0").filter(Boolean);
 }
 
+function verifyIdenticalTrees(base) {
+  const trees = git("rev-parse", `${base}^{tree}`, "HEAD^{tree}").trim().split(/\r?\n/);
+  if (trees.length !== 2 || !/^[0-9a-f]+$/.test(trees[0]) || trees[0] !== trees[1]) {
+    throw new Error("no changed paths could be read for different trees");
+  }
+}
+
 /** Paths a pull request changes: its merge commit against the base it merges into. */
 function changedPaths() {
   const parents = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
   if (parents.length !== 3) throw new Error("the checkout is not the pull request's merge commit");
-  return git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD").split("\0").filter(Boolean);
+  const paths = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD").split("\0").filter(Boolean);
+  if (!paths.length) verifyIdenticalTrees("HEAD^1");
+  return paths;
 }
 
 /** Paths this branch changes against origin/main, committed or not, for `--local`. */
@@ -205,7 +214,12 @@ function localPaths() {
     git("diff", "--name-only", "--no-renames", "-z", base),
     git("ls-files", "--others", "--exclude-standard", "-z"),
   ];
-  return [...new Set(lists.join("\0").split("\0").filter(Boolean))];
+  const paths = [...new Set(lists.join("\0").split("\0").filter(Boolean))];
+  if (!paths.length) {
+    verifyIdenticalTrees(base);
+    if (git("status", "--porcelain", "--untracked-files=all")) throw new Error("no changed paths could be read for a dirty worktree");
+  }
+  return paths;
 }
 
 /** The paths still present in the proposed tree, including files yet to be staged. */
@@ -275,6 +289,7 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   if (why) return { ...FULL, full: true, reason: why };
   try {
     const paths = read.changedPaths();
+    if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
     const isContent = (path) => typeof path === "string" &&
       !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path));
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
