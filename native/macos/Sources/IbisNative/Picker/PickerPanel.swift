@@ -339,8 +339,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
-        if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty {
-            if !event.isARepeat { store.add() }
+        if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
+            if modifiers.isEmpty, !event.isARepeat { store.add() }
             return true
         }
         if isReturn {
@@ -373,8 +373,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = PickerCommand.matching(character, modifiers: modifiers),
-              command != .focusFooter || searchFocused else { return false }
+        guard let command = PickerCommand.matching(character, modifiers: modifiers) else { return false }
         return store.run(command, repeating: event.isARepeat)
     }
 }
