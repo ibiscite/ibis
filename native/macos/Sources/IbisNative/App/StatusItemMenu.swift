@@ -18,6 +18,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
     enum Action: Equatable {
         case open
+        case resetPosition
         case shortcuts
         case openLibrary(LibrarySelection)
         case recover(Recovery)
@@ -173,6 +174,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         if state.secureInput { summary(PickerWords.text(.secureInputShortcut)) }
         else if let issue { summary(PickerWords.text(issue)) }
         if issue != nil { add(PickerWords.text(.shortcuts) + "…", action: .shortcuts) }
+        add(PickerWords.text(.resetPosition), action: .resetPosition)
 
         menu.addItem(.separator())
         menu.addItem(.sectionHeader(title: PickerWords.text(.library)))

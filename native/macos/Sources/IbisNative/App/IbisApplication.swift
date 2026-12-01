@@ -259,6 +259,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
+        case .resetPosition: panel.resetPosition()
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)

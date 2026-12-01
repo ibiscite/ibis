@@ -135,6 +135,7 @@ enum PickerWord {
     case removeToken
     case removedToken
     case requestFailed
+    case resetPosition
     case restoreShortcut
     case returnKey
     case sampleIntro
@@ -345,6 +346,7 @@ enum PickerWords {
             .removeToken: "إزالة {IBIS_VALUE} من الاستشهاد",
             .removedToken: "تمت إزالة {IBIS_VALUE}",
             .requestFailed: "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
+            .resetPosition: "إعادة تعيين موضع منتقي الاستشهادات",
             .restoreShortcut: "استخدام الافتراضي",
             .returnKey: "مفتاح الإدخال",
             .sampleIntro: "جرّب اقتباسًا هنا قبل اختيار مكتبة.",
@@ -542,6 +544,7 @@ enum PickerWords {
             .removeToken: "{IBIS_VALUE} aus der Zitation entfernen",
             .removedToken: "{IBIS_VALUE} entfernt",
             .requestFailed: "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
+            .resetPosition: "Position der Zitationsauswahl zurücksetzen",
             .restoreShortcut: "Standard verwenden",
             .returnKey: "Eingabetaste",
             .sampleIntro: "Probiere hier ein Zitat aus, bevor du eine Bibliothek wählst.",
@@ -739,6 +742,7 @@ enum PickerWords {
             .removeToken: "Remove {IBIS_VALUE} from citation",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
+            .resetPosition: "Reset Picker Position",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
             .sampleIntro: "Try one citation here before choosing a library.",
