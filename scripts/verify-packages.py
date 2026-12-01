@@ -580,6 +580,11 @@ class Check:
             config["SUFeedURL"] = config["SUFeedURL"].replace("arm64.xml", f"{self.arch}.xml")
             for key, value in config.items():
                 self.require(info.get(key) == value, f"the app has an unexpected {key}")
+            # About Ibis Nightly displays exactly two single-line notes from the signed bundle.
+            notes = info.get("IbisReleaseNotes")
+            self.require(isinstance(notes, list) and len(notes) == 2 and
+                         all(isinstance(note, str) and note.strip() and note.splitlines() == [note] for note in notes),
+                         "the app must include two non-empty single-line release notes")
         else:
             self.require("SUFeedURL" not in info and "SUPublicEDKey" not in info,
                          "the disposable native updater package must have no feed or update key")

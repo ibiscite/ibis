@@ -265,6 +265,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 2 # Native Mac Nightly embeds the last two first-parent subjects.
 
       # The standard attestation records the workflow's OIDC commit. An older
       # release discovered by a later push must not claim that later source.
