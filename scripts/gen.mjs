@@ -55,7 +55,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(JSON.parse(made("picker-schema.json"))),
     "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
     "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settingsPages.macos, macWords),
-    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(settingsSchema, settingsPages.windows, settingsWords("windows"), true),
+    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, settingsWords("windows"), true),
   };
   if (target === "native") return native;
 
@@ -72,8 +72,8 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   };
   if (target === "all") {
     const desktop = JSON.parse(made("desktop-contract.json"));
-    desktop.constants.SETTINGS_PAGES = settingsPages;
-    files["apps/desktop/src/bindings.ts"] = bindings(desktop, settingsSchema);
+    desktop.constants.TAURI_SETTINGS = JSON.parse(made("tauri-settings.json"));
+    files["apps/desktop/src/bindings.ts"] = bindings(desktop);
   }
   return files;
 }
@@ -177,20 +177,13 @@ function object(schema, indent) {
 }
 
 /** The desktop's commands, constants and types as `src/bindings.ts`. */
-export function bindings(contract, settings) {
+export function bindings(contract) {
   const definitions = { ...contract.output };
   for (const [name, schema] of Object.entries(contract.input)) {
     if (name in definitions && JSON.stringify(definitions[name]) !== JSON.stringify(schema)) {
       throw new Error(`${name} differs between what the app sends and what it receives; give the input its own type`);
     }
     definitions[name] = schema;
-  }
-  if (settings) {
-    const { $defs = {}, $schema, title, ...root } = settings;
-    for (const [name, schema] of Object.entries({ ...$defs, [title]: root })) {
-      if (Object.hasOwn(definitions, name)) throw new Error(`duplicate settings type ${name}`);
-      definitions[name] = schema;
-    }
   }
   const commands = contract.commands.map(({ name, docs, args, returns }) => {
     const camel = name.replace(/_(.)/g, (_, letter) => letter.toUpperCase());
@@ -200,10 +193,7 @@ export function bindings(contract, settings) {
     return `${doc(docs, "\t")}\t${camel}: (${parameters}) => __TAURI_INVOKE<${result}>("${name}"${payload}),\n`;
   });
   const constants = Object.entries(contract.constants).map(
-    ([name, value]) => {
-      const constraint = settings && name === "SETTINGS_PAGES" ? " satisfies Record<string, readonly SettingsPage[]>" : "";
-      return `export const ${name} = ${JSON.stringify(value)} as const${constraint};\n`;
-    },
+    ([name, value]) => `export const ${name} = ${JSON.stringify(value)} as const;\n`,
   );
   const types = Object.keys(definitions)
     .sort()

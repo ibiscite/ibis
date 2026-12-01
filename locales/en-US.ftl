@@ -508,7 +508,11 @@ general-paste-description = Otherwise Ibis copies and you press { general-paste-
 general-paste-allowed = Allowed in Privacy & Security › { $list }
 general-paste-allowed-note = Ibis presses ⌘V once, only in the app you opened it from.
 general-paste-guide-title = Allow Ibis to paste for you
-general-paste-guide-why = To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.
+general-paste-guide-why =
+    { $platform ->
+        [macos] To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.
+       *[other] To paste directly, Ibis checks which window has the keyboard and presses Ctrl+V. It never reads what you type.
+    }
 general-paste-step-open = Click Open System Settings.
 general-paste-step-allow = In Privacy & Security › { $list }, turn on { $name }.
 general-paste-step-return = Return to your document and open Ibis again. Press Enter to try again.
@@ -684,7 +688,11 @@ look-window-large = Large
 look-window-custom = Custom
 look-window-custom-note = Drag an edge of the picker to set your own size. Ibis remembers it on each display.
 look-text-size = Text size
-look-text-size-description = The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
+look-text-size-description =
+    { $platform ->
+        [macos] The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
+       *[other] The size of the words in Ibis and in Settings, apart from the system’s own text size.
+    }
 look-default-text = Default
 look-larger-text = Larger
 look-sample-title = The quiet garden

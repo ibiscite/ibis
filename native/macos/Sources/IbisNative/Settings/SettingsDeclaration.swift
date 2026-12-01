@@ -91,7 +91,11 @@ enum SettingsDeclaration {
                             help: "shortcuts-description",
                             id: .shortcut,
                             label: "picker-native-open",
-                            searchWords: ["settings-shortcut-words", "shortcuts-use-default"]
+                            searchWords: [
+                                "settings-shortcut-words",
+                                "shortcuts-use-default",
+                                "shortcuts-refusal-unavailable"
+                            ]
                         )
                     ],
                     title: "settings-shortcuts"
@@ -152,6 +156,7 @@ enum SettingsDeclaration {
                             id: .library,
                             label: "picker-library-region",
                             searchWords: [
+                                "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
                                 "picker-native-settings-session-source",
                                 "palette-words-choose-source"
@@ -272,6 +277,7 @@ enum SettingsDeclaration {
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "palette-words-choose-source": .paletteWordsChooseSource,
+        "picker-find-source-unnamed": .pickerFindSourceUnnamed,
         "picker-library-region": .pickerLibraryRegion,
         "picker-native-density": .pickerNativeDensity,
         "picker-native-open": .pickerNativeOpen,
@@ -296,6 +302,7 @@ enum SettingsDeclaration {
         "settings-startup-words": .settingsStartupWords,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,
+        "shortcuts-refusal-unavailable": .shortcutsRefusalUnavailable,
         "shortcuts-use-default": .shortcutsUseDefault,
     ]
 }

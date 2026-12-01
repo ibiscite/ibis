@@ -201,6 +201,7 @@ enum PickerWord {
     case lookTextSize
     case lookTextSizeDescription
     case paletteWordsChooseSource
+    case pickerFindSourceUnnamed
     case pickerLibraryRegion
     case pickerNativeDensity
     case pickerNativeOpen
@@ -225,6 +226,7 @@ enum PickerWord {
     case settingsStartupWords
     case shortcutsActionTextSize
     case shortcutsDescription
+    case shortcutsRefusalUnavailable
     case shortcutsUseDefault
 }
 
@@ -440,6 +442,7 @@ enum PickerWords {
             .lookTextSize: "حجم النص",
             .lookTextSizeDescription: "حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.",
             .paletteWordsChooseSource: "مكتبة ملف bib zotero فتح تبديل تغيير",
+            .pickerFindSourceUnnamed: "بحث…",
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeDensity: "الصفوف",
             .pickerNativeOpen: "فتح Ibis",
@@ -464,6 +467,7 @@ enum PickerWords {
             .settingsStartupWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .shortcutsActionTextSize: "تكبير النص أو تصغيره",
             .shortcutsDescription: "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
+            .shortcutsRefusalUnavailable: "الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.",
             .shortcutsUseDefault: "استخدام الافتراضي",
         ],
         .de: [
@@ -666,6 +670,7 @@ enum PickerWords {
             .lookTextSize: "Textgröße",
             .lookTextSizeDescription: "Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.",
             .paletteWordsChooseSource: "bibliothek datei bib zotero öffnen wechseln ändern",
+            .pickerFindSourceUnnamed: "Suchen…",
             .pickerLibraryRegion: "Bibliothek",
             .pickerNativeDensity: "Zeilen",
             .pickerNativeOpen: "Ibis öffnen",
@@ -690,6 +695,7 @@ enum PickerWords {
             .settingsStartupWords: "autostart start neustart anmelden anmeldung systemstart",
             .shortcutsActionTextSize: "Text vergrößern oder verkleinern",
             .shortcutsDescription: "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
+            .shortcutsRefusalUnavailable: "Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.",
             .shortcutsUseDefault: "Standard verwenden",
         ],
         .enUS: [
@@ -892,6 +898,7 @@ enum PickerWords {
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerFindSourceUnnamed: "Find…",
             .pickerLibraryRegion: "Library",
             .pickerNativeDensity: "Rows",
             .pickerNativeOpen: "Open Ibis",
@@ -916,6 +923,7 @@ enum PickerWords {
             .settingsStartupWords: "startup launch restart login",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
+            .shortcutsRefusalUnavailable: "Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.",
             .shortcutsUseDefault: "Use Default",
         ],
     ]

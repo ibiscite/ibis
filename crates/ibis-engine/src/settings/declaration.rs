@@ -5,31 +5,33 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub mod tauri;
+
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsPage")]
-pub struct Page {
+pub struct Page<C = Control> {
     pub id: PageId,
     pub title: &'static str,
-    pub groups: Vec<Group>,
+    pub groups: Vec<Group<C>>,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsGroup")]
-pub struct Group {
+pub struct Group<C = Control> {
     pub id: &'static str,
     pub title: Option<&'static str>,
-    pub rows: Vec<Row>,
+    pub rows: Vec<Row<C>>,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "SettingsRow")]
-pub struct Row {
+pub struct Row<C = Control> {
     pub id: RowId,
     pub label: &'static str,
     pub help: &'static str,
     pub search_words: &'static [&'static str],
-    pub control: Control,
+    pub control: C,
     pub binding: Binding,
     pub capability: Capability,
 }
@@ -283,7 +285,11 @@ fn pages() -> Vec<Page> {
                         id: RowId::Shortcut,
                         label: "picker-native-open",
                         help: "shortcuts-description",
-                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
+                        search_words: &[
+                            "settings-shortcut-words",
+                            "shortcuts-use-default",
+                            "shortcuts-refusal-unavailable",
+                        ],
                         control: Control::ShortcutRecorder,
                         binding: Binding::Native {
                             key: Native::OpeningShortcut,
@@ -335,6 +341,7 @@ fn pages() -> Vec<Page> {
                     label: "picker-library-region",
                     help: "picker-native-settings-library-description",
                     search_words: &[
+                        "picker-find-source-unnamed",
                         "picker-native-settings-replace-library",
                         "picker-native-settings-session-source",
                         "palette-words-choose-source",
@@ -401,13 +408,118 @@ impl Platform {
 }
 
 #[derive(Serialize)]
-pub struct Declaration {
-    pub pages: Vec<Page>,
+pub struct Declaration<C = Control> {
+    pub pages: Vec<Page<C>>,
     pub words: BTreeMap<&'static str, String>,
 }
 
-/// Compile the rows the native shell supports and the words they use.
-pub fn for_platform(platform: Platform, language: Language) -> Result<Declaration, &'static str> {
+/// The controls the GTK and WinUI Settings windows can render.
+#[derive(Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+#[schemars(rename = "SettingsControl")]
+pub enum DesktopControl {
+    ShortcutStatus,
+    LibraryList,
+    SearchGlyphChoice {
+        options: &'static [OptionLabel],
+        default: &'static str,
+    },
+}
+
+impl Control {
+    fn desktop(&self, binding: &Binding) -> Option<DesktopControl> {
+        match self {
+            Self::ShortcutRecorder => Some(DesktopControl::ShortcutStatus),
+            Self::LibraryList => Some(DesktopControl::LibraryList),
+            Self::Choice { options, default, .. } => match binding {
+                Binding::Preference {
+                    key: Preference::SearchGlyph,
+                } => Some(DesktopControl::SearchGlyphChoice { options, default }),
+                Binding::Preference {
+                    key: Preference::Appearance | Preference::Density | Preference::LargerText | Preference::Paste,
+                }
+                | Binding::Native { .. }
+                | Binding::Action { .. } => None,
+            },
+            Self::Switch { .. } | Self::PermissionStatus => None,
+        }
+    }
+}
+
+pub fn desktop_schema() -> schemars::Schema {
+    schemars::schema_for!(Page<DesktopControl>)
+}
+
+/// Compile the declaration for GTK or WinUI using their renderable controls.
+pub fn desktop(platform: DesktopPlatform, language: Language) -> Result<Declaration<DesktopControl>, &'static str> {
+    let platform = Platform::from(platform);
+    let pages = platform_pages(platform)
+        .into_iter()
+        .filter_map(|page| {
+            let groups: Vec<_> = page
+                .groups
+                .into_iter()
+                .filter_map(|group| {
+                    let rows: Vec<_> = group
+                        .rows
+                        .into_iter()
+                        .filter_map(|row| {
+                            let control = row.control.desktop(&row.binding)?;
+                            let help = match control {
+                                DesktopControl::ShortcutStatus => "shortcuts-action-open",
+                                DesktopControl::LibraryList | DesktopControl::SearchGlyphChoice { .. } => row.help,
+                            };
+                            Some(Row {
+                                id: row.id,
+                                label: row.label,
+                                help,
+                                search_words: row.search_words,
+                                control,
+                                binding: row.binding,
+                                capability: row.capability,
+                            })
+                        })
+                        .collect();
+                    (!rows.is_empty()).then_some(Group {
+                        id: group.id,
+                        title: group.title,
+                        rows,
+                    })
+                })
+                .collect();
+            (!groups.is_empty()).then_some(Page {
+                id: page.id,
+                title: page.title,
+                groups,
+            })
+        })
+        .collect();
+    with_words(pages, platform, language, |control| match control {
+        DesktopControl::SearchGlyphChoice { options, .. } => options,
+        DesktopControl::ShortcutStatus | DesktopControl::LibraryList => &[],
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum DesktopPlatform {
+    Linux,
+    Windows,
+}
+
+impl From<DesktopPlatform> for Platform {
+    fn from(platform: DesktopPlatform) -> Self {
+        match platform {
+            DesktopPlatform::Linux => Self::Linux,
+            DesktopPlatform::Windows => Self::Windows,
+        }
+    }
+}
+
+pub fn macos(language: Language) -> Result<Declaration, &'static str> {
+    for_platform(Platform::MacOS, language)
+}
+
+fn platform_pages(platform: Platform) -> Vec<Page> {
     let mut pages = pages();
     pages.retain_mut(|page| {
         page.groups.retain_mut(|group| {
@@ -416,7 +528,22 @@ pub fn for_platform(platform: Platform, language: Language) -> Result<Declaratio
         });
         !page.groups.is_empty()
     });
+    pages
+}
 
+fn for_platform(platform: Platform, language: Language) -> Result<Declaration, &'static str> {
+    with_words(platform_pages(platform), platform, language, |control| match control {
+        Control::Choice { options, .. } => options,
+        Control::Switch { .. } | Control::ShortcutRecorder | Control::LibraryList | Control::PermissionStatus => &[],
+    })
+}
+
+fn with_words<C>(
+    pages: Vec<Page<C>>,
+    platform: Platform,
+    language: Language,
+    options: impl Fn(&C) -> &'static [OptionLabel],
+) -> Result<Declaration<C>, &'static str> {
     let mut words = BTreeMap::new();
     let mut add = |id| -> Result<(), &'static str> {
         words.insert(id, platform.text(language, id)?);
@@ -434,10 +561,8 @@ pub fn for_platform(platform: Platform, language: Language) -> Result<Declaratio
                 for &id in row.search_words {
                     add(id)?;
                 }
-                if let Control::Choice { options, .. } = row.control {
-                    for option in options {
-                        add(option.label)?;
-                    }
+                for option in options(&row.control) {
+                    add(option.label)?;
                 }
             }
         }
@@ -468,6 +593,41 @@ mod tests {
                 assert!(!declaration.words.contains_key("general-paste-title"));
                 assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
             }
+        }
+    }
+
+    #[test]
+    fn each_desktop_row_has_a_renderable_control() {
+        for platform in [DesktopPlatform::Windows, DesktopPlatform::Linux] {
+            let supported: Vec<_> = for_platform(platform.into(), Language::English)
+                .unwrap()
+                .pages
+                .into_iter()
+                .flat_map(|page| page.groups)
+                .flat_map(|group| group.rows)
+                .map(|row| row.id)
+                .collect();
+            let renderable: Vec<_> = desktop(platform, Language::English)
+                .unwrap()
+                .pages
+                .into_iter()
+                .flat_map(|page| page.groups)
+                .flat_map(|group| group.rows)
+                .map(|row| row.id)
+                .collect();
+            assert_eq!(supported, renderable);
+        }
+    }
+
+    #[test]
+    fn paste_and_text_size_words_follow_the_platform() {
+        for platform in Platform::ALL {
+            let is_mac = matches!(platform, Platform::MacOS);
+            let paste = platform.text(Language::English, "general-paste-guide-why").unwrap();
+            let text_size = platform.text(Language::English, "look-text-size-description").unwrap();
+            assert_eq!(paste.contains("⌘V"), is_mac);
+            assert_eq!(paste.contains("Ctrl+V"), !is_mac);
+            assert_eq!(text_size.contains("Mac"), is_mac);
         }
     }
 

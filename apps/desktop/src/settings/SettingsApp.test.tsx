@@ -5,6 +5,7 @@ import type { PickerPreferences, PickerSave, ShortcutStatus, WindowSize } from "
 import { bindingKeys, DEFAULT_PICKER_SHORTCUT, KEY_TABLE, shortcutLabel } from "../keys";
 import { currentPlatform } from "../platform";
 import { SettingsApp } from "./SettingsApp";
+import { PAGES, ROWS, supportsRow } from "./declaration";
 import { RECHECK_MS, STALE_HINT_MS } from "./PasteGuide";
 import type { PastePermission, SettingsApi } from "./api";
 
@@ -464,6 +465,32 @@ function shortcutFailure(code: string) {
   return { code, message: { id: `shortcuts-refusal-${code}`, args: {} },
     recovery: { action: code === "unavailable" ? "open-ibis" : code === "not-saved" ? "retry" : "choose-shortcut" }, focus: "recovery-action" };
 }
+
+test.each(["macos", "windows", "linux"] as const)("%s builds Settings from its full declaration", async (platform) => {
+  const root = document.documentElement;
+  const previous = root.dataset.system;
+  root.dataset.system = platform;
+  onTestFinished(() => { if (previous === undefined) delete root.dataset.system; else root.dataset.system = previous; });
+  const { demoApi } = await import("./demo");
+  const api = demoApi();
+  api.openSettingsFile = async () => null;
+  api.editorEndpoint = async () => ({ on: false, problem: null, url: null });
+  api.setEditorEndpoint = async (on) => ({ on, problem: null, url: null });
+  api.copyEditorEndpoint = async () => null;
+  const canPaste = platform !== "linux";
+  api.pastePermission = async () => ({ pastes: canPaste, needed: false, granted: true, list: "" });
+  for (const page of PAGES) {
+    const { container, unmount } = render(<SettingsApp api={api} initialPage={page} />);
+    await waitFor(() => {
+      for (const row of ROWS.filter((row) => row.page === page)) {
+        const id = row.id === "open-shortcut" ? "general-open-shortcut" : row.id;
+        expect(Boolean(container.querySelector(`#${id}`)), row.id).toBe(supportsRow(row, platform, canPaste));
+      }
+    });
+    if (page === "shortcuts") expect(container.querySelector("#open-shortcut")).toBeTruthy();
+    unmount();
+  }
+});
 
 test.each(["general", "look", "citations", "ai-apps", "about"])("%s: every card holds rows only, so the card alone draws its dividers", async (page) => {
   const { demoApi } = await import("./demo");

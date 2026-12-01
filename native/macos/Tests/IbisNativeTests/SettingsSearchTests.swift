@@ -45,6 +45,9 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(search.highlighted?.id, .loginItem)
         XCTAssertEqual(search.highlighted?.pane, .general)
         if PickerWords.language == .enUS {
+            search.update("Find")
+            XCTAssertEqual(search.highlighted?.id, .library)
+            XCTAssertEqual(search.highlighted?.pane, .libraries)
             search.update("clipboard")
             XCTAssertEqual(search.highlighted?.id, .paste)
             search.update("dark theme")

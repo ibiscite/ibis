@@ -312,7 +312,7 @@ public sealed partial class PickerWindow : Window
         var window = new SettingsWindow(
             glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(glyph), closing.Token))),
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
-            ReloadLibrary);
+            ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>
         {

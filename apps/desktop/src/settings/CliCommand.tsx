@@ -3,7 +3,7 @@ import type { CommandStatus } from "../bindings";
 import { useInterfaceMessages } from "../i18n";
 import { Button } from "../ui/Button";
 import { Buttons, Row } from "../ui/Layout";
-import { rowDetails } from "./rows";
+import { rowDetails } from "./declaration";
 import { useSettingsRequests } from "./useSettingsRequests";
 
 type Api = {

@@ -498,7 +498,11 @@ general-paste-description = Sonst kopiert Ibis, und Sie drücken { general-paste
 general-paste-allowed = Erlaubt unter Datenschutz & Sicherheit › { $list }
 general-paste-allowed-note = Ibis drückt ⌘V einmal, nur in der App, aus der Sie es geöffnet haben.
 general-paste-guide-title = Ibis das Einfügen erlauben
-general-paste-guide-why = Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.
+general-paste-guide-why =
+    { $platform ->
+        [macos] Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.
+       *[other] Zum direkten Einfügen prüft Ibis, welches Fenster den Tastaturfokus hat, und drückt Strg+V. Was Sie tippen, liest Ibis nie.
+    }
 general-paste-step-open = Klicken Sie auf „Systemeinstellungen öffnen“.
 general-paste-step-allow = Aktivieren Sie { $name } unter Datenschutz & Sicherheit › { $list }.
 general-paste-step-return = Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.
@@ -673,7 +677,11 @@ look-window-large = Groß
 look-window-custom = Eigene
 look-window-custom-note = Ziehen Sie an einer Kante des Fensters, um die Größe selbst festzulegen. Ibis merkt sie sich für jeden Bildschirm.
 look-text-size = Textgröße
-look-text-size-description = Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.
+look-text-size-description =
+    { $platform ->
+        [macos] Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.
+       *[other] Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Systems.
+    }
 look-default-text = Standard
 look-larger-text = Größer
 look-sample-title = Der stille Garten
