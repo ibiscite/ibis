@@ -150,6 +150,8 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
   const detached = join(root, "agent host", "detached");
   git(primary, "worktree", "add", "-q", "--detach", detached, "main");
+  const unrelated = join(managed, "host", "missing");
+  git(primary, "worktree", "add", "-qf", unrelated, "main");
   const duplicate = join(root, "agent host", "duplicate");
   git(primary, "worktree", "add", "-qf", duplicate, "locked");
   // On a case-insensitive filesystem Git can retain the alias in the registration.
@@ -179,6 +181,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     while [ "$#" -gt 0 ]; do
       if [ "$1" = --head ]; then
         case "$2" in
+          host/missing) echo "$ADVANCED_SHA"; exit 0;;
           late-single|late-bulk)
             child="$MANAGED/$2/target/child"
             if [ ! -e "$child/.git" ]; then
@@ -238,6 +241,10 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   const hosted = end("host/renamed", primary);
   assert.equal(hosted.status, 0, hosted.stdout + hosted.stderr);
   assert.match(hosted.stdout, /Retired host\/renamed/);
+  const missing = end("host/missing", primary);
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /Worktree not found/);
+  assert.equal(git(unrelated, "symbolic-ref", "HEAD").trim(), "refs/heads/main");
   const dirtyOutside = end("external-dirty", primary);
   assert.equal(dirtyOutside.status, 1, dirtyOutside.stdout + dirtyOutside.stderr);
   assert.match(dirtyOutside.stderr, /Preserving external-dirty because it has uncommitted changes/);

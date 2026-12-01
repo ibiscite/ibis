@@ -180,7 +180,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     [ "$index" -ne 0 ] || continue
     worktree=${checkouts[$index]} candidate=${branches[$index]} fallback=false
     [ -d "$worktree" ] && [ ! -L "$worktree" ] || continue
-    if [ "$bulk" = false ] && [ "$candidate" = main ] && [ "$worktree" -ef "$managed/$name" ] &&
+    if [ "$bulk" = false ] && [ "$candidate" = main ] && valid_name "$name" && [ "$worktree" -ef "$managed/$name" ] &&
        ! git show-ref --verify --quiet "refs/heads/$name"; then
       candidate=$name fallback=true
     fi
