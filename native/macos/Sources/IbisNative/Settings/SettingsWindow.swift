@@ -280,8 +280,15 @@ final class NativePreferences: ObservableObject {
                 && (density == nil || saved.density == density)
                 && (largerText == nil || saved.largerText == largerText)
                 && (paste == nil || saved.paste == paste)
-                && (searchGlyph == nil || saved.searchGlyph == searchGlyph)
+                && (searchGlyph == nil || saved.searchGlyph == searchGlyph?.rawValue)
         })
+    }
+
+    func change(_ binding: SettingsBinding, to id: String) {
+        switch binding {
+        case .preference(.searchGlyph):
+            if let glyph = SearchGlyph(rawValue: id) { change(searchGlyph: glyph) }
+        }
     }
 
     func confirmLibrary(_ reply: SettingsResult) {
@@ -501,7 +508,7 @@ private struct NativeSettingsForm: View {
                         pickerSection(saved)
                         Section {
                             AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                              searchGlyph: saved.searchGlyph)
+                                              searchGlyph: saved.pickerSearchGlyph)
                                 .frame(maxWidth: 420)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 8)
@@ -667,14 +674,8 @@ private struct NativeSettingsForm: View {
             }
             destination(.searchGlyph) {
                 control(.searchGlyph) {
-                    Picker(SettingsSearchRow.searchGlyph.title, selection: Binding(
-                        get: { preferences.saved?.searchGlyph ?? saved.searchGlyph },
-                        set: { preferences.change(searchGlyph: $0) }
-                    )) {
-                        Text(PickerWords.text(.searchGlyphBird)).tag(SearchGlyph.bird)
-                        Text(PickerWords.text(.searchGlyphMagnifier)).tag(SearchGlyph.magnifier)
-                        Text(PickerWords.text(.searchGlyphNone)).tag(SearchGlyph.none)
-                    }
+                    SettingsChoice(row: SettingsDeclaration.searchGlyph, value: saved.searchGlyph,
+                                   change: preferences.change)
                 }
             }
             destination(.density) {

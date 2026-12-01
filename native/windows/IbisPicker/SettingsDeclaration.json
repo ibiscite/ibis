@@ -1,0 +1,78 @@
+{
+  "pages": [
+    {
+      "id": "appearance",
+      "title": "settings-look",
+      "groups": [
+        {
+          "id": "picker",
+          "title": "picker-native-settings-picker",
+          "rows": [
+            {
+              "id": "search-glyph",
+              "label": "picker-native-search-glyph",
+              "help": "picker-native-search-glyph-help",
+              "searchWords": [
+                "picker-native-search-glyph-words"
+              ],
+              "control": {
+                "kind": "choice",
+                "options": [
+                  {
+                    "id": "bird",
+                    "label": "picker-native-search-glyph-bird"
+                  },
+                  {
+                    "id": "magnifier",
+                    "label": "picker-native-search-glyph-magnifier"
+                  },
+                  {
+                    "id": "none",
+                    "label": "picker-native-search-glyph-none"
+                  }
+                ],
+                "default": "bird"
+              },
+              "binding": {
+                "kind": "preference",
+                "key": "search_glyph"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "words": {
+    "ar": {
+      "picker-native-search-glyph": "رمز حقل البحث",
+      "picker-native-search-glyph-bird": "طائر Ibis",
+      "picker-native-search-glyph-help": "اختر الرمز الذي يظهر في بداية حقل البحث.",
+      "picker-native-search-glyph-magnifier": "عدسة مكبّرة",
+      "picker-native-search-glyph-none": "بلا",
+      "picker-native-search-glyph-words": "رمز شعار طائر عدسة شريط البحث",
+      "picker-native-settings-picker": "منتقي الاستشهادات",
+      "settings-look": "المظهر"
+    },
+    "de": {
+      "picker-native-search-glyph": "Symbol im Suchfeld",
+      "picker-native-search-glyph-bird": "Ibis-Vogel",
+      "picker-native-search-glyph-help": "Wähle das Symbol am Anfang des Suchfelds.",
+      "picker-native-search-glyph-magnifier": "Lupe",
+      "picker-native-search-glyph-none": "Keins",
+      "picker-native-search-glyph-words": "Symbol Logo Vogel Lupe Suchleiste",
+      "picker-native-settings-picker": "Auswahlfenster",
+      "settings-look": "Erscheinungsbild"
+    },
+    "en-US": {
+      "picker-native-search-glyph": "Search field symbol",
+      "picker-native-search-glyph-bird": "Ibis bird",
+      "picker-native-search-glyph-help": "Choose the symbol shown at the start of the picker’s search field.",
+      "picker-native-search-glyph-magnifier": "Magnifying glass",
+      "picker-native-search-glyph-none": "None",
+      "picker-native-search-glyph-words": "icon logo bird magnifier search bar",
+      "picker-native-settings-picker": "Picker",
+      "settings-look": "Appearance"
+    }
+  }
+}

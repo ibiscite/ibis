@@ -205,6 +205,21 @@ fn write_generated() {
         serde_json::to_vec(&picker_words).unwrap_or_else(|e| panic!("{e}")),
     )
     .unwrap_or_else(|e| panic!("{e}"));
+    use ibis_engine::settings::declaration;
+    let settings_words: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
+        .into_iter()
+        .map(|language| (language.tag(), declaration::words(language)))
+        .collect();
+    std::fs::write(
+        directory.join("settings-pages.json"),
+        serde_json::to_string(&declaration::PAGES).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("settings-words.json"),
+        serde_json::to_string(&settings_words).unwrap(),
+    )
+    .unwrap();
     // Export the runtime's code-to-exit mapping rather than parsing Rust in gen.mjs.
     let errors: Vec<_> = ibis_core::contract::ErrorCode::ALL
         .into_iter()

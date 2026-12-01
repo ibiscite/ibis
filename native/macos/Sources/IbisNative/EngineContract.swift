@@ -775,7 +775,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let paste: Bool
     let previousNightlyZotero: PreviousNightlyZotero?
-    let searchGlyph: SearchGlyph
+    let searchGlyph: String
     let shortcut: String?
     let version: String
     let zoteroPresence: ZoteroPresence?

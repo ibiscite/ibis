@@ -18,7 +18,6 @@ enum PickerWord {
     case allowPaste
     case app
     case appearance
-    case appearanceSettings
     case automaticPaste
     case before
     case beforeExample
@@ -142,10 +141,6 @@ enum PickerWord {
     case sampleReferences
     case sampleSearchHint
     case search
-    case searchGlyph
-    case searchGlyphBird
-    case searchGlyphMagnifier
-    case searchGlyphNone
     case secureInputShortcut
     case settings
     case settingsAppearanceWords
@@ -161,7 +156,6 @@ enum PickerWord {
     case settingsSaveFailed
     case settingsSavedSource
     case settingsSearch
-    case settingsSearchGlyphWords
     case settingsSearchResults
     case settingsSessionSource
     case settingsShortcutWords
@@ -198,6 +192,14 @@ enum PickerWord {
     case zoteroPresenceUnknown
     case zoteroProfileNeeded
     case zoteroSharingOff
+    case pickerNativeSearchGlyph
+    case pickerNativeSearchGlyphBird
+    case pickerNativeSearchGlyphHelp
+    case pickerNativeSearchGlyphMagnifier
+    case pickerNativeSearchGlyphNone
+    case pickerNativeSearchGlyphWords
+    case pickerNativeSettingsPicker
+    case settingsLook
 }
 
 enum PickerWords {
@@ -229,7 +231,6 @@ enum PickerWords {
             .allowPaste: "السماح باللصق…",
             .app: "Ibis",
             .appearance: "المظهر",
-            .appearanceSettings: "المظهر",
             .automaticPaste: "اللصق في التطبيق الذي جئت منه",
             .before: "نص قبله",
             .beforeExample: "انظر",
@@ -353,10 +354,6 @@ enum PickerWords {
             .sampleReferences: "مراجع نموذجية",
             .sampleSearchHint: "ابحث عن «lantern»، واختر مرجع «Lantern gardens»، ثم اضغط Enter.",
             .search: "البحث في المراجع",
-            .searchGlyph: "رمز حقل البحث",
-            .searchGlyphBird: "طائر Ibis",
-            .searchGlyphMagnifier: "عدسة مكبّرة",
-            .searchGlyphNone: "بلا",
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
             .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
@@ -372,7 +369,6 @@ enum PickerWords {
             .settingsSaveFailed: "تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.",
             .settingsSavedSource: "المكتبة المحفوظة",
             .settingsSearch: "البحث في الإعدادات",
-            .settingsSearchGlyphWords: "رمز شعار طائر عدسة شريط البحث",
             .settingsSearchResults: "نتائج البحث",
             .settingsSessionSource: "مكتبة هذه الجلسة",
             .settingsShortcutWords: "لوحة مفاتيح اختصار مفتاح ربط",
@@ -409,6 +405,14 @@ enum PickerWords {
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .zoteroProfileNeeded: "Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملف تعريف من ملفاته يقرأ.",
             .zoteroSharingOff: "Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.",
+            .pickerNativeSearchGlyph: "رمز حقل البحث",
+            .pickerNativeSearchGlyphBird: "طائر Ibis",
+            .pickerNativeSearchGlyphHelp: "اختر الرمز الذي يظهر في بداية حقل البحث.",
+            .pickerNativeSearchGlyphMagnifier: "عدسة مكبّرة",
+            .pickerNativeSearchGlyphNone: "بلا",
+            .pickerNativeSearchGlyphWords: "رمز شعار طائر عدسة شريط البحث",
+            .pickerNativeSettingsPicker: "منتقي الاستشهادات",
+            .settingsLook: "المظهر",
         ],
         .de: [
             .about: "Über Ibis",
@@ -427,7 +431,6 @@ enum PickerWords {
             .allowPaste: "Einfügen erlauben…",
             .app: "Ibis",
             .appearance: "Erscheinungsbild",
-            .appearanceSettings: "Erscheinungsbild",
             .automaticPaste: "In die vorherige App einfügen",
             .before: "Text davor",
             .beforeExample: "siehe",
@@ -551,10 +554,6 @@ enum PickerWords {
             .sampleReferences: "Beispielreferenzen",
             .sampleSearchHint: "Suchen Sie nach „lantern“, wählen Sie die Referenz „Lantern gardens“ und drücken Sie Enter.",
             .search: "Referenzen suchen",
-            .searchGlyph: "Symbol im Suchfeld",
-            .searchGlyphBird: "Ibis-Vogel",
-            .searchGlyphMagnifier: "Lupe",
-            .searchGlyphNone: "Keins",
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
             .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
@@ -570,7 +569,6 @@ enum PickerWords {
             .settingsSaveFailed: "Ibis konnte diese Wahl nicht speichern; der gespeicherte Wert wird angezeigt.",
             .settingsSavedSource: "Gespeicherte Bibliothek",
             .settingsSearch: "Suchen",
-            .settingsSearchGlyphWords: "Symbol Logo Vogel Lupe Suchleiste",
             .settingsSearchResults: "Suchergebnisse",
             .settingsSessionSource: "Bibliothek für diese Sitzung",
             .settingsShortcutWords: "tastatur tastenkürzel tastenbelegung kurzbefehl",
@@ -607,6 +605,14 @@ enum PickerWords {
             .zoteroPresenceUnknown: "Zotero konnte nicht geprüft werden.",
             .zoteroProfileNeeded: "Zotero ist geschlossen, und Ibis muss wissen, welches seiner Profile es lesen soll.",
             .zoteroSharingOff: "Zotero ist geöffnet, gibt Ihre Bibliothek aber nicht für andere Apps frei.",
+            .pickerNativeSearchGlyph: "Symbol im Suchfeld",
+            .pickerNativeSearchGlyphBird: "Ibis-Vogel",
+            .pickerNativeSearchGlyphHelp: "Wähle das Symbol am Anfang des Suchfelds.",
+            .pickerNativeSearchGlyphMagnifier: "Lupe",
+            .pickerNativeSearchGlyphNone: "Keins",
+            .pickerNativeSearchGlyphWords: "Symbol Logo Vogel Lupe Suchleiste",
+            .pickerNativeSettingsPicker: "Auswahlfenster",
+            .settingsLook: "Erscheinungsbild",
         ],
         .enUS: [
             .about: "About Ibis",
@@ -625,7 +631,6 @@ enum PickerWords {
             .allowPaste: "Allow Paste…",
             .app: "Ibis",
             .appearance: "Appearance",
-            .appearanceSettings: "Appearance",
             .automaticPaste: "Paste into the app you came from",
             .before: "Text before",
             .beforeExample: "see",
@@ -749,10 +754,6 @@ enum PickerWords {
             .sampleReferences: "Sample references",
             .sampleSearchHint: "Search for “lantern”, choose the lantern gardens reference, then press Enter.",
             .search: "Search references",
-            .searchGlyph: "Search field symbol",
-            .searchGlyphBird: "Ibis bird",
-            .searchGlyphMagnifier: "Magnifying glass",
-            .searchGlyphNone: "None",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsAppearanceWords: "dark mode light theme system",
@@ -768,7 +769,6 @@ enum PickerWords {
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSavedSource: "Saved library",
             .settingsSearch: "Search Settings",
-            .settingsSearchGlyphWords: "icon logo bird magnifier search bar",
             .settingsSearchResults: "Search results",
             .settingsSessionSource: "Library for this session",
             .settingsShortcutWords: "keyboard hotkey keybinding",
@@ -805,6 +805,14 @@ enum PickerWords {
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
             .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
+            .pickerNativeSearchGlyph: "Search field symbol",
+            .pickerNativeSearchGlyphBird: "Ibis bird",
+            .pickerNativeSearchGlyphHelp: "Choose the symbol shown at the start of the picker’s search field.",
+            .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
+            .pickerNativeSearchGlyphNone: "None",
+            .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
+            .pickerNativeSettingsPicker: "Picker",
+            .settingsLook: "Appearance",
         ],
     ]
 }

@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -34,6 +35,12 @@ public sealed partial class SettingsWindow : Window
         this.saveLibrary = saveLibrary;
         this.reloadLibrary = reloadLibrary;
         InitializeComponent();
+        var row = SettingsDeclaration.SearchGlyph;
+        Glyph.Header = row.Label;
+        AutomationProperties.SetName(Glyph, row.Label);
+        ToolTipService.SetToolTip(Glyph, row.Help);
+        foreach (var choice in row.Options)
+            Glyph.Items.Add(new ComboBoxItem { Content = choice.Label, Tag = choice.Id });
         SystemBackdrop = new MicaBackdrop();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
@@ -169,12 +176,7 @@ public sealed partial class SettingsWindow : Window
         libraryExtensions = state.LibraryExtensions;
         Version.Text = state.Version;
         VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
-        savedGlyph = state.SearchGlyph switch
-        {
-            "magnifier" => Magnifier,
-            "none" => None,
-            _ => Bird,
-        };
+        savedGlyph = Glyph.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is string id && id == state.SearchGlyph);
         ShowSelection("", editable: true);
     }
 
@@ -198,7 +200,7 @@ public sealed partial class SettingsWindow : Window
         canEdit = editable;
         applying = true;
         Glyph.SelectedItem = savedGlyph;
-        Glyph.IsEnabled = editable && savedGlyph is not null;
+        Glyph.IsEnabled = editable;
         Status.Text = message;
         Status.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         applying = false;

@@ -1,10 +1,10 @@
-enum SettingsPane: CaseIterable {
+enum SettingsPane: String, CaseIterable {
     case general, library, appearance
 
     var title: String {
         switch self {
         case .general: PickerWords.text(.settingsGeneral)
-        case .appearance: PickerWords.text(.appearanceSettings)
+        case .appearance: PickerWords.text(SettingsDeclaration.appearance.title)
         case .library: PickerWords.text(.library)
         }
     }
@@ -13,10 +13,32 @@ enum SettingsPane: CaseIterable {
 enum SettingsSearchRow: String, CaseIterable, Identifiable {
     case library, shortcut, paste, loginItem, appearance, searchGlyph, density, largerText
 
+    private static let declared = SettingsDeclaration.pages.flatMap { page in
+        page.groups.flatMap { group in
+            group.rows.compactMap { row in
+                allCases.first { $0.declaredId == row.id }.map {
+                    (destination: $0, page: page, group: group, row: row)
+                }
+            }
+        }
+    }
+    fileprivate static let indexed = allCases.filter { $0.declaredId == nil } + declared.map(\.destination)
+
+    private var declaredId: String? {
+        self == .searchGlyph ? SettingsDeclaration.searchGlyph.id : nil
+    }
+
+    private var declaredRow: (destination: Self, page: SettingsPage, group: SettingsGroup, row: SettingsRow)? {
+        Self.declared.first { $0.destination == self }
+    }
+
     var id: Self { self }
 
     var pane: SettingsPane {
-        switch self {
+        if let declaredRow, let pane = SettingsPane(rawValue: declaredRow.page.id) {
+            return pane
+        }
+        return switch self {
         case .shortcut, .paste, .loginItem: .general
         case .library: .library
         case .appearance, .searchGlyph, .density, .largerText: .appearance
@@ -30,7 +52,7 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         case .paste: .automaticPaste
         case .loginItem: .loginItem
         case .appearance: .appearance
-        case .searchGlyph: .searchGlyph
+        case .searchGlyph: SettingsDeclaration.searchGlyph.label
         case .density: .density
         case .largerText: .largerText
         }
@@ -45,14 +67,19 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         case .paste: [.pasteSettings, .settingsPasteWords, .pasteNeedsAccess]
         case .loginItem: [.settingsLoginWords]
         case .appearance: [.settingsAppearanceWords]
-        case .searchGlyph: [.searchGlyphBird, .searchGlyphMagnifier, .settingsSearchGlyphWords]
+        case .searchGlyph: []
         case .density: [.compact, .comfortable]
         case .largerText: [.settingsTextSize, .actionWordsText]
         }
     }
 
     fileprivate var aliases: String {
-        ([pane.title] + searchWords.map { PickerWords.text($0) }).joined(separator: " ")
+        if let (_, page, group, row) = declaredRow {
+            let words = [page.title, row.help] + [group.title].compactMap { $0 }
+                + row.searchWords + row.control.options.map(\.label)
+            return words.map { PickerWords.text($0) }.joined(separator: " ")
+        }
+        return ([pane.title] + searchWords.map { PickerWords.text($0) }).joined(separator: " ")
     }
 }
 
@@ -67,7 +94,7 @@ struct SettingsSearch {
         guard query != text else { return }
         query = text
         let terms = SearchQuery(text)
-        matches = terms.isEmpty ? [] : terms.ranked(SettingsSearchRow.allCases, title: \.title, aliases: \.aliases)
+        matches = terms.isEmpty ? [] : terms.ranked(SettingsSearchRow.indexed, title: \.title, aliases: \.aliases)
         highlighted = matches.first
     }
 
