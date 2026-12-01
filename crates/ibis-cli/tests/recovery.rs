@@ -1,7 +1,9 @@
 //! Incomplete entries must not make the CLI rescan the remaining file repeatedly.
 
+mod readiness;
+
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn many_incomplete_entries_finish_before_the_deadline() {
@@ -19,17 +21,20 @@ fn many_incomplete_entries_finish_before_the_deadline() {
         .stderr(Stdio::null())
         .spawn()
         .unwrap_or_else(|e| panic!("{e}"));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        if let Some(status) = child.try_wait().unwrap_or_else(|e| panic!("{e}")) {
-            assert_eq!(status.code(), Some(1), "damaged entries must be reported");
-            break;
-        }
-        if Instant::now() >= deadline {
-            child.kill().unwrap_or_else(|e| panic!("{e}"));
-            child.wait().unwrap_or_else(|e| panic!("{e}"));
-            panic!("ibis libraries did not finish within 10 seconds");
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let status = readiness::wait_for(
+        "ibis libraries to finish recovering damaged entries",
+        Duration::from_secs(10),
+        || {
+            child
+                .try_wait()
+                .unwrap_or_else(|e| panic!("{e}"))
+                .ok_or("Ibis is still running")
+        },
+    )
+    .unwrap_or_else(|error| {
+        child.kill().unwrap_or_else(|e| panic!("{e}"));
+        child.wait().unwrap_or_else(|e| panic!("{e}"));
+        panic!("{error}");
+    });
+    assert_eq!(status.code(), Some(1), "damaged entries must be reported");
 }

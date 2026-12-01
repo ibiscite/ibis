@@ -1,5 +1,8 @@
 //! Explicit desktop utility tests launch only a disposable fake binary.
 
+#[cfg(unix)]
+mod readiness;
+
 #[cfg(target_os = "macos")]
 #[test]
 fn bundled_native_toggle_opens_a_private_request_for_its_app() {
@@ -40,7 +43,8 @@ fn bundled_native_toggle_opens_a_private_request_for_its_app() {
 #[cfg(unix)]
 #[test]
 fn toggle_succeeds_only_when_ibis_answers() {
-    use std::{os::unix::fs::PermissionsExt, path::Path, process::Command, time::Duration};
+    use readiness::{READINESS_TIMEOUT, wait_for};
+    use std::{io::ErrorKind, os::unix::fs::PermissionsExt, path::Path, process::Command};
     let directory = Path::new(env!("CARGO_TARGET_TMPDIR")).join("cli-toggle/Ibis fake app");
     std::fs::create_dir_all(&directory).unwrap_or_else(|error| panic!("{error}"));
     let desktop = directory.join("ibis-desktop");
@@ -67,16 +71,16 @@ fn toggle_succeeds_only_when_ibis_answers() {
     let run = |extra: &[&str]| {
         let mut args = vec!["toggle", "--json"];
         args.extend_from_slice(extra);
-        for _ in 0..100 {
-            match Command::new(&cli).args(&args).output() {
-                Err(error) if error.raw_os_error() == Some(26) => std::thread::sleep(Duration::from_millis(20)),
-                result => return result.unwrap_or_else(|error| panic!("{error}")),
-            }
-        }
-        Command::new(&cli)
-            .args(&args)
-            .output()
-            .unwrap_or_else(|error| panic!("{error}"))
+        wait_for(
+            "the copied toggle command to be executable",
+            READINESS_TIMEOUT,
+            || match Command::new(&cli).args(&args).output() {
+                Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => Err(error),
+                result => Ok(result),
+            },
+        )
+        .unwrap()
+        .unwrap_or_else(|error| panic!("{error}"))
     };
     let json = |output: &std::process::Output| {
         serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap_or_else(|error| panic!("{error}"))
