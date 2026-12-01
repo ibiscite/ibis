@@ -2,13 +2,15 @@ import AppKit
 
 /// Every picker command, with its key. ⌘K lists those that can run now,
 /// grouped, as a native menu; the same keys work without opening it.
-enum PickerCommand: CaseIterable {
-    case toggle, page, peek, format, keepOrder, undo, startOver
+enum PickerCommand: CaseIterable, Hashable {
+    case focusFooter, toggle, page, peek, format, keepOrder, undo, startOver
+    case clearSearch, respondToNotice, dismissNotice
     case library, openSource, locateLibrary, chooseLibrary, reload
     case largerText, smallerText, settings
 
     var title: PickerWord {
         switch self {
+        case .focusFooter: .focusFooter
         case .toggle: .add
         case .page: .editPage
         case .peek: .peek
@@ -16,6 +18,9 @@ enum PickerCommand: CaseIterable {
         case .keepOrder: .keepOrder
         case .undo: .undo
         case .startOver: .startOver
+        case .clearSearch: .clear
+        case .respondToNotice: .noticeRestartAction
+        case .dismissNotice: .dismissNotice
         case .library: .library
         case .openSource: .openSource
         case .locateLibrary: .findSource
@@ -38,18 +43,24 @@ enum PickerCommand: CaseIterable {
     /// The key equivalent, as AppKit matches it and as its menu item shows it.
     var key: (key: String, modifiers: NSEvent.ModifierFlags)? {
         switch self {
+        case .focusFooter: ("\t", [.shift])
         case .toggle: ("\r", [.shift])
         case .page: ("l", [.command])
         case .peek: ("y", [.command])
         case .format: ("f", [.shift, .command])
         case .undo: ("z", [.command])
         case .startOver: ("\u{7f}", [.command])
+        case .clearSearch: ("\u{7f}", [.control])
+        case .respondToNotice: ("\r", [.option, .command])
+        case .dismissNotice: ("\u{7f}", [.option, .command])
         case .openSource: ("o", [.command])
+        case .locateLibrary: ("o", [.option, .command])
+        case .reload: ("r", [.command])
         case .chooseLibrary: ("o", [.shift, .command])
         case .largerText: ("=", [.command])
         case .smallerText: ("-", [.command])
         case .settings: (",", [.command])
-        case .keepOrder, .library, .locateLibrary, .reload: nil
+        case .keepOrder, .library: nil
         }
     }
 
@@ -58,6 +69,7 @@ enum PickerCommand: CaseIterable {
         let prefix = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
             .filter { modifiers.contains($0.0) }.map(\.1).joined()
         let glyph = switch key {
+        case "\t": "⇥"
         case "\r": "↩"
         case "\u{7f}": "⌫"
         default: key.uppercased()
@@ -65,16 +77,42 @@ enum PickerCommand: CaseIterable {
         return prefix + glyph
     }
 
+    static func primaryAction(for notice: PickerNotice) -> Self? {
+        switch notice.action {
+        case .startOver: .startOver
+        case .respond: .respondToNotice
+        case .fix:
+            switch notice.status?.fix {
+            case .chooseLibrary: .chooseLibrary
+            case .locateLibrary: .locateLibrary
+            case .reloadLibrary: .reload
+            case .clearSearch: .clearSearch
+            case .chooseFormat: .format
+            case .editLocator, .editCitation: .page
+            case nil: nil
+            }
+        case nil: nil
+        }
+    }
+
     static func matching(_ key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
         guard let key else { return nil }
         if key == "+" || key == "=", modifiers == [.command] || modifiers == [.command, .shift] { return .largerText }
-        return allCases.first { $0.key?.key == key && $0.key?.modifiers == modifiers }
+        let equivalent = key == "\u{19}" ? "\t" : key
+        return allCases.first { $0.key?.key == equivalent && $0.key?.modifiers == modifiers }
     }
 }
 
 extension PickerStore {
+    var noticeCommands: [PickerCommand] {
+        guard let notice = engineNotice else { return [] }
+        return [PickerCommand.primaryAction(for: notice), notice.dismissible ? .dismissNotice : nil].compactMap { $0 }
+    }
+
     func canRun(_ command: PickerCommand) -> Bool {
         switch command {
+        case .focusFooter: showsFooter && !practicing
+        case .clearSearch, .respondToNotice, .dismissNotice: noticeCommands.contains(command)
         case .toggle, .peek: highlight != nil && libraryReady
         case .page: !citation.isEmpty
         case .format: canChooseFormat
@@ -92,7 +130,15 @@ extension PickerStore {
         }
     }
 
-    private func title(_ command: PickerCommand) -> String {
+    func title(_ command: PickerCommand) -> String {
+        if let notice = engineNotice {
+            if PickerCommand.primaryAction(for: notice) == command, let title = noticeActionTitle(notice) {
+                return title
+            }
+            if command == .dismissNotice, notice.prompt == .openAtLogin {
+                return PickerWords.text(.loginOfferNotNow)
+            }
+        }
         switch command {
         case .toggle:
             if let highlight, isAdded(highlight) {
@@ -108,7 +154,14 @@ extension PickerStore {
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }
         if repeating, command != .largerText, command != .smallerText { return true }
+        if let notice = engineNotice, PickerCommand.primaryAction(for: notice) == command {
+            actOnNotice(notice)
+            return true
+        }
         switch command {
+        case .focusFooter: panel?.keyboardFocus?.wrappedValue = .actions
+        case .clearSearch, .respondToNotice: return false
+        case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: if let highlight { toggle(highlight) }
         case .page: edit()
         case .peek: togglePeek()
@@ -189,6 +242,13 @@ extension PickerStore {
 
     /// ⌘K: every command that can run now, grouped, with its key equivalent.
     func openActionsMenu() {
+        var selected: PickerCommand?
+        panel?.popUp(actionsMenu { selected = $0 }, at: anchors[.actions])
+        restoreSearchFocus()
+        if let selected { run(selected) }
+    }
+
+    func actionsMenu(onSelect: @escaping (PickerCommand) -> Void) -> NSMenu {
         let menu = NSMenu()
         var group: PickerWord?
         for command in PickerCommand.allCases where canRun(command) {
@@ -197,7 +257,7 @@ extension PickerStore {
                 menu.addItem(.sectionHeader(title: PickerWords.text(command.group)))
                 group = command.group
             }
-            let item = PickerMenuItem(title(command)) { [weak self] in self?.run(command) }
+            let item = PickerMenuItem(title(command)) { onSelect(command) }
             if let key = command.key {
                 item.keyEquivalent = key.key
                 item.keyEquivalentModifierMask = key.modifiers
@@ -205,8 +265,7 @@ extension PickerStore {
             if command == .keepOrder { item.state = state?.keepOrder == true ? .on : .off }
             menu.addItem(item)
         }
-        panel?.popUp(menu, at: anchors[.actions])
-        if panel?.pickerIsOpen == true, !choosingLibrary { focusSearch() }
+        return menu
     }
 
     /// The references of a citation with several: each one's page, order and removal.

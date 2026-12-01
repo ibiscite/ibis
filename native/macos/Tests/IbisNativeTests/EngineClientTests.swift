@@ -47,7 +47,7 @@ final class EngineClientTests: XCTestCase {
         let completed = try await picker.practice(.complete)
         XCTAssertEqual(completed.completed, "(Vale, 2024) [Sample]")
         XCTAssertNil(completed.state.preview)
-        let beforeChoice = try await settings.settings(.readOnly)
+        let beforeChoice = try await settings.readSettings()
         XCTAssertNil(beforeChoice.library)
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.settings.path))
 
@@ -110,7 +110,7 @@ final class EngineClientTests: XCTestCase {
                 _ = try await picker.chooseLibrary(replacement)
                 XCTFail("An invalid replacement must not become the saved library.")
             } catch {
-                let after = try await picker.settings(.readOnly)
+                let after = try await picker.readSettings()
                 XCTAssertEqual(after.library, saved.library)
             }
         }
@@ -122,7 +122,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNotNil(delivered)
 
         try FileManager.default.moveItem(at: fixture.library, to: missing)
-        let moved = try await settings.settings(.readOnly)
+        let moved = try await settings.readSettings()
         XCTAssertEqual(moved.library?.missing, true)
         // The picker reads the moved file as missing from the open error, so it offers to find it.
         let lost = try await fixture.client().open(opening)
@@ -158,9 +158,9 @@ final class EngineClientTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         for requested in [binding, "Control+F17", "Rejected"] {
             let client = fixture.client(binary: helper)
-            let request = SettingsRequest.patch(shortcut: ShortcutSetting(binding: requested))
+            let request = SettingsPatch.patch(shortcut: ShortcutSetting(binding: requested))
             do {
-                let saved = try await client.settings(request, confirming: { $0.shortcut == requested })
+                let saved = try await client.applySettings(request, confirming: { $0.shortcut == requested })
                 XCTAssertEqual(requested, binding)
                 XCTAssertEqual(saved.shortcut, binding)
             } catch is EngineClient.Rejected {
@@ -229,32 +229,102 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testLostZoteroChoiceReplyDoesNotConfirmAnExistingZoteroLibrary() async throws {
+    func testLostSettingsRepliesRetryOnlyReads() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("lost-reply-engine")
+        let calls = fixture.root.appendingPathComponent("calls")
+        let mutations = fixture.root.appendingPathComponent("mutations")
         try #"""
         #!/bin/sh
         [ "$1" = __picker_stdio ] || exit 69
-        IFS= read -r header || exit 1
-        IFS= read -r separator || exit 1
+        cd "$(dirname "$0")" || exit 1
+        IFS= read -r header && IFS= read -r separator || exit 1
         count=$(printf '%s' "$header" | tr -dc '0-9')
         request=$(dd bs=1 count="$count" 2>/dev/null)
-        case "$request" in *restore-nightly*) exit 0;; esac
-        reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","picker_search_glyph":"bird","library":{"name":"Existing Zotero","missing":false},"library_extensions":[],"version":"fixture"}}'
+        case "$request" in
+          *'"settings'*'change"'*)
+            case "$request" in
+              *'"apply"'*) operation=apply ;;
+              *'"choose-file"'*) operation=choose-file ;;
+              *'"choose-zotero"'*) operation=choose-zotero ;;
+              *'"restore-nightly"'*) operation=restore-nightly ;;
+              *) exit 1 ;;
+            esac
+            echo "$operation" >> calls
+            echo "$operation" >> mutations
+            exit 0 ;;
+          *'"settings'*'read"'*)
+            case "$request" in
+              *'"discover"'*) operation=discover ;;
+              *'"read"'*) operation=read ;;
+              *) exit 1 ;;
+            esac
+            # Drop the first read reply when testing a read on its own.
+            if [ ! -s calls ]; then
+              echo "$operation" >> calls
+              exit 0
+            fi
+            echo "$operation" >> calls ;;
+          *) exit 1 ;;
+        esac
+        paste=true
+        library=null
+        case "$(tail -n 1 mutations)" in
+          apply) paste=false ;;
+          choose-file) library='{"name":"invented.bib","file":"/invented.bib","missing":false}' ;;
+          choose-zotero|restore-nightly) library='{"name":"Zotero","missing":false}' ;;
+        esac
+        discovery=''
+        [ "$operation" != discover ] || discovery=',"zotero_presence":"available"'
+        id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"appearance":"system","density":"compact","larger_text":false,"paste":'"$paste"',"search_glyph":"bird","picker_search_glyph":"bird","library":'"$library"',"library_extensions":[],"version":"fixture"'"$discovery"'}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        let client = fixture.client(binary: helper)
 
-        do {
-            _ = try await client.chooseZotero(restoreNightly: true)
-            XCTFail("Reading a different Zotero choice cannot confirm the lost write.")
-            return
-        } catch let error as DaemonError {
-            XCTAssertEqual(error, .disconnected)
+        for operation in ["read", "discover", "apply", "choose-file", "choose-zotero", "restore-nightly"] {
+            try Data().write(to: calls)
+            try Data().write(to: mutations)
+            let client = fixture.client(binary: helper)
+            let expectedCalls: [String]
+            let expectedMutations: [String]
+            switch operation {
+            case "read":
+                let saved = try await client.readSettings()
+                XCTAssertTrue(saved.paste)
+                expectedCalls = [operation, operation]
+                expectedMutations = []
+            case "discover":
+                let found = try await client.discoverZotero()
+                XCTAssertEqual(found.zoteroPresence, .available)
+                expectedCalls = [operation, operation]
+                expectedMutations = []
+            case "apply":
+                let saved = try await client.applySettings(.patch(paste: false), confirming: { !$0.paste })
+                XCTAssertFalse(saved.paste)
+                expectedCalls = [operation, "read"]
+                expectedMutations = [operation]
+            case "choose-file":
+                let file = URL(fileURLWithPath: "/invented.bib")
+                let saved = try await client.chooseLibrary(file)
+                XCTAssertEqual(saved.library?.file, file.path)
+                expectedCalls = [operation, "read"]
+                expectedMutations = [operation]
+            default:
+                do {
+                    _ = try await client.chooseZotero(restoreNightly: operation == "restore-nightly")
+                    XCTFail("A generic Zotero snapshot cannot confirm an exact lost choice.")
+                } catch let error as DaemonError {
+                    XCTAssertEqual(error, .disconnected)
+                }
+                let actual = try await client.readSettings()
+                XCTAssertEqual(actual.library?.name, "Zotero")
+                expectedCalls = [operation, "read"]
+                expectedMutations = [operation]
+            }
+            XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8).split(separator: "\n").map(String.init), expectedCalls)
+            XCTAssertEqual(try String(contentsOf: mutations, encoding: .utf8).split(separator: "\n").map(String.init), expectedMutations)
         }
-        let actual = try await client.settings(.readOnly)
-        XCTAssertEqual(actual.library?.name, "Existing Zotero")
     }
 
     @MainActor
@@ -336,12 +406,12 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let client = fixture.client()
-        let initial = try await client.settings(.readOnly)
+        let initial = try await client.readSettings()
         XCTAssertEqual(initial.density, .compact)
         XCTAssertTrue(initial.paste)
         XCTAssertNil(initial.shortcut)
         let shortcut = "Control+Alt+Shift+Command+F18"
-        let saved = try await client.settings(
+        let saved = try await client.applySettings(
             .patch(appearance: .dark, density: .comfortable, largerText: true, paste: false,
                    shortcut: ShortcutSetting(binding: shortcut))
         )
@@ -349,7 +419,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertFalse(saved.paste)
         XCTAssertFalse(saved.version.isEmpty)
         let reader = fixture.client()
-        let reloaded = try await reader.settings(.readOnly)
+        let reloaded = try await reader.readSettings()
         XCTAssertEqual(reloaded, saved)
         XCTAssertEqual(reloaded.shortcut, shortcut)
         let opened = try await reader.open(fixture.opening)
@@ -357,8 +427,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(opened.density, .comfortable)
         XCTAssertTrue(opened.largerText)
         XCTAssertFalse(opened.pasteEnabled)
-        _ = try await reader.settings(.patch(shortcut: ShortcutSetting(binding: nil)))
-        let reset = try await client.settings(.readOnly)
+        _ = try await reader.applySettings(.patch(shortcut: ShortcutSetting(binding: nil)))
+        let reset = try await client.readSettings()
         XCTAssertNil(reset.shortcut)
         XCTAssertEqual(reset.density, .comfortable)
         XCTAssertFalse(reset.paste)
@@ -398,7 +468,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(current.text, preview.text)
 
         let preferences = fixture.client()
-        let disabled = try await preferences.settings(
+        let disabled = try await preferences.applySettings(
             .patch(paste: false)
         )
         XCTAssertFalse(disabled.paste)
@@ -439,7 +509,7 @@ final class EngineClientTests: XCTestCase {
         _ = try await client.act(.useFormat(id: "apa"))
         let copyPreviewReply = try await client.act(.details(details: details, item: row.id))
         let copyPreview = try XCTUnwrap(copyPreviewReply.preview)
-        let enabled = try await preferences.settings(
+        let enabled = try await preferences.applySettings(
             .patch(paste: true)
         )
         XCTAssertTrue(enabled.paste)

@@ -10,7 +10,8 @@ mode=${1:-}
 case "$mode" in
   build|test|run|dev|install|shots|package) shift ;;
   *)
-    printf '%s\n' 'Usage: scripts/native-macos.sh build|test|run [--file LIBRARY] [--show]' \
+    printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
+      '       scripts/native-macos.sh test [--filter TEST]' \
       '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
@@ -123,7 +124,13 @@ if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
 fi
 if [[ "$mode" == test ]]; then
   cargo test --locked -p ibis-native-ffi
-  swift test --package-path "$package" --jobs 3 "${link_sdk[@]}"
+  hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
+  # The native CI evidence step uploads this directory even on failure.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    hang_log="$root/screenshots/native-macos-test-hang.txt"
+  fi
+  python3 scripts/native-macos-watchdog.py "$hang_log" \
+    swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@"
   exit
 fi
 

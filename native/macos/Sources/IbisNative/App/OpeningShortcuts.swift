@@ -27,7 +27,7 @@ final class OpeningShortcuts: ObservableObject {
     func start(didReadSettings: @escaping (SettingsResult) -> Void) {
         registerSavedShortcut()
         Task {
-            guard let saved = try? await engine.settings(.readOnly) else { return }
+            guard let saved = try? await engine.readSettings() else { return }
             if !didLoad { restore(saved.shortcut) }
             didReadSettings(saved)
         }
@@ -112,8 +112,8 @@ final class OpeningShortcuts: ObservableObject {
         saving = true
         issue = nil
         Task {
-            let request = SettingsRequest.patch(shortcut: ShortcutSetting(binding: binding))
-            let saved = try? await engine.settings(request, confirming: { $0.shortcut == binding })
+            let request = SettingsPatch.patch(shortcut: ShortcutSetting(binding: binding))
+            let saved = try? await engine.applySettings(request, confirming: { $0.shortcut == binding })
             let confirmed = saved.map { $0.shortcut == binding } ?? false
             if confirmed {
                 hotKey.commitReservation()

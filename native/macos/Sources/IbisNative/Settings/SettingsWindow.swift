@@ -279,7 +279,7 @@ final class NativePreferences: ObservableObject {
         self.applied = applied
     }
 
-    func read() { send(.readOnly) }
+    func read() { send { [engine] in try await engine.readSettings() } }
 
     func refreshPasteAccess() { pasteGranted = ibis_native_paste_granted() }
 
@@ -292,14 +292,18 @@ final class NativePreferences: ObservableObject {
     func change(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil, paste: Bool? = nil,
                 searchGlyph: SearchGlyph? = nil) {
         guard saved != nil else { return }
-        send(.patch(appearance: appearance, density: density, largerText: largerText, paste: paste,
-                    searchGlyph: searchGlyph), confirming: { saved in
+        let patch = SettingsPatch.patch(appearance: appearance, density: density, largerText: largerText,
+                                        paste: paste, searchGlyph: searchGlyph)
+        let matches: @Sendable (SettingsResult) -> Bool = { saved in
             (appearance == nil || saved.appearance == appearance)
                 && (density == nil || saved.density == density)
                 && (largerText == nil || saved.largerText == largerText)
                 && (paste == nil || saved.paste == paste)
                 && (searchGlyph == nil || saved.searchGlyph == searchGlyph?.rawValue)
-        })
+        }
+        send(resettingText: largerText != nil, confirming: matches) { [engine] in
+            try await engine.applySettings(patch, confirming: matches)
+        }
     }
 
     func choice(for binding: SettingsBinding, in saved: SettingsResult) -> String? {
@@ -334,18 +338,19 @@ final class NativePreferences: ObservableObject {
         applied(reply, resetText)
     }
 
-    private func send(_ request: SettingsRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil) {
+    private func send(resettingText: Bool = false, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+                      request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
         busy = true
         problem = nil
         let revision = libraryRevision
         Task {
             defer { busy = false }
-            var reply = try? await engine.settings(request, confirming: matches)
+            var reply = try? await request()
             if matches != nil, reply == nil || revision != libraryRevision {
                 // Resolve a lost reply or refresh after a concurrent library choice.
                 let latestRevision = libraryRevision
-                let latest = try? await engine.settings(.readOnly)
+                let latest = try? await engine.readSettings()
                 guard latestRevision == libraryRevision else { return }
                 // If the write replied, keep the newer library snapshot when refresh fails.
                 guard latest != nil || reply == nil else { return }
@@ -356,7 +361,7 @@ final class NativePreferences: ObservableObject {
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply, resetText: request.largerText != nil && confirmed)
+                useSaved(reply, resetText: resettingText && confirmed)
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
                 if revision == libraryRevision { saved = nil }

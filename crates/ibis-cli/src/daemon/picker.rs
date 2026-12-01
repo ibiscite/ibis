@@ -13,7 +13,7 @@ use ibis_engine::picker::{
     PickerSession,
 };
 use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::settings::native::SettingsRequest;
+use ibis_engine::settings::native::{SettingsChangeRequest, SettingsReadRequest};
 use ibis_engine::{Cancellation, Engine, PickerMethod, protocol, settings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -424,9 +424,13 @@ pub(crate) fn serve(
                 picker.keep();
                 encode(state)
             }),
-            PickerMethod::Settings => decode::<Option<SettingsRequest>>(params).and_then(|params| {
+            PickerMethod::SettingsRead => decode::<SettingsReadRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = params.unwrap_or_default().answer(&owner, |library| {
+                encode(request.answer(&owner)?)
+            }),
+            PickerMethod::SettingsChange => decode::<SettingsChangeRequest>(params).and_then(|request| {
+                let owner = host.settings_for(picker.settings.clone(), |_| {});
+                let saved = request.answer(&owner, |library| {
                     // Validate a replacement off to the side so the current picker ticket stays usable.
                     picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;

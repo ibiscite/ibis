@@ -43,7 +43,7 @@ final class LoginOfferTests: XCTestCase {
         var receipt: UInt32 = 1
         var writes = 0
         var decision = IbisCopied
-        let store = PickerStore(engine: fixture.client(), loginOffer: offer, nativeWriteCitation: { _, _ in
+        let store = PickerStore(engine: fixture.client(), loginOffer: offer, writeCitation: { _ in
             writes += 1
             return receipt
         }, nativePasteDecision: { _, _, _ in decision })

@@ -92,7 +92,7 @@ final class PickerStore: ObservableObject {
 
     private let engine: EngineClient
     private let loginOffer: LoginOffer?
-    private let nativeWriteCitation: (UInt32, PickerDeliverResult) -> UInt32
+    private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
     private lazy var practiceEngine = engine.practiceConnection()
@@ -128,13 +128,17 @@ final class PickerStore: ObservableObject {
     private var removalTask: Task<Void, Never>?
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
-         nativeWriteCitation: ((UInt32, PickerDeliverResult) -> UInt32)? = nil,
+         writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.loginOffer = loginOffer
-        self.nativeWriteCitation = nativeWriteCitation ?? Self.writeCitation
+        if let writeCitation {
+            self.beginCitationWrite = { writeCitation }
+        } else {
+            self.beginCitationWrite = Self.beginNativeCitationWrite
+        }
         self.acknowledgeNoticeShown = acknowledgeNoticeShown ?? { _ = try await engine.act($0) }
         self.now = now
         self.file = file
@@ -269,15 +273,6 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func noticeActionKey(_ notice: PickerNotice) -> String? {
-        switch notice.action {
-        case .startOver: PickerCommand.startOver.keyGlyph
-        case .fix where notice.status?.fix == .chooseLibrary: PickerCommand.chooseLibrary.keyGlyph
-        case .fix where notice.status?.fix == .chooseFormat: PickerCommand.format.keyGlyph
-        default: nil
-        }
-    }
-
     func noticeShown(_ notice: PickerNotice) {
         guard let prompt = notice.prompt, prompt != .shorthandTip,
               shownPrompt?.0 != notice.opening || shownPrompt?.1 != prompt else { return }
@@ -300,6 +295,7 @@ final class PickerStore: ObservableObject {
     }
 
     func actOnNotice(_ notice: PickerNotice) {
+        defer { restoreSearchFocus() }
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
@@ -315,6 +311,7 @@ final class PickerStore: ObservableObject {
     func dismissNotice(_ notice: PickerNotice) {
         guard let prompt = notice.prompt else { return }
         send(.noticeFeedback(feedback: .dismissed, opening: notice.opening, prompt: prompt))
+        restoreSearchFocus()
     }
 
     func offerNotices(_ offers: [NoticePrompt], completedDeliveries: UInt64) {
@@ -875,12 +872,12 @@ final class PickerStore: ObservableObject {
         return true
     }
 
-    /// Escape: the popover, then Peek, then the field's text; else the picker closes.
-    func escape() -> Bool {
-        if practicing { return false }
+    /// Escape closes an open detail first, then returns to search or clears it.
+    func escape(returningToSearch: Bool = false) -> Bool {
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
-        guard !query.isEmpty else { return false }
+        if returningToSearch, searchField != nil { focusSearch(); return true }
+        guard !practicing, !query.isEmpty else { return false }
         query = ""
         send(.clearSearch)
         focusSearch()
@@ -932,8 +929,7 @@ final class PickerStore: ObservableObject {
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
-        let token = ibis_native_begin()
-        guard token != 0 else { return }
+        guard let writeCitation = beginCitationWrite() else { return }
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
@@ -946,7 +942,7 @@ final class PickerStore: ObservableObject {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = self.nativeWriteCitation(token, grant)
+                    let receipt = writeCitation(grant)
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
@@ -985,10 +981,14 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private static func writeCitation(_ token: UInt32, _ grant: PickerDeliverResult) -> UInt32 {
-        withUtf8(grant.text) { text in
-            withUtf8(grant.html) { html in
-                withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+    private static func beginNativeCitationWrite() -> ((PickerDeliverResult) -> UInt32)? {
+        let token = ibis_native_begin()
+        guard token != 0 else { return nil }
+        return { grant in
+            withUtf8(grant.text) { text in
+                withUtf8(grant.html) { html in
+                    withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+                }
             }
         }
     }
@@ -1036,6 +1036,12 @@ final class PickerStore: ObservableObject {
     }
 
     func focusSearch() { searchField?.focus(caretAtEnd: true) }
+
+    func restoreSearchFocus() {
+        guard panel?.pickerIsOpen == true, panel?.isKeyWindow == true,
+              editing == nil, !choosingLibrary, searchField?.hasFocus == false else { return }
+        focusSearch()
+    }
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
 

@@ -1,6 +1,7 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_engine::{catalogue, protocol, settings::SearchGlyph};
+use ibis_engine::settings::native::{SettingsChangeRequest, SettingsPatch, SettingsReadRequest};
+use ibis_engine::{PickerMethod, catalogue, protocol, settings::SearchGlyph};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -187,12 +188,19 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
-            Turn::ReadSettings => self.request("settings", json!({})).map(Reply::Settings),
+            Turn::ReadSettings => self
+                .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
+                .map(Reply::Settings),
             Turn::SetSearchGlyph(glyph) => self
-                .request("settings", json!({ "search_glyph": glyph }))
+                .change_settings(SettingsChangeRequest::Apply {
+                    patch: SettingsPatch {
+                        search_glyph: Some(glyph),
+                        ..SettingsPatch::default()
+                    },
+                })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
-                let saved = self.request("settings", json!({ "library_file": file }))?;
+                let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;
                 self.open(None)
                     .map(|opened| Reply::Opened(opened, Some(Box::new(saved))))
             }
@@ -228,6 +236,10 @@ impl Stream {
             json!({ "intent": "notice-context", "copy": "copy-only", "offers": [], "tip": false }),
         )?;
         Ok(opened)
+    }
+
+    fn change_settings(&mut self, request: SettingsChangeRequest) -> io::Result<SettingsState> {
+        self.request(PickerMethod::SettingsChange.as_str(), json!(request))
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {
