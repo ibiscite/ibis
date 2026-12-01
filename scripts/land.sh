@@ -9,15 +9,20 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   valid_name() { [[ "$1" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && "$1" != main ]]; }
   bulk=false
   if [ "$action:$name" = end:--merged ]; then bulk=true
-  elif ! valid_name "$name"; then echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2
+  elif [ "$action" = start ]; then
+    valid_name "$name" || { echo 'NAME must be lowercase letters or digits separated by hyphens, and not main.'; exit 2; }
+  elif [[ -z "$name" || "$name" = main || "$name" = -* ]] || ! git check-ref-format "refs/heads/$name"; then
+    echo 'NAME must be a local branch name other than main.'; exit 2
   fi
   [[ -z "$issue" || "$issue" =~ ^[0-9]+$ ]] || { echo 'ISSUE must be a number.'; exit 2; }
   # Git lists the primary checkout first, even when invoked from a linked worktree.
   checkouts=()
+  branches=()
   locked=()
   while IFS= read -r -d '' field; do
     case "$field" in
-      'worktree '*) checkouts+=("${field#worktree }"); locked+=(false);;
+      'worktree '*) checkouts+=("${field#worktree }"); branches+=(''); locked+=(false);;
+      'branch refs/heads/'*) branches[${#checkouts[@]}-1]=${field#branch refs/heads/};;
       locked|locked\ *) locked[${#checkouts[@]}-1]=true;;
     esac
   done < <(git worktree list --porcelain -z)
@@ -95,26 +100,33 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   }
 
   retire() {
-    local worktree=$1 name=$2 ref="refs/heads/$2" current head filter merged staging parked
+    local worktree=$1 name=$2 fallback=$3 ref="refs/heads/$2" current head filter merged staging parked other
     if contains_registered_worktree "$worktree"; then
       printf 'Preserving %s because it contains a registered worktree.\n' "$name" >&2
       return 1
     fi
     clean_worktree "$worktree" "$name" || return "$?"
-    current=$(git -C "$worktree" rev-parse --abbrev-ref HEAD) || return 2
+    current=$(git -C "$worktree" symbolic-ref --quiet HEAD) || return 2
     head=$(git -C "$worktree" rev-parse HEAD) || return 2
-    if [ "$current" = "$name" ]; then
+    if [ "$current" = "$ref" ]; then
+      for other in "${!checkouts[@]}"; do
+        if [ "${branches[$other]}" = "$name" ] && ! [ "${checkouts[$other]}" -ef "$worktree" ]; then
+          printf 'Preserving %s because its branch is checked out in another worktree.\n' "$name" >&2
+          return 1
+        fi
+      done
       filter=".[] | select(.headRefOid == \"$head\") | .headRefOid"
-    elif [ "$bulk" = false ] && [ "$current" = main ] && ! git show-ref --verify --quiet "refs/heads/$name"; then
+    elif [ "$fallback" = true ] && [ "$current" = refs/heads/main ] && ! git show-ref --verify --quiet "$ref"; then
       # gh --delete-branch may already have checked out main and deleted the branch.
       filter='.[0].headRefOid // empty'
     else
-      printf 'Preserving %s because its worktree has branch %s.\n' "$name" "$current" >&2
+      printf 'Preserving %s because its worktree has branch %s.\n' "$name" "${current#refs/heads/}" >&2
       return 1
     fi
     merged=$(gh pr list --head "$name" --base main --state merged --json headRefOid --jq "$filter") || return 2
     [ -n "$merged" ] || { printf 'Preserving %s because its head has no merged PR.\n' "$name" >&2; return 1; }
-    staging=$(mktemp -d "$managed/.retire-$name.XXXXXX") || return 2
+    # Stage beside the registered path so moving the checkout stays on its filesystem.
+    staging=$(mktemp -d "${worktree%/*}/.retire-${name##*/}.XXXXXX") || return 2
     parked="$staging/checkout"
     mkdir "$staging/files" || return 2
     if ! git worktree move -- "$worktree" "$parked"; then
@@ -134,7 +146,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     # An atomic rmdir refuses local data even if it arrived after the last check.
     if ! { move_contents "$parked" "$staging/files" &&
            clean_worktree "$staging/files" "$name" &&
-           [ "$(git -C "$staging/files" rev-parse --abbrev-ref HEAD)" = "$current" ] &&
+           [ "$(git -C "$staging/files" symbolic-ref --quiet HEAD)" = "$current" ] &&
            [ "$(git -C "$staging/files" rev-parse HEAD)" = "$head" ] &&
            discardable_contents "$staging/files" "$name" &&
            rmdir "$parked"; }; then
@@ -145,7 +157,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
       printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
       return 2
     fi
-    if [ "$current" = "$name" ] && ! git update-ref --no-deref -d "$ref" "$head"; then
+    if [ "$current" = "$ref" ] && ! git update-ref --no-deref -d "$ref" "$head"; then
       if restore_locked_checkout "$worktree" "$staging"; then
         printf 'Preserving %s because its branch changed during cleanup.\n' "$name" >&2
       else
@@ -155,7 +167,7 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     fi
     if ! git worktree unlock -- "$parked" || ! git worktree remove -- "$parked"; then
       # Restore the ref only if nobody has created it since deletion.
-      if [ "$current" = "$name" ]; then git update-ref --no-deref "$ref" "$head" "" || :; fi
+      if [ "$current" = "$ref" ]; then git update-ref --no-deref "$ref" "$head" "" || :; fi
       printf 'Preserving files for %s in %s.\n' "$name" "$staging" >&2
       return 2
     fi
@@ -164,26 +176,26 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   }
 
   found=false result=0
-  if [ -d "$managed" ]; then
-    managed=$(cd -P -- "$managed" && pwd -P)
-    for index in "${!checkouts[@]}"; do
-      worktree=${checkouts[$index]}
-      [ -d "$worktree" ] && [ ! -L "$worktree" ] || continue
-      worktree=$(cd -P -- "$worktree" && pwd -P) || { result=2; continue; }
-      candidate=${worktree##*/}
-      [ "${worktree%/*}" = "$managed" ] && valid_name "$candidate" || continue
-      [ "$bulk" = true ] || [ "$candidate" = "$name" ] || continue
-      found=true
-      if [ "${locked[$index]}" = true ]; then
-        printf 'Preserving %s because its worktree is locked.\n' "$candidate" >&2
-        [ "$bulk" = true ] || exit 1
-        continue
-      fi
-      if retire "$worktree" "$candidate"; then continue; else status=$?; fi
-      if [ "$bulk" = false ]; then exit "$status"; fi
-      if [ "$status" -ne 1 ]; then result=$status; fi
-    done
-  fi
+  for index in "${!checkouts[@]}"; do
+    [ "$index" -ne 0 ] || continue
+    worktree=${checkouts[$index]} candidate=${branches[$index]} fallback=false
+    [ -d "$worktree" ] && [ ! -L "$worktree" ] || continue
+    if [ "$bulk" = false ] && [ "$candidate" = main ] && [ "$worktree" -ef "$managed/$name" ] &&
+       ! git show-ref --verify --quiet "refs/heads/$name"; then
+      candidate=$name fallback=true
+    fi
+    [[ -n "$candidate" && "$candidate" != main && "$candidate" != -* ]] || continue
+    [ "$bulk" = true ] || [ "$candidate" = "$name" ] || continue
+    found=true
+    if [ "${locked[$index]}" = true ]; then
+      printf 'Preserving %s because its worktree is locked.\n' "$candidate" >&2
+      [ "$bulk" = true ] || exit 1
+      continue
+    fi
+    if retire "$worktree" "$candidate" "$fallback"; then continue; else status=$?; fi
+    if [ "$bulk" = false ]; then exit "$status"; fi
+    if [ "$status" -ne 1 ]; then result=$status; fi
+  done
   [ "$bulk" = true ] || [ "$found" = true ] || { echo 'Worktree not found.'; exit 1; }
   exit "$result"
 fi
