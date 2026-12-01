@@ -223,6 +223,9 @@ app-file-dialog-formats = { -library-formats }
 ## The app’s native windows and dialogs, and its words about other apps.
 
 app-window-settings = Ibis-Einstellungen
+picker-native-settings-libraries = Bibliotheken
+picker-native-settings-paste-access = Einfügezugriff
+picker-native-settings-library-description = Wähle die Bibliothek, in der Ibis sucht.
 picker-native-settings-picker = Auswahlfenster
 picker-native-login-item-remove = Anmeldeobjekt entfernen
 picker-native-window-menu = Fenster

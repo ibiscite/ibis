@@ -18,7 +18,6 @@ enum PickerWord {
     case allowPaste
     case app
     case appearance
-    case automaticPaste
     case before
     case beforeExample
     case best
@@ -78,7 +77,6 @@ enum PickerWord {
     case light
     case locatorType
     case loginItem
-    case loginItemDescription
     case loginItemNeedsApproval
     case loginItemRefused
     case loginItemRemove
@@ -112,14 +110,12 @@ enum PickerWord {
     case pasteSecureField
     case pasteSecureInput
     case pasteSelectionNotShown
-    case pasteSettings
     case pasteShort
     case pasteTargetChanged
     case pasteTryAgain
     case pasteUnavailable
     case pasted
     case peek
-    case pickerPreferences
     case practiceConfirm
     case practiceResult
     case previousZoteroGroupUnavailable
@@ -143,14 +139,9 @@ enum PickerWord {
     case search
     case secureInputShortcut
     case settings
-    case settingsAppearanceWords
-    case settingsCopyOnly
-    case settingsGeneral
-    case settingsLoginWords
     case settingsNoResults
     case settingsPasteAccessNeeded
     case settingsPasteReady
-    case settingsPasteWords
     case settingsReadFailed
     case settingsReplaceLibrary
     case settingsSaveFailed
@@ -158,11 +149,9 @@ enum PickerWord {
     case settingsSearch
     case settingsSearchResults
     case settingsSessionSource
-    case settingsShortcutWords
     case settingsSourceMissing
     case settingsSourceUnchecked
     case settingsSourceUnreadable
-    case settingsTextSize
     case shortcutInUse
     case shortcutInvalid
     case shortcutNeedsModifier
@@ -192,14 +181,49 @@ enum PickerWord {
     case zoteroPresenceUnknown
     case zoteroProfileNeeded
     case zoteroSharingOff
+    case backupSettingLargerText
+    case generalDensityComfortable
+    case generalDensityCompact
+    case generalLoginDescription
+    case generalLoginLabel
+    case generalPasteDescription
+    case generalPasteGuideWhy
+    case generalPasteLabel
+    case generalPasteTitle
+    case generalRowsDescription
+    case lookAppearance
+    case lookAppearanceDescription
+    case lookDark
+    case lookLight
+    case lookSystem
+    case lookTextSize
+    case lookTextSizeDescription
+    case paletteWordsChooseSource
+    case pickerLibraryRegion
+    case pickerNativeDensity
+    case pickerNativeOpen
     case pickerNativeSearchGlyph
     case pickerNativeSearchGlyphBird
     case pickerNativeSearchGlyphHelp
     case pickerNativeSearchGlyphMagnifier
     case pickerNativeSearchGlyphNone
     case pickerNativeSearchGlyphWords
+    case pickerNativeSettingsLibraries
+    case pickerNativeSettingsLibraryDescription
+    case pickerNativeSettingsPasteAccess
     case pickerNativeSettingsPicker
+    case pickerNativeSettingsReplaceLibrary
+    case pickerNativeSettingsSessionSource
+    case settingsAppearanceWords
+    case settingsGeneral
     case settingsLook
+    case settingsPasteWords
+    case settingsShortcutWords
+    case settingsShortcuts
+    case settingsStartupWords
+    case shortcutsActionTextSize
+    case shortcutsDescription
+    case shortcutsUseDefault
 }
 
 enum PickerWords {
@@ -231,7 +255,6 @@ enum PickerWords {
             .allowPaste: "السماح باللصق…",
             .app: "Ibis",
             .appearance: "المظهر",
-            .automaticPaste: "اللصق في التطبيق الذي جئت منه",
             .before: "نص قبله",
             .beforeExample: "انظر",
             .best: "أفضل التطابقات",
@@ -291,7 +314,6 @@ enum PickerWords {
             .light: "فاتح",
             .locatorType: "نوع الموضع",
             .loginItem: "الفتح عند تسجيل الدخول",
-            .loginItemDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
             .loginItemNeedsApproval: "ينتظر macOS موافقتك. فعّل {IBIS_VALUE} في إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginItemRefused: "لم يسمح النظام لـ {IBIS_VALUE} بتغيير هذا. يمكنك تغييره من إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginItemRemove: "إزالة عنصر تسجيل الدخول",
@@ -325,14 +347,12 @@ enum PickerWords {
             .pasteSecureField: "يخفي هذا الحقل ما تكتبه.",
             .pasteSecureInput: "الإدخال الآمن بلوحة المفاتيح مفعّل.",
             .pasteSelectionNotShown: "لا يستبدل Ibis سوى النص الذي عرضه لك.",
-            .pasteSettings: "اللصق",
             .pasteShort: "لصق",
             .pasteTargetChanged: "تغيّر التطبيق أو النافذة المستهدفة.",
             .pasteTryAgain: "عُد إلى مستندك وافتح Ibis مجددًا. اضغط Enter للمحاولة مرة أخرى.",
             .pasteUnavailable: "تعذّر على Ibis التحقق من وجهة النص.",
             .pasted: "القائمة الملصقة",
             .peek: "لمحة عن المرجع",
-            .pickerPreferences: "منتقي الاستشهادات",
             .practiceConfirm: "جرّب الاقتباس",
             .practiceResult: "اقتباسك التجريبي",
             .previousZoteroGroupUnavailable: "إحدى مجموعات Zotero من إصدار Nightly السابق غير متاحة. اختر مكتبة أخرى.",
@@ -356,14 +376,9 @@ enum PickerWords {
             .search: "البحث في المراجع",
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
-            .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
-            .settingsCopyOnly: "نسخ فقط",
-            .settingsGeneral: "عام",
-            .settingsLoginWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
             .settingsPasteAccessNeeded: "النسخ فقط · يلزم الإذن",
             .settingsPasteReady: "إذن اللصق متاح",
-            .settingsPasteWords: "لصق نسخ الحافظة Enter",
             .settingsReadFailed: "تعذّر على Ibis قراءة إعداداتك؛ أعد فتح الإعدادات للمحاولة مرة أخرى.",
             .settingsReplaceLibrary: "استبدال المكتبة…",
             .settingsSaveFailed: "تعذّر على Ibis حفظ هذا الخيار؛ تظهر القيمة المحفوظة.",
@@ -371,11 +386,9 @@ enum PickerWords {
             .settingsSearch: "البحث في الإعدادات",
             .settingsSearchResults: "نتائج البحث",
             .settingsSessionSource: "مكتبة هذه الجلسة",
-            .settingsShortcutWords: "لوحة مفاتيح اختصار مفتاح ربط",
             .settingsSourceMissing: "الملف مفقود",
             .settingsSourceUnchecked: "يُفحص عند فتح أداة الاقتباس",
             .settingsSourceUnreadable: "تعذّر فتح الملف",
-            .settingsTextSize: "حجم النص",
             .shortcutInUse: "قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.",
             .shortcutInvalid: "لا يستطيع Ibis استخدام تركيبة المفاتيح هذه. جرّب اختصارًا آخر.",
             .shortcutNeedsModifier: "أضف Control أو Alt أو Command. لا يكفي Shift وحده.",
@@ -405,14 +418,49 @@ enum PickerWords {
             .zoteroPresenceUnknown: "تعذّر التحقق من Zotero.",
             .zoteroProfileNeeded: "Zotero مغلق، ويحتاج Ibis إلى معرفة أي ملف تعريف من ملفاته يقرأ.",
             .zoteroSharingOff: "Zotero مفتوح لكنه لا يشارك مكتبتك مع التطبيقات الأخرى.",
+            .backupSettingLargerText: "نص أكبر",
+            .generalDensityComfortable: "مريحة",
+            .generalDensityCompact: "مضغوطة",
+            .generalLoginDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
+            .generalLoginLabel: "الفتح عند تسجيل الدخول",
+            .generalPasteDescription: "وإلا فسينسخ Ibis وتضغط أنت ⌘V.",
+            .generalPasteGuideWhy: "ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.",
+            .generalPasteLabel: "اللصق في التطبيق الذي جئت منه",
+            .generalPasteTitle: "اللصق",
+            .generalRowsDescription: "الصفوف المضغوطة تعرض مراجع أكثر، سطرًا لكل مرجع؛ والمريحة تمنح كل مرجع سطرين.",
+            .lookAppearance: "المظهر",
+            .lookAppearanceDescription: "اتبع النظام، أو اختر «فاتح» أو «داكن» لـ Ibis.",
+            .lookDark: "داكن",
+            .lookLight: "فاتح",
+            .lookSystem: "النظام",
+            .lookTextSize: "حجم النص",
+            .lookTextSizeDescription: "حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.",
+            .paletteWordsChooseSource: "مكتبة ملف bib zotero فتح تبديل تغيير",
+            .pickerLibraryRegion: "المكتبة",
+            .pickerNativeDensity: "الصفوف",
+            .pickerNativeOpen: "فتح Ibis",
             .pickerNativeSearchGlyph: "رمز حقل البحث",
             .pickerNativeSearchGlyphBird: "طائر Ibis",
             .pickerNativeSearchGlyphHelp: "اختر الرمز الذي يظهر في بداية حقل البحث.",
             .pickerNativeSearchGlyphMagnifier: "عدسة مكبّرة",
             .pickerNativeSearchGlyphNone: "بلا",
             .pickerNativeSearchGlyphWords: "رمز شعار طائر عدسة شريط البحث",
+            .pickerNativeSettingsLibraries: "المكتبات",
+            .pickerNativeSettingsLibraryDescription: "اختر المكتبة التي يبحث فيها Ibis.",
+            .pickerNativeSettingsPasteAccess: "إذن اللصق",
             .pickerNativeSettingsPicker: "منتقي الاستشهادات",
+            .pickerNativeSettingsReplaceLibrary: "استبدال المكتبة…",
+            .pickerNativeSettingsSessionSource: "مكتبة هذه الجلسة",
+            .settingsAppearanceWords: "الوضع الداكن داكن فاتح سمة النظام",
+            .settingsGeneral: "عام",
             .settingsLook: "المظهر",
+            .settingsPasteWords: "لصق نسخ الحافظة Enter",
+            .settingsShortcutWords: "لوحة مفاتيح اختصار مفتاح ربط",
+            .settingsShortcuts: "الاختصارات",
+            .settingsStartupWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
+            .shortcutsActionTextSize: "تكبير النص أو تصغيره",
+            .shortcutsDescription: "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
+            .shortcutsUseDefault: "استخدام الافتراضي",
         ],
         .de: [
             .about: "Über Ibis",
@@ -431,7 +479,6 @@ enum PickerWords {
             .allowPaste: "Einfügen erlauben…",
             .app: "Ibis",
             .appearance: "Erscheinungsbild",
-            .automaticPaste: "In die vorherige App einfügen",
             .before: "Text davor",
             .beforeExample: "siehe",
             .best: "Beste Treffer",
@@ -491,7 +538,6 @@ enum PickerWords {
             .light: "Hell",
             .locatorType: "Art der Fundstelle",
             .loginItem: "Beim Anmelden öffnen",
-            .loginItemDescription: "Hält das Tastenkürzel nach einem Neustart bereit.",
             .loginItemNeedsApproval: "macOS wartet auf Ihre Zustimmung. Aktivieren Sie {IBIS_VALUE} in Systemeinstellungen > Allgemein > Anmeldeobjekte.",
             .loginItemRefused: "Das System hat {IBIS_VALUE} diese Änderung nicht erlaubt. Sie können sie in Systemeinstellungen > Allgemein > Anmeldeobjekte vornehmen.",
             .loginItemRemove: "Anmeldeobjekt entfernen",
@@ -525,14 +571,12 @@ enum PickerWords {
             .pasteSecureField: "Dieses Feld verbirgt deine Eingabe.",
             .pasteSecureInput: "Die sichere Tastatureingabe ist eingeschaltet.",
             .pasteSelectionNotShown: "Ibis ersetzt nur Text, den es dir gezeigt hat.",
-            .pasteSettings: "Einfügen",
             .pasteShort: "Einfügen",
             .pasteTargetChanged: "Die Ziel-App oder das Zielfenster hat sich geändert.",
             .pasteTryAgain: "Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.",
             .pasteUnavailable: "Ibis konnte das Ziel für den Text nicht bestätigen.",
             .pasted: "Eingefügte Liste",
             .peek: "Kurzansicht der Referenz",
-            .pickerPreferences: "Auswahlfenster",
             .practiceConfirm: "Zitat ausprobieren",
             .practiceResult: "Dein Übungszitat",
             .previousZoteroGroupUnavailable: "Eine Zotero-Gruppe aus der vorherigen Nightly ist nicht verfügbar. Wählen Sie eine andere Bibliothek.",
@@ -556,14 +600,9 @@ enum PickerWords {
             .search: "Referenzen suchen",
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
-            .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
-            .settingsCopyOnly: "Nur kopieren",
-            .settingsGeneral: "Allgemein",
-            .settingsLoginWords: "autostart start neustart anmelden anmeldung systemstart",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
             .settingsPasteAccessNeeded: "Nur kopieren · Zugriff fehlt",
             .settingsPasteReady: "Einfügezugriff verfügbar",
-            .settingsPasteWords: "einfügen kopieren zwischenablage enter",
             .settingsReadFailed: "Ibis konnte Ihre Einstellungen nicht lesen; öffnen Sie die Einstellungen erneut, um es noch einmal zu versuchen.",
             .settingsReplaceLibrary: "Bibliothek ersetzen…",
             .settingsSaveFailed: "Ibis konnte diese Wahl nicht speichern; der gespeicherte Wert wird angezeigt.",
@@ -571,11 +610,9 @@ enum PickerWords {
             .settingsSearch: "Suchen",
             .settingsSearchResults: "Suchergebnisse",
             .settingsSessionSource: "Bibliothek für diese Sitzung",
-            .settingsShortcutWords: "tastatur tastenkürzel tastenbelegung kurzbefehl",
             .settingsSourceMissing: "Datei fehlt",
             .settingsSourceUnchecked: "Wird beim Öffnen der Zitationssuche geprüft",
             .settingsSourceUnreadable: "Datei konnte nicht geöffnet werden",
-            .settingsTextSize: "Textgröße",
             .shortcutInUse: "Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.",
             .shortcutInvalid: "Ibis kann diese Tastenkombination nicht verwenden. Versuchen Sie ein anderes Tastenkürzel.",
             .shortcutNeedsModifier: "Nehmen Sie Control, Alt oder Command dazu. Shift allein reicht nicht.",
@@ -605,14 +642,49 @@ enum PickerWords {
             .zoteroPresenceUnknown: "Zotero konnte nicht geprüft werden.",
             .zoteroProfileNeeded: "Zotero ist geschlossen, und Ibis muss wissen, welches seiner Profile es lesen soll.",
             .zoteroSharingOff: "Zotero ist geöffnet, gibt Ihre Bibliothek aber nicht für andere Apps frei.",
+            .backupSettingLargerText: "Größerer Text",
+            .generalDensityComfortable: "Komfortabel",
+            .generalDensityCompact: "Kompakt",
+            .generalLoginDescription: "Hält das Tastenkürzel nach einem Neustart bereit.",
+            .generalLoginLabel: "Beim Anmelden öffnen",
+            .generalPasteDescription: "Sonst kopiert Ibis, und Sie drücken ⌘V.",
+            .generalPasteGuideWhy: "Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.",
+            .generalPasteLabel: "In die vorherige App einfügen",
+            .generalPasteTitle: "Einfügen",
+            .generalRowsDescription: "Kompakte Zeilen zeigen mehr Referenzen, je eine Zeile; komfortable geben jeder Referenz zwei Zeilen.",
+            .lookAppearance: "Erscheinungsbild",
+            .lookAppearanceDescription: "Dem System folgen oder Hell bzw. Dunkel für Ibis wählen.",
+            .lookDark: "Dunkel",
+            .lookLight: "Hell",
+            .lookSystem: "System",
+            .lookTextSize: "Textgröße",
+            .lookTextSizeDescription: "Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.",
+            .paletteWordsChooseSource: "bibliothek datei bib zotero öffnen wechseln ändern",
+            .pickerLibraryRegion: "Bibliothek",
+            .pickerNativeDensity: "Zeilen",
+            .pickerNativeOpen: "Ibis öffnen",
             .pickerNativeSearchGlyph: "Symbol im Suchfeld",
             .pickerNativeSearchGlyphBird: "Ibis-Vogel",
             .pickerNativeSearchGlyphHelp: "Wähle das Symbol am Anfang des Suchfelds.",
             .pickerNativeSearchGlyphMagnifier: "Lupe",
             .pickerNativeSearchGlyphNone: "Keins",
             .pickerNativeSearchGlyphWords: "Symbol Logo Vogel Lupe Suchleiste",
+            .pickerNativeSettingsLibraries: "Bibliotheken",
+            .pickerNativeSettingsLibraryDescription: "Wähle die Bibliothek, in der Ibis sucht.",
+            .pickerNativeSettingsPasteAccess: "Einfügezugriff",
             .pickerNativeSettingsPicker: "Auswahlfenster",
+            .pickerNativeSettingsReplaceLibrary: "Bibliothek ersetzen…",
+            .pickerNativeSettingsSessionSource: "Bibliothek für diese Sitzung",
+            .settingsAppearanceWords: "dunkelmodus dunkel hell thema design system",
+            .settingsGeneral: "Allgemein",
             .settingsLook: "Erscheinungsbild",
+            .settingsPasteWords: "einfügen kopieren zwischenablage enter",
+            .settingsShortcutWords: "tastatur tastenkürzel tastenbelegung kurzbefehl",
+            .settingsShortcuts: "Tastenkürzel",
+            .settingsStartupWords: "autostart start neustart anmelden anmeldung systemstart",
+            .shortcutsActionTextSize: "Text vergrößern oder verkleinern",
+            .shortcutsDescription: "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
+            .shortcutsUseDefault: "Standard verwenden",
         ],
         .enUS: [
             .about: "About Ibis",
@@ -631,7 +703,6 @@ enum PickerWords {
             .allowPaste: "Allow Paste…",
             .app: "Ibis",
             .appearance: "Appearance",
-            .automaticPaste: "Paste into the app you came from",
             .before: "Text before",
             .beforeExample: "see",
             .best: "Best matches",
@@ -691,7 +762,6 @@ enum PickerWords {
             .light: "Light",
             .locatorType: "Locator type",
             .loginItem: "Open at login",
-            .loginItemDescription: "Keeps the shortcut ready after a restart.",
             .loginItemNeedsApproval: "macOS is waiting for your approval. Turn on {IBIS_VALUE} in System Settings > General > Login Items.",
             .loginItemRefused: "The system did not let {IBIS_VALUE} change this. You can change it in System Settings > General > Login Items.",
             .loginItemRemove: "Remove Login Item",
@@ -725,14 +795,12 @@ enum PickerWords {
             .pasteSecureField: "This field hides what you type.",
             .pasteSecureInput: "Secure Keyboard Entry is on.",
             .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteSettings: "Pasting",
             .pasteShort: "Paste",
             .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
-            .pickerPreferences: "Picker",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
             .previousZoteroGroupUnavailable: "A Zotero group from the previous Nightly is unavailable. Choose another library.",
@@ -756,14 +824,9 @@ enum PickerWords {
             .search: "Search references",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
-            .settingsAppearanceWords: "dark mode light theme system",
-            .settingsCopyOnly: "Copy Only",
-            .settingsGeneral: "General",
-            .settingsLoginWords: "startup launch restart login",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
             .settingsPasteAccessNeeded: "Copy only · access needed",
             .settingsPasteReady: "Paste access ready",
-            .settingsPasteWords: "paste copy clipboard Enter",
             .settingsReadFailed: "Ibis could not read your settings; reopen Settings to try again.",
             .settingsReplaceLibrary: "Replace Library…",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
@@ -771,11 +834,9 @@ enum PickerWords {
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
             .settingsSessionSource: "Library for this session",
-            .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsSourceMissing: "File is missing",
             .settingsSourceUnchecked: "Checked when the picker opens",
             .settingsSourceUnreadable: "File could not be opened",
-            .settingsTextSize: "Text size",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
             .shortcutNeedsModifier: "Include Control, Alt or Command. Shift alone is not enough.",
@@ -805,14 +866,49 @@ enum PickerWords {
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
             .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
+            .backupSettingLargerText: "Larger text",
+            .generalDensityComfortable: "Comfortable",
+            .generalDensityCompact: "Compact",
+            .generalLoginDescription: "Keeps the shortcut ready after a restart.",
+            .generalLoginLabel: "Open at login",
+            .generalPasteDescription: "Otherwise Ibis copies and you press ⌘V.",
+            .generalPasteGuideWhy: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
+            .generalPasteLabel: "Paste into the app you came from",
+            .generalPasteTitle: "Pasting",
+            .generalRowsDescription: "Compact rows fit more references, one line each; comfortable rows give every reference two lines.",
+            .lookAppearance: "Appearance",
+            .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
+            .lookDark: "Dark",
+            .lookLight: "Light",
+            .lookSystem: "System",
+            .lookTextSize: "Text size",
+            .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
+            .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerLibraryRegion: "Library",
+            .pickerNativeDensity: "Rows",
+            .pickerNativeOpen: "Open Ibis",
             .pickerNativeSearchGlyph: "Search field symbol",
             .pickerNativeSearchGlyphBird: "Ibis bird",
             .pickerNativeSearchGlyphHelp: "Choose the symbol shown at the start of the picker’s search field.",
             .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
+            .pickerNativeSettingsLibraries: "Libraries",
+            .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
+            .pickerNativeSettingsPasteAccess: "Paste access",
             .pickerNativeSettingsPicker: "Picker",
+            .pickerNativeSettingsReplaceLibrary: "Replace Library…",
+            .pickerNativeSettingsSessionSource: "Library for this session",
+            .settingsAppearanceWords: "dark mode light theme system",
+            .settingsGeneral: "General",
             .settingsLook: "Appearance",
+            .settingsPasteWords: "paste copy clipboard Enter",
+            .settingsShortcutWords: "keyboard hotkey keybinding",
+            .settingsShortcuts: "Shortcuts",
+            .settingsStartupWords: "startup launch restart login",
+            .shortcutsActionTextSize: "Make text larger or smaller",
+            .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
+            .shortcutsUseDefault: "Use Default",
         ],
     ]
 }

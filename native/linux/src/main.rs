@@ -8,7 +8,7 @@ use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
 use ibis_core::destination::PASTE_DEADLINE_MS;
-use ibis_engine::catalogue;
+use ibis_engine::{catalogue, settings::SearchGlyph};
 use ibis_native::shortcut_portal::Event;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -270,6 +270,7 @@ impl PickerWindow {
 
 enum Input {
     ReadSettings,
+    SetSearchGlyph(SearchGlyph),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -280,6 +281,7 @@ enum Input {
 
 struct Picker {
     search: gtk::Entry,
+    search_glyph: Cell<SearchGlyph>,
     results: gtk::ListBox,
     preview: gtk::Label,
     status: gtk::Label,
@@ -321,12 +323,7 @@ impl Picker {
             }
         });
         let style = adw::StyleManager::default();
-        set_search_mark(&search, style.is_dark());
-        style.connect_dark_notify(glib::clone!(
-            #[weak]
-            search,
-            move |style| set_search_mark(&search, style.is_dark())
-        ));
+        set_search_mark(&search, style.is_dark(), SearchGlyph::default());
         let results = gtk::ListBox::builder()
             .activate_on_single_click(false)
             .focusable(false)
@@ -410,6 +407,7 @@ impl Picker {
             .build();
         let picker = Rc::new(Self {
             search,
+            search_glyph: Cell::default(),
             results,
             preview,
             status,
@@ -432,6 +430,11 @@ impl Picker {
             closed: Cell::new(false),
             presentation: Cell::new(0),
         });
+        style.connect_dark_notify(glib::clone!(
+            #[weak]
+            picker,
+            move |style| set_search_mark(&picker.search, style.is_dark(), picker.search_glyph.get())
+        ));
         picker.bind(&window);
         PickerWindow {
             window,
@@ -555,6 +558,11 @@ impl Picker {
                     self,
                     move |path| picker.choose_source(path)
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |glyph| picker.enqueue(Input::SetSearchGlyph(glyph))
+                ),
             );
             view.connect_hidden(glib::clone!(
                 #[weak]
@@ -624,7 +632,7 @@ impl Picker {
         self.pending.borrow_mut().retain(|input| {
             matches!(
                 input,
-                Input::ReadSettings | Input::UseFormat(_) | Input::ChooseLibrary(_)
+                Input::ReadSettings | Input::UseFormat(_) | Input::ChooseLibrary(_) | Input::SetSearchGlyph(_)
             )
         });
         self.enqueue(Input::Search(self.search.text().to_string()));
@@ -636,7 +644,9 @@ impl Picker {
     }
 
     fn next(self: &Rc<Self>) {
-        let Some(stream) = self.stream.take() else { return };
+        let Some(stream) = self.stream.take() else {
+            return;
+        };
         loop {
             let Some(input) = self.pending.borrow_mut().pop_front() else {
                 self.stream.set(Some(stream));
@@ -644,6 +654,7 @@ impl Picker {
             };
             let turn = match input {
                 Input::ReadSettings => Turn::ReadSettings,
+                Input::SetSearchGlyph(glyph) => Turn::SetSearchGlyph(glyph),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
@@ -668,8 +679,9 @@ impl Picker {
         let copying = matches!(turn, Turn::Copy(..));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
+        let changing_symbol = matches!(turn, Turn::SetSearchGlyph(_));
         let presentation = self.presentation.get();
-        if !choosing_library && !reading_settings {
+        if !choosing_library && !reading_settings && !changing_symbol {
             self.ticket.take();
             self.copy.set_sensitive(false);
         }
@@ -731,6 +743,7 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
+                    picker.apply_search_glyph(saved.picker_search_glyph);
                     if let Some(view) = picker.settings.get() {
                         view.saved(&saved, picker.active_library.borrow().as_ref());
                     }
@@ -738,6 +751,7 @@ impl Picker {
                     picker.next();
                 }
                 Ok(Reply::Opened(opened, saved)) => {
+                    picker.apply_search_glyph(opened.search_glyph);
                     let needs_library = opened
                         .library
                         .as_ref()
@@ -748,7 +762,7 @@ impl Picker {
                         picker
                             .pending
                             .borrow_mut()
-                            .retain(|input| matches!(input, Input::ReadSettings));
+                            .retain(|input| matches!(input, Input::ReadSettings | Input::SetSearchGlyph(_)));
                         picker.search.set_text("");
                         if let Some(view) = picker.settings.get() {
                             view.saved(&saved, picker.active_library.borrow().as_ref());
@@ -782,6 +796,10 @@ impl Picker {
                         if let Some(view) = picker.settings.get() {
                             view.unavailable();
                         }
+                    } else if changing_symbol {
+                        if let Some(view) = picker.settings.get() {
+                            view.rejected_symbol();
+                        }
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
                         if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
@@ -802,6 +820,11 @@ impl Picker {
                 Err(_) => picker.disconnected(),
             }
         });
+    }
+
+    fn apply_search_glyph(&self, glyph: SearchGlyph) {
+        self.search_glyph.set(glyph);
+        set_search_mark(&self.search, adw::StyleManager::default().is_dark(), glyph);
     }
 
     fn present_reply(self: &Rc<Self>, state: State, stream: Stream) {
@@ -964,7 +987,19 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
     row
 }
 
-fn set_search_mark(search: &gtk::Entry, dark: bool) {
+fn set_search_mark(search: &gtk::Entry, dark: bool, glyph: SearchGlyph) {
+    let position = gtk::EntryIconPosition::Primary;
+    match glyph {
+        SearchGlyph::Magnifier => {
+            search.set_icon_from_icon_name(position, Some("system-search-symbolic"));
+            return;
+        }
+        SearchGlyph::None => {
+            search.set_icon_from_icon_name(position, None);
+            return;
+        }
+        SearchGlyph::Bird => (),
+    }
     let artwork: &[u8] = if dark {
         include_bytes!("../../../brand/exports/png/ibis-mark-on-dark-512.png")
     } else {
@@ -974,7 +1009,7 @@ fn set_search_mark(search: &gtk::Entry, dark: bool) {
     let stream = gio::MemoryInputStream::from_bytes(&bytes);
     if let Ok(mark) = gtk::gdk_pixbuf::Pixbuf::from_stream_at_scale(&stream, 32, 32, true, gio::Cancellable::NONE) {
         let texture = gdk::Texture::for_pixbuf(&mark);
-        search.set_icon_from_paintable(gtk::EntryIconPosition::Primary, Some(&texture));
+        search.set_icon_from_paintable(position, Some(&texture));
     }
 }
 

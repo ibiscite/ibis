@@ -9,44 +9,46 @@ final class SettingsSearchTests: XCTestCase {
         let symbol = SettingsDeclaration.searchGlyph
         var search = SettingsSearch()
         for option in symbol.control.options {
-            search.update(PickerWords.text(option.label))
-            XCTAssertTrue(search.matches.contains(.searchGlyph))
+            search.update(SettingsDeclaration.text(option.label))
+            XCTAssertTrue(search.matches.contains { $0.id == .searchGlyph })
         }
         XCTAssertNil(symbol.control.selection("future-symbol"))
-        XCTAssertEqual(symbol.control.selection(symbol.control.defaultId), symbol.control.defaultId)
+        guard case .choice(let defaultId, _, _) = symbol.control else { return XCTFail("Expected a choice.") }
+        XCTAssertEqual(symbol.control.selection(defaultId), defaultId)
     }
 
     func testMatchesPaneControlsByLabelAndTaskWords() throws {
         var search = SettingsSearch()
-        search.update(SettingsSearchRow.shortcut.title.uppercased())
-        XCTAssertEqual(search.highlighted, .shortcut)
+        search.update(SettingsDeclaration.text(SettingsDeclaration.shortcut.label).uppercased())
+        XCTAssertEqual(search.highlighted?.id, .shortcut)
 
         search.update(PickerWords.text(.comfortable))
-        XCTAssertEqual(search.highlighted, .density)
+        XCTAssertEqual(search.highlighted?.id, .density)
         XCTAssertEqual(search.highlighted?.pane, .appearance)
 
-        search.update(SettingsSearchRow.library.title)
-        XCTAssertEqual(search.highlighted, .library)
-        XCTAssertEqual(search.highlighted?.pane, .library)
+        search.update(SettingsDeclaration.text(SettingsDeclaration.library.label))
+        XCTAssertEqual(search.highlighted?.id, .library)
+        XCTAssertEqual(search.highlighted?.pane, .libraries)
 
         search.update(PickerWords.text(.settingsReplaceLibrary))
-        XCTAssertEqual(search.highlighted, .library)
+        XCTAssertEqual(search.highlighted?.id, .library)
 
         search.update(SettingsPane.general.title)
-        XCTAssertTrue(search.matches.contains(.shortcut))
-        XCTAssertTrue(search.matches.contains(.paste))
+        XCTAssertTrue(search.matches.contains { $0.id == .shortcut })
+        XCTAssertTrue(search.matches.contains { $0.id == .paste })
 
-        let hotkey = try XCTUnwrap(PickerWords.text(.settingsShortcutWords).split(whereSeparator: \.isWhitespace).last)
+        let shortcutWords = try XCTUnwrap(SettingsDeclaration.shortcut.searchWords.first)
+        let hotkey = try XCTUnwrap(SettingsDeclaration.text(shortcutWords).split(whereSeparator: \.isWhitespace).last)
         search.update(String(hotkey))
-        XCTAssertEqual(search.highlighted, .shortcut)
-        search.update(SettingsSearchRow.loginItem.title)
-        XCTAssertEqual(search.highlighted, .loginItem)
+        XCTAssertEqual(search.highlighted?.id, .shortcut)
+        search.update(SettingsDeclaration.text(SettingsDeclaration.loginItem.label))
+        XCTAssertEqual(search.highlighted?.id, .loginItem)
         XCTAssertEqual(search.highlighted?.pane, .general)
         if PickerWords.language == .enUS {
             search.update("clipboard")
-            XCTAssertEqual(search.highlighted, .paste)
+            XCTAssertEqual(search.highlighted?.id, .paste)
             search.update("dark theme")
-            XCTAssertEqual(search.highlighted, .appearance)
+            XCTAssertEqual(search.highlighted?.id, .appearance)
         }
 
         search.update("ivoryquartzmissing")
@@ -86,10 +88,10 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(field.stringValue, "")
         XCTAssertEqual(window.title, SettingsPane.appearance.title)
 
-        field.stringValue = SettingsSearchRow.library.title
+        field.stringValue = SettingsDeclaration.text(SettingsDeclaration.library.label)
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-        XCTAssertEqual(window.title, SettingsPane.library.title)
+        XCTAssertEqual(window.title, SettingsPane.libraries.title)
         XCTAssertEqual(window.frame, originalFrame)
         settings.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: window))
         XCTAssertEqual(window.title, SettingsPane.general.title)
@@ -116,25 +118,31 @@ final class SettingsSearchTests: XCTestCase {
         defer { window.orderOut(nil) }
         try await eventually { saved == initial }
 
-        func searchAndActivate(_ row: SettingsSearchRow) async throws {
+        func searchAndFocus(_ row: SettingsRow) async throws {
             let field = settings.searchField
             XCTAssertTrue(window.makeFirstResponder(field))
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-            field.stringValue = row.title
+            field.stringValue = SettingsDeclaration.text(row.label)
             settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
             XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-            try await eventually(details: "Search should move keyboard focus to \(row.title).") {
+            try await eventually(details: "Search should move keyboard focus to \(SettingsDeclaration.text(row.label)).") {
                 guard let responder = window.firstResponder else { return false }
                 return responder !== window && responder !== editor && responder !== field
             }
+        }
+
+        func searchAndActivate(_ row: SettingsRow) async throws {
+            try await searchAndFocus(row)
             try pressSpace(in: window)
         }
 
-        try await searchAndActivate(.paste)
+        try await searchAndFocus(SettingsDeclaration.pasteAccess)
+        try await searchAndActivate(SettingsDeclaration.paste)
         try await eventually { saved?.paste == true }
-        try await searchAndActivate(.largerText)
+        try await searchAndFocus(SettingsDeclaration.pasteAccess)
+        try await searchAndActivate(SettingsDeclaration.largerText)
         try await eventually { saved?.largerText == true }
-        try await searchAndActivate(.loginItem)
+        try await searchAndActivate(SettingsDeclaration.loginItem)
         try await eventually { systemStatus == .enabled }
     }
 
@@ -169,7 +177,7 @@ final class SettingsSearchTests: XCTestCase {
         await Task.yield()
         XCTAssertTrue(window.makeFirstResponder(field))
         let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
-        field.stringValue = SettingsSearchRow.library.title
+        field.stringValue = SettingsDeclaration.text(SettingsDeclaration.library.label)
         settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         func libraryActionHasFocus() -> Bool {

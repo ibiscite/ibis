@@ -206,22 +206,29 @@ fn write_generated() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     use ibis_engine::settings::declaration;
-    let settings_words: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
+    std::fs::write(
+        directory.join("settings-schema.json"),
+        serde_json::to_vec(&declaration::schema()).unwrap(),
+    )
+    .unwrap();
+    let settings: std::collections::BTreeMap<_, _> = declaration::Platform::ALL
         .into_iter()
-        .map(|language| {
-            let words = declaration::words(language)
-                .unwrap_or_else(|id| panic!("missing settings word {id} for {}", language.tag()));
-            (language.tag(), words)
+        .map(|platform| {
+            let languages: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
+                .into_iter()
+                .map(|language| {
+                    let settings = declaration::for_platform(platform, language).unwrap_or_else(|id| {
+                        panic!("missing settings word {id} for {} on {}", language.tag(), platform.id())
+                    });
+                    (language.tag(), settings)
+                })
+                .collect();
+            (platform.id(), languages)
         })
         .collect();
     std::fs::write(
-        directory.join("settings-pages.json"),
-        serde_json::to_string(&declaration::PAGES).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        directory.join("settings-words.json"),
-        serde_json::to_string(&settings_words).unwrap(),
+        directory.join("settings-declarations.json"),
+        serde_json::to_vec(&settings).unwrap(),
     )
     .unwrap();
     // Export the runtime's code-to-exit mapping rather than parsing Rust in gen.mjs.

@@ -151,7 +151,7 @@ final class EngineClientTests: XCTestCase {
             case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
-            reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","shortcut":"Control+F18","library_extensions":[],"version":"fixture"}}' ;;
+            reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","picker_search_glyph":"bird","shortcut":"Control+F18","library_extensions":[],"version":"fixture"}}' ;;
         esac
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -194,9 +194,9 @@ final class EngineClientTests: XCTestCase {
               echo drop >> "$calls"
               exit 0
             fi
-            preferences='"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"search_glyph":"magnifier"'
+            preferences='"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"search_glyph":"magnifier","picker_search_glyph":"magnifier"'
           else
-            preferences='"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird"'
+            preferences='"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","picker_search_glyph":"bird"'
           fi
           echo read >> "$calls"
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
@@ -240,7 +240,7 @@ final class EngineClientTests: XCTestCase {
         count=$(printf '%s' "$header" | tr -dc '0-9')
         request=$(dd bs=1 count="$count" 2>/dev/null)
         case "$request" in *restore-nightly*) exit 0;; esac
-        reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","library":{"name":"Existing Zotero","missing":false},"library_extensions":[],"version":"fixture"}}'
+        reply='{"jsonrpc":"2.0","id":2,"result":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"search_glyph":"bird","picker_search_glyph":"bird","library":{"name":"Existing Zotero","missing":false},"library_extensions":[],"version":"fixture"}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
