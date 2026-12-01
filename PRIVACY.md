@@ -143,7 +143,8 @@ data. Zotero and MCP keep the data flows listed below.
 | --- | --- |
 | Running Zotero | `127.0.0.1:23119`, after choosing Zotero. Reads metadata and Better BibTeX keys; requests stay on this computer. |
 | Editor endpoint | Off by default. When enabled, listens on `127.0.0.1:23124`; token-protected, rejects browsers. [Protocol](docs/parity.md#better-bibtex-cite-as-you-write). |
-| App updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About; Check for Updates… checks on request. GitHub receives IP address and app version, not library data. Downloads require agreement and a valid channel signature. |
+| Native Mac Nightly updates | Sparkle checks its signed GitHub feed and downloads verified updates automatically in the background. There is no update switch. GitHub receives the IP address and standard request headers with app and Sparkle versions. Ibis disables Sparkle’s optional system profile. |
+| Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | DOI lookup | Planned for the native Mac app, not in this release ([0069](docs/decisions/0069-doi-lookup.md)). Off until you agree once. Then a pasted DOI that is not in your library can be looked up at `doi.org`: only that DOI is sent, never your library, search or document. |

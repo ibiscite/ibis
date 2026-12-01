@@ -338,6 +338,20 @@ class CiResultTest(unittest.TestCase):
         self.assertNotIn("permissions", verify)
         self.assertEqual(workflow["permissions"], {"contents": "read"})
 
+    def test_sparkle_key_is_used_before_npm_and_verified_appcasts_are_checked_before_upload(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["nightly"]["steps"]
+        positions = {step["name"]: index for index, step in enumerate(steps)}
+        signing = positions["Sign and verify the native Mac archives and appcasts"]
+        key_steps = [index for index, step in enumerate(steps) if "secrets.SPARKLE_EDDSA_PRIVATE_KEY" in str(step)]
+        self.assertEqual(key_steps, [signing])
+        for name in ["Set up pnpm", "Install the signing tool", "Sign the update packages"]:
+            self.assertLess(signing, positions[name], name)
+        publish = steps[positions["Replace the nightly pre-release"]]
+        self.assertEqual(publish["env"]["SPARKLE_APPCAST_CHECKSUMS"], "${{ steps.sparkle.outputs.appcast-checksums }}")
+        self.assertLess(publish["run"].index("shasum -a 256 feed/appcast-*.xml"),
+                        publish["run"].index("scripts/publish-nightly.sh"))
+
     def test_every_published_package_has_an_attested_sbom(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]

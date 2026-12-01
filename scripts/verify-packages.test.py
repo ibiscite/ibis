@@ -29,7 +29,7 @@ NOTICES = {
 VERSION = "0.4.1-nightly.20261125000000"
 BUILD = VERSION + "+abc1234"
 OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None,
-                             product="Ibis Nightly", native_updater=False, previous_build=None)
+                             product="Ibis Nightly", native_updater=False, sparkle_config=None, previous_build=None)
 
 
 def options(**changes):
@@ -474,6 +474,29 @@ class NativeUpdaterTest(unittest.TestCase):
         for previous in ["20261125000000", "20261125000001"]:
             with self.subTest(previous=previous), self.assertRaisesRegex(verify.Failure, "is not newer"):
                 verify.updater_build(VERSION, previous)
+
+    def test_published_updater_requires_two_single_line_release_notes(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            config = {"SUFeedURL": "https://example.test/appcast-arm64.xml"}
+            path = root / "Sparkle.plist"
+            path.write_bytes(plistlib.dumps(config))
+            opts = options(native_updater=True, sparkle_config=path)
+            info = {**config, "CFBundleVersion": verify.updater_build(VERSION, None)}
+            notes = ["The picker restores a saved shortcut.", "Library access is easier to find."]
+            error = "the app must include two non-empty single-line release notes"
+            invalid = ({}, {"IbisReleaseNotes": notes[0]}, {"IbisReleaseNotes": notes[:1]},
+                       {"IbisReleaseNotes": [notes[0], ""]}, {"IbisReleaseNotes": [notes[0], " \t"]},
+                       {"IbisReleaseNotes": [notes[0], "one\ntwo"]}, {"IbisReleaseNotes": notes + ["A third note."]})
+            with mock.patch.object(verify.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout="")):
+                for fields in invalid:
+                    with self.subTest(fields=fields):
+                        check = verify.Check({}, opts, "aarch64-apple-darwin")
+                        check.native_updater(root / self.app, {**info, **fields}, root / "IbisNative")
+                        self.assertIn(error, check.problems)
+                check = verify.Check({}, opts, "aarch64-apple-darwin")
+                check.native_updater(root / self.app, {**info, "IbisReleaseNotes": notes}, root / "IbisNative")
+                self.assertNotIn(error, check.problems)
 
     def test_signed_bundles_must_match_after_individual_package_checks(self):
         with tempfile.TemporaryDirectory() as work:

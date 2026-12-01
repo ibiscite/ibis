@@ -29,7 +29,7 @@ packages=$(node scripts/update-feed.mjs update-packages "$version")
 while IFS= read -r file; do
   apps/desktop/node_modules/.bin/tauri signer sign --app-version "$version" "dist/$file" > /dev/null
 done <<< "$packages"
-mkdir feed
+mkdir -p feed
 mv dist/*.sig feed/
 node scripts/update-feed.mjs manifest feed "$url" "$version" "$notes"
 rm feed/*.sig

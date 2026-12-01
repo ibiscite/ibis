@@ -91,7 +91,8 @@ function fakeGithub() {
   let release = state.releases[tag];
   if (command === "view") {
     if (!release) process.exit(1);
-    console.log(args.includes("--jq") ? Object.keys(release.assets).join("\n") : JSON.stringify(release));
+    const separator = value("--jq") === '[.assets[].name] | join(" ")' ? " " : "\n";
+    console.log(args.includes("--jq") ? Object.keys(release.assets).join(separator) : JSON.stringify(release));
     return;
   }
   if (command === "download") {
@@ -159,6 +160,13 @@ function fixture(t, initial = {}) {
   const hash = createHash("sha256").update("invented package").digest("hex");
   writeFileSync(join(dir, "dist/SHA256SUMS-synthetic.txt"), `${hash}  Ibis-synthetic.zip\n`);
   writeFileSync(join(dir, "feed/latest.json"), JSON.stringify({ version: "0.2.3" }));
+  {
+    for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]) {
+      const name = `Ibis-macOS-${platform}-20261031000000-invented.app.tar.gz`;
+      writeFileSync(join(dir, "feed", name), "invented package");
+      writeFileSync(join(dir, "feed", `appcast-${arch}.xml`), `<enclosure url="${name}" />`);
+    }
+  }
   writeFileSync(join(dir, "sbom/Ibis-synthetic.cdx.json"), JSON.stringify({ bomFormat: "CycloneDX" }));
   writeFileSync(join(dir, "style-changes/notes.md"), "**Citation styles**\n\n- Output changed since v0.2.2 in 1 style: `invented-style`\n");
   writeFileSync(join(dir, "style-changes/changed-styles.txt"), "Citation styles compared with v0.2.2.\n\nOutput changed:\ninvented-style\n");
@@ -409,7 +417,15 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(f.state().releases.nightly.isDraft, false);
     assert.equal(JSON.parse(f.state().releases.nightly.assets["latest.json"]).version, "0.2.3");
-    assert.equal(f.state().calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
+    const { calls, releases } = f.state();
+    for (const arch of ["arm64", "x86_64"]) {
+      const cast = `appcast-${arch}.xml`;
+      const archive = /url="([^"]+)"/.exec(releases.nightly.assets[cast])[1];
+      const packageUpload = calls.findIndex((args) => args.includes(`feed/${archive}`));
+      const feedUpload = calls.findIndex((args) => args.includes(`feed/${cast}`));
+      assert.ok(packageUpload >= 0 && feedUpload > packageUpload);
+    }
+    assert.equal(calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
   }
 });
 

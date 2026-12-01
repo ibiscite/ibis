@@ -90,12 +90,7 @@ if [[ "$mode" == package ]]; then
     sparkle_dir=$(mktemp -d "$(dirname "$scratch")/sparkle-inputs.XXXXXX")
     trap 'rm -rf -- "$sparkle_dir"' EXIT
     cp "$3" "$sparkle_dir/input.tar.xz"
-    sparkle_digest=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
-    actual=$(shasum -a 256 < "$sparkle_dir/input.tar.xz")
-    [[ ${actual%% *} == "$sparkle_digest" ]] || {
-      echo 'The archive is not the pinned Sparkle 2.10.1 distribution.' >&2
-      exit 2
-    }
+    bash scripts/sparkle.sh verify "$sparkle_dir/input.tar.xz"
     tar -xJf "$sparkle_dir/input.tar.xz" -C "$sparkle_dir" ./Sparkle.framework ./LICENSE
     # Separate link products and installers keep Sparkle out of an ordinary build.
     scratch="$scratch-sparkle"
@@ -163,7 +158,16 @@ if [[ "$mode" == package ]]; then
     mkdir "$app/Contents/Frameworks"
     ditto "$sparkle_dir/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
     cp "$sparkle_dir/LICENSE" "$app/Contents/Resources/notices/Sparkle-LICENSE"
-    # The signed outer local package deliberately carries no feed or key.
+    if [[ "${IBIS_PUBLISHABLE_NIGHTLY:-0}" == 1 ]]; then
+      /usr/libexec/PlistBuddy -c "Merge \"$package/NightlyUpdate.plist\"" "$plist"
+      feed=$(plutil -extract SUFeedURL raw -o - "$plist")
+      plutil -replace SUFeedURL -string "${feed/arm64.xml/$arch.xml}" "$plist"
+      notes=$(git log --first-parent -2 --format=%s "$commit" | node --input-type=module -e '
+        import { readFileSync } from "node:fs";
+        console.log(JSON.stringify(readFileSync(0, "utf8").trimEnd().split("\n")));
+      ')
+      plutil -insert IbisReleaseNotes -json "$notes" "$plist"
+    fi
   fi
   codesign --force --sign - "$app/Contents/MacOS/ibis"
 fi

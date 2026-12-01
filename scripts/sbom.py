@@ -232,6 +232,10 @@ def main():
     cli = crates("ibis", cli_target) + vendored()
     # The app bundles this same command line (scripts/build-cli.sh).
     app = crates("ibis-native-ffi" if native else "ibis-desktop", target) + cli + npm
+    if native:
+        app.append({"type": "library", "name": "Sparkle", "version": "2.10.1",
+                    "purl": "pkg:github/sparkle-project/sparkle@2.10.1",
+                    "licenses": [{"license": {"id": "MIT"}}]})
     files = {
         f"Ibis-{platform}.cdx.json": bom("Ibis", version, f"The Ibis app for {platform}", app),
         f"ibis-{platform}-cli.cdx.json": bom("ibis", version, f"The ibis command line for {platform}", cli),
