@@ -6,6 +6,7 @@ import CIbisNative
 /// window, or `ready rect X,Y,W,H` for the picker with its Peek or popover.
 @MainActor
 enum ReviewState: String, CaseIterable {
+    // Append new cases so existing review codes stay stable within each surface.
     case results, search, draft, details, peek
     case copyReason = "copy-reason"
     case noticeOffer = "notice-offer"
@@ -26,6 +27,14 @@ enum ReviewState: String, CaseIterable {
     private enum Surface: String {
         case picker, settings
         case firstRun = "first-run"
+
+        var label: (name: String, prefix: String) {
+            switch self {
+            case .picker: ("Picker", "P")
+            case .settings: ("Settings", "S")
+            case .firstRun: ("First run", "F")
+            }
+        }
     }
 
     private enum Fixture: String {
@@ -59,9 +68,14 @@ enum ReviewState: String, CaseIterable {
         let arguments = CommandLine.arguments
         // The app's existing review dispatch also serves the capture manifest.
         if arguments.contains("--list-review-states") {
+            var counts: [Surface: Int] = [:]
             for state in allCases {
-                print([state.rawValue, state.surface.rawValue, state.fixture.rawValue,
-                       state.capture.rawValue].joined(separator: "\t"))
+                let surface = state.surface
+                let label = surface.label
+                counts[surface, default: 0] += 1
+                let code = label.prefix + String(counts[surface, default: 0])
+                print([state.rawValue, surface.rawValue, state.fixture.rawValue,
+                       state.capture.rawValue, code, label.name].joined(separator: "\t"))
             }
             exit(0)
         }
