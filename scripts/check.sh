@@ -5,7 +5,7 @@
 #   bash scripts/check.sh all       every part
 #   bash scripts/check.sh PART...   named parts
 # CI alone runs the picture gate (pinned Linux WebKit), the other systems,
-# the native GUI tests, actionlint, cargo deny, the release checks and the
+# the desktop GUI smoke tests, actionlint, cargo deny, the release checks and the
 # daily qualification; the ci:full label has no effect here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -73,12 +73,21 @@ part_csl() {
   cargo test --locked -p ibis-csl --lib conformance -- --ignored
 }
 
+gtk_available() {
+  [ "$(uname -s)" = Linux ] && pkg-config --exists 'gtk4 >= 4.14' 'libadwaita-1 >= 1.4'
+}
+part_gtk() {
+  CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- \
+    cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
+}
+
 part_macos() {
   bash scripts/native-macos.sh build
   bash scripts/native-macos.sh test
 }
 
 ALL=(identities desktop-deps scripts web interface format brand lint lint-app test test-app fidelity generated csl)
+if gtk_available; then ALL+=(gtk); fi
 [ "$(uname -s)" != Darwin ] || ALL+=(macos)
 if [ "$#" -eq 0 ]; then
   plan=$(node scripts/ci-plan.mjs --local)
@@ -100,6 +109,7 @@ if [ "$#" -eq 0 ]; then
     *rust=true*) parts+=(generated-headless);;
   esac
   case "$plan" in *csl=true*) parts+=(csl);; esac
+  case "$plan" in *gtk=true*) if gtk_available; then parts+=(gtk); fi;; esac
   case "$plan" in *macos=true*) [ "$(uname -s)" != Darwin ] || parts+=(macos);; esac
   case "$plan" in *pictures=true*) echo "The picture gate runs on CI; render locally with: pnpm -C apps/desktop canvas";; esac
 elif [ "$*" = all ]; then
