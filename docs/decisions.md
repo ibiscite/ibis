@@ -170,3 +170,6 @@ the anchor older links use.
 
 ## 0069 A missing DOI can be looked up at doi.org, once allowed
 [0069](decisions/0069-doi-lookup.md): a DOI pasted into the picker is looked for in the library first; when missing, one row offers a lookup at `doi.org`, which asks once and is off until then; only the DOI is sent, the result goes to Ibis's own file or a manager that takes it locally, the permission is an engine setting shared with the CLI and MCP, and any other lookup needs its own decision.
+
+## 0070 Native feel with power, detect then confirm
+[0070](decisions/0070-native-feel-with-power.md): the native apps sit between each system's own apps and Raycast (system controls and plain words by default, every action on a key and in the command list); Ibis detects the library, styles, the app in front and paste readiness and shows what it found, with Settings holding only real preferences and overrides; Tauri features are kept as outcomes and redesigned per system, or dropped with a reason; every visible change is reviewed on one gallery page of affected screens, light and dark, before and after.
