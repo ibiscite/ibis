@@ -1,23 +1,73 @@
+import AppKit
 import CIbisNative
 import XCTest
 @testable import IbisNative
 
 final class PickerNoticeTests: XCTestCase {
     @MainActor
+    func testActionsMenuAndKeysFollowTheCurrentNotice() async throws {
+        func checkMenu(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
+            let key = try XCTUnwrap(command.key)
+            let name = PickerWords.text(title)
+            XCTAssertEqual(store.title(command), name)
+            let item = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: name))
+            XCTAssertEqual(item.keyEquivalent, key.key)
+            XCTAssertEqual(item.keyEquivalentModifierMask, key.modifiers)
+            XCTAssertEqual(PickerCommand.matching(key.key, modifiers: key.modifiers), command)
+        }
+
+        let cases: [(NoticePrompt, PickerWord, PickerWord, PickerCommand)] = [
+            (.openAtLogin, .loginOfferTurnOn, .loginOfferNotNow, .dismissNotice),
+            (.restartToUpdate, .noticeRestartAction, .dismissNotice, .respondToNotice),
+        ]
+        for (prompt, response, dismissal, command) in cases {
+            let fixture = try Fixture()
+            try fixture.identifyDaemon()
+            let store = PickerStore(engine: fixture.client(), file: fixture.library)
+            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            var accepted: [NoticePrompt] = []
+            store.performNoticeOffer = { accepted.append($0) }
+            defer { store.dismiss() }
+
+            store.offerNotices([prompt], completedDeliveries: 3)
+            store.present(app: "com.example.invented-writer")
+            try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == prompt }
+
+            XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
+            try checkMenu(.respondToNotice, title: response, in: store)
+            try checkMenu(.dismissNotice, title: dismissal, in: store)
+            let key = try XCTUnwrap(command.key)
+            XCTAssertTrue(store.run(try XCTUnwrap(PickerCommand.matching(key.key, modifiers: key.modifiers)), repeating: true))
+            XCTAssertEqual(store.engineNotice?.prompt, prompt)
+            XCTAssertTrue(store.run(command))
+            try await eventually { store.settled && store.engineNotice?.prompt != prompt }
+            XCTAssertTrue(store.noticeCommands.isEmpty)
+            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(response)))
+            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(dismissal)))
+            XCTAssertEqual(accepted, command == .respondToNotice ? [prompt] : [])
+            store.dismiss()
+            try await store.waitForDismissal()
+        }
+    }
+
+    @MainActor
     func testOptionReturnDeliversBeforeShownReplyAndIgnoresItsDisconnect() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         var grants: [Bool] = []
-        var reply: CheckedContinuation<Void, Never>?
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativeWriteCitation: { _, grant in
+        let (reply, releaseReply) = AsyncStream<Void>.makeStream()
+        var waitingForReply = false
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             grants.append(grant.paste)
             return 1
         }, acknowledgeNoticeShown: { _ in
-            await withCheckedContinuation { reply = $0 }
+            waitingForReply = true
+            var response = reply.makeAsyncIterator()
+            _ = await response.next()
             throw DaemonError.changed
         }, nativePasteDecision: { _, _, _ in IbisPasted })
         defer {
-            reply?.resume()
+            releaseReply.finish()
             store.dismiss()
         }
 
@@ -37,14 +87,16 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertTrue(store.isDelivering)
         XCTAssertFalse(store.returnPending)
 
-        try await eventually { grants == [false] && reply != nil && !store.isDelivering }
-        let pending = try XCTUnwrap(reply)
-        reply = nil
-        pending.resume()
-        await store.dismissal?.value
+        try await eventually(details: "Copy must finish while the shown-notice reply is pending.") {
+            grants == [false] && waitingForReply && !store.isDelivering
+        }
+        releaseReply.finish()
+        try await store.waitForDismissal()
         XCTAssertNil(store.clientProblem)
         XCTAssertFalse(store.returnPending)
         XCTAssertEqual(grants, [false])
+        store.dismiss()
+        try await store.waitForDismissal()
     }
 
     @MainActor

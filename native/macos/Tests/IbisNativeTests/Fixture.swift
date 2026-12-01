@@ -93,3 +93,16 @@ func eventually(details: @autoclosure () -> String = "", _ condition: () -> Bool
         try await Task.sleep(for: .milliseconds(10))
     }
 }
+
+@MainActor
+extension PickerStore {
+    func waitForDismissal(file: StaticString = #filePath, line: UInt = #line) async throws {
+        let dismissal = try XCTUnwrap(dismissal, "Expected a picker dismissal.", file: file, line: line)
+        var finished = false
+        Task {
+            await dismissal.value
+            finished = true
+        }
+        try await eventually(details: "Picker dismissal did not finish.", { finished }, file: file, line: line)
+    }
+}

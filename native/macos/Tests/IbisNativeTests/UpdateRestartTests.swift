@@ -60,7 +60,7 @@ final class UpdateRestartTests: XCTestCase {
         try await eventually { store.settled && store.highlight != nil }
         store.add()
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertFalse(subject.canTerminate)
         XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
         XCTAssertEqual(installs, 0)
@@ -71,7 +71,7 @@ final class UpdateRestartTests: XCTestCase {
         store.startOver()
         try await eventually { store.settled && store.query.isEmpty && store.added.isEmpty }
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertTrue(subject.canTerminate)
         XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
         XCTAssertTrue(subject.restarting)
@@ -101,7 +101,7 @@ final class UpdateRestartTests: XCTestCase {
         try await eventually { store.settled && store.highlight != nil }
         store.add()
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
 
         store.present(app: nil)
@@ -126,7 +126,7 @@ final class UpdateRestartTests: XCTestCase {
         try await eventually { store.settled && store.libraryReady }
         store.type("north")
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
         let retention = TimeInterval(ibis_native_picker_draft_retention_seconds())
         clock += retention - 1
@@ -165,7 +165,7 @@ final class UpdateRestartTests: XCTestCase {
         try await eventually { store.settled && store.highlight == selected }
         XCTAssertTrue(store.query.isEmpty && store.added.isEmpty)
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertFalse(store.canRestartForUpdate)
 
         store.present(app: fixture.opening.app)
@@ -173,7 +173,7 @@ final class UpdateRestartTests: XCTestCase {
         store.startOver()
         try await eventually { store.settled && store.resumed == nil }
         store.dismiss()
-        await store.dismissal?.value
+        try await store.waitForDismissal()
         XCTAssertTrue(store.canRestartForUpdate)
     }
 

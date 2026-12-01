@@ -3,12 +3,10 @@ import SwiftUI
 struct PickerNoticeLine: View {
     let text: String
     let kind: PickerNoticeKind
-    var actionTitle: String?
-    var actionKey: String?
-    var perform: () -> Void = {}
-    var dismiss: (() -> Void)?
-    var offersLogin = false
+    var notice: PickerNotice?
+    @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         HStack(spacing: grid.title - grid.edge - grid.icon) {
@@ -20,30 +18,13 @@ struct PickerNoticeLine: View {
                 .lineLimit(1)
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let actionTitle {
-                PickerTextAction(actionTitle, grid: grid, key: actionKey, perform: perform)
-                .focusable(false)
-                .help(actionTitle)
-                .accessibilityHint(actionKey ?? "")
-                .layoutPriority(1)
-            }
-            if let dismiss {
-                if offersLogin {
-                    PickerTextAction(PickerWords.text(.loginOfferNotNow), grid: grid, perform: dismiss)
-                        .focusable(false)
-                        .accessibilityIdentifier("ibis.picker.login-offer.not-now")
-                        .layoutPriority(1)
-                } else {
-                    let label = PickerWords.text(.cancel)
-                    Button(action: dismiss) {
-                        Label(label, systemImage: "xmark")
-                            .labelStyle(.iconOnly)
-                            .frame(width: 22 * grid.s, height: 22 * grid.s)
-                            .contentShape(Rectangle())
+            if notice != nil {
+                ForEach(store.noticeCommands.filter(store.canRun), id: \.self) { command in
+                    if command == .dismissNotice, notice?.prompt == .openAtLogin {
+                        action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
+                    } else {
+                        action(command)
                     }
-                    .buttonStyle(.plain)
-                    .focusable(false)
-                    .help(label)
                 }
             }
         }
@@ -51,6 +32,33 @@ struct PickerNoticeLine: View {
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.status)
+    }
+
+    private func action(_ command: PickerCommand) -> some View {
+        let title = store.title(command)
+        return actionButton(command, title: title)
+            .focused(focus, equals: .notice(command))
+            .help(title)
+            .accessibilityHint(command.keyGlyph ?? "")
+            .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func actionButton(_ command: PickerCommand, title: String) -> some View {
+        let perform: () -> Void = { store.run(command) }
+        if command == .dismissNotice, notice?.prompt != .openAtLogin {
+            Button(action: perform) {
+                Label(title, systemImage: "xmark").labelStyle(.iconOnly)
+                    .frame(width: 22 * grid.s, height: 22 * grid.s)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pickerKeyboardFocus(activate: perform)
+            .accessibilityLabel(title)
+        } else {
+            PickerTextAction(title, grid: grid, key: command.keyGlyph, perform: perform)
+                .pickerKeyboardFocus()
+        }
     }
 
     private var symbol: String {

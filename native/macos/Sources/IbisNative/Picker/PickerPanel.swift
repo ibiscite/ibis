@@ -22,6 +22,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
+    var keyboardFocus: FocusState<PickerControl?>.Binding?
     var openSettings: (() -> Void)?
     var openLibrary: (() -> Void)?
     /// Review shots open on one display for an invented app, never the one in front.
@@ -337,12 +338,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let key = event.specialKey
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
-        if character == "\t" || character == "\u{19}", modifiers.isEmpty || modifiers == [.shift] {
-            if modifiers.isEmpty, !event.isARepeat { store.add() }
+        let searchFocused = store.searchField?.hasFocus == true
+        if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty {
+            if !event.isARepeat { store.add() }
             return true
         }
         if isReturn {
-            if modifiers.isEmpty {
+            if modifiers.isEmpty, searchFocused {
                 if !event.isARepeat { submit() }
                 return true
             }
@@ -353,10 +355,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
         }
         if modifiers.isEmpty, character == "\u{1b}" {
-            if !event.isARepeat, !store.escape() { dismiss() }
+            if !event.isARepeat, !store.escape(returningToSearch: !searchFocused) { dismiss() }
             return true
         }
-        if store.searchField?.hasFocus == true, modifiers.isEmpty {
+        if searchFocused, modifiers.isEmpty {
             if key == .upArrow || key == .downArrow {
                 store.move(key == .upArrow ? -1 : 1)
                 return true
@@ -371,7 +373,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = PickerCommand.matching(character, modifiers: modifiers) else { return false }
+        guard let command = PickerCommand.matching(character, modifiers: modifiers),
+              command != .focusFooter || searchFocused else { return false }
         return store.run(command, repeating: event.isARepeat)
     }
 }
