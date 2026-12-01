@@ -295,8 +295,9 @@ unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 requires_review() {
   case "$1" in
-    # CI entry points, landing, and release tooling, including helpers called by these jobs.
-    .github/workflows/*|.github/actions/*|.github/dependabot.yml|.github/actionlint.yaml|\
+    # Repository automation and the tools that control CI, landing, or releases.
+    # Add new helpers here when a guarded script starts depending on them.
+    .github/*|\
     release-please-config.json|.release-please-manifest.json|version.txt|\
     scripts/ci-*|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/test_workflow_policy.py|\
     scripts/land.sh|scripts/land.test.mjs|scripts/pr-lint.mjs|scripts/inflight.mjs|\
@@ -315,10 +316,15 @@ requires_review() {
     scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/update-macos.js|\
     scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
 
+    # Dependency and build inputs used by CI and release builds.
+    .cargo/config.toml|deny.toml|rust-toolchain.toml|Cargo.toml|*/Cargo.toml|\
+    Cargo.lock|*/Cargo.lock|apps/desktop/package.json|apps/desktop/pnpm-lock.yaml|\
+    flake.nix|nix/*|apps/desktop/src-tauri/build.rs) return 0;;
+
     # Signing, publication, bundle permissions, and update configuration.
     native/windows/package/README.md|native/linux/deb/README.md) return 1;;
     native/windows/package/*|native/linux/deb/*|native/windows/IbisPicker/*.csproj|\
-    native/windows/IbisPicker/app.manifest|nix/tauri.conf.json|\
+    native/windows/IbisPicker/app.manifest|native/linux/*.desktop|apps/desktop/src-tauri/*.desktop|\
     apps/desktop/src-tauri/capabilities/*|apps/desktop/src-tauri/permissions/*|\
     apps/desktop/src-tauri/packaging/*|apps/desktop/src-tauri/tauri.*|\
     apps/desktop/src-tauri/Info.plist|apps/desktop/src-tauri/*.entitlements|\
@@ -330,19 +336,34 @@ requires_review() {
     # The authenticated local transport, native permissions, and citation delivery.
     crates/ibis-cli/src/daemon.rs|crates/ibis-cli/src/daemon/*|crates/ibis-cli/src/toggle.rs|\
     crates/ibis-os/src/toggle.rs|native/macos/*/DaemonSocket.swift|native/macos/*/OpeningToggle.swift|\
-    crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/grants.rs|\
+    crates/ibis-core/src/destination/*|crates/ibis-core/src/contract/citation.rs|\
+    crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/delivered/*|\
+    crates/ibis-engine/src/grants.rs|crates/ibis-engine/src/grants/*|\
+    crates/ibis-engine/src/citations.rs|crates/ibis-engine/src/service/sources.rs|\
+    crates/ibis-engine/src/app_context/project.rs|\
+    crates/ibis-engine/src/settings.rs|crates/ibis-engine/src/settings/native.rs|\
     crates/ibis-native/src/paste.rs|crates/ibis-native/src/paste/*|\
     crates/ibis-native/src/site.rs|crates/ibis-native/src/site/*|crates/ibis-native/src/shortcut_portal.rs|\
     crates/ibis-native-ffi/src/*|native/macos/Sources/CIbisNative/*|\
     native/macos/*/PermissionHelper.swift|native/macos/*/AccessibilityWindow.swift|native/macos/*/LoginItem.swift|\
     apps/desktop/src-tauri/src/paste/*|apps/desktop/src-tauri/src/delivery.rs|\
     apps/desktop/src-tauri/src/copy.rs|apps/desktop/src-tauri/src/copy/*|\
-    apps/desktop/src-tauri/src/editor_endpoint.rs|apps/desktop/src-tauri/src/picker/x11_focus.rs|\
+    apps/desktop/src-tauri/src/destination.rs|apps/desktop/src-tauri/src/destination/*|\
+    apps/desktop/src-tauri/src/notice.rs|apps/desktop/src-tauri/src/app_context.rs|\
+    apps/desktop/src-tauri/src/project.rs|\
+    apps/desktop/src-tauri/src/editor_endpoint.rs|apps/desktop/src-tauri/src/instance.rs|\
+    apps/desktop/src-tauri/src/picker/layout.rs|apps/desktop/src-tauri/src/picker/x11_focus.rs|\
+    apps/desktop/src-tauri/src/login_item.rs|apps/desktop/src-tauri/src/login_item/*|\
+    apps/desktop/src-tauri/src/placement/macos.rs|apps/desktop/src-tauri/src/placement/linux.rs|\
+    apps/desktop/src-tauri/src/placement/windows.rs|\
+    apps/desktop/src-tauri/src/preferences.rs|apps/desktop/src-tauri/src/settings_window.rs|\
+    apps/desktop/src/features/picker/session.ts|apps/desktop/src/features/picker/sessionController.ts|\
+    apps/desktop/src/features/picker/destination.ts|apps/desktop/src/features/picker/usePickerDelights.ts|\
     apps/desktop/src-tauri/src/main.rs|native/linux/src/shortcut.rs) return 0;;
 
     # Keep mixed files guarded until their delivery and permission code moves out.
     crates/ibis-engine/src/picker.rs|\
-    native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift|\
+    native/macos/*/IbisApplication.swift|native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift|\
     native/macos/*/EngineClient.swift|native/macos/*/SettingsWindow.swift|\
     native/linux/src/main.rs|native/linux/src/engine.rs|\
     native/windows/IbisPicker/PickerEngine.cs|native/windows/IbisPicker/PickerWindow.xaml.cs) return 0;;

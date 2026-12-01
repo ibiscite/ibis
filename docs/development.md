@@ -192,10 +192,10 @@ are in [testing](testing.md#local-commands).
   `origin/main` into it; the squash merge hides the merge commit.
 - A pull request with a merge conflict gets no CI run. Merge `origin/main` and
   push again.
-- The independent review guard in `scripts/land.sh` covers only paste, delivery,
-  permissions, the updater, release signing and publishing, CI workflows and
-  permissions, the engine's local socket and pipe security boundary, and
-  release, CI and landing scripts.
+- The independent review guard in `scripts/land.sh` covers paste and delivery,
+  permissions and automation, the updater, the engine's local socket and pipe
+  security boundary, and repository automation, supply-chain inputs, release
+  signing and publishing, and release, CI and landing scripts.
 - Unresolved review threads block the merge. Resolve each once it is addressed.
 - History was rewritten on 2026-10-25. Never push a branch from an older
   clone; clone again.
