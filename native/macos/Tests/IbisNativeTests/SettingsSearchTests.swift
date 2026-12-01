@@ -104,7 +104,7 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let initial = try await engine.settings(.patch(largerText: false, paste: false))
+        let initial = try await engine.applySettings(.patch(largerText: false, paste: false))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var systemStatus: SMAppService.Status = .notRegistered
         let login = LoginItem(readStatus: { systemStatus }, register: { systemStatus = .enabled },
@@ -203,7 +203,7 @@ final class SettingsSearchTests: XCTestCase {
         }
         try pressSpace(in: window)
         XCTAssertEqual(requested, 3)
-        let readback = try await engine.settings(.readOnly)
+        let readback = try await engine.readSettings()
         XCTAssertEqual(readback.library, saved.library)
     }
 

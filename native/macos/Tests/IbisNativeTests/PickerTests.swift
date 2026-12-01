@@ -67,7 +67,7 @@ final class PickerTests: XCTestCase {
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
-        let writ = try await engine.settings(.patch(shortcut: ShortcutSetting(binding: old.savedValue)))
+        let writ = try await engine.applySettings(.patch(shortcut: ShortcutSetting(binding: old.savedValue)))
         shortcuts.restore(writ.shortcut)
         guard shortcuts.active == old else { throw XCTSkip("The fixture shortcut is already in use.") }
 
@@ -86,7 +86,7 @@ final class PickerTests: XCTestCase {
         let f19 = try XCTUnwrap(UnicodeScalar(NSF19FunctionKey))
         try send(String(f19), key: UInt16(kVK_F19), flags: flags, to: window)
         try await eventually { !shortcuts.saving }
-        let saved = try await fixture.client().settings(.readOnly)
+        let saved = try await fixture.client().readSettings()
         XCTAssertEqual(saved.shortcut, "Control+Alt+Shift+Command+F19")
         XCTAssertEqual(shortcuts.active?.savedValue, saved.shortcut)
     }
@@ -514,7 +514,7 @@ final class PickerTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.settings(.patch(density: .compact, largerText: true))
+        _ = try await engine.applySettings(.patch(density: .compact, largerText: true))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })

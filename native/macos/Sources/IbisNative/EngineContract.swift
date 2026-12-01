@@ -48,9 +48,15 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
-enum SettingsMethod: PickerRPC {
-    static let name = "settings"
-    typealias Parameters = SettingsRequest
+enum SettingsReadMethod: PickerRPC {
+    static let name = "settings/read"
+    typealias Parameters = SettingsReadRequest
+    typealias Reply = SettingsResult
+}
+
+enum SettingsChangeMethod: PickerRPC {
+    static let name = "settings/change"
+    typealias Parameters = SettingsChangeRequest
     typealias Reply = SettingsResult
 }
 
@@ -739,31 +745,75 @@ enum SearchGlyph: String, Codable, Hashable, Sendable {
     case none = "none"
 }
 
+enum SettingsChangeRequest: Encodable, Hashable, Sendable {
+    case apply(patch: SettingsPatch)
+    case chooseFile(file: String)
+    case chooseZotero
+    case restoreNightly
+
+    private enum CodingKeys: String, CodingKey {
+        case operation = "operation"
+        case patch = "patch"
+        case file = "file"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .apply(patch):
+            try container.encode("apply", forKey: .operation)
+            try container.encode(patch, forKey: .patch)
+        case let .chooseFile(file):
+            try container.encode("choose-file", forKey: .operation)
+            try container.encode(file, forKey: .file)
+        case .chooseZotero:
+            try container.encode("choose-zotero", forKey: .operation)
+        case .restoreNightly:
+            try container.encode("restore-nightly", forKey: .operation)
+        }
+    }
+}
+
 struct SettingsLibrary: Codable, Hashable, Sendable {
     let file: String?
     let missing: Bool
     let name: String
 }
 
-struct SettingsRequest: Codable, Hashable, Sendable {
+struct SettingsPatch: Codable, Hashable, Sendable {
     let appearance: Appearance?
     let density: Density?
     let largerText: Bool?
-    let libraryFile: String?
     let paste: Bool?
     let searchGlyph: SearchGlyph?
     let shortcut: ShortcutSetting?
-    let zotero: ZoteroSetup?
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
         case density = "density"
         case largerText = "larger_text"
-        case libraryFile = "library_file"
         case paste = "paste"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
-        case zotero = "zotero"
+    }
+}
+
+enum SettingsReadRequest: Encodable, Hashable, Sendable {
+    case read
+    case discover
+
+    private enum CodingKeys: String, CodingKey {
+        case operation = "operation"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .read:
+            try container.encode("read", forKey: .operation)
+        case .discover:
+            try container.encode("discover", forKey: .operation)
+        }
     }
 }
 
@@ -806,11 +856,5 @@ enum ZoteroPresence: String, Codable, Hashable, Sendable {
     case accessOff = "access_off"
     case absent = "absent"
     case closed = "closed"
-}
-
-enum ZoteroSetup: String, Codable, Hashable, Sendable {
-    case discover = "discover"
-    case choose = "choose"
-    case restoreNightly = "restore-nightly"
 }
 

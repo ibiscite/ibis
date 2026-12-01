@@ -1,21 +1,22 @@
 import CIbisNative
 import Foundation
 
-extension SettingsRequest {
-    static let readOnly = patch()
-
+extension SettingsPatch {
     static func patch(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil,
-                      libraryFile: String? = nil, paste: Bool? = nil, searchGlyph: SearchGlyph? = nil,
-                      shortcut: ShortcutSetting? = nil, zotero: ZoteroSetup? = nil) -> Self {
-        SettingsRequest(appearance: appearance, density: density, largerText: largerText, libraryFile: libraryFile,
-                        paste: paste, searchGlyph: searchGlyph, shortcut: shortcut, zotero: zotero)
-    }
-
-    var isReadOnly: Bool {
-        appearance == nil && density == nil && largerText == nil && paste == nil && searchGlyph == nil
-            && shortcut == nil && libraryFile == nil && (zotero == nil || zotero == .discover)
+                      paste: Bool? = nil, searchGlyph: SearchGlyph? = nil, shortcut: ShortcutSetting? = nil) -> Self {
+        SettingsPatch(appearance: appearance, density: density, largerText: largerText,
+                      paste: paste, searchGlyph: searchGlyph, shortcut: shortcut)
     }
 }
+
+private protocol ReconnectableRPC: PickerRPC {}
+extension SettingsReadMethod: ReconnectableRPC {}
+extension PickerCapturePolicyMethod: ReconnectableRPC {}
+extension PickerOpenMethod: ReconnectableRPC {}
+extension PickerFormsMethod: ReconnectableRPC {}
+// These methods are retried only for the opening and read-only turns above the wire.
+extension PickerPracticeMethod: ReconnectableRPC {}
+extension PickerFormatMethod: ReconnectableRPC {}
 
 extension PickerChangeFormatRequest {
     static let readOnly = Self(expected: nil, forget: nil, remember: nil)
@@ -133,40 +134,47 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
 
-    func settings(
-        _ request: SettingsRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
+    func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
+        try await onQueue { try self.read(SettingsReadMethod.self, request) }
+    }
+
+    func applySettings(
+        _ patch: SettingsPatch, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
+    ) async throws -> SettingsResult {
+        try await changeSettings(.apply(patch: patch), confirming: matches)
+    }
+
+    func discoverZotero() async throws -> SettingsResult {
+        try await readSettings(.discover)
+    }
+
+    func chooseLibrary(_ file: URL) async throws -> SettingsResult {
+        try await changeSettings(.chooseFile(file: file.path), confirming: { $0.library?.file == file.path })
+    }
+
+    func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {
+        try await changeSettings(restoreNightly ? .restoreNightly : .chooseZotero)
+    }
+
+    private func changeSettings(
+        _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
     ) async throws -> SettingsResult {
         try await onQueue {
-            if request.isReadOnly {
-                return try self.read(SettingsMethod.self, request)
-            }
             let link = try self.connect(restoring: true)
             do {
-                return try self.exchange(SettingsMethod.self, request, on: link)
+                return try self.exchange(SettingsChangeMethod.self, request, on: link)
             } catch let error as Rejected {
                 throw error
             } catch {
                 self.socket = nil
-                // The write may already be committed. Only a caller that can identify
-                // its exact saved value can confirm it by reading, without replay.
-                if let matches, let saved = try? self.read(SettingsMethod.self, .readOnly), matches(saved) {
+                // The write may already be committed. A caller that knows the
+                // exact saved value can confirm it with a separate read.
+                if let matches, let saved = try? self.read(SettingsReadMethod.self, .read), matches(saved) {
                     return saved
                 }
                 throw error
             }
         }
-    }
-
-    func discoverZotero() async throws -> SettingsResult {
-        try await settings(.patch(zotero: .discover))
-    }
-
-    func chooseLibrary(_ file: URL) async throws -> SettingsResult {
-        try await settings(.patch(libraryFile: file.path), confirming: { $0.library?.file == file.path })
-    }
-
-    func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {
-        try await settings(.patch(zotero: restoreNightly ? .restoreNightly : .choose))
     }
 
     /// A nonzero write receipt is reported to the daemon even when paste is
@@ -220,7 +228,7 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func read<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, restoring: Bool = true) throws -> M.Reply {
+    private func read<M: ReconnectableRPC>(_ method: M.Type, _ params: M.Parameters, restoring: Bool = true) throws -> M.Reply {
         do {
             return try exchange(method, params, on: connect(restoring: restoring))
         } catch let error as Rejected {

@@ -13,7 +13,7 @@ internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status,
     string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
 internal sealed record PickerSettings(string SearchGlyph, string PickerSearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
-internal sealed record SettingsPatch(string? SearchGlyph = null, string? LibraryFile = null);
+internal sealed record SettingsPatch(string SearchGlyph);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerNotice(string Kind, string Text);
 internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
@@ -89,8 +89,14 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> SetCopyNoticeContextAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
         ActAsync(new { intent = "notice-context", copy, offers = Array.Empty<string>(), tip = false }, cancellation);
 
-    public Task<PickerSettings> SettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings", patch, cancellation);
+    public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);
+
+    public Task<PickerSettings> ApplySettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings/change", new { operation = "apply", patch }, cancellation);
+
+    public Task<PickerSettings> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings/change", new { operation = "choose-file", file }, cancellation);
 
     public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
     {

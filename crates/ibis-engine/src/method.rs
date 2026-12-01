@@ -353,6 +353,10 @@ macro_rules! picker_rows {
         pub enum PickerMethod { $($variant,)* }
 
         impl PickerMethod {
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $name,)* }
+            }
+
             pub fn parse(name: &str) -> Option<Self> {
                 match name {
                     $($name => Some(Self::$variant),)*
@@ -372,7 +376,7 @@ macro_rules! picker_rows {
 }
 
 use crate::picker::*;
-use crate::settings::native::{SettingsRequest, SettingsResult};
+use crate::settings::native::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 picker_rows! {
     CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => crate::grants::PasteChoice;
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
@@ -381,7 +385,8 @@ picker_rows! {
     ChangeFormat "picker/format": PickerChangeFormatRequest => PickerState;
     Forms "picker/forms": PickerFormsRequest => FormDetails;
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
-    Settings "settings": SettingsRequest => SettingsResult;
+    SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
+    SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
 }
 
 #[cfg(test)]

@@ -157,7 +157,7 @@ public sealed partial class PickerWindow : Window
         PickerState? state = null;
         try
         {
-            confirmed ??= await client.SettingsAsync(new SettingsPatch(), closing.Token);
+            confirmed ??= await client.ReadSettingsAsync(closing.Token);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -310,8 +310,8 @@ public sealed partial class PickerWindow : Window
 
         initialFocusPending = false;
         var window = new SettingsWindow(
-            glyph => Enqueue(client => ApplySettings(client, new SettingsPatch(SearchGlyph: glyph))),
-            (chooser, file) => Enqueue(client => ApplySettings(client, new SettingsPatch(LibraryFile: file), chooser)),
+            glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(glyph), closing.Token))),
+            (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
             ReloadLibrary);
         settingsWindow = window;
         window.Activated += (_, args) =>
@@ -340,15 +340,15 @@ public sealed partial class PickerWindow : Window
             window.ShowOpening();
         window.Activate();
         if (!opening && engine is not null)
-            Enqueue(client => ApplySettings(client, new SettingsPatch()));
+            Enqueue(client => UpdateSettings(client, () => client.ReadSettingsAsync(closing.Token)));
     }
 
-    private async Task ApplySettings(PickerEngine client, SettingsPatch patch, SettingsWindow? chooser = null)
+    private async Task UpdateSettings(PickerEngine client, Func<Task<PickerSettings>> request, SettingsWindow? chooser = null)
     {
         bool libraryRefused = false;
         try
         {
-            var state = await client.SettingsAsync(patch, closing.Token);
+            var state = await request();
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;

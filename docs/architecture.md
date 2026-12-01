@@ -94,6 +94,10 @@ to its AI app and relays that session to the daemon's existing MCP runtime.
   identity before dispatch. A newer client of the same installation asks an
   older daemon to finish accepted work, then starts the replacement. Clients reconnect with backoff
   after a crash. A lost reply to a write leaves its outcome uncertain.
+  The private Settings RPC has separate methods for reads and changes. Native
+  Mac Settings retries reads and discovery on reconnect. If a change reply is
+  lost, the client can read back the exact requested value to confirm the
+  write. It sends the change once.
 - The engine stays warm while a client is connected and exits after 60
   seconds without clients. That interval covers short terminal workflows and
   keeps residency bounded under [0032](decisions/0032-release-gates.md).
