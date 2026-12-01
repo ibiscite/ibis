@@ -1,6 +1,6 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_engine::{catalogue, protocol};
+use ibis_engine::{catalogue, protocol, settings::SearchGlyph};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -59,6 +59,7 @@ pub struct Stream {
 pub enum Turn {
     Open(Option<String>),
     ReadSettings,
+    SetSearchGlyph(SearchGlyph),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -76,6 +77,8 @@ pub enum Reply {
 
 #[derive(Deserialize)]
 pub struct SettingsState {
+    pub search_glyph: String,
+    pub picker_search_glyph: SearchGlyph,
     pub library: Option<SavedLibrary>,
     pub library_extensions: Vec<String>,
 }
@@ -89,6 +92,7 @@ pub struct SavedLibrary {
 
 #[derive(Deserialize)]
 pub struct Opened {
+    pub search_glyph: SearchGlyph,
     pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
     pub library: Option<OpenedLibrary>,
@@ -184,6 +188,9 @@ impl Stream {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
             Turn::ReadSettings => self.request("settings", json!({})).map(Reply::Settings),
+            Turn::SetSearchGlyph(glyph) => self
+                .request("settings", json!({ "search_glyph": glyph }))
+                .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.request("settings", json!({ "library_file": file }))?;
                 self.open(None)

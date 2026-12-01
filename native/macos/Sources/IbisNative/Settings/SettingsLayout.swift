@@ -6,7 +6,7 @@ struct SettingsPaneIcon: View {
     private var symbol: String {
         switch pane {
         case .general: "gearshape"
-        case .library: "books.vertical"
+        case .libraries: "books.vertical"
         case .appearance: "circle.lefthalf.filled"
         }
     }
@@ -15,21 +15,5 @@ struct SettingsPaneIcon: View {
         Image(systemName: symbol)
             .frame(width: 20)
             .accessibilityHidden(true)
-    }
-}
-
-enum SettingsPasteReadiness {
-    case copyOnly, accessNeeded, ready
-
-    var wording: PickerWord {
-        switch self {
-        case .copyOnly: .settingsCopyOnly
-        case .accessNeeded: .settingsPasteAccessNeeded
-        case .ready: .settingsPasteReady
-        }
-    }
-
-    init(savedPaste: Bool, pasteGranted: Bool) {
-        self = savedPaste ? (pasteGranted ? .ready : .accessNeeded) : .copyOnly
     }
 }

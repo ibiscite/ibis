@@ -352,7 +352,7 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
-            ShowSearchGlyph(SettingsDeclaration.SearchGlyph.PickerValue(state.SearchGlyph));
+            ShowSearchGlyph(state.PickerSearchGlyph);
             if (chooser is null)
                 settingsWindow?.Show(state);
             else

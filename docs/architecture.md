@@ -357,12 +357,14 @@ do not maintain separate output vocabularies.
 the cross-process lock and perform atomic saves. Backup validation and preparation
 are shared; desktop owns dialogs and single-use restore previews.
 
-The engine's settings declaration connects each migrated row to its preference
-and Fluent messages. `scripts/gen.mjs` builds the declaration for SwiftUI,
-WinUI and Tauri. Settings search on the Mac reads the migrated row's help,
-choice labels and search words from the declaration. The first row is Search
-field symbol. Its saved ID travels independently of the library, so an
-unrecognised symbol leaves that choice unselected and keeps Library available.
+The engine's Settings declaration owns the pages, rows, controls and Fluent
+messages. Every row declares a capability. The engine returns the rows the
+native shell supports and resolves their wording for its platform and language.
+`scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
+against the schema. Mac Settings search indexes the same rows as the form,
+including help and choice labels. If the saved Search field symbol ID is
+unfamiliar, the engine supplies the effective symbol for the picker. Settings
+leaves the choice unselected and keeps Libraries available.
 
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.

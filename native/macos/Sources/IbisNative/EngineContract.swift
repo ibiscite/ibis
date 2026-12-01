@@ -774,6 +774,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let library: SettingsLibrary?
     let libraryExtensions: [String]
     let paste: Bool
+    let pickerSearchGlyph: SearchGlyph
     let previousNightlyZotero: PreviousNightlyZotero?
     let searchGlyph: String
     let shortcut: String?
@@ -787,6 +788,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case library = "library"
         case libraryExtensions = "library_extensions"
         case paste = "paste"
+        case pickerSearchGlyph = "picker_search_glyph"
         case previousNightlyZotero = "previous_nightly_zotero"
         case searchGlyph = "search_glyph"
         case shortcut = "shortcut"

@@ -36,11 +36,12 @@ public sealed partial class SettingsWindow : Window
         this.reloadLibrary = reloadLibrary;
         InitializeComponent();
         var row = SettingsDeclaration.SearchGlyph;
-        Glyph.Header = row.Label;
-        AutomationProperties.SetName(Glyph, row.Label);
-        ToolTipService.SetToolTip(Glyph, row.Help);
-        foreach (var choice in row.Options)
-            Glyph.Items.Add(new ComboBoxItem { Content = choice.Label, Tag = choice.Id });
+        Glyph.Header = SettingsDeclaration.Text(row.Label);
+        AutomationProperties.SetName(Glyph, SettingsDeclaration.Text(row.Label));
+        ToolTipService.SetToolTip(Glyph, SettingsDeclaration.Text(row.Help));
+        if (row.Control is SettingsControl.Choice choice)
+            foreach (var option in choice.Options)
+                Glyph.Items.Add(new ComboBoxItem { Content = SettingsDeclaration.Text(option.Label), Tag = option.Id });
         SystemBackdrop = new MicaBackdrop();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;

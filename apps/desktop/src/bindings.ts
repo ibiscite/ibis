@@ -314,7 +314,7 @@ export const LOCATOR_TERMS = ["act","appendix","article-locator","book","canon",
 
 export const OUTPUTS = [{"description":null,"entries":false,"example":"[@key]","id":"pandoc","name":"Pandoc","shares":false,"style":false},{"description":null,"entries":false,"example":"@key","id":"pandoc-bare","name":"Pandoc without brackets","shares":false,"style":false},{"description":null,"entries":false,"example":"\\autocite{key}","id":"autocite","name":"BibLaTeX \\autocite","shares":false,"style":false},{"description":null,"entries":false,"example":"\\parencite{key}","id":"parencite","name":"BibLaTeX \\parencite","shares":false,"style":false},{"description":null,"entries":false,"example":"\\textcite{key}","id":"textcite","name":"BibLaTeX \\textcite","shares":false,"style":false},{"description":null,"entries":false,"example":"\\citep{key}","id":"natbib","name":"natbib","shares":false,"style":false},{"description":null,"entries":false,"example":"\\cite{key}","id":"cite","name":"LaTeX \\cite","shares":false,"style":false},{"description":null,"entries":false,"example":"\\cite[key]","id":"context","name":"ConTeXt","shares":false,"style":false},{"description":null,"entries":false,"example":"@key","id":"typst","name":"Typst","shares":false,"style":false},{"description":null,"entries":false,"example":"[cite:@key]","id":"org-cite","name":"Org mode","shares":false,"style":false},{"description":null,"entries":false,"example":"{cite:p}`key`","id":"myst","name":"MyST","shares":false,"style":false},{"description":null,"entries":false,"example":"[#key][]","id":"multi-markdown","name":"MultiMarkdown","shares":false,"style":false},{"description":null,"entries":false,"example":"cite:[key]","id":"ascii-doc","name":"AsciiDoc","shares":false,"style":false},{"description":null,"entries":false,"example":"<cite data-cite=\"key\">key</cite>","id":"jupyter","name":"Jupyter","shares":false,"style":false},{"description":null,"entries":false,"example":"{% cite key %}","id":"jekyll-scholar","name":"Jekyll Scholar","shares":false,"style":false},{"description":null,"entries":false,"example":"[{\"citationKey\":\"key\"}]","id":"cayw-json","name":"CAYW JSON","shares":false,"style":false},{"description":null,"entries":false,"example":"key","id":"keys","name":"Keys only","shares":false,"style":false},{"description":null,"entries":false,"example":null,"id":"csl-json","name":"CSL-JSON","shares":true,"style":false},{"description":null,"entries":false,"example":null,"id":"bibtex","name":"BibTeX","shares":true,"style":false},{"description":null,"entries":false,"example":null,"id":"doi-links","name":"DOI links","shares":true,"style":false},{"description":null,"entries":false,"example":"{ | Example, 2026 | | | zu:0:ABCD2345 }","id":"scannable-cite","name":"Zotero RTF/ODF Scan","shares":false,"style":false},{"description":"APA (7th edition)","entries":false,"example":"(García, 2021)","id":"apa","name":"APA","shares":false,"style":true},{"description":null,"entries":false,"example":"(García 2021)","id":"chicago-author-date","name":"Chicago (author-date)","shares":false,"style":true},{"description":"Chicago (notes and bibliography)","entries":false,"example":"Ana García, “Synthetic Sleep Study,” Journal of Tests 4 (2021).","id":"chicago-notes-bibliography","name":"Chicago (notes)","shares":false,"style":true},{"description":"MLA (9th edition)","entries":false,"example":"(García)","id":"modern-language-association","name":"MLA","shares":false,"style":true},{"description":"Harvard (Cite Them Right)","entries":false,"example":"(García, 2021)","id":"harvard-cite-them-right","name":"Harvard","shares":false,"style":true},{"description":null,"entries":true,"example":"A. García, “Synthetic sleep study,” Journal of Tests, vol. 4, 2021.","id":"ieee","name":"IEEE","shares":false,"style":true},{"description":null,"entries":true,"example":"García A. Synthetic sleep study. Journal of Tests. 2021;4.","id":"vancouver-nlm","name":"Vancouver","shares":false,"style":true},{"description":null,"entries":true,"example":"García, A. Synthetic sleep study. Journal of Tests 4, (2021).","id":"nature","name":"Nature","shares":false,"style":true},{"description":null,"entries":true,"example":"García A. Synthetic sleep study. Journal of Tests. 2021;4.","id":"american-medical-association","name":"AMA","shares":false,"style":true},{"description":null,"entries":true,"example":"García, A. Synthetic Sleep Study. Journal of Tests 2021, 4.","id":"american-chemical-society","name":"ACS","shares":false,"style":true},{"description":"GB/T 7714-2025 (numeric)","entries":true,"example":"García A. Synthetic sleep study[J]. Journal of Tests，2021，4.","id":"china-national-standard-gb-t-7714-2025-numeric","name":"GB/T 7714 (numeric)","shares":false,"style":true},{"description":"GB/T 7714-2025 (author-date)","entries":false,"example":"（García，2021）","id":"china-national-standard-gb-t-7714-2025-author-date","name":"GB/T 7714 (author-date)","shares":false,"style":true},{"description":"GB/T 7714-2025 (notes)","entries":false,"example":"García A. Synthetic sleep study[J]. Journal of Tests，2021，4.","id":"china-national-standard-gb-t-7714-2025-note","name":"GB/T 7714 (notes)","shares":false,"style":true}] as const;
 
-export const SETTINGS_PAGES = [{"id":"appearance","title":"settings-look","groups":[{"id":"picker","title":"picker-native-settings-picker","rows":[{"id":"search-glyph","label":"picker-native-search-glyph","help":"picker-native-search-glyph-help","searchWords":["picker-native-search-glyph-words"],"control":{"kind":"choice","options":[{"id":"bird","label":"picker-native-search-glyph-bird"},{"id":"magnifier","label":"picker-native-search-glyph-magnifier"},{"id":"none","label":"picker-native-search-glyph-none"}],"default":"bird"},"binding":{"kind":"preference","key":"search_glyph"}}]}]}] as const;
+export const SETTINGS_PAGES = {"linux":[{"id":"general","title":"settings-general","groups":[{"id":"opening","title":"settings-shortcuts","rows":[{"id":"shortcut","label":"picker-native-open","help":"shortcuts-description","searchWords":["settings-shortcut-words","shortcuts-use-default"],"control":{"kind":"shortcut-recorder"},"binding":{"kind":"native","key":"opening-shortcut"},"capability":"always"}]}]},{"id":"libraries","title":"picker-native-settings-libraries","groups":[{"id":"source","title":null,"rows":[{"id":"library","label":"picker-library-region","help":"picker-native-settings-library-description","searchWords":["picker-native-settings-replace-library","picker-native-settings-session-source","palette-words-choose-source"],"control":{"kind":"library-list"},"binding":{"kind":"action","key":"choose-library"},"capability":"always"}]}]},{"id":"appearance","title":"settings-look","groups":[{"id":"picker","title":"picker-native-settings-picker","rows":[{"id":"search-glyph","label":"picker-native-search-glyph","help":"picker-native-search-glyph-help","searchWords":["picker-native-search-glyph-words"],"control":{"kind":"choice","options":[{"id":"bird","label":"picker-native-search-glyph-bird"},{"id":"magnifier","label":"picker-native-search-glyph-magnifier"},{"id":"none","label":"picker-native-search-glyph-none"}],"default":"bird","style":"menu"},"binding":{"kind":"preference","key":"search_glyph"},"capability":"always"}]}]}],"macos":[{"id":"general","title":"settings-general","groups":[{"id":"opening","title":"settings-shortcuts","rows":[{"id":"shortcut","label":"picker-native-open","help":"shortcuts-description","searchWords":["settings-shortcut-words","shortcuts-use-default"],"control":{"kind":"shortcut-recorder"},"binding":{"kind":"native","key":"opening-shortcut"},"capability":"always"}]},{"id":"delivery","title":"general-paste-title","rows":[{"id":"paste","label":"general-paste-label","help":"general-paste-description","searchWords":["settings-paste-words"],"control":{"kind":"switch","default":true},"binding":{"kind":"preference","key":"paste"},"capability":"native-paste"},{"id":"paste-access","label":"picker-native-settings-paste-access","help":"general-paste-guide-why","searchWords":["settings-paste-words"],"control":{"kind":"permission-status"},"binding":{"kind":"native","key":"paste-access"},"capability":"native-paste"}]},{"id":"startup","title":null,"rows":[{"id":"login-item","label":"general-login-label","help":"general-login-description","searchWords":["settings-startup-words"],"control":{"kind":"switch","default":false},"binding":{"kind":"native","key":"login-item"},"capability":"login-item"}]}]},{"id":"libraries","title":"picker-native-settings-libraries","groups":[{"id":"source","title":null,"rows":[{"id":"library","label":"picker-library-region","help":"picker-native-settings-library-description","searchWords":["picker-native-settings-replace-library","picker-native-settings-session-source","palette-words-choose-source"],"control":{"kind":"library-list"},"binding":{"kind":"action","key":"choose-library"},"capability":"always"}]}]},{"id":"appearance","title":"settings-look","groups":[{"id":"picker","title":"picker-native-settings-picker","rows":[{"id":"appearance","label":"look-appearance","help":"look-appearance-description","searchWords":["settings-appearance-words"],"control":{"kind":"choice","options":[{"id":"system","label":"look-system"},{"id":"light","label":"look-light"},{"id":"dark","label":"look-dark"}],"default":"system","style":"segmented"},"binding":{"kind":"preference","key":"appearance"},"capability":"picker-appearance"},{"id":"search-glyph","label":"picker-native-search-glyph","help":"picker-native-search-glyph-help","searchWords":["picker-native-search-glyph-words"],"control":{"kind":"choice","options":[{"id":"bird","label":"picker-native-search-glyph-bird"},{"id":"magnifier","label":"picker-native-search-glyph-magnifier"},{"id":"none","label":"picker-native-search-glyph-none"}],"default":"bird","style":"menu"},"binding":{"kind":"preference","key":"search_glyph"},"capability":"always"},{"id":"density","label":"picker-native-density","help":"general-rows-description","searchWords":[],"control":{"kind":"choice","options":[{"id":"compact","label":"general-density-compact"},{"id":"comfortable","label":"general-density-comfortable"}],"default":"compact","style":"menu"},"binding":{"kind":"preference","key":"density"},"capability":"picker-appearance"},{"id":"larger-text","label":"backup-setting-larger-text","help":"look-text-size-description","searchWords":["look-text-size","shortcuts-action-text-size"],"control":{"kind":"switch","default":false},"binding":{"kind":"preference","key":"larger_text"},"capability":"picker-appearance"}]}]}],"windows":[{"id":"general","title":"settings-general","groups":[{"id":"opening","title":"settings-shortcuts","rows":[{"id":"shortcut","label":"picker-native-open","help":"shortcuts-description","searchWords":["settings-shortcut-words","shortcuts-use-default"],"control":{"kind":"shortcut-recorder"},"binding":{"kind":"native","key":"opening-shortcut"},"capability":"always"}]}]},{"id":"libraries","title":"picker-native-settings-libraries","groups":[{"id":"source","title":null,"rows":[{"id":"library","label":"picker-library-region","help":"picker-native-settings-library-description","searchWords":["picker-native-settings-replace-library","picker-native-settings-session-source","palette-words-choose-source"],"control":{"kind":"library-list"},"binding":{"kind":"action","key":"choose-library"},"capability":"always"}]}]},{"id":"appearance","title":"settings-look","groups":[{"id":"picker","title":"picker-native-settings-picker","rows":[{"id":"search-glyph","label":"picker-native-search-glyph","help":"picker-native-search-glyph-help","searchWords":["picker-native-search-glyph-words"],"control":{"kind":"choice","options":[{"id":"bird","label":"picker-native-search-glyph-bird"},{"id":"magnifier","label":"picker-native-search-glyph-magnifier"},{"id":"none","label":"picker-native-search-glyph-none"}],"default":"bird","style":"menu"},"binding":{"kind":"preference","key":"search_glyph"},"capability":"always"}]}]}]} as const satisfies Record<string, readonly SettingsPage[]>;
 
 /** A fixed page linked from About. The web page never chooses the address. */
 export type AboutLink = "website" | "source" | "problem" | "licences";
@@ -356,7 +356,6 @@ export type AppFormat = {
 /** A deliberate delivery choice for one captured app, independent of its format. */
 export type AppPaste = "paste" | "copy-only";
 
-/** Settings owns these choices until the picker consumes the same event fields. */
 export type Appearance = "system" | "light" | "dark";
 
 export type AttachmentTextLibrary = {
@@ -510,7 +509,6 @@ export type DeliveryOutcome = {
 	outcome: "cancelled";
 };
 
-/** How much each result row shows (ADR 0020). */
 export type Density = "compact" | "comfortable";
 
 export type DesktopShortcut = {
@@ -1345,6 +1343,74 @@ export type SessionReferencesView = {
 	rows: SearchResult[];
 	undo: UndoView | null;
 };
+
+export type SettingsAction = "choose-library";
+
+export type SettingsBinding = {
+	key: SettingsPreference;
+	kind: "preference";
+} | {
+	key: SettingsNative;
+	kind: "native";
+} | {
+	key: SettingsAction;
+	kind: "action";
+};
+
+export type SettingsCapability = "always" | "native-paste" | "login-item" | "picker-appearance";
+
+export type SettingsChoiceStyle = "menu" | "segmented";
+
+export type SettingsControl = {
+	default: boolean;
+	kind: "switch";
+} | {
+	kind: "shortcut-recorder";
+} | {
+	kind: "library-list";
+} | {
+	kind: "permission-status";
+} | {
+	default: string;
+	kind: "choice";
+	options: SettingsOption[];
+	style: SettingsChoiceStyle;
+};
+
+export type SettingsGroup = {
+	id: string;
+	rows: SettingsRow[];
+	title?: string | null;
+};
+
+export type SettingsNative = "opening-shortcut" | "paste-access" | "login-item";
+
+export type SettingsOption = {
+	id: string;
+	label: string;
+};
+
+export type SettingsPage = {
+	groups: SettingsGroup[];
+	id: SettingsPageId;
+	title: string;
+};
+
+export type SettingsPageId = "general" | "libraries" | "appearance";
+
+export type SettingsPreference = "search_glyph" | "appearance" | "density" | "larger_text" | "paste";
+
+export type SettingsRow = {
+	binding: SettingsBinding;
+	capability: SettingsCapability;
+	control: SettingsControl;
+	help: string;
+	id: SettingsRowId;
+	label: string;
+	searchWords: string[];
+};
+
+export type SettingsRowId = "shortcut" | "paste" | "paste-access" | "login-item" | "library" | "appearance" | "search-glyph" | "density" | "larger-text";
 
 /** Whether the global shortcut is working, shown in the interface. */
 export type ShortcutStatus = {

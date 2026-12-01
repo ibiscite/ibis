@@ -16,6 +16,8 @@ Search. Web results show the publication or access date when available. Long
 dates fit in the date column, with the full date available to screen readers
 and in a tooltip.
 
+Settings shows the opening shortcut, Library, and the Search field symbol.
+
 Install the GTK 4 and libadwaita development packages
 (`libgtk-4-dev` and `libadwaita-1-dev` on Ubuntu). The repository build needs
 GTK 4.14 or later and libadwaita 1.4 or later. From the repository root, build

@@ -94,14 +94,16 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     func windowDidEndSheet(_ notification: Notification) {
-        guard window?.isVisible == true, preferences.pane == .library else { return }
+        guard window?.isVisible == true, preferences.pane == .libraries else { return }
         preferences.revealed = .library
     }
     func windowWillClose(_ notification: Notification) {
         select(.general)
     }
 
-    func showPaste() { reveal(.paste) }
+    func showPaste() {
+        if let row = SettingsSearchRow.indexed.first(where: { $0.id == .paste }) { reveal(row) }
+    }
 
     func show(_ pane: SettingsPane) {
         select(pane)
@@ -121,7 +123,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
 
     private func focusRevealedLibraryAction() {
-        guard preferences.pane == .library, preferences.revealed == .library,
+        guard preferences.pane == .libraries, preferences.revealed == .library,
               let window, libraryButton.window === window, libraryButton.isEnabled else { return }
         window.makeFirstResponder(libraryButton)
         if window.firstResponder === libraryButton { preferences.revealed = nil }
@@ -132,7 +134,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         openLibrary(window, libraries.missingFile)
     }
 
-    private func select(_ pane: SettingsPane, revealing row: SettingsSearchRow? = nil) {
+    private func select(_ pane: SettingsPane, revealing row: SettingsRowId? = nil) {
         shortcuts.cancelRecording()
         clearSearch(endInteraction: true)
         preferences.pane = pane
@@ -212,7 +214,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         ])
     }
 
-    private func reveal(_ row: SettingsSearchRow) { select(row.pane, revealing: row) }
+    private func reveal(_ row: SettingsSearchRow) { select(row.pane, revealing: row.id) }
 }
 
 @MainActor
@@ -257,9 +259,9 @@ final class NativePreferences: ObservableObject {
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane = .general
     @Published var search = SettingsSearch()
-    @Published var revealed: SettingsSearchRow?
+    @Published var revealed: SettingsRowId?
     /// The row a search led to, tinted for a moment.
-    @Published var flashed: SettingsSearchRow?
+    @Published var flashed: SettingsRowId?
     private var libraryRevision = 0
     private let engine: EngineClient
     private let libraries: LibrarySources
@@ -294,10 +296,24 @@ final class NativePreferences: ObservableObject {
         })
     }
 
+    func choice(for binding: SettingsBinding, in saved: SettingsResult) -> String? {
+        switch binding {
+        case .preference(.searchGlyph): saved.searchGlyph
+        case .preference(.appearance): saved.appearance.rawValue
+        case .preference(.density): saved.density.rawValue
+        default: nil
+        }
+    }
+
     func change(_ binding: SettingsBinding, to id: String) {
         switch binding {
         case .preference(.searchGlyph):
             if let glyph = SearchGlyph(rawValue: id) { change(searchGlyph: glyph) }
+        case .preference(.appearance):
+            if let appearance = Appearance(rawValue: id) { change(appearance: appearance) }
+        case .preference(.density):
+            if let density = Density(rawValue: id) { change(density: density) }
+        default: break
         }
     }
 
@@ -466,8 +482,8 @@ private struct NativeSettingsForm: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    @FocusState private var focused: SettingsSearchRow?
-    @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
+    @FocusState private var focused: SettingsRowId?
+    @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsRowId?
     let libraryButton: SettingsLibraryButton
 
     var body: some View { detail }
@@ -498,7 +514,7 @@ private struct NativeSettingsForm: View {
         }
     }
 
-    private var revealWhenAvailable: SettingsSearchRow? {
+    private var revealWhenAvailable: SettingsRowId? {
         guard let target = preferences.revealed else { return nil }
         if target == .loginItem { return target }
         guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !libraries.isReplacing else { return nil }
@@ -507,33 +523,39 @@ private struct NativeSettingsForm: View {
 
     private var settingsForm: some View {
         Form {
-            if let saved = preferences.saved {
-                Group {
-                    switch preferences.pane {
-                    case .general:
-                        shortcutSection
-                        pasteSection(saved)
-                    case .appearance:
-                        // The controls first, then their effect on two rows.
-                        pickerSection(saved)
-                        Section {
-                            AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                              searchGlyph: saved.pickerSearchGlyph)
-                                .frame(maxWidth: 420)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 8)
+            let saved = preferences.saved
+            ForEach(preferences.pane.page.groups, id: \.id) { group in
+                let rows = group.rows.filter { saved != nil || $0.binding == .native(key: .loginItem) }
+                if !rows.isEmpty {
+                    Section {
+                        ForEach(rows, id: \.id) { row in
+                            destination(row.id) {
+                                if row.binding == .native(key: .loginItem) {
+                                    loginRow(row)
+                                } else if let saved {
+                                    setting(row, saved: saved)
+                                        .disabled(preferences.busy || shortcuts.saving || libraries.isReplacing)
+                                }
+                            }
                         }
-                    case .library:
-                        librarySection
+                    } header: {
+                        if let title = group.title { Text(SettingsDeclaration.text(title)) }
                     }
                 }
-                .disabled(preferences.busy || shortcuts.saving || libraries.isReplacing)
             }
-            if preferences.pane == .general { loginItemSection }
+            if let saved, preferences.pane == .appearance {
+                Section {
+                    AppearancePreview(appearance: saved.appearance, density: saved.density,
+                                      searchGlyph: saved.pickerSearchGlyph)
+                        .frame(maxWidth: 420)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                }
+            }
 
             if let problem = preferences.problem {
                 Section {
-                    if preferences.saved == nil {
+                    if saved == nil {
                         LabeledContent {
                             Button(PickerWords.text(.tryAgain)) { preferences.read() }
                         } label: {
@@ -543,38 +565,66 @@ private struct NativeSettingsForm: View {
                         Text(problem).foregroundStyle(.secondary)
                     }
                 }
-            } else if preferences.busy && preferences.saved == nil {
+            } else if preferences.busy && saved == nil {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
         }
         .formStyle(.grouped)
     }
 
-    private var loginItemSection: some View {
-        Section {
-            destination(.loginItem) {
-                control(.loginItem, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
-                    Text(SettingsSearchRow.loginItem.title)
-                    Text(PickerWords.text(.loginItemDescription))
-                }
-                .disabled(!loginItem.status.canToggle)
+    @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult) -> some View {
+        switch row.control {
+        case .choice:
+            if let value = preferences.choice(for: row.binding, in: saved) {
+                control(row.id) { SettingsChoice(row: row, value: value, change: preferences.change) }
             }
-            LoginItemNotice(item: loginItem)
+        case .switch:
+            switch row.binding {
+            case .preference(.paste):
+                preferenceSwitch(row, state: Binding(
+                    get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
+                ))
+            case .preference(.largerText):
+                preferenceSwitch(row, state: Binding(
+                    get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
+                ))
+            default: EmptyView()
+            }
+        case .shortcutRecorder:
+            shortcutRow(row)
+        case .libraryList:
+            libraryRow(row)
+        case .permissionStatus:
+            permissionRow(row, saved: saved)
         }
     }
 
-    private func control(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
+    private func preferenceSwitch(_ row: SettingsRow, state: Binding<Bool>) -> some View {
+        control(row.id, switching: state) { Text(SettingsDeclaration.text(row.label)) }
+            .help(SettingsDeclaration.text(row.help))
+    }
+
+    @ViewBuilder private func loginRow(_ row: SettingsRow) -> some View {
+        control(row.id, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
+            Text(SettingsDeclaration.text(row.label))
+            Text(SettingsDeclaration.text(row.help))
+        }
+        .disabled(!loginItem.status.canToggle)
+        LoginItemNotice(item: loginItem)
+    }
+
+    private func control(_ row: SettingsRowId, @ViewBuilder content: () -> some View) -> some View {
         content().focused($focused, equals: row)
             .accessibilityFocused($spoken, equals: row)
             .accessibilityIdentifier("ibis.settings.\(row.rawValue)")
     }
 
     private func control<Label: View>(
-        _ row: SettingsSearchRow, switching state: Binding<Bool>, accessibilityValue: Text? = nil,
+        _ row: SettingsRowId, switching state: Binding<Bool>,
         @ViewBuilder label: () -> Label
     ) -> some View {
         control(row) {
-            let toggle = Toggle(isOn: state, label: label)
+            Toggle(isOn: state, label: label)
                 .toggleStyle(.switch)
                 .focusable()
                 .onKeyPress(.space) {
@@ -582,20 +632,16 @@ private struct NativeSettingsForm: View {
                     Task { @MainActor in state.wrappedValue = next }
                     return .handled
                 }
-            if let accessibilityValue {
-                toggle.accessibilityLabel(Text(row.title)).accessibilityValue(accessibilityValue)
-            } else {
-                toggle
-            }
+
         }
     }
 
-    private func destination(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
+    private func destination(_ row: SettingsRowId, @ViewBuilder content: () -> some View) -> some View {
         content().id(row)
             .listRowBackground(row == preferences.flashed ? Color.accentColor.opacity(0.14) : nil)
     }
 
-    private var librarySection: some View {
+    @ViewBuilder private func libraryRow(_ row: SettingsRow) -> some View {
         let action: PickerWord = if libraries.missingFile != nil {
             .findSource
         } else if libraries.saved != nil {
@@ -603,110 +649,72 @@ private struct NativeSettingsForm: View {
         } else {
             .choose
         }
-        return Section {
-            destination(.library) {
-                HStack(alignment: .top, spacing: 12) {
-                    SettingsLibrarySources(libraries: libraries)
-                    SettingsLibraryButtonHost(button: libraryButton, title: PickerWords.text(action))
-                        .fixedSize()
-                }
-            }
-            if libraries.isReplacing { ProgressView().controlSize(.small) }
+        HStack(alignment: .top, spacing: 12) {
+            SettingsLibrarySources(libraries: libraries)
+            SettingsLibraryButtonHost(button: libraryButton, title: PickerWords.text(action))
+                .fixedSize()
         }
+        .help(SettingsDeclaration.text(row.help))
+        if libraries.isReplacing { ProgressView().controlSize(.small) }
     }
 
-    private var shortcutSection: some View {
-        Section(PickerWords.text(.shortcuts)) {
-            destination(.shortcut) {
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        if shortcuts.hasCustomShortcut {
-                            Button(PickerWords.text(.restoreShortcut)) { shortcuts.useDefault() }
-                                .buttonStyle(.link)
-                        }
-                        let label = shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned)
-                        control(.shortcut) {
-                            Button { shortcuts.beginRecording() } label: {
-                                Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label)
-                                    .monospaced(!shortcuts.recording && shortcuts.active != nil)
-                                    .frame(minWidth: 96)
-                            }
-                            .accessibilityLabel(Text(SettingsSearchRow.shortcut.title))
-                            .accessibilityValue(Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label))
-                        }
+    private func shortcutRow(_ row: SettingsRow) -> some View {
+        let title = SettingsDeclaration.text(row.label)
+        return LabeledContent {
+            HStack(spacing: 8) {
+                if shortcuts.hasCustomShortcut {
+                    Button(PickerWords.text(.restoreShortcut)) { shortcuts.useDefault() }
+                        .buttonStyle(.link)
+                }
+                let label = shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned)
+                control(row.id) {
+                    Button { shortcuts.beginRecording() } label: {
+                        Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label)
+                            .monospaced(!shortcuts.recording && shortcuts.active != nil)
+                            .frame(minWidth: 96)
                     }
-                } label: {
-                    Text(SettingsSearchRow.shortcut.title)
-                    if let issue = shortcuts.issue { Text(PickerWords.text(issue)) }
+                    .accessibilityLabel(Text(title))
+                    .accessibilityValue(Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label))
                 }
             }
+        } label: {
+            Text(title)
+            if let issue = shortcuts.issue { Text(PickerWords.text(issue)) }
         }
+        .help(SettingsDeclaration.text(row.help))
     }
 
-    private func pasteSection(_ saved: SettingsResult) -> some View {
-        let pasteReadiness = SettingsPasteReadiness(savedPaste: saved.paste, pasteGranted: preferences.pasteGranted)
-        let readiness = Text(PickerWords.text(pasteReadiness.wording))
-        return Section(PickerWords.text(.pasteSettings)) {
-            destination(.paste) {
-                control(.paste, switching: Binding(
-                    get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
-                ), accessibilityValue: readiness) {
-                    Text(SettingsSearchRow.paste.title)
-                    readiness.foregroundStyle(.secondary).accessibilityHidden(true)
-                }
-            }
-            if pasteReadiness == .accessNeeded {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
-                    Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+    private func permissionRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
+        let needsAccess = saved.paste && !preferences.pasteGranted
+        let wording: PickerWord = if !saved.paste {
+            .copyMode
+        } else if needsAccess {
+            .settingsPasteAccessNeeded
+        } else {
+            .settingsPasteReady
+        }
+        let status = VStack(alignment: .leading, spacing: 8) {
+            Text(SettingsDeclaration.text(row.label))
+            Text(PickerWords.text(wording)).foregroundStyle(.secondary)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            if needsAccess {
+                status
+                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
+                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+                control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else if pasteReadiness == .copyOnly {
-                Text(PickerWords.text(.copyMode)).foregroundStyle(.secondary)
+            } else {
+                control(row.id) {
+                    status.accessibilityElement(children: .combine).focusable()
+                }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(SettingsDeclaration.text(row.help))
     }
 
-    private func pickerSection(_ saved: SettingsResult) -> some View {
-        Section(PickerWords.text(.pickerPreferences)) {
-            destination(.appearance) {
-                control(.appearance) {
-                    Picker(SettingsSearchRow.appearance.title, selection: Binding(
-                        get: { preferences.saved?.appearance ?? saved.appearance }, set: { preferences.change(appearance: $0) }
-                    )) {
-                        Text(PickerWords.text(.system)).tag(Appearance.system)
-                        Text(PickerWords.text(.light)).tag(Appearance.light)
-                        Text(PickerWords.text(.dark)).tag(Appearance.dark)
-                    }
-                    .pickerStyle(.segmented)
-                }
-            }
-            destination(.searchGlyph) {
-                control(.searchGlyph) {
-                    SettingsChoice(row: SettingsDeclaration.searchGlyph, value: saved.searchGlyph,
-                                   change: preferences.change)
-                }
-            }
-            destination(.density) {
-                control(.density) {
-                    Picker(SettingsSearchRow.density.title, selection: Binding(
-                        get: { preferences.saved?.density ?? saved.density }, set: { preferences.change(density: $0) }
-                    )) {
-                        Text(PickerWords.text(.compact)).tag(Density.compact)
-                        Text(PickerWords.text(.comfortable)).tag(Density.comfortable)
-                    }
-                }
-            }
-            destination(.largerText) {
-                control(.largerText, switching: Binding(
-                    get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
-                )) {
-                    Text(SettingsSearchRow.largerText.title)
-                }
-            }
-        }
-    }
 }
 
 /// One setting a search found, with its pane; Return or a click goes there.

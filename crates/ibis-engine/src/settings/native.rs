@@ -57,6 +57,7 @@ pub struct SettingsResult {
     pub larger_text: bool,
     pub paste: bool,
     pub search_glyph: String,
+    pub picker_search_glyph: SearchGlyph,
     pub shortcut: Option<String>,
     pub library: Option<SettingsLibrary>,
     pub library_extensions: Vec<String>,
@@ -218,6 +219,7 @@ impl From<&Portable> for SettingsResult {
                 .search_glyph
                 .clone()
                 .unwrap_or_else(|| SearchGlyph::default().id().into()),
+            picker_search_glyph: portable.search_glyph(),
             shortcut: portable.shortcut.here().map(str::to_owned),
             library: portable.library.as_ref().map(SettingsLibrary::from),
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
@@ -254,12 +256,15 @@ mod tests {
 
     #[test]
     fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
-        use crate::settings::declaration::{Binding, Control, PAGES, Preference};
+        use crate::catalogue::Language;
+        use crate::settings::declaration::{Binding, Control, Platform, Preference, for_platform};
 
-        let mut rows = PAGES
+        let declaration = for_platform(Platform::MacOS, Language::English).unwrap();
+        let mut rows = declaration
+            .pages
             .iter()
-            .flat_map(|page| page.groups)
-            .flat_map(|group| group.rows)
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.rows)
             .filter(|row| {
                 matches!(
                     row.binding,
@@ -268,7 +273,9 @@ mod tests {
                     }
                 )
             });
-        let Control::Choice { options, default } = rows.next().unwrap().control;
+        let Control::Choice { options, default, .. } = rows.next().unwrap().control else {
+            panic!("the symbol is a choice");
+        };
         assert!(rows.next().is_none());
 
         let directory = tempfile::tempdir().unwrap();
@@ -290,6 +297,7 @@ mod tests {
         std::fs::write(&path, state).unwrap();
         let confirmed = read(&owner);
         assert_eq!(confirmed.search_glyph, "future-symbol");
+        assert_eq!(confirmed.picker_search_glyph, SearchGlyph::default());
         assert_eq!(confirmed.library.unwrap().name, "Zotero");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
         assert!(
