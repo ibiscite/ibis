@@ -25,10 +25,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     private struct Launch {
         let file: URL?
+        let show: Bool
         let appearance: NSAppearance.Name?
 
         init() {
             let arguments = CommandLine.arguments
+            show = arguments.contains("--show")
             file = arguments.firstIndex(of: "--file").flatMap { index in
                 guard arguments.indices.contains(index + 1) else { return nil }
                 return URL(fileURLWithPath: arguments[index + 1]).standardizedFileURL
@@ -121,6 +123,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
+        let afterUpdate = UpdateRelaunch.consume()
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),
            let image = NSImage(contentsOfFile: path) {
             image.isTemplate = true
@@ -157,7 +160,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         if let state = ReviewState.requested {
             Task { await state.run(panel: panel, settings: settings) }
         } else {
-            showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty))
+            showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty,
+                                    afterUpdate: afterUpdate, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }
         #if canImport(Sparkle)

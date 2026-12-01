@@ -78,6 +78,10 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     func feedURLString(for updater: SPUUpdater) -> String? { feed }
 
+    func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
+        UpdateRelaunch.mark()
+    }
+
     func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
         guard updateCheck == .updatesInBackground else { throw CocoaError(.userCancelled) }
     }

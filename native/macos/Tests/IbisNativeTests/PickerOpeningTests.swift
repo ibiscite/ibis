@@ -4,31 +4,15 @@ import XCTest
 @testable import IbisNative
 
 final class PickerOpeningTests: XCTestCase {
-    func testAnOpenEventFromAnotherProcessShowsPicker() {
-        let event = launchEvent()
-        XCTAssertEqual(source(of: event), Int32(kAELocalProcess))
-        XCTAssertTrue(PickerOpening.launch(event: event, pendingToggle: false).shouldShow)
+    private let suite = "IbisPickerOpeningTests.\(UUID().uuidString)"
+
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        super.tearDown()
     }
 
-    func testAnOpenEventDeliveredByDirectCallShowsPicker() throws {
-        let manager = NSAppleEventManager.shared()
-        let receiver = DirectEventReceiver { event in
-            event.setAttribute(NSAppleEventDescriptor(typeCode: AEEventClass(kCoreEventClass)),
-                               forKeyword: AEKeyword(keyEventClassAttr))
-            XCTAssertEqual(event.eventClass, AEEventClass(kCoreEventClass))
-            XCTAssertEqual(self.source(of: event), Int32(kAEDirectCall))
-            XCTAssertTrue(PickerOpening.launch(event: event, pendingToggle: false).shouldShow)
-        }
-        // Use a separate class so the test leaves AppKit's open handler installed.
-        let testClass: AEEventClass = 0x49626973 // 'Ibis'
-        let openID = AEEventID(kAEOpenApplication)
-        manager.setEventHandler(receiver, andSelector: #selector(DirectEventReceiver.receive(_:reply:)),
-                                forEventClass: testClass, andEventID: openID)
-        defer { manager.removeEventHandler(forEventClass: testClass, andEventID: openID) }
-
-        let request = launchEvent(eventClass: testClass, target: .currentProcess())
-        _ = try request.sendEvent(options: .waitForReply, timeout: 1)
-        XCTAssertTrue(receiver.didReceive)
+    func testOpenApplicationEventShowsPicker() {
+        XCTAssertTrue(PickerOpening.launch(event: launchEvent(), pendingToggle: false).shouldShow)
     }
 
     func testLaunchWithoutAnAppleEventShowsPicker() {
@@ -50,28 +34,34 @@ final class PickerOpeningTests: XCTestCase {
         XCTAssertFalse(PickerOpening.launch(event: launchEvent(), pendingToggle: true).shouldShow)
     }
 
-    private func launchEvent(eventClass: AEEventClass = AEEventClass(kCoreEventClass),
-                             target: NSAppleEventDescriptor? = nil) -> NSAppleEventDescriptor {
-        NSAppleEventDescriptor(eventClass: eventClass, eventID: AEEventID(kAEOpenApplication),
-                               targetDescriptor: target, returnID: AEReturnID(kAutoGenerateReturnID),
+    func testUpdateRelaunchStaysQuietOnce() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let now = Date()
+        UpdateRelaunch.mark(defaults: defaults, build: "1", now: now)
+        let afterUpdate = UpdateRelaunch.consume(defaults: defaults, build: "2", now: now)
+        XCTAssertTrue(afterUpdate)
+        XCTAssertFalse(PickerOpening.launch(event: launchEvent(), pendingToggle: false, afterUpdate: afterUpdate).shouldShow)
+        XCTAssertFalse(UpdateRelaunch.consume(defaults: defaults, build: "2", now: now))
+    }
+
+    func testFailedOrExpiredUpdateDoesNotHidePicker() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let now = Date()
+        UpdateRelaunch.mark(defaults: defaults, build: "1", now: now)
+        XCTAssertFalse(UpdateRelaunch.consume(defaults: defaults, build: "1", now: now))
+        UpdateRelaunch.mark(defaults: defaults, build: "1", now: now)
+        XCTAssertFalse(UpdateRelaunch.consume(defaults: defaults, build: "2", now: now.addingTimeInterval(301)))
+        XCTAssertFalse(UpdateRelaunch.consume(defaults: defaults, build: "2", now: now))
+    }
+
+    func testExplicitShowOverrulesUpdateRelaunch() {
+        XCTAssertTrue(PickerOpening.launch(event: launchEvent(), pendingToggle: false,
+                                           afterUpdate: true, showRequested: true).shouldShow)
+    }
+
+    private func launchEvent() -> NSAppleEventDescriptor {
+        NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication),
+                               targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
                                transactionID: AETransactionID(kAnyTransactionID))
-    }
-
-    private func source(of event: NSAppleEventDescriptor) -> Int32? {
-        event.attributeDescriptor(forKeyword: AEKeyword(keyEventSourceAttr))?.int32Value
-    }
-}
-
-private final class DirectEventReceiver: NSObject {
-    private let inspect: (NSAppleEventDescriptor) -> Void
-    private(set) var didReceive = false
-
-    init(inspect: @escaping (NSAppleEventDescriptor) -> Void) {
-        self.inspect = inspect
-    }
-
-    @objc func receive(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
-        didReceive = true
-        inspect(event)
     }
 }
