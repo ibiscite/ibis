@@ -30,11 +30,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
         init() {
             let arguments = CommandLine.arguments
+            show = arguments.contains("--show")
             file = arguments.firstIndex(of: "--file").flatMap { index in
                 guard arguments.indices.contains(index + 1) else { return nil }
                 return URL(fileURLWithPath: arguments[index + 1]).standardizedFileURL
             }
-            show = arguments.contains("--show")
             appearance = arguments.firstIndex(of: "--appearance").flatMap { index in
                 guard arguments.indices.contains(index + 1) else { return nil }
                 return arguments[index + 1] == "dark" ? .darkAqua : .aqua
@@ -122,6 +122,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var launchToggleRequests: [OpaquePointer]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let afterUpdate = UpdateRelaunch.consume()
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),
            let image = NSImage(contentsOfFile: path) {
             image.isTemplate = true
@@ -153,17 +155,29 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.shortcuts.layoutChanged() }
         }
         if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
+        let requests = launchToggleRequests ?? []
+        launchToggleRequests = nil
         if let state = ReviewState.requested {
             Task { await state.run(panel: panel, settings: settings) }
-        } else if launch.show {
-            panel.summon()
+        } else {
+            showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty,
+                                    afterUpdate: afterUpdate, showRequested: launch.show))
         }
-        let requests = launchToggleRequests
-        launchToggleRequests = nil
-        requests?.forEach { _ = answerToggle($0) }
+        requests.forEach { _ = answerToggle($0) }
         #if canImport(Sparkle)
         updater?.start()
         #endif
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if hasVisibleWindows, settingsWindow?.window?.isMainWindow == true { return true }
+        showPicker(for: .reopen)
+        return false
+    }
+
+    private func showPicker(for request: PickerOpening) {
+        guard request.shouldShow, !restartingForUpdate, !panel.pickerIsOpen else { return }
+        panel.summon()
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {

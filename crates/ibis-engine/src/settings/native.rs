@@ -56,7 +56,7 @@ pub struct SettingsResult {
     pub density: Density,
     pub larger_text: bool,
     pub paste: bool,
-    pub search_glyph: SearchGlyph,
+    pub search_glyph: String,
     pub shortcut: Option<String>,
     pub library: Option<SettingsLibrary>,
     pub library_extensions: Vec<String>,
@@ -172,7 +172,8 @@ impl SettingsRequest {
                     portable.paste = unless_default(paste, DEFAULTS.paste);
                 }
                 if let Some(glyph) = self.search_glyph {
-                    portable.search_glyph = unless_default(glyph, SearchGlyph::default());
+                    portable.search_glyph =
+                        unless_default(glyph, SearchGlyph::default()).map(|glyph| glyph.id().into());
                 }
                 if let Some(shortcut) = self.shortcut {
                     portable.shortcut.set_here(shortcut.binding);
@@ -213,7 +214,10 @@ impl From<&Portable> for SettingsResult {
             density: portable.density(),
             larger_text: portable.larger_text(),
             paste: portable.paste(),
-            search_glyph: portable.search_glyph(),
+            search_glyph: portable
+                .search_glyph
+                .clone()
+                .unwrap_or_else(|| SearchGlyph::default().id().into()),
             shortcut: portable.shortcut.here().map(str::to_owned),
             library: portable.library.as_ref().map(SettingsLibrary::from),
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
@@ -247,6 +251,61 @@ impl From<&LibrarySetting> for SettingsLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
+        use crate::settings::declaration::{Binding, Control, PAGES, Preference};
+
+        let mut rows = PAGES
+            .iter()
+            .flat_map(|page| page.groups)
+            .flat_map(|group| group.rows)
+            .filter(|row| {
+                matches!(
+                    row.binding,
+                    Binding::Preference {
+                        key: Preference::SearchGlyph
+                    }
+                )
+            });
+        let Control::Choice { options, default } = rows.next().unwrap().control;
+        assert!(rows.next().is_none());
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let read = |owner: &Owner| SettingsRequest::default().answer(owner, |_| panic!("read")).unwrap();
+        let owner = Owner::open(path.clone());
+        assert_eq!(read(&owner).search_glyph, default);
+        assert!(!path.exists());
+
+        for option in options {
+            let json = serde_json::json!({ "search_glyph": option.id });
+            let patch: SettingsRequest = serde_json::from_value(json).unwrap();
+            let confirmed = patch.answer(&owner, |_| panic!("symbol only")).unwrap();
+            assert_eq!(confirmed.search_glyph, option.id);
+            assert_eq!(read(&Owner::open(path.clone())).search_glyph, option.id);
+        }
+
+        let state = r#"{"schema_version":2,"search_glyph":"future-symbol","library":{"zotero":"user"}}"#;
+        std::fs::write(&path, state).unwrap();
+        let confirmed = read(&owner);
+        assert_eq!(confirmed.search_glyph, "future-symbol");
+        assert_eq!(confirmed.library.unwrap().name, "Zotero");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
+        assert!(
+            serde_json::from_value::<SettingsRequest>(serde_json::json!({ "search_glyph": "future-symbol" })).is_err()
+        );
+
+        let other = directory.path().join("another.bib");
+        let saved = SettingsRequest {
+            library_file: Some(other.to_str().unwrap().into()),
+            ..SettingsRequest::default()
+        }
+        .answer(&owner, |_| Ok(()))
+        .unwrap();
+        assert_eq!(saved.search_glyph, "future-symbol");
+        assert_eq!(saved.library.unwrap().name, "another.bib");
+    }
 
     #[test]
     fn zotero_must_validate_before_replacing_a_saved_library() {

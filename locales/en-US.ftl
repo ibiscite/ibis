@@ -2231,6 +2231,7 @@ picker-native-copy-citation = Copy Citation
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
 picker-native-search-glyph = Search field symbol
+picker-native-search-glyph-help = Choose the symbol shown at the start of the picker’s search field.
 picker-native-search-glyph-bird = Ibis bird
 picker-native-search-glyph-magnifier = Magnifying glass
 picker-native-search-glyph-none = None

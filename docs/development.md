@@ -42,10 +42,10 @@ resume where another stopped.
    a pull request opens, changes or closes, so nobody edits it by hand.
    **Waiting**, below it, is kept by hand for what waits on the maintainer, a
    machine or a review.
-5. **Finish.** After the merge, `bash scripts/land.sh end NAME` removes the
-   worktree and local branch; GitHub deletes the merged branch and closes the
-   issue. Run `bash scripts/land.sh end --merged` to retire clean worktrees
-   under `../ibis-work` whose exact heads have merged. Cleanup preserves
+5. **Finish.** After the merge, `bash scripts/land.sh end NAME` finds the
+   worktree by branch and removes both; GitHub deletes the merged branch and
+   closes the issue. Run `bash scripts/land.sh end --merged` to retire clean
+   linked worktrees whose exact heads have merged into `main`. Cleanup preserves
    `.local/` data, nested worktrees and ongoing Git operations. Close a
    superseded pull request with a link to its replacement. If work outgrows
    its issue, land the finished part and file a new Backlog issue for the rest.

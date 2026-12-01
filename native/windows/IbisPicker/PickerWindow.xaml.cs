@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System.ComponentModel;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using Windows.ApplicationModel.DataTransfer;
@@ -165,11 +164,7 @@ public sealed partial class PickerWindow : Window
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
             string? sample = confirmed.Library is null ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
-            string language = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            if (language is not ("de" or "ar"))
-                language = "en-US";
-
-            opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: language);
+            opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language);
             if (closing.IsCancellationRequested)
                 return;
 
@@ -357,7 +352,7 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
-            ShowSearchGlyph(state.SearchGlyph);
+            ShowSearchGlyph(SettingsDeclaration.SearchGlyph.PickerValue(state.SearchGlyph));
             if (chooser is null)
                 settingsWindow?.Show(state);
             else

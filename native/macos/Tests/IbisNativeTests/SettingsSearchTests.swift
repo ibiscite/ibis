@@ -5,6 +5,17 @@ import XCTest
 @testable import IbisNative
 
 final class SettingsSearchTests: XCTestCase {
+    func testDeclaredChoiceLabelsAreSearchable() {
+        let symbol = SettingsDeclaration.searchGlyph
+        var search = SettingsSearch()
+        for option in symbol.control.options {
+            search.update(PickerWords.text(option.label))
+            XCTAssertTrue(search.matches.contains(.searchGlyph))
+        }
+        XCTAssertNil(symbol.control.selection("future-symbol"))
+        XCTAssertEqual(symbol.control.selection(symbol.control.defaultId), symbol.control.defaultId)
+    }
+
     func testMatchesPaneControlsByLabelAndTaskWords() throws {
         var search = SettingsSearch()
         search.update(SettingsSearchRow.shortcut.title.uppercased())

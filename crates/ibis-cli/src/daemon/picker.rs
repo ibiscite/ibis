@@ -195,6 +195,7 @@ struct Picker<'a> {
     session: PickerSession,
     practice: Option<PickerPractice>,
     paste_at_opening: bool,
+    drafts: Option<Drafts>,
     /// The citation last saved to `picker-draft.json`, and when, so typing
     /// alone writes nothing until the saved copy nears its expiry. None
     /// writes at the next turn.
@@ -210,11 +211,11 @@ impl Picker<'_> {
         self.target = request.destination();
         self.target_identity = request.identity.clone();
         let source = request.library(&self.settings)?;
-        let drafts = Drafts::beside(&self.settings);
+        let drafts = self.drafts.as_ref();
         let resume = if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
-            drafts.load().map(Into::into)
+            drafts.and_then(Drafts::load).map(Into::into)
         } else {
             None
         };
@@ -234,7 +235,7 @@ impl Picker<'_> {
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
-        if resume.is_none() {
+        if let Some(drafts) = drafts.filter(|_| resume.is_none()) {
             let _ = drafts.save(&PickerDraft::default());
         }
         if full_access && !request.resume {
@@ -286,6 +287,7 @@ impl Picker<'_> {
     /// (decision 0065). Nothing is kept while recent citations are off, and a
     /// file that cannot be written costs only that.
     fn keep(&mut self) {
+        let Some(drafts) = &self.drafts else { return };
         let draft = if self.history().enabled(&self.settings) {
             self.session.draft()
         } else {
@@ -295,7 +297,7 @@ impl Picker<'_> {
             *saved == draft && (draft.is_empty() || at.elapsed() < picker::DRAFT_KEPT_FOR / 2)
         });
         if !current {
-            let _ = Drafts::beside(&self.settings).save(&draft);
+            let _ = drafts.save(&draft);
             self.saved = Some((draft, Instant::now()));
         }
     }
@@ -339,9 +341,12 @@ pub(crate) fn serve(
     profile: &str,
 ) -> io::Result<()> {
     let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
+    let settings = config.join(profile).join("settings.json");
+    let full_access = matches!(access, Access::Full(_));
     let mut picker = Picker {
         host,
-        settings: config.join(profile).join("settings.json"),
+        drafts: full_access.then(|| Drafts::beside(&settings)),
+        settings,
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
         target: None,
@@ -379,9 +384,7 @@ pub(crate) fn serve(
         let result = match request.method {
             PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
                 .and_then(|request| encode(request.answer(&picker.settings)?)),
-            PickerMethod::Open => {
-                decode(params).and_then(|params| encode(picker.open(params, matches!(access, Access::Full(_)))?))
-            }
+            PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params, full_access)?)),
             PickerMethod::Practice => decode(params).and_then(|params| encode(picker.practice(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});

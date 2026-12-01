@@ -71,11 +71,11 @@ nothing that macOS already draws.
   field says “Choose a library to search” and typing opens the chooser. A
   library file dropped from Finder opens as the chooser would open it. Peek
   follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots` saves every review state in light
-  and dark from the invented [review library](../../native/macos/Review.csljson).
-  It checks column alignment and measures each word from the composited PNGs
-  against a 4.5:1 floor for picker and Peek text. A state the engine never
-  caught up with prints `settle timeout STATE`.
+- **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
+  offline [gallery](../../native/macos/README.md) with light and dark captures
+  of the picker, Settings and first run. The captures use invented data.
+  The command checks column alignment and measures text from the composited
+  PNGs against a 4.5:1 floor for picker and Peek text.
 
 ### Native app direction
 
@@ -88,6 +88,12 @@ The maintainer chose these from A/B mock-ups on 2026-11-28 (round four). Each
 item below is an issue in the tracking issue's **Backlog**, built in that
 order; this page stays the design they follow.
 
+- **Opening Ibis shows the picker** (the maintainer, 2026-11-30,
+  [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
+  Applications to show the picker, including when Ibis is already running.
+  With no saved library, the picker offers the first-run choices. Open at
+  Login starts Ibis quietly in the menu bar. If Settings is the main window,
+  clicking Ibis in the Dock brings Settings forward.
 - **Settings open on General.** On 2026-11-30 the maintainer chose General as
   the opening pane. The working shortcut and its status appear on the shortcut
   row, paste readiness on the paste row, and the current and saved sources on

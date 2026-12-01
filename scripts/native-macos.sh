@@ -14,7 +14,7 @@ case "$mode" in
       '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
-      '       scripts/native-macos.sh shots [DIR]  screenshot every review state in light and dark' >&2
+      '       scripts/native-macos.sh shots [DIR] [--only STATE] [--before REF]  build the review gallery' >&2
     exit 2
     ;;
 esac
@@ -23,6 +23,26 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 package="$root/native/macos"
 app="$root/target/native-macos/Ibis.app"
+if [[ "$mode" == shots ]]; then
+  out='' only='' before=''
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --only|--before)
+        [[ $# -ge 2 && -n "$2" && "$2" != -* ]] || { printf 'Provide a value for %s.\n' "$1" >&2; exit 2; }
+        if [[ "$1" == --only ]]; then only=$2; else before=$2; fi
+        shift 2
+        ;;
+      -*) printf 'Unknown shots option: %s\n' "$1" >&2; exit 2 ;;
+      *)
+        [[ -z "$out" ]] || { echo 'Provide one gallery directory.' >&2; exit 2; }
+        out=$1
+        shift
+        ;;
+    esac
+  done
+  out=${out:-"$root/target/native-macos/shots"}
+  if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
+fi
 export CARGO_TARGET_DIR="$root/target"
 # The app needs the macOS 26 SDK (Swift 6.2) even though it runs on macOS 15.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
@@ -212,68 +232,186 @@ if [[ "$mode" == dev ]]; then
 fi
 
 if [[ "$mode" == shots ]]; then
-  # Each state gets its own isolated settings and invented input.
-  out=${1:-"$root/target/native-macos/shots"}
   mkdir -p "$out"
+  out=$(cd "$out" && pwd)
   config=$(mktemp -d)
-  pid=
+  pid='' baseline=''
   cleanup_shots() {
-    if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
-    "$lsregister" -u "$app" 2>/dev/null || true
-    rm -rf "$config"
-  }
-  trap cleanup_shots EXIT
-  printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
-  states=(results search draft details peek no-matches larger choose copy-reason notice-offer
-          missing-library unreadable-library practice refused-paste permission-card
-          settings-general settings-appearance settings-library)
-  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000)}'; }
-  pictures=()
-  status=0
-  for appearance in light dark; do
-    for state in "${states[@]}"; do
-      # The picker takes keys without activating. Give the person time to stop typing.
-      for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
-      args=(--state "$state" --appearance "$appearance")
-      case "$state" in
-        choose|practice|permission-card) ;;
-        missing-library) args+=(--file "$config/Missing.csljson");;
-        unreadable-library) args+=(--file "$config/Unreadable.csljson");;
-        *) args+=(--file "$review");;
-      esac
-      profile="$config/$appearance-$state"
-      mkdir -p "$profile"
-      IBIS_CONFIG_DIR="$profile" "$app/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
-      pid=$!
-      for _ in $(seq 300); do
-        grep -q '^ready ' "$profile/run.log" && break
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 0.2
-      done
-      # A window ID captures Settings. A rect includes composited glass and its backdrop.
-      ready=$(awk '/^ready / {print $2, $3; exit}' "$profile/run.log")
-      picture="$out/$appearance-$state.png"
-      rm -f "$picture"
-      if [[ "$ready" == rect* ]]; then
-        screencapture -o -x -R "${ready#rect }" "$picture" || status=1
-      elif [[ -n "$ready" ]]; then
-        screencapture -o -x -l "${ready% }" "$picture" || status=1
-      else
-        printf 'No window for %s (%s)\n' "$state" "$appearance" >&2
-        cat "$profile/error.log" >&2
-        status=1
-      fi
+    if [[ -n "$pid" ]]; then
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
-      pid=
-      grep -h '^columns' "$profile/error.log" >&2 || true
-      if grep -h 'settle timeout\|column mismatch' "$profile/error.log" >&2; then status=1; fi
-      if [[ -s "$picture" ]]; then pictures+=("$picture"); else status=1; fi
+    fi
+    "$lsregister" -u "$app" 2>/dev/null || true
+    if [[ -n "$baseline" ]]; then
+      "$lsregister" -u "$baseline/target/native-macos/Ibis.app" 2>/dev/null || true
+      git worktree remove --force "$baseline"
+    fi
+    rm -rf -- "$config"
+  }
+  trap 'cleanup_shots' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+
+  manifest() {
+    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2"
+    [[ -s "$2" ]] || { echo 'The app did not list its review states.' >&2; exit 1; }
+  }
+
+  idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000)}'; }
+
+  capture_shots() {
+    local bundle=$1 library=$2 states=$3 destination=$4
+    local state _surface fixture capture appearance profile picture kind place
+    local args=()
+    mkdir -p "$destination"
+    while IFS=$'\t' read -r state _surface fixture capture; do
+      for appearance in light dark; do
+        # The picker takes keys without activating. Give the person time to stop typing.
+        for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
+        profile=$(mktemp -d "$config/shot.XXXXXX")
+        args=(--state "$state" --appearance "$appearance")
+        case "$fixture" in
+          library) args+=(--file "$library");;
+          none) ;;
+          missing) args+=(--file "$config/Missing.csljson");;
+          unreadable) args+=(--file "$config/Unreadable.csljson");;
+          *) printf 'Unknown fixture for %s: %s\n' "$state" "$fixture" >&2; exit 1;;
+        esac
+        picture="$destination/$appearance-$state.png"
+        rm -f -- "$picture"
+        IBIS_CONFIG_DIR="$profile" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        pid=$!
+        for _ in $(seq 450); do
+          grep -q '^ready ' "$profile/run.log" && break
+          kill -0 "$pid" 2>/dev/null || break
+          sleep 0.2
+        done
+        read -r kind place <<< "$(awk '/^ready / {print $2, $3; exit}' "$profile/run.log")"
+        if [[ "$capture" == rect && "$kind" == rect && -n "$place" ]]; then
+          screencapture -o -x -R "$place" "$picture" || status=1
+        elif [[ "$capture" == window && "$kind" =~ ^[0-9]+$ ]]; then
+          screencapture -o -x -l "$kind" "$picture" || status=1
+        else
+          printf 'No %s capture for %s (%s).\n' "$capture" "$state" "$appearance" >&2
+          cat "$profile/error.log" >&2
+          status=1
+        fi
+        kill "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=
+        grep '^columns' "$profile/error.log" >&2 || true
+        if [[ ! -s "$picture" ]]; then status=1; fi
+      done
+    done < "$states"
+  }
+
+  gallery_shot() {
+    local state=$1 appearance=$2 prefix=$3 column=$4
+    local file="$prefix$appearance-$state.png" id="$column-$appearance-$state"
+    printf '<figure id="%s"><figcaption><a href="#%s">%s · %s</a></figcaption>\n' "$id" "$id" "$column" "$appearance"
+    if [[ -s "$out/$file" ]]; then
+      printf '<a href="%s"><img src="%s" alt="%s, %s, %s" loading="lazy"></a>\n' "$file" "$file" "$state" "$column" "$appearance"
+    else
+      printf '<p>No capture</p>\n'
+    fi
+    printf '</figure>\n'
+  }
+
+  gallery() {
+    local group name state surface fixture capture columns=2
+    [[ -z "$before" ]] || columns=4
+    cat <<'HTML'
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ibis macOS review gallery</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui; }
+  body { max-width: 112rem; margin: auto; padding: 1.5rem; }
+  nav a { margin-right: 1rem; }
+  section { margin-block: 2rem; }
+  article { border-top: 1px solid GrayText; padding-bottom: 1rem; }
+  figure { margin: 0; min-width: 0; }
+  figcaption { margin-bottom: .5rem; }
+  img { display: block; max-width: 100%; height: auto; }
+  :target { outline: 2px solid Highlight; outline-offset: .25rem; }
+</style>
+<h1>Ibis macOS review gallery</h1>
+HTML
+    [[ -z "$before" ]] || printf '<p>Before · <code>%s</code></p>\n' "${before:0:12}"
+    printf '<nav aria-label="Surfaces">\n'
+    for group in picker settings first-run; do
+      case "$group" in picker) name=Picker;; settings) name=Settings;; first-run) name='First run';; esac
+      if awk -F '\t' -v group="$group" '$2 == group { found = 1 } END { exit !found }' "$config/selected"; then
+        printf '<a href="#%s">%s</a>\n' "$group" "$name"
+      fi
     done
-  done
+    printf '</nav>\n'
+    for group in picker settings first-run; do
+      case "$group" in picker) name=Picker;; settings) name=Settings;; first-run) name='First run';; esac
+      if ! awk -F '\t' -v group="$group" '$2 == group { found = 1 } END { exit !found }' "$config/selected"; then continue; fi
+      printf '<section id="%s"><h2>%s</h2>\n' "$group" "$name"
+      while IFS=$'\t' read -r state surface fixture capture; do
+        [[ "$surface" == "$group" ]] || continue
+        printf '<article id="%s"><h3>%s</h3><div style="display:grid;gap:1rem;grid-template-columns:repeat(%s,minmax(0,1fr))">\n' "$state" "$state" "$columns"
+        if [[ -n "$before" ]]; then
+          gallery_shot "$state" light before/ Before
+          gallery_shot "$state" dark before/ Before
+        fi
+        gallery_shot "$state" light '' After
+        gallery_shot "$state" dark '' After
+        printf '</div></article>\n'
+      done < "$config/selected"
+      printf '</section>\n'
+    done
+  }
+
+  printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
+  manifest "$app" "$config/states"
+  select_states() { ONLY="$only" awk -F '\t' 'ENVIRON["ONLY"] == "" || $1 == ENVIRON["ONLY"]' "$1"; }
+  select_states "$config/states" > "$config/selected"
+  [[ -s "$config/selected" ]] || { printf 'Unknown review state: %s\n' "$only" >&2; exit 2; }
+  status=0
+  if [[ -n "$before" ]]; then
+    git worktree add --detach "$config/baseline" "$before"
+    baseline="$config/baseline"
+    before_app="$baseline/target/native-macos/Ibis.app"
+    if git -C "$baseline" grep -q -e '--list-review-states' -- native/macos/Sources/IbisNative/App/ReviewState.swift; then
+      (cd "$baseline" && bash scripts/native-macos.sh build)
+      manifest "$before_app" "$config/before-states"
+      select_states "$config/before-states" > "$config/before-selected"
+      capture_shots "$before_app" "$baseline/native/macos/Review.csljson" "$config/before-selected" "$config/before"
+    else
+      # Older refs own their state list in the old capture command.
+      if ! (cd "$baseline" && bash scripts/native-macos.sh shots "$config/before"); then
+        compgen -G "$config/before/*.png" >/dev/null || exit 1
+        echo 'The baseline capture reported a failure. Review its output above.' >&2
+        status=1
+      fi
+    fi
+    mkdir -p "$out/before"
+    while IFS=$'\t' read -r state _; do
+      for appearance in light dark; do
+        file="$appearance-$state.png"
+        rm -f -- "$out/before/$file"
+        if [[ -s "$config/before/$file" ]]; then cp "$config/before/$file" "$out/before/$file"; fi
+      done
+    done < "$config/selected"
+  fi
+  capture_shots "$app" "$review" "$config/selected" "$out"
+  pictures=()
+  while IFS=$'\t' read -r state _; do
+    for appearance in light dark; do
+      picture="$out/$appearance-$state.png"
+      if [[ -s "$picture" ]]; then pictures+=("$picture"); fi
+    done
+  done < "$config/selected"
   xcrun swiftc -O scripts/native-macos-contrast.swift -o "$config/contrast"
-  "$config/contrast" "${pictures[@]}" || status=1
-  printf 'Screenshots in %s\n' "$out"
+  "$config/contrast" ${pictures[@]+"${pictures[@]}"} || status=1
+  gallery > "$config/gallery.html"
+  mv -f -- "$config/gallery.html" "$out/gallery.html"
+  printf 'Review gallery in %s/gallery.html\n' "$out"
   exit "$status"
 fi
 

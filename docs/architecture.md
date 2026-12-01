@@ -126,6 +126,8 @@ The [WinUI picker](../native/windows/README.md) uses `ibis __picker_stdio`
 for search, preview, and checked clipboard delivery in one connection. The
 Windows probe also exercises `ibis __picker_daemon`, which authenticates the
 same-user named pipe and relays opening and picker intents.
+The engine interprets captured app identifiers on the running operating
+system for both format selection and paste policy.
 
 The daemon is meant to be a speed-up, never a requirement.
 `ibis __picker_stdio` is a private engine that answers the same picker turns
@@ -134,10 +136,11 @@ started (`PrivateEngine` in `Engine/DaemonSocket.swift`). It never stands in
 for a newer engine, or for a runtime directory or socket that is not the
 person's own: those are reported instead. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
-the window hides can resume the session. With Recent citations on, the
-engine also saves added references and their details to `picker-draft.json`
-as they change. The Mac shell continues with `resume` after a reconnect, and
-the replacement engine reads each saved reference afresh.
+the window hides can resume the session. With Recent citations on, full picker
+connections save added references and their details to `picker-draft.json`
+as they change. Preview connections keep their citations in memory. The Mac
+shell continues with `resume` after a reconnect, and the replacement engine
+reads each saved reference afresh.
 Every Return carries a new
 `DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again
@@ -353,6 +356,13 @@ do not maintain separate output vocabularies.
 `ibis_engine::settings::Owner` serializes settings changes; engine settings hold
 the cross-process lock and perform atomic saves. Backup validation and preparation
 are shared; desktop owns dialogs and single-use restore previews.
+
+The engine's settings declaration connects each migrated row to its preference
+and Fluent messages. `scripts/gen.mjs` builds the declaration for SwiftUI,
+WinUI and Tauri. Settings search on the Mac reads the migrated row's help,
+choice labels and search words from the declaration. The first row is Search
+field symbol. Its saved ID travels independently of the library, so an
+unrecognised symbol leaves that choice unselected and keeps Library available.
 
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
