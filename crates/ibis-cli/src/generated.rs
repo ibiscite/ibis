@@ -206,6 +206,11 @@ fn write_generated() {
     )
     .unwrap_or_else(|e| panic!("{e}"));
     use ibis_engine::settings::declaration;
+    std::fs::write(
+        directory.join("settings-schema.json"),
+        serde_json::to_vec(&declaration::schema()).unwrap(),
+    )
+    .unwrap();
     let settings_words: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
         .into_iter()
         .map(|language| {

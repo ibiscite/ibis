@@ -1,24 +1,28 @@
 //! The settings rows that shells render and index.
 use crate::catalogue::{self, Language};
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsPage")]
 pub struct Page {
     pub id: &'static str,
     pub title: &'static str,
     pub groups: &'static [Group],
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsGroup")]
 pub struct Group {
     pub id: &'static str,
     pub title: Option<&'static str>,
     pub rows: &'static [Row],
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[schemars(rename = "SettingsRow")]
 pub struct Row {
     pub id: &'static str,
     pub label: &'static str,
@@ -28,8 +32,9 @@ pub struct Row {
     pub binding: Binding,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
+#[schemars(rename = "SettingsControl")]
 pub enum Control {
     Choice {
         options: &'static [OptionLabel],
@@ -37,20 +42,23 @@ pub enum Control {
     },
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsOption")]
 pub struct OptionLabel {
     pub id: &'static str,
     pub label: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
+#[schemars(rename = "SettingsBinding")]
 pub enum Binding {
     Preference { key: Preference },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
+#[schemars(rename = "SettingsPreference")]
 pub enum Preference {
     SearchGlyph,
 }
@@ -127,6 +135,10 @@ pub static PAGES: &[Page] = &[Page {
         rows: &[Preference::SearchGlyph.row()],
     }],
 }];
+
+pub fn schema() -> schemars::Schema {
+    schemars::schema_for!(Page)
+}
 
 /// Compile the Fluent IDs used by the declaration for the native clients.
 pub fn words(language: Language) -> Result<BTreeMap<&'static str, String>, &'static str> {

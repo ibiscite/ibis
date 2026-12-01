@@ -4,7 +4,7 @@ enum SettingsPane: String, CaseIterable {
     var title: String {
         switch self {
         case .general: PickerWords.text(.settingsGeneral)
-        case .appearance: PickerWords.text(SettingsDeclaration.appearance.title)
+        case .appearance: SettingsDeclaration.text(SettingsDeclaration.appearancePage.title)
         case .library: PickerWords.text(.library)
         }
     }
@@ -45,20 +45,20 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         }
     }
 
-    var word: PickerWord {
+    var title: String {
+        let word: PickerWord
         switch self {
-        case .library: .library
-        case .shortcut: .open
-        case .paste: .automaticPaste
-        case .loginItem: .loginItem
-        case .appearance: .appearance
-        case .searchGlyph: SettingsDeclaration.searchGlyph.label
-        case .density: .density
-        case .largerText: .largerText
+        case .library: word = .library
+        case .shortcut: word = .open
+        case .paste: word = .automaticPaste
+        case .loginItem: word = .loginItem
+        case .appearance: word = .appearance
+        case .searchGlyph: return SettingsDeclaration.text(SettingsDeclaration.searchGlyph.label)
+        case .density: word = .density
+        case .largerText: word = .largerText
         }
+        return PickerWords.text(word)
     }
-
-    var title: String { PickerWords.text(word) }
 
     private var searchWords: [PickerWord] {
         switch self {
@@ -77,7 +77,7 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
         if let (_, page, group, row) = declaredRow {
             let words = [page.title, row.help] + [group.title].compactMap { $0 }
                 + row.searchWords + row.control.options.map(\.label)
-            return words.map { PickerWords.text($0) }.joined(separator: " ")
+            return words.map(SettingsDeclaration.text).joined(separator: " ")
         }
         return ([pane.title] + searchWords.map { PickerWords.text($0) }).joined(separator: " ")
     }

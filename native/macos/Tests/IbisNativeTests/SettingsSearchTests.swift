@@ -9,7 +9,7 @@ final class SettingsSearchTests: XCTestCase {
         let symbol = SettingsDeclaration.searchGlyph
         var search = SettingsSearch()
         for option in symbol.control.options {
-            search.update(PickerWords.text(option.label))
+            search.update(SettingsDeclaration.text(option.label))
             XCTAssertTrue(search.matches.contains(.searchGlyph))
         }
         XCTAssertNil(symbol.control.selection("future-symbol"))
