@@ -707,7 +707,7 @@ private struct CitationPreview: View {
                 }
                 .buttonStyle(.plain)
                 .pickerKeyboardFocus(activate: store.citationClicked)
-                .pickerFocus(focus, equals: .citation, restoreSearch: store.restoreSearchFocus)
+                .focused(focus, equals: .citation)
                 .help(preview.text)
                 .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
@@ -715,7 +715,7 @@ private struct CitationPreview: View {
                 PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
                                  perform: store.openCitationMenu)
                 .pickerKeyboardFocus()
-                .pickerFocus(focus, equals: .references, restoreSearch: store.restoreSearchFocus)
+                .focused(focus, equals: .references)
                 .fixedSize()
             }
         }
