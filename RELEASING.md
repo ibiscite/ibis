@@ -108,6 +108,11 @@ The Windows and Linux archives from that same version point to
 four transition archives, their checksums and SBOMs so older installs can
 still reach that release.
 
+If the Tauri pointer feed is broken, remove the `latest.json` asset from the
+rolling Nightly release. This pauses updates for older Tauri installs that
+still use that URL. After the fix, publish a new Nightly from `main` to rebuild
+the feed and its signed archives.
+
 A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version
 tags, the signing job uses the existing pinned certificate when configured.
