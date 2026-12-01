@@ -81,6 +81,19 @@ def report_hang(log, runner, processes, seconds, last_test):
                 write_output(report)
 
 
+def stop_runner(process):
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        with suppress(ProcessLookupError, PermissionError):
+            process.kill()
+    # A failed signal must not turn a hang report into another unbounded wait.
+    with suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=5)
+
+
 def watch(command, log, seconds):
     run_id = uuid.uuid4().hex
     marker = f"{RUN_MARKER}={run_id}".encode()
@@ -100,6 +113,7 @@ def watch(command, log, seconds):
     deadline = time.monotonic() + seconds
     last_test = "none"
     partial = b""
+    timed_out = False
     try:
         while (remaining := deadline - time.monotonic()) > 0:
             if not select.select([master], [], [], min(remaining, 1))[0]:
@@ -124,22 +138,19 @@ def watch(command, log, seconds):
                 if match := TEST_START.search(line):
                     last_test = match[1].decode(errors="replace")
 
+        timed_out = True
         try:
             report_hang(log, process.pid, test_processes(process.pid, marker), seconds, last_test)
         finally:
             # XCTest and ibis may leave the Swift runner's process group.
             for pid in test_processes(process.pid, marker):
-                with suppress(ProcessLookupError):
+                with suppress(ProcessLookupError, PermissionError):
                     os.kill(pid, signal.SIGKILL)
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
         return 124
     finally:
         os.close(master)
-        if process.poll() is None:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
+        if timed_out or process.poll() is None:
+            stop_runner(process)
 
 
 if __name__ == "__main__":
