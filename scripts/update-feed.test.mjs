@@ -197,6 +197,21 @@ test("the nightly feed updates Windows and Linux and refuses a signature from an
   assert.throws(() => manifest({ version: "9.9.9-nightly.209912312359", notes: "", date: "", base, signatures: missing, publicKey: testKey }), /no signature/);
 });
 
+test("the bridge signs and keeps the four packages at a common version", () => {
+  const signatures = Object.fromEntries(Object.values(PACKAGES).map((file) => [file, signature]));
+  const base = "https://github.com/ibiscite/ibis/releases/download/nightly";
+  const options = { version: "9.9.9-nightly.209912312359", notes: "", date: "", base, signatures, publicKey: testKey, bridge: true };
+  const feed = manifest(options);
+  assert.deepEqual(Object.fromEntries(Object.entries(feed.platforms).map(([target, info]) => [target, info.url])),
+    Object.fromEntries(Object.entries(PACKAGES).map(([target, file]) => [target, `${base}/${file.replace(/^Ibis-/, "Ibis-Nightly-bridge-")}`])));
+  delete signatures["Ibis-macOS-Intel.app.tar.gz"];
+  assert.throws(() => manifest(options), /no signature for Ibis-macOS-Intel.app.tar.gz/);
+  assert.match(nightlyConfig(options.version, "darwin").plugins.updater.endpoints[0], /\/latest\.json$/);
+  for (const platform of ["linux", "win32"]) {
+    assert.match(nightlyConfig(options.version, platform).plugins.updater.endpoints[0], /\/tauri-nightly\.json$/);
+  }
+});
+
 test("the numbered-release feed still requires both Mac update packages", () => {
   const sig = Buffer.from(Buffer.from(signature, "base64").toString("utf8")
     .replace("version:9.9.9-nightly.209912312359", "version:9.9.9")).toString("base64");
