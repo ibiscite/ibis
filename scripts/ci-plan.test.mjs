@@ -44,8 +44,8 @@ test("documentation alone runs no Rust or picture job", () => {
   assert.deepEqual(selected(["docs/testing.md", "README.md", "docs/design/picker.md", "docs/decisions/0049-local-gate.md", ".agents/skills/verify/SKILL.md", ".claude/skills", ".github/pull_request_template.md"]), none);
 });
 
-test("known prose and website copy skip Cargo and canvas discovery", async () => {
-  const paths = ["docs/testing.md", "docs/design/picker.md", "README.md", "CONTRIBUTING.md", "website/pages/home.html", "website/content/status.json"];
+test("known content skips Cargo and canvas discovery", async () => {
+  const paths = ["docs/testing.md", "docs/design/picker.md", "README.md", "CONTRIBUTING.md", "website/pages/home.html", "website/content/status.json", "docs/parity-native.json"];
   let metadataReads = 0, discoveries = 0;
   const read = {
     treePaths: () => paths,
@@ -314,8 +314,8 @@ test("Vite reports the icon imported by the settings canvas", {
   assert.deepEqual(await canvasInputs(paths), new Set([icon]));
 });
 
-test("static website copy uses the existing web checks", () => {
-  for (const path of ["website/pages/home.html", "website/pages/cli.html", "website/content/status.json"]) {
+test("website copy and the parity ledger use the existing web checks", () => {
+  for (const path of ["website/pages/home.html", "website/pages/cli.html", "website/content/status.json", "docs/parity-native.json"]) {
     assert.deepEqual(selected([path]), none, path);
     assert.deepEqual(selected([path, "crates/ibis-engine/src/lib.rs"]),
       { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true, desktop: true }, path);

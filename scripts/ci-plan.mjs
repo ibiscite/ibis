@@ -25,11 +25,12 @@ const ALWAYS_FULL = [
 // ALWAYS_FULL path before this classification is used.
 const CONTENT = [
   /^docs\/.+\.md$/,
+  /^docs\/parity-native\.json$/,
   /^(AGENTS|CHANGELOG|CLAUDE|CODE_OF_CONDUCT|CONTRIBUTING|NOTICE|PRIVACY|README|RELEASING|ROADMAP|SECURITY|TRADEMARKS)\.md$/,
   /^\.github\/pull_request_template\.md$/,
   /^website\/(?:pages\/[^/]+\.html|content\/status\.json)$/,
 ];
-// The web job tests links, site page templates and the generated status page.
+// The web job tests links, site page templates and the generated parity page.
 const DOCS = [
   ...CONTENT,
   /^\.(agents|claude)\/skills(\/|$)/,

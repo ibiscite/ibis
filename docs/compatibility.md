@@ -220,6 +220,8 @@ Ibis also writes org-cite, MyST, ConTeXt and other key syntaxes. Supported
 forms and field losses depend on the output. Numeric styles give an
 unnumbered reference entry; note styles give a full first note. Ibis cannot
 determine a document's numbering, ibid. or year-letter disambiguation.
+The picker does not inspect the document, edit live citation fields or place
+footnotes.
 Formatted text is checked against what Zotero's own Quick Copy gives for 297
 invented records in each curated style, read from Zotero and from an exported
 CSL-JSON file; [every difference](../fixtures/zotero/quick-copy/README.md) is

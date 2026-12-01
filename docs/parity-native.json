@@ -47,6 +47,13 @@
           "linux": {"state": "open"}
         },
         {
+          "outcome": "Open the Share an Idea form in your browser.",
+          "tauri": "apps/desktop/src-tauri/src/feedback.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
           "outcome": "Open Ibis at login and keep the shortcut ready.",
           "tauri": "apps/desktop/src-tauri/src/login_item.rs",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/LoginItem.swift"},
@@ -54,11 +61,25 @@
           "linux": {"state": "open"}
         },
         {
-          "outcome": "Open or quit Ibis from the menu bar, tray or launcher.",
-          "tauri": "apps/desktop/src-tauri/src/tray.rs",
+          "outcome": "Open Ibis from the application launcher.",
+          "tauri": "apps/desktop/src-tauri/src/main.rs",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
-          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Popup.cs"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/App.xaml.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden.",
+          "tauri": "apps/desktop/src-tauri/src/tray.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/StatusItemMenu.swift"},
+          "windows": {"state": "open", "note": "The development picker has no tray menu."},
+          "linux": {"state": "open", "note": "Settings and Quit are available when the GTK picker is visible."}
+        },
+        {
+          "outcome": "Show or hide the Ibis icon in the macOS menu bar.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers this menu bar setting only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers this menu bar setting only on macOS."}
         },
         {
           "outcome": "Summon the picker over the active app with a system-wide shortcut.",
@@ -106,6 +127,13 @@
           "outcome": "Move the picker and return it to its usual spot on a display.",
           "tauri": "apps/desktop/src/features/picker/useWindowResetUndo.ts",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/Placement.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose whether the picker opens in the centre or a corner of the screen.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open", "note": "The Mac picker has a default spot and remembers where it was moved."},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },
@@ -167,8 +195,22 @@
           "outcome": "Choose a local BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file and reopen it next time.",
           "tauri": "apps/desktop/src-tauri/src/library/commands.rs",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
-          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsWindow.xaml.cs"},
           "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
+        },
+        {
+          "outcome": "Drop a bibliography file onto the picker to connect a library.",
+          "tauri": "apps/desktop/src-tauri/src/main.rs",
+          "macos": {"state": "open", "note": "The Mac picker accepts a file drop during setup. Tauri also accepts a drop to replace an open library."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Drop a bibliography file or selected text on the menu bar icon to open the library or search.",
+          "tauri": "apps/desktop/src-tauri/src/menu_bar.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers file and text drops on the menu bar icon only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers file and text drops on the menu bar icon only on macOS."}
         },
         {
           "outcome": "Keep the previous library if choosing a replacement fails or is cancelled.",
@@ -213,11 +255,25 @@
           "linux": {"state": "open"}
         },
         {
+          "outcome": "Turn off recent citations so Ibis stops keeping citation history.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
           "outcome": "Start a search from text selected in the writing app.",
           "tauri": "apps/desktop/src/features/picker/useNativeRequests.ts",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Search for selected text using Services › Search with Ibis.",
+          "tauri": "apps/desktop/src-tauri/src/menu_bar.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers the Search with Ibis system service only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers the Search with Ibis system service only on macOS."}
         },
         {
           "outcome": "Read a reference’s details without leaving search.",
@@ -288,6 +344,13 @@
           "linux": {"state": "open"}
         },
         {
+          "outcome": "Feel a trackpad tick when adding a reference to a citation.",
+          "tauri": "apps/desktop/src-tauri/src/tray.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "dropped", "reason": "Tauri offers the trackpad tick only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers the trackpad tick only on macOS."}
+        },
+        {
           "outcome": "Add a page, chapter or timestamp, or type it at the end of your search.",
           "tauri": "apps/desktop/src/features/picker/useCitationInspector.ts",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
@@ -337,11 +400,11 @@
           "linux": {"state": "open"}
         },
         {
-          "outcome": "Deliver to the writing field with automatic paste where supported.",
+          "outcome": "Paste the citation directly into the writing field.",
           "tauri": "apps/desktop/src-tauri/src/paste/mod.rs",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+          "linux": {"state": "dropped", "reason": "Tauri and GTK on Linux deliver citations by copying to the clipboard."}
         },
         {
           "outcome": "See before delivering whether Ibis will paste or copy, and why.",
@@ -355,7 +418,7 @@
           "tauri": "apps/desktop/src/settings/PasteGuide.tsx",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+          "linux": {"state": "dropped", "reason": "Tauri and GTK on Linux copy citations, so there is no paste permission to set."}
         },
         {
           "outcome": "Remember a different paste choice for the current writing app.",
@@ -482,6 +545,13 @@
           "linux": {"state": "open"}
         },
         {
+          "outcome": "Make the picker text larger or smaller for this session with a keyboard shortcut.",
+          "tauri": "apps/desktop/src/ui/Delights.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
           "outcome": "Choose the symbol shown in the search field.",
           "tauri": "apps/desktop/src/settings/rows.ts",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
@@ -492,6 +562,13 @@
           "outcome": "Use the Ibis accent or the system accent and preview appearance changes.",
           "tauri": "apps/desktop/src/settings/PickerPicture.tsx",
           "macos": {"state": "open", "note": "Appearance has a live preview. The Ibis accent option is open."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Turn Small Surprises on or off to show or hide occasional messages and effects.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },

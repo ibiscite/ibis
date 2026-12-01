@@ -249,8 +249,11 @@ These names describe workflow requirements, not an audit of live settings.
 Before making a native shell the replacement for a shipped Tauri package,
 run `node scripts/native-parity.mjs --cutover SHELL` from the repository root.
 Use `macos`, `windows` or `linux`. The command lists the outcomes that still
-block the switch and exits with an error if any are open. It applies to the
-package switch itself. Routine Nightly publishing continues on the current path.
+block the switch and exits with an error if any are open.
+[Preview](.github/workflows/preview.yml) runs the Mac check before building a
+tagged native Mac package. Apply the same check to the Windows and Linux
+build steps when those packages switch. Routine Nightly publishing continues
+on the current path.
 
 Update [the ledger](docs/parity-native.json) as outcomes are kept or dropped
 and run `node scripts/gen.mjs --docs` to regenerate the
