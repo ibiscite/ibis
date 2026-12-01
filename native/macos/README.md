@@ -102,8 +102,9 @@ Ibis Nightly.app (`com.ibiscite.ibis.native`), which replaces the Tauri Mac
 Nightly. Quit any local native build before opening Nightly. Both native
 builds use the same bundle ID and settings profile.
 
-Open each new Mac Nightly from its disk image and drag Ibis Nightly into
-Applications. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
+Install Ibis Nightly in Applications from the disk image. It downloads verified
+updates in the background. Choose Restart to Update from its menu bar when an
+update is ready. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
 for verification and signing.
 
 ## Build a local Nightly disk image
