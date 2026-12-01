@@ -222,7 +222,7 @@ final class EngineClientTests: XCTestCase {
         // Even though Larger Text matches, a different requested field does not.
         preferences.change(largerText: true, paste: true)
         try await eventually { !preferences.busy }
-        XCTAssertEqual(preferences.problem?.message, PickerWords.text(.settingsSaveFailed))
+        XCTAssertEqual(preferences.problem, PickerWords.text(.settingsSaveFailed))
         XCTAssertEqual(preferences.saved?.paste, false)
         XCTAssertEqual(textResets, [false, true, false])
         XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\ndrop\ndrop\nread\nwrite\nread\nread\n")

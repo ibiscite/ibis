@@ -120,6 +120,15 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
         && abs(reading.background - dark.background) > 0.04
 }
 
+// Compare two roles on the same Settings card. A palette test alone cannot
+// catch a view that draws its label with an inherited foreground style.
+private func settingsInk(in lines: [[Reading]]) -> (label: Double, quiet: Double)? {
+    let label = lines.first { $0.map(\.text) == ["Open", "at", "login"] }
+    let quiet = lines.first { $0.map(\.text).starts(with: ["Keeps", "the", "shortcut"]) }
+    guard let label = label?.map(\.ratio).min(), let quiet = quiet?.map(\.ratio).max() else { return nil }
+    return (label, quiet)
+}
+
 private let minimumContrast = 4.5
 private let screenshots = CommandLine.arguments.dropFirst()
 private var passed = !screenshots.isEmpty
@@ -133,6 +142,19 @@ for path in screenshots {
         let lines = try measure(url).map { line in
             line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
         }.filter { !$0.isEmpty }
+        if state == "settings-general" || state == "settings-general-larger" {
+            if let ink = settingsInk(in: lines) {
+                print(String(format: "contrast %@: %.2f:1 for the label, %.2f:1 for supporting text",
+                             shot, ink.label, ink.quiet))
+                if ink.label <= ink.quiet {
+                    fputs("contrast \(shot): label contrast must exceed supporting text contrast\n", stderr)
+                    passed = false
+                }
+            } else {
+                fputs("contrast \(shot): could not measure both text roles on the Open at login card\n", stderr)
+                passed = false
+            }
+        }
         let words = lines.flatMap { $0 }
         let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
         let readings = words.filter { word in

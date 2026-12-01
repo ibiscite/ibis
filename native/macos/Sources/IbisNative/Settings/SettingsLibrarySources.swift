@@ -46,6 +46,7 @@ struct SettingsLibrarySources: View {
             .font(.callout)
             .foregroundStyle(NativeInk.quietText)
         }
+        .foregroundStyle(NativeInk.labelText)
         .accessibilityElement(children: .combine)
     }
 }

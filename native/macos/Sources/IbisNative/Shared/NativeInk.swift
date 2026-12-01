@@ -22,5 +22,6 @@ enum NativeInk {
         return color
     }
 
+    static var labelText: Color { Color(nsColor: label) }
     static var quietText: Color { Color(nsColor: quiet) }
 }

@@ -259,12 +259,7 @@ private final class SettingsHostWindow: NSWindow {
 final class NativePreferences: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
-    struct Problem {
-        let message: String
-        var cause: String? = nil
-    }
-
-    @Published private(set) var problem: Problem?
+    @Published private(set) var problem: String?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane = .general
     @Published var search = SettingsSearch()
@@ -349,23 +344,11 @@ final class NativePreferences: ObservableObject {
         let revision = libraryRevision
         Task {
             defer { busy = false }
-            var reply: SettingsResult?
-            var cause: String?
-            do {
-                reply = try await request()
-            } catch {
-                cause = (error as? LocalizedError)?.errorDescription
-            }
+            var reply = try? await request()
             if matches != nil, reply == nil || revision != libraryRevision {
                 // Resolve a lost reply or refresh after a concurrent library choice.
                 let latestRevision = libraryRevision
-                let latest: SettingsResult?
-                do {
-                    latest = try await engine.readSettings()
-                } catch {
-                    latest = nil
-                    cause = (error as? LocalizedError)?.errorDescription
-                }
+                let latest = try? await engine.readSettings()
                 guard latestRevision == libraryRevision else { return }
                 // If the write replied, keep the newer library snapshot when refresh fails.
                 guard latest != nil || reply == nil else { return }
@@ -377,11 +360,11 @@ final class NativePreferences: ObservableObject {
             if let reply {
                 let confirmed = matches?(reply) ?? true
                 useSaved(reply, resetText: resettingText && confirmed)
-                if !confirmed { problem = Problem(message: PickerWords.text(.settingsSaveFailed)) }
+                if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
                 if revision == libraryRevision { saved = nil }
                 let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
-                problem = Problem(message: PickerWords.text(wording), cause: cause)
+                problem = PickerWords.text(wording)
             }
         }
     }
@@ -557,10 +540,10 @@ private struct NativeSettingsForm: View {
                         LabeledContent {
                             Button(PickerWords.text(.tryAgain)) { preferences.read() }
                         } label: {
-                            problemLabel(problem)
+                            Text(problem).foregroundStyle(NativeInk.labelText)
                         }
                     } else {
-                        problemLabel(problem)
+                        Text(problem).foregroundStyle(NativeInk.labelText)
                     }
                 }
             } else if preferences.busy && saved == nil {
@@ -581,7 +564,9 @@ private struct NativeSettingsForm: View {
                             }
                         }
                     } header: {
-                        if let title = group.title { Text(SettingsDeclaration.text(title)) }
+                        if let title = group.title {
+                            Text(SettingsDeclaration.text(title)).foregroundStyle(NativeInk.labelText)
+                        }
                     }
                 }
             }
@@ -596,15 +581,6 @@ private struct NativeSettingsForm: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    private func problemLabel(_ problem: NativePreferences.Problem) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(problem.message)
-            if let cause = problem.cause {
-                Text(cause).font(.callout).foregroundStyle(NativeInk.quietText)
-            }
-        }
     }
 
     @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult) -> some View {
@@ -635,14 +611,16 @@ private struct NativeSettingsForm: View {
     }
 
     private func preferenceSwitch(_ row: SettingsRow, state: Binding<Bool>) -> some View {
-        control(row.id, switching: state) { Text(SettingsDeclaration.text(row.label)) }
-            .help(SettingsDeclaration.text(row.help))
+        control(row.id, switching: state) {
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+        }
+        .help(SettingsDeclaration.text(row.help))
     }
 
     @ViewBuilder private func loginRow(_ row: SettingsRow) -> some View {
         control(row.id, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(SettingsDeclaration.text(row.label))
+                Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
                 Text(SettingsDeclaration.text(row.help)).font(.callout).foregroundStyle(NativeInk.quietText)
             }
         }
@@ -715,8 +693,10 @@ private struct NativeSettingsForm: View {
                 }
             }
         } label: {
-            Text(title)
-            if let issue = shortcuts.issue { Text(PickerWords.text(issue)) }
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if let issue = shortcuts.issue {
+                Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
+            }
         }
         .help(SettingsDeclaration.text(row.help))
     }
@@ -731,7 +711,7 @@ private struct NativeSettingsForm: View {
             .settingsPasteReady
         }
         let status = VStack(alignment: .leading, spacing: 8) {
-            Text(SettingsDeclaration.text(row.label))
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
             Text(PickerWords.text(wording)).font(.callout).foregroundStyle(NativeInk.quietText)
         }
         return VStack(alignment: .leading, spacing: 8) {
@@ -769,7 +749,7 @@ private struct SearchResultRow: View {
             .listRowBackground(background)
     }
 
-    private var ink: Color { highlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary }
+    private var ink: Color { highlighted ? Color(nsColor: .alternateSelectedControlTextColor) : NativeInk.labelText }
 
     private var label: some View {
         HStack(spacing: 8) {
