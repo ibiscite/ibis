@@ -244,6 +244,18 @@ repository with Contents, Pull requests and Issues read/write. Its
 to start workflows. The signing and update environments have separate access.
 These names describe workflow requirements, not an audit of live settings.
 
+## Before replacing a Tauri package
+
+Before making a native shell the replacement for a shipped Tauri package,
+run `node scripts/native-parity.mjs --cutover SHELL` from the repository root.
+Use `macos`, `windows` or `linux`. The command lists the outcomes that still
+block the switch and exits with an error if any are open. It applies to the
+package switch itself. Routine Nightly publishing continues on the current path.
+
+Update [the ledger](docs/parity-native.json) as outcomes are kept or dropped
+and run `node scripts/gen.mjs --docs` to regenerate the
+[parity page](docs/native-parity.md). CI checks that the page matches the ledger.
+
 ## Before approving a stable release
 
 Use invented libraries on each tested system. Check offline launch, shortcut

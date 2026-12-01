@@ -116,7 +116,10 @@ Amended 2026-11-30.
   on each system at parity on the same user journeys. This covers install,
   startup, update, security, crashes and regressions in existing workflows,
   and mechanical binding updates needed to keep packages working. Native
-  apps receive all new desktop features and UI polish.
+  apps receive all new desktop features and UI polish. The
+  [native cutover ledger](../native-parity.md) records each outcome. Run the
+  [cutover check](../../RELEASING.md#before-replacing-a-tauri-package) before
+  switching packages.
 - At cutover, each native app starts with a fresh profile. Users reconnect
   their libraries and set their preferences again. Mac Nightly offers
   [reconnecting Zotero libraries from the previous Nightly](../../native/macos/README.md)
