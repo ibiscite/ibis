@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 import XCTest
@@ -82,17 +83,36 @@ extension EngineClient {
     func typed(_ query: String) async throws -> PickerState { try await act(.type(query: query)) }
 }
 
-/// Poll on the caller's actor so window and view state stays on the main thread.
-func eventually(details: @autoclosure () -> String = "", _ condition: () -> Bool,
+/// Evaluate the diagnostic on the caller's actor immediately after the last failed poll.
+func eventually(details: @autoclosure () -> String = "", observed: @autoclosure () -> String? = nil,
+                _ condition: () -> Bool,
                 file: StaticString = #filePath, line: UInt = #line,
                 isolation: isolated (any Actor)? = #isolation) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while !condition() {
         guard ContinuousClock.now < deadline else {
-            XCTFail("The picker did not reach the expected state. \(details())", file: file, line: line)
+            let description = details()
+            var message = description.isEmpty ? "Timed out waiting for the expected state." : description
+            if let state = observed() { message += "\nLast observed state: \(state)" }
+            XCTFail(message, file: file, line: line)
             throw CancellationError()
         }
         try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+@MainActor
+extension NSWindow {
+    var focusSnapshot: String {
+        let key = NSApp.keyWindow.map { "\(type(of: $0))(number: \($0.windowNumber))" } ?? "nil"
+        let responder = firstResponder.map { responder in
+            let view = responder as? NSView
+            let identifier = view?.identifier?.rawValue ?? view?.accessibilityIdentifier()
+            let name = identifier.flatMap { $0.isEmpty ? nil : $0 } ?? "nil"
+            return "\(type(of: responder))(identifier: \(name))"
+        } ?? "nil"
+        return "appActive=\(NSApp.isActive), keyWindow=\(key), windowNumber=\(windowNumber), "
+            + "isKeyWindow=\(isKeyWindow), firstResponder=\(responder)"
     }
 }
 

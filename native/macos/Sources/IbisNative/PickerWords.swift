@@ -54,7 +54,6 @@ enum PickerWord {
     case emptyLibraryHint
     case findLibrary
     case findSource
-    case focusFooter
     case format
     case formatCustom
     case formatDefault
@@ -295,7 +294,6 @@ enum PickerWords {
             .emptyLibraryHint: "ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.",
             .findLibrary: "البحث عن {IBIS_VALUE}…",
             .findSource: "بحث…",
-            .focusFooter: "نقل التركيز إلى أسفل نافذة الاختيار",
             .format: "التنسيق",
             .formatCustom: "تنسيق مخصّص",
             .formatDefault: "التنسيق الافتراضي",
@@ -523,7 +521,6 @@ enum PickerWords {
             .emptyLibraryHint: "Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.",
             .findLibrary: "{IBIS_VALUE} suchen…",
             .findSource: "Suchen…",
-            .focusFooter: "Fußleiste fokussieren",
             .format: "Format",
             .formatCustom: "Eigenes Format",
             .formatDefault: "Standardformat",
@@ -751,7 +748,6 @@ enum PickerWords {
             .emptyLibraryHint: "Search by title, author, year or key.",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
-            .focusFooter: "Focus Picker Footer",
             .format: "Format",
             .formatCustom: "Custom format",
             .formatDefault: "Default format",
