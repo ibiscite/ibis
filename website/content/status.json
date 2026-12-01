@@ -79,6 +79,10 @@
       "note": "Years and “No date” stay in view beside long bylines, including when you hold Command to number the results."
     },
     {
+      "text": "The Mac picker remembers its place on each display",
+      "note": "Drag the picker where you want it. Hold the bird or choose Reset Picker Position from the Ibis menu bar menu to restore its default spot on that display."
+    },
+    {
       "text": "Obsidian cites the reference you selected",
       "note": "If the reference changes between search and insertion, the Ibis plugin leaves the note alone and asks you to search again"
     },

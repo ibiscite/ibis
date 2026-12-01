@@ -12,9 +12,8 @@ On the Mac, Ibis is a native AppKit/SwiftUI app
 ([0065](../decisions/0065-one-warm-engine-thin-shells.md), amended
 2026-11-26): there, use Apple's standard controls at their own metrics rather
 than measuring and copying them. Windows (WinUI 3) and Linux (GTK 4 with
-libadwaita) follow in that order ([0066](../decisions/0066-native-shells-use-system-parts.md));
-each system keeps the Tauri app, with fixes only, until its native app reaches
-parity.
+libadwaita) follow in that order under [0066](../decisions/0066-native-shells-use-system-parts.md)
+and the [native cutover policy](../decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
 
 ### The native recipe
 
@@ -53,21 +52,30 @@ nothing that macOS already draws.
   results viewport takes the space left after search, status and delivery.
   After the engine accepts an arrow key move, a clipped row scrolls fully into
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
-- **Footer:** the citation in primary text on the panel's own glass; a
-  match not yet added is drawn in secondary text, and the count names only
-  added references. A click opens Details for one reference and the references
+- **Type on glass:** named styles in `PickerGrid` set the font and ink for
+  the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
+  notices use a quiet colour derived from the system label. On the selection,
+  the system accent determines which ink has stronger contrast. Inline text
+  actions use medium-weight label ink with an underline. Filled buttons and
+  menu controls keep their native cues.
+- **Footer:** the footer stays while a library is ready. The citation uses
+  primary text on the panel's own glass. Pending references use the quiet
+  style, and the count includes added references. The delivery button owns
+  the ↩ key cap. A click opens Details for one reference and the references
   menu for several. The delivery button falls back to one word ("Paste",
   "Copy") rather than clip, reads "Copy Citation ⌥↩" while Option is held, and
   sits beside a labelled "Actions ⌘K". A removal says "Removed Vale · Undo ⌘Z"
   for four seconds.
-- **Empty states:** a search that misses says "No matches in" the library,
-  even beside added references, with Clear Search and Open Library. With no
-  library, Choose Library… is the only action, and a library file dropped from
-  Finder opens as the chooser would open it. Peek follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots` saves every review state in
-  light and dark from the invented [review library](../../native/macos/Review.csljson),
-  on the built-in display, pasting into an invented TextEdit target. A state
-  the engine never caught up with prints `settle timeout STATE`.
+- **Empty states:** a search that misses keeps the previous results height and
+  offers Clear Search and Open Library. Before a library is chosen, the search
+  field says “Choose a library to search” and typing opens the chooser. A
+  library file dropped from Finder opens as the chooser would open it. Peek
+  follows ↑ and ↓.
+- **Review:** `scripts/native-macos.sh shots` saves every review state in light
+  and dark from the invented [review library](../../native/macos/Review.csljson).
+  It checks column alignment and measures each word from the composited PNGs
+  against a 4.5:1 floor for picker and Peek text. A state the engine never
+  caught up with prints `settle timeout STATE`.
 
 ### Native app direction
 
@@ -80,11 +88,14 @@ The maintainer chose these from A/B mock-ups on 2026-11-28 (round four). Each
 item below is an issue in the tracking issue's **Backlog**, built in that
 order; this page stays the design they follow.
 
-- **Settings are pages for what you have:** General holds the few global
-  choices; then one page per library and one per app you have cited into,
-  found as you use them. An app's page holds its format, paste and text
-  rules, a library's page its location and keys. Depth sits behind each
-  row's **Details…**, and search finds every option.
+- **Settings open on General.** On 2026-11-30 the maintainer chose General as
+  the opening pane. The working shortcut and its status appear on the shortcut
+  row, paste readiness on the paste row, and the current and saved sources on
+  the Library row. General groups the shortcut, paste access and startup
+  choices. One page per library and one per writing app appear as you use them. An app's page
+  holds its format, paste and text rules, and a library's page holds its
+  location and keys. Depth sits behind each row's **Details…**, and search
+  finds every option.
 - **Your clipboard comes back:** after a paste Ibis restores what you had
   copied, marks the citation as transient so clipboard managers skip it, and
   leaves the clipboard alone if you copied something in between.
@@ -138,9 +149,9 @@ The engine owns the citation and what it remembers; the app owns windows,
 placement and focus.
 
 - **Placement:** the picker opens in Spotlight's place on the screen being
-  written on; a drag moves it there for that display. Reset Position is in the
-  menu bar menu and on a long press of the bird; a spot now off screen falls
-  back to the centre.
+  written on; a drag moves it there for that display. Reset Picker Position
+  is in the menu bar menu and on a long press of the bird. If the search
+  field at the saved position falls off screen, the picker opens at the centre.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
   less than 10 minutes after the picker hides. One line says “Where you left
@@ -232,6 +243,11 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   scrolling, focus and control access at 200% text as well. See the amended
   answer in [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md)
   and Apple’s [Accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility).
+- **VoiceOver follows the picker.** Moving through results reads the title and
+  first author. Holding an arrow key reads the latest selection when movement
+  settles. VoiceOver reads the result count after typing, new notices and
+  changes to the citation, including Undo and Start Over. Tab reads the
+  reference it added.
 
 ## Platform building blocks
 

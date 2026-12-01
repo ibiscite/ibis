@@ -61,16 +61,24 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         store.didCopy = { NoticeHUD.shared.show($0) }
         return panel
     }()
-    private lazy var settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: loginItem, chooseLibrary: {
-        [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window)
-    }, libraryInUse: { [weak self] in
-        self?.store.catalog?.library?.file.map(URL.init(fileURLWithPath:)) ?? self?.store.file
-    }, applied: { [weak self] saved, resetText in
-        guard let self else { return }
-        store.applySettings(saved, resetTextSize: resetText)
-        menuState.appliedSettings(saved)
-        statusMenu.update()
-    })
+    private var settingsWindow: NativeSettingsWindow?
+
+    private var settings: NativeSettingsWindow {
+        if let settingsWindow { return settingsWindow }
+        let window = NativeSettingsWindow(
+            engine: engine, shortcuts: shortcuts, loginItem: loginItem,
+            libraries: libraries,
+            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
+            applied: { [weak self] saved, resetText in
+                guard let self else { return }
+                store.applySettings(saved, resetTextSize: resetText)
+                menuState.appliedSettings(saved)
+                statusMenu.update()
+            }
+        )
+        settingsWindow = window
+        return window
+    }
     #if canImport(Sparkle)
     private lazy var updater = NightlyUpdater.make { [weak self] in
         guard let self else { return false }
@@ -89,7 +97,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var menuState = StatusItemMenu.State()
+    private lazy var libraries = LibrarySources(sessionFile: launch.file)
+    private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: ibis_native_secure_input_enabled(),
@@ -250,6 +259,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private func runStatusAction(_ action: StatusItemMenu.Action) {
         switch action {
         case .open: toggle()
+        case .resetPosition: panel.resetPosition()
         case .shortcuts:
             activateAppWindow()
             settings.show(.general)
@@ -385,11 +395,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
         guard !restartingForUpdate else { return }
         panel.choosingLibrary = true
-        if fromSettings { settings.setLibraryBusy(true) }
+        libraries.beginReplacement()
         Task {
             defer {
                 panel.choosingLibrary = false
-                if fromSettings { settings.setLibraryBusy(false) }
+                libraries.finishReplacement()
             }
             do {
                 let saved: SettingsResult
@@ -400,19 +410,16 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                 menuState.choseLibrary(saved)
                 statusMenu.update()
                 store.useSavedLibrary()
-                if fromSettings {
-                    settings.didSelectLibrary(saved)
-                } else if panel.pickerIsOpen {
-                    panel.focusSearch()
-                } else {
-                    panel.summon()
+                settingsWindow?.didSelectLibrary(saved)
+                if !fromSettings {
+                    if panel.pickerIsOpen { panel.focusSearch() }
+                    else { panel.summon() }
                 }
             } catch {
-                if fromSettings {
-                    settings.didRejectLibrary(error)
-                } else {
+                libraries.rejectReplacement(error)
+                if !fromSettings {
                     if !panel.pickerIsOpen { panel.summon() }
-                    store.reportLibraryChoice(error)
+                    store.reportLibraryChoice(libraries)
                 }
             }
         }

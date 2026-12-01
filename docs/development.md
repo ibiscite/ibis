@@ -8,8 +8,9 @@ in [testing](testing.md).
 ## Set up once
 
 Use `rust-toolchain.toml`, Node 26 and the pnpm version in
-`apps/desktop/package.json`, then run
-`pnpm -C apps/desktop install --frozen-lockfile`. System packages per platform
+`apps/desktop/package.json`. The local gate installs the locked desktop
+dependencies when the change affects the desktop. For Tauri development, run
+`bash scripts/check.sh desktop-deps` in the worktree. System packages per platform
 are in [CONTRIBUTING.md](../CONTRIBUTING.md#setup). In a Linux cloud session,
 `bash scripts/cloud-setup.sh` installs what the desktop crate needs.
 
@@ -43,9 +44,11 @@ resume where another stopped.
    machine or a review.
 5. **Finish.** After the merge, `bash scripts/land.sh end NAME` removes the
    worktree and local branch; GitHub deletes the merged branch and closes the
-   issue. Close a superseded pull request with a link to the one that replaces
-   it. Work that turned out larger than its issue lands the part that is right;
-   the rest becomes a new issue in the Backlog.
+   issue. Run `bash scripts/land.sh end --merged` to retire clean worktrees
+   under `../ibis-work` whose exact heads have merged. Cleanup preserves
+   `.local/` data, nested worktrees and ongoing Git operations. Close a
+   superseded pull request with a link to its replacement. If work outgrows
+   its issue, land the finished part and file a new Backlog issue for the rest.
 
 ## Working in parallel
 
@@ -108,8 +111,10 @@ and is never waited on.
    everything it finds before you push. `bash scripts/check.sh all` runs every
    part; `bash scripts/check.sh test-app` runs one. CI alone adds the other
    systems, the picture gate, actionlint, `cargo deny` and the release checks.
-3. **Push once and move on.** `bash scripts/land.sh` runs the check, pushes and
-   requests auto-merge. Start the next piece straight away: from `origin/main`
+3. **Push once and move on.** `bash scripts/land.sh` checks, pushes and requests
+   auto-merge. A successful `check.sh` can be reused on the same clean head and
+   merge base in this worktree, including after independent review. Handoff
+   edits leave the build running. Start the next piece from `origin/main`
    if it is independent, or from your branch's head if it builds on it. Never
    sleep or poll for CI; it reports back.
 4. **Fix what CI alone can see.** If CI fails, reproduce the job on that system
@@ -139,6 +144,7 @@ and is never waited on.
 | Run the checks CI would run for this branch | `bash scripts/check.sh` |
 | Land: those checks, push, squash auto-merge | `bash scripts/land.sh` |
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
+| Remove clean, merged sessions together | `bash scripts/land.sh end --merged` |
 
 While working, run one focused check for what you changed. Before pushing,
 run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation

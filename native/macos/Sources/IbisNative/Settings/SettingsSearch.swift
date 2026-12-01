@@ -1,9 +1,9 @@
 enum SettingsPane: CaseIterable {
-    case general, appearance, library
+    case general, library, appearance
 
     var title: String {
         switch self {
-        case .general: PickerWords.text(.generalSettings)
+        case .general: PickerWords.text(.settingsGeneral)
         case .appearance: PickerWords.text(.appearanceSettings)
         case .library: PickerWords.text(.library)
         }
@@ -40,7 +40,7 @@ enum SettingsSearchRow: String, CaseIterable, Identifiable {
 
     private var searchWords: [PickerWord] {
         switch self {
-        case .library: [.choose, .findSource, .actionWordsChoose]
+        case .library: [.choose, .settingsReplaceLibrary, .findSource, .settingsSessionSource, .actionWordsChoose]
         case .shortcut: [.shortcuts, .settingsShortcutWords, .restoreShortcut]
         case .paste: [.pasteSettings, .settingsPasteWords, .pasteNeedsAccess]
         case .loginItem: [.settingsLoginWords]

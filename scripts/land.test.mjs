@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const sha = "a".repeat(40), posix = { skip: process.platform === "win32" };
+const sha = "a".repeat(40), baseSha = "c".repeat(40), posix = { skip: process.platform === "win32" };
 function fixture(t) {
-  const root = mkdtempSync(join(tmpdir(), "ibis-land-")), bin = join(root, "bin"), calls = join(root, "calls");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "ibis-land-"))), bin = join(root, "bin"), calls = join(root, "calls");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const path of ["bin", "scripts", "checkout/scripts"]) mkdirSync(join(root, path), { recursive: true });
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "scripts/pr-lint.mjs"));
@@ -22,16 +22,21 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
   for (const [name, body] of Object.entries({
     git: `if [ "$1" = -C ]; then shift 2; fi
     case "$1" in
-      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
+      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; --git-path) echo "$ROOT/checked-head";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
+      merge-base) if [ -n "$BASE_SHA" ]; then echo "$BASE_SHA"; else echo "${baseSha}"; fi;;
       status) [ "$STATUS_ERROR" = 0 ] || exit "$STATUS_ERROR"; if [ "$DIRTY" = 1 ]; then echo ' M synthetic'; fi;;
       rev-list) echo "$SHA";;
       show) if [ "$3" = --format=%s ]; then echo 'ci: simplify the pipeline'; else printf 'Synthetic change.\\n\\nCloses #7\\n\\nSigned-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n'; fi;;
       interpret-trailers) exec /usr/bin/git "$@";;
       log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n';;
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
-      worktree) if [ "$2" = add ]; then mkdir -p "$5"; else rm -rf "$3"; fi;;
+      worktree) case "$2" in
+        list) printf 'worktree %s\\0\\0worktree %s\\0\\0' "$ROOT/checkout" "$ROOT/ibis-work/fix-shelf";;
+        add) mkdir -p "$5";;
+        move) mv -- "$4" "$5";;
+        remove) rm -rf "$4";;
+      esac;;
       push) exit "$PUSH_STATUS";;
-      -c) printf '%s\\n' "$CHANGED_PATHS";;
       diff) printf '%s\\0' "$CHANGED_PATHS";;
       ls-remote) [ -n "$PUBLISHED_SHA" ] || exit 2; printf '%s\\trefs/heads/%s\\n' "$PUBLISHED_SHA" "$BRANCH";;
     esac`,
@@ -54,7 +59,8 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     esac`,
   })) writeFileSync(join(bin, name), `#!/usr/bin/env bash\nprintf '${name} %s\\n' "$*" >> "$CALLS"\n${body}\n`, { mode: 0o755 });
   return (overrides = {}, args = []) => {
-    for (const path of ["changed", "body", "merge-body", "stale-pr-head"]) rmSync(join(root, path), { force: true });
+    for (const path of ["changed", "body", "merge-body", "stale-pr-head", "checked-head"]) rmSync(join(root, path), { force: true });
+    if (overrides.CHECKED_GATE) writeFileSync(join(root, "checked-head"), overrides.CHECKED_GATE);
     writeFileSync(calls, "");
     const result = spawnSync("bash", [fileURLToPath(new URL("./land.sh", import.meta.url)), ...args], { cwd: root, encoding: "utf8", timeout: 15000,
       env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
@@ -102,23 +108,154 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   const started = run({}, ["start", "fix-shelf", "7"]);
   assert.equal(started.status, 0, started.stdout + started.stderr);
   assert.match(started.calls, /worktree add -b fix-shelf .*\/ibis-work\/fix-shelf origin\/main/);
-  assert.match(started.calls, /pnpm -C apps\/desktop install --frozen-lockfile --offline/);
+  assert.doesNotMatch(started.calls, /pnpm/);
   assert.match(started.calls, /commit --allow-empty -s -m chore: fix shelf/);
   assert.match(started.calls, /pr create --draft .*--title chore: fix shelf --body Closes #7/);
   for (const env of [{ DIRTY: "1" }, { MERGED: "0" }, { BRANCH: "other" }]) {
     const result = run({ BRANCH: "fix-shelf", ...env }, ["end", "fix-shelf"]);
     assert.notEqual(result.status, 0);
-    assert.doesNotMatch(result.calls, /worktree remove|branch -D/);
+    assert.doesNotMatch(result.calls, /worktree move|worktree remove|update-ref/);
   }
   const ended = run({ BRANCH: "fix-shelf" }, ["end", "fix-shelf"]);
   assert.equal(ended.status, 0, ended.stdout + ended.stderr);
-  assert.match(ended.calls, /worktree remove .*\/ibis-work\/fix-shelf/);
-  assert.match(ended.calls, /branch -D fix-shelf/);
+  assert.match(ended.calls, /worktree remove -- .*\/ibis-work\/\.retire-fix-shelf\.[^/]+\/checkout/);
+  assert.match(ended.calls, new RegExp(`update-ref --no-deref -d refs/heads/fix-shelf ${sha}`));
   assert.equal(run({}, ["start", "fix-shelf"]).status, 0);
   const alreadyDeleted = run({ BRANCH: "main", BRANCH_EXISTS: "0" }, ["end", "fix-shelf"]);
   assert.equal(alreadyDeleted.status, 0, alreadyDeleted.stdout + alreadyDeleted.stderr);
-  assert.doesNotMatch(alreadyDeleted.calls, /branch -D/);
+  assert.doesNotMatch(alreadyDeleted.calls, /update-ref/);
   assert.notEqual(run({}, ["start", "../bad"]).status, 0);
+});
+
+test("bulk cleanup retires exact merged heads in registered worktrees and preserves local data", posix, (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ibis land "));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const primary = join(root, "checkout"), managed = join(root, "ibis-work"), bin = join(root, "bin");
+  for (const path of [primary, managed, bin]) mkdirSync(path);
+  const git = (path, ...args) => execFileSync("git", [
+    "-C", path, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
+  ], { encoding: "utf8" });
+  git(primary, "init", "-q", "-b", "main");
+  writeFileSync(join(primary, ".gitignore"), "/.local/\n/target/\n");
+  git(primary, "add", ".gitignore");
+  git(primary, "commit", "-qm", "synthetic base");
+  const paths = Object.fromEntries(
+    ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent", "late-single", "late-bulk", "reused-single", "reused-bulk", "failed-removal"].map((name) => [name, join(managed, name)]),
+  );
+  paths.external = join(root, "external");
+  paths.nested = join(managed, "other", "nested");
+  for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
+  // On a case-insensitive filesystem Git can retain the alias in the registration.
+  const alias = join(managed, "PARENT");
+  const insensitive = existsSync(alias);
+  paths.child = join(insensitive ? alias : paths.parent, "target", "linked");
+  git(primary, "worktree", "add", "-qb", "child", paths.child);
+  if (insensitive) assert.match(git(primary, "worktree", "list", "--porcelain"), /ibis-work\/PARENT\/target\/linked/);
+  mkdirSync(join(paths.child, ".local"));
+  writeFileSync(join(paths.child, ".local/record"), "nested private data");
+  assert.equal(git(paths.parent, "status", "--porcelain"), "");
+  const merged = git(primary, "rev-parse", "HEAD").trim();
+  git(paths.stale, "commit", "--allow-empty", "-qm", "unpublished change");
+  const advanced = git(paths.stale, "rev-parse", "HEAD").trim();
+  git(paths.paused, "merge", "-q", "--no-commit", "--no-ff", "stale");
+  assert.equal(git(paths.paused, "status", "--porcelain"), "");
+  git(primary, "worktree", "lock", "--reason", "synthetic", paths.locked);
+  writeFileSync(join(paths.dirty, "untracked"), "local work");
+  mkdirSync(join(paths.private, ".local"));
+  writeFileSync(join(paths.private, ".local/private"), "invented private data");
+  symlinkSync(paths.external, join(managed, "alias"), "dir");
+  mkdirSync(join(managed, "unregistered"));
+
+  writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
+    set -e
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = --head ]; then
+        case "$2" in
+          late-single|late-bulk)
+            child="$MANAGED/$2/target/child"
+            if [ ! -e "$child/.git" ]; then
+              "$REAL_GIT" -C "$PRIMARY" worktree add -qb "$2-child" "$child"
+              mkdir "$child/.local"
+              printf 'late child data' > "$child/.local/record"
+            fi
+            ;;
+        esac
+      fi
+      if [ "$1" = --jq ] && [[ "$2" == *"$MERGED_SHA"* ]]; then echo "$MERGED_SHA"; fi
+      shift
+    done
+  `, { mode: 0o755 });
+  writeFileSync(join(bin, "rmdir"), `#!/usr/bin/env bash
+    case "$1" in
+      */.retire-racing-data.*/checkout)
+        mkdir "$1/.local"
+        printf 'late local data' > "$1/.local/record"
+        ;;
+    esac
+    exec /bin/rmdir "$@"
+  `, { mode: 0o755 });
+  writeFileSync(join(bin, "git"), `#!/usr/bin/env bash
+    if [ "$1:$2" = worktree:remove ] && [[ "$4" == */.retire-failed-removal.*/checkout ]]; then exit 77; fi
+    if [ "$1" = update-ref ]; then
+      case "$4" in
+        refs/heads/advanced) "$REAL_GIT" update-ref refs/heads/advanced "$ADVANCED_SHA";;
+        refs/heads/reused-single|refs/heads/reused-bulk)
+          branch=\${4#refs/heads/}
+          printf '%s\\n' "$branch" >> "$ATTEMPTS"
+          "$REAL_GIT" -C "$PRIMARY" worktree prune --expire=now
+          "$REAL_GIT" -C "$PRIMARY" worktree add -q "$MANAGED/second-$branch" "$branch"
+          ;;
+      esac
+    fi
+    exec "$REAL_GIT" "$@"
+  `, { mode: 0o755 });
+  const script = fileURLToPath(new URL("./land.sh", import.meta.url));
+  const end = (name, cwd) => spawnSync("bash", [script, "end", name], {
+    cwd, encoding: "utf8", timeout: 15000,
+    env: {
+      ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, MERGED_SHA: merged, ADVANCED_SHA: advanced,
+      MANAGED: managed, PRIMARY: primary, ATTEMPTS: join(root, "branch-attempts"),
+      REAL_GIT: execFileSync("bash", ["-c", "command -v git"], { encoding: "utf8" }).trim(),
+    },
+  });
+  const single = end("parent", primary);
+  assert.equal(single.status, 1, single.stdout + single.stderr);
+  assert.match(single.stderr, /Preserving parent because it contains a registered worktree/);
+  const late = end("late-single", primary);
+  assert.equal(late.status, 1, late.stdout + late.stderr);
+  assert.match(late.stderr, /Preserving late-single because it contains a nested checkout/);
+  const reused = end("reused-single", primary);
+  assert.equal(reused.status, 0, reused.stdout + reused.stderr);
+  assert.match(reused.stdout, /Retired reused-single/);
+  const result = end("--merged", paths.merged);
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  for (const name of ["merged", "also-merged", "reused-single", "reused-bulk"]) {
+    assert.equal(existsSync(paths[name]), false, name);
+    assert.equal(git(primary, "branch", "--list", name), "");
+  }
+  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "nested", "external", "parent", "child"]) assert.ok(existsSync(paths[name]), name);
+  assert.ok(existsSync(join(managed, "alias")));
+  assert.ok(existsSync(join(managed, "unregistered")));
+  assert.match(result.stderr, /Preserving private because \.local exists/);
+  assert.match(result.stderr, /Preserving paused because a Git operation is in progress/);
+  assert.match(result.stderr, /Preserving parent because it contains a registered worktree/);
+  assert.match(result.stderr, /Preserving late-bulk because it contains a nested checkout/);
+  for (const name of ["late-single", "late-bulk"]) {
+    const child = join(paths[name], "target", "child");
+    assert.equal(readFileSync(join(child, ".local/record"), "utf8"), "late child data");
+    assert.equal(git(child, "rev-parse", "--abbrev-ref", "HEAD").trim(), `${name}-child`);
+  }
+  assert.equal(readFileSync(join(paths.child, ".local/record"), "utf8"), "nested private data");
+  assert.equal(git(paths.child, "rev-parse", "--abbrev-ref", "HEAD").trim(), "child");
+  assert.equal(readFileSync(join(paths.private, ".local/private"), "utf8"), "invented private data");
+  assert.equal(readFileSync(join(paths["racing-data"], ".local/record"), "utf8"), "late local data");
+  assert.equal(git(paths.paused, "rev-parse", "MERGE_HEAD").trim(), advanced);
+  assert.equal(git(primary, "rev-parse", "refs/heads/advanced").trim(), advanced);
+  assert.equal(git(paths.advanced, "rev-parse", "HEAD").trim(), advanced);
+  assert.equal(git(primary, "rev-parse", "refs/heads/failed-removal").trim(), merged);
+  assert.match(result.stderr, /Preserving files for failed-removal/);
+  assert.deepEqual(readFileSync(join(root, "branch-attempts"), "utf8").trim().split("\n"), ["reused-single", "reused-bulk"]);
+  for (const name of ["reused-single", "reused-bulk"]) assert.equal(existsSync(join(managed, `second-${name}`)), false);
 });
 
 test("each failed local check stops before push or PR changes", posix, (t) => {
@@ -129,10 +266,49 @@ test("each failed local check stops before push or PR changes", posix, (t) => {
   assert.equal(run({}, ["--skip", "mac"]).status, 2);
 });
 
-test("native updater, bundle metadata and packaging changes require review of the published head", posix, (t) => {
+test("a checked head skips the local gate and still needs independent review", posix, (t) => {
+  const run = fixture(t);
+  const system = execFileSync("uname", ["-s"], { encoding: "utf8" }).trim();
+  const options = { CHECKED_GATE: `${sha} ${baseSha} ${system}\n`, CHANGED_PATHS: "scripts/land.sh" };
+  const pending = run(options);
+  assert.equal(pending.status, 1, pending.stdout + pending.stderr);
+  assert.match(pending.stdout, /Guarded paths changed/);
+  assert.doesNotMatch(pending.calls, /^check |gh pr merge/m);
+  const reviewed = run({ ...options, REVIEW_COMMENT: `Independent review: no P1 or P2 at ${sha}` });
+  assert.equal(reviewed.status, 0, reviewed.stdout + reviewed.stderr);
+  assert.doesNotMatch(reviewed.calls, /^check /m);
+  assert.match(reviewed.calls, /--match-head-commit/);
+  assert.match(run({ ...options, CHECKED_GATE: `${"b".repeat(40)} ${baseSha} ${system}\n` }).calls, /^check /m);
+  assert.match(run({ ...options, BASE_SHA: "e".repeat(40) }).calls, /^check /m);
+  assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
+});
+
+test("workflow scripts and native trust boundaries require review of the published head", posix, (t) => {
   const run = fixture(t);
   const marker = "Independent review: no P1 or P2 at ";
   for (const CHANGED_PATHS of [
+    ".github/workflows/ci.yml",
+    "scripts/ci-checked-head.sh",
+    "scripts/update-feed.mjs",
+    "scripts/publication-guard.mjs",
+    "scripts/native-macos.sh",
+    "scripts/test-msix.ps1",
+    "scripts/capture-picker.sh",
+    "scripts/capture-picker.ps1",
+    "scripts/check-offline.py",
+    "scripts/check-offline.ps1",
+    "scripts/check-offline.tests.ps1",
+    "scripts/smoke-native.py",
+    "scripts/hands-on-macos.sh",
+    "scripts/windows-journey.ps1",
+    "scripts/macos-journey.swift",
+    "scripts/new-helper.mjs",
+    "scripts/install-and-start.sh",
+    "scripts/stays-up.py",
+    "scripts/update-e2e.py",
+    "scripts/ci-odd\tname.sh",
+    "apps/desktop/src-tauri/Info.plist",
+    "native/macos/Package.resolved",
     "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
     "native/macos/Sources/IbisNative/App/IbisApplication.swift",
     "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
@@ -151,7 +327,11 @@ test("native updater, bundle metadata and packaging changes require review of th
     assert.equal(reviewed.status, 0, reviewed.stdout + reviewed.stderr);
     assert.match(reviewed.calls, /gh pr merge/);
   }
-  assert.equal(run({ CHANGED_PATHS: "native/macos/Sources/IbisNative/App/Main.swift" }).status, 0);
+  for (const CHANGED_PATHS of [
+    "native/macos/Sources/IbisNative/App/Main.swift",
+    "native/linux/deb/README.md",
+    "native/windows/package/README.md",
+  ]) assert.equal(run({ CHANGED_PATHS }).status, 0, CHANGED_PATHS);
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {

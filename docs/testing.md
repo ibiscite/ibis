@@ -131,17 +131,20 @@ regression at the layer that owns the cause.
 ## Where checks run
 
 [`check.sh`](../scripts/check.sh) holds the commands of CI's checks as named
-parts (`identities`, `scripts`, `build`, `interface`, `format`, `brand`, `lint`,
-`lint-app`, `test`, `test-app`, `fidelity`, `generated`, `csl`). CI's jobs call
+parts (`identities`, `scripts`, `desktop-deps`, `web`, `interface`, `format`,
+`brand`, `lint`, `lint-app`, `test`, `test-app`, `fidelity`, `generated`,
+`generated-headless`, `csl`). CI's jobs call
 these parts, and with no arguments the script runs the parts that
 `ci-plan.mjs --local` selects for the branch against `origin/main`, so a machine
 runs CI's checks for its own system. CI alone adds the other systems, the
 picture gate, the native GUI tests, actionlint, `cargo deny` and the release
-checks. Dependencies must already be installed, Pandoc among them: `fidelity`
-fails without it rather than skip its comparisons, and `lint` and `lint-app`
+checks. The local selection installs the locked frontend dependencies before
+the desktop checks. Install system dependencies in advance. The `fidelity`
+check requires Pandoc, and `lint` and `lint-app`
 fail on warnings, as CI does.
 
 [`land.sh`](../scripts/land.sh) runs `check.sh` from a clean, named branch.
+It reuses a successful check for the same clean head and merge base in that worktree.
 While main's latest finished push CI failed, it refuses any title but `fix` or
 `revert` and names the red run. Rust uses this worktree's `target` without
 sccache ([decision 0049](decisions/0049-local-gate.md)).
@@ -150,9 +153,9 @@ After passing, it pushes the checked head, preserves existing PR text or creates
 a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
 ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
 carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges as soon as **CI result** passes; the script neither waits for CI
-nor reports a status. Keep the worktree until the PR merges, then run
-`land.sh end NAME`.
+GitHub merges once **CI result** and **Pull request conventions** pass.
+Keep the worktree until the PR merges, then run
+`land.sh end NAME` or `land.sh end --merged`.
 
 [CI](../.github/workflows/ci.yml) runs on in-repository PRs and pushes to main.
 Push the first testable change to the draft and check the run for its exact
@@ -163,21 +166,32 @@ the focused local check is:
 node --test --test-name-pattern='Release Please bumps every workspace crate' scripts/release-config.test.mjs
 ```
 
-**CI result** is the required merge check. The interface build, web and script
-tests, dependency policy and commit identities must pass. When selected, `Rust and desktop` runs
+**CI result** is the required build check. Script tests, dependency policy
+and commit identities always run. The desktop bundle, frontend tests, app
+lint and app tests are selected together when the Tauri code or its Rust
+dependencies can change. Generated-file checks use the headless generator
+when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
 on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
-cancels its superseded run. PR edits rerun the title check as part of the
-required CI workflow. **Plan the checks** (`scripts/ci-plan.mjs`) skips
-the Rust and picture jobs for prose under `docs/` or
-the root `*.md` files, the workspace lint and tests for a change to the app alone,
+cancels its superseded build. Label edits leave build checks in place.
+Add `ci:full` before the next push to request the full suite.
+**Pull request conventions** checks the title and the Tauri freeze on PR edits
+for every author. Handoff edits update the In flight list while the build
+continues. After retargeting a PR onto `main`, push a commit to run builds
+for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
+checkout portability for every PR. An empty claim runs the always-on checks
+when Git verifies identical trees. Known Markdown prose and website copy run
+the link, decision index, and website content checks without installing or
+building the desktop or discovering canvas inputs. Edits confined to Rust
+source in `crates/` skip canvas discovery. The plan skips workspace lint and
+tests for a change to the app alone,
 the pictures without an interface change, and [CSL conformance](../crates/ibis-csl/CONFORMANCE.md)
 unless the formatter or one of its workspace dependencies changes. Linux release
 checks (release mode, minimum Rust, performance) run if a workspace crate can
 change. Any other, generated or shared
 path (Cargo files, toolchain, `build.rs`, `fixtures/`, `.github/`, `scripts/`,
 `locales/`, `website/`, the other `plugins/`, `brand/`) and anything it cannot
-read runs the full suite, as do main, schedules, manual runs, the `ci:full`
-label (then push again) and the repository variable `CI_SELECTION=full`. The
+read runs the full suite, as do main, schedules, manual runs, pushes to PRs
+carrying `ci:full`, and the repository variable `CI_SELECTION=full`. The
 GTK compile and WinUI build steps run for changes to their shell or shared
 engine inputs. The Pandoc and Obsidian plugins run the command line's checks, whose tests drive
 them. **CI result** checks each

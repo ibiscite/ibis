@@ -1677,10 +1677,10 @@ class MacOS:
     pasted_notice, terminal_notice, copied_hint = PASTED_NOTICE, TERMINAL_NOTICE, COPIED_HINT
 
     @staticmethod
-    def preflight(native_shell=False):
+    def preflight():
         if running("TextEdit"):
             raise Unavailable("Quit TextEdit before the journey; it opens its own invented document", "native-session")
-        if running("IbisNative" if native_shell else "ibis-desktop"):
+        if running("IbisNative") or running("ibis-desktop"):
             raise Unavailable(ANOTHER_IBIS, "disposable-settings")
 
     @staticmethod
@@ -2331,10 +2331,7 @@ def _journey_main(args):
             raise Unavailable("The journey runs on macOS and Windows; Linux runs it inside the native smoke", "linux-x11")
         if not app_executable(args.app).is_file():
             raise Unavailable("Build or install the app before the journey", "app-build")
-        if native_shell:
-            driver.preflight(native_shell=True)
-        else:
-            driver.preflight()
+        driver.preflight()
         temporary = tempfile.TemporaryDirectory(prefix="ibis-journey-")
         folder = Path(temporary.name).resolve()
         library = folder / "journey.bib"
@@ -2580,7 +2577,7 @@ def main():
         if getattr(args, key) is None:
             setattr(args, key, value)
     if args.journey and args.shortcut == "ctrl+shift+y" and platform.system() == "Darwin":
-        args.shortcut = "alt+shift+super+y" if args.identifier == NATIVE_MAC_IDENTIFIER else "super+shift+y"
+        args.shortcut = "super+shift+y"
     if args.first_run_preferences:
         return first_run_preferences_main(args)
     if args.journey:

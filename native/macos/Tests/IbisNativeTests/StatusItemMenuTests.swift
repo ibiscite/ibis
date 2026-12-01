@@ -17,7 +17,7 @@ final class StatusItemMenuTests: XCTestCase {
         shortcuts.restore(saved.shortcut)
         guard shortcuts.active == working else { throw XCTSkip("The fixture shortcut is already in use.") }
 
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
         let window = try XCTUnwrap(settings.window)
         shortcuts.beginRecording()
         let reserved = try XCTUnwrap(NSEvent.keyEvent(
@@ -163,6 +163,11 @@ final class StatusItemMenuTests: XCTestCase {
                        "\(PickerWords.text(.app)), \(PickerWords.text(.noLibrarySelected))")
         XCTAssertNotNil(command(.recover(.choose)))
         XCTAssertNotNil(command(.allowPaste))
+        let reset = try XCTUnwrap(command(.resetPosition))
+        XCTAssertEqual(reset.title, PickerWords.text(.resetPosition))
+        XCTAssertTrue(reset.isEnabled)
+        menu.performActionForItem(at: menu.index(of: reset))
+        XCTAssertEqual(actions.popLast(), .resetPosition)
 
         state.choseLibrary(try await engine.chooseLibrary(fixture.library))
         let store = PickerStore(engine: engine, file: fixture.library)

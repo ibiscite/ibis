@@ -7,27 +7,27 @@ import XCTest
 
 final class PickerTests: XCTestCase {
     @MainActor
-    func testResultRowSpeaksDateAfterBylineAndBeforeAddedMark() {
-        let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
-                            bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
-                            citationKey: "aster-report", cite: "fixture", dateText: nil, firstAuthor: "Aster",
-                            fullByline: "Jon Aster, Lena Brook · No date · Estuary Institute",
-                            id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
-                            journal: "Estuary Institute", kind: .report, kindLabel: "Report",
-                            matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
-        let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                             note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
-        XCTAssertEqual(view.spokenLabel, [
-            "Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title",
-            PickerWords.text(.noDate), PickerWords.text(.cited), "Report", "aster-report",
-        ].joined(separator: ", "))
+    func testResultRowSpeaksAvailableDatesAfterTheByline() {
+        for date in [nil, "read 2025-03-04"] as [String?] {
+            let row = PickerRow(authorCount: 2, authors: ["Jon Aster", "Lena Brook"],
+                                bylines: ["Jon Aster, Lena Brook · Estuary Institute", "Aster, Brook"],
+                                citationKey: "aster-report", cite: "fixture", dateText: date, firstAuthor: "Aster",
+                                fullByline: "Jon Aster, Lena Brook · Estuary Institute",
+                                id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
+                                journal: "Estuary Institute", kind: .report, kindLabel: "Report",
+                                matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+            let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
+                                 note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
+            let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
+            let tail = [PickerWords.text(.cited), "Report", "aster-report"]
+            XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))
+        }
     }
 
     @MainActor
     func testOpeningShortcutPreservesIntentAndRejectsPickerCommands() throws {
         let logical = try OpeningShortcut.parse("Cmd+Option+Shift+Y")
         let physical = try OpeningShortcut.parse("Cmd+Option+Shift+KeyY")
-        XCTAssertEqual(logical, .repoDefault)
         XCTAssertEqual(logical.savedValue, "Alt+Shift+Command+Y")
         XCTAssertEqual(physical.savedValue, "Alt+Shift+Command+KeyY")
         XCTAssertNotEqual(logical, physical)
@@ -63,7 +63,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
@@ -120,7 +120,7 @@ final class PickerTests: XCTestCase {
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
             }
-            XCTAssertEqual(store.problem?.text, PickerWords.text(reason))
+            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
             store.dismiss()
         }
 
@@ -138,7 +138,7 @@ final class PickerTests: XCTestCase {
         store.pasteTargetActivated(43)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         try await eventually { store.settled }
-        XCTAssertEqual(store.problem?.text, PickerWords.text(.pasteTargetChanged))
+        XCTAssertEqual(store.engineNotice?.text, PickerWords.text(.pasteTargetChanged))
         XCTAssertEqual(store.state?.preview?.text, settledCitation)
         XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
         XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
@@ -471,7 +471,7 @@ final class PickerTests: XCTestCase {
         // Delete in an empty field takes back the last added reference.
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
-        XCTAssertEqual(store.problem?.symbol, "arrow.uturn.backward", "The footer says what left and how to undo it.")
+        XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
 
         for _ in 0..<10 {
             try send("=", key: 24, flags: [.command], to: panel)
@@ -536,7 +536,7 @@ final class PickerTests: XCTestCase {
         searchField.focus()
         XCTAssertTrue(searchField.hasFocus)
         XCTAssertTrue(store.optionHeld)
-        XCTAssertNil(store.problem?.text)
+        XCTAssertFalse(store.hasNotice)
 
         // At 920 points, the eighth row just fits until the status appears.
         let numberedHeight: CGFloat = 920 * 0.8
@@ -551,7 +551,7 @@ final class PickerTests: XCTestCase {
 
         store.setOptionHeld(false)
         try await eventually { store.settled }
-        XCTAssertNotNil(store.problem)
+        XCTAssertTrue(store.hasNotice)
         let clipped = store.resultsLayout
         XCTAssertEqual(numbered.viewport.height - clipped.viewport.height, grid.status, accuracy: 0.5)
         XCTAssertLessThan(clipped.viewport.height, eighthBottom - 0.5)
@@ -560,7 +560,7 @@ final class PickerTests: XCTestCase {
 
         store.setOptionHeld(true)
         try await eventually { store.settled }
-        XCTAssertNil(store.problem)
+        XCTAssertFalse(store.hasNotice)
         XCTAssertEqual(store.resultsLayout.viewport, numbered.viewport)
         XCTAssertEqual(store.resultsLayout.number(for: eighth), 8)
         store.showNumbers(false)

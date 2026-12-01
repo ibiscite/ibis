@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearchFieldDelegate {
     private let preferences: NativePreferences
+    private let libraries: LibrarySources
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
     let searchField = NSSearchField()
@@ -12,18 +13,18 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     private weak var searchOpener: NSResponder?
     private var searchAnnouncement: Task<Void, Never>?
 
-    private let libraryInUse: () -> URL?
     private let openLibrary: (NSWindow, URL?) -> Void
 
-    init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem? = nil,
+    init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
+         libraries: LibrarySources? = nil,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
-         libraryInUse: @escaping () -> URL? = { nil }, applied: @escaping (SettingsResult, Bool) -> Void) {
+         applied: @escaping (SettingsResult, Bool) -> Void) {
+        let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
-        let loginItem = loginItem ?? LoginItem()
         self.loginItem = loginItem
-        self.libraryInUse = libraryInUse
+        self.libraries = libraries
         self.openLibrary = chooseLibrary
-        let preferences = NativePreferences(engine: engine) { [weak shortcuts] saved, resetText in
+        let preferences = NativePreferences(engine: engine, libraries: libraries) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
             applied(saved, resetText)
         }
@@ -38,7 +39,8 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
             reveal: { [weak self] row in self?.reveal(row) }
         ).modifier(SettingsScale(preferences: preferences)))
         let detail = NSHostingController(rootView: NativeSettingsForm(
-            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem, libraryButton: libraryButton
+            preferences: preferences, shortcuts: shortcuts, loginItem: loginItem,
+            libraries: libraries, libraryButton: libraryButton
         ).modifier(SettingsScale(preferences: preferences)))
         sidebar.sizingOptions = []
         detail.sizingOptions = []
@@ -82,7 +84,6 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         }
         preferences.refreshPasteAccess()
         loginItem.refresh()
-        preferences.inUse = libraryInUse()
         preferences.read()
     }
 
@@ -97,8 +98,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         preferences.revealed = .library
     }
     func windowWillClose(_ notification: Notification) {
-        clearSearch(endInteraction: true)
-        preferences.revealed = nil
+        select(.general)
     }
 
     func showPaste() { reveal(.paste) }
@@ -108,9 +108,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         showWindow(nil)
     }
     var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
-    func setLibraryBusy(_ busy: Bool) { preferences.libraryBusy = busy }
-    func didSelectLibrary(_ saved: SettingsResult) { preferences.useSaved(saved, resetText: false) }
-    func didRejectLibrary(_ error: Error) { preferences.libraryProblem = pickerError(error) }
+    func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
 
     private func focusRevealedLibraryAction() {
         guard preferences.pane == .library, preferences.revealed == .library,
@@ -121,9 +119,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
 
     @objc private func requestLibraryChoice() {
         guard let window else { return }
-        let library = preferences.saved?.library
-        let missing = library?.missing == true ? library?.file.map(URL.init(fileURLWithPath:)) : nil
-        openLibrary(window, missing)
+        openLibrary(window, libraries.missingFile)
     }
 
     private func select(_ pane: SettingsPane, revealing row: SettingsSearchRow? = nil) {
@@ -244,7 +240,7 @@ private final class SettingsHostWindow: NSWindow {
 }
 
 @MainActor
-private final class NativePreferences: ObservableObject {
+final class NativePreferences: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
@@ -254,21 +250,18 @@ private final class NativePreferences: ObservableObject {
     @Published var revealed: SettingsSearchRow?
     /// The row a search led to, tinted for a moment.
     @Published var flashed: SettingsSearchRow?
-    @Published var libraryBusy = false {
-        didSet { if libraryBusy { libraryProblem = nil } }
-    }
-    @Published var libraryProblem: String?
-    /// The library the picker has open, as from `--file`, when none is saved.
-    @Published var inUse: URL?
+    private var libraryRevision = 0
     private let engine: EngineClient
+    private let libraries: LibrarySources
     private let applied: (SettingsResult, Bool) -> Void
 
-    init(engine: EngineClient, applied: @escaping (SettingsResult, Bool) -> Void) {
+    init(engine: EngineClient, libraries: LibrarySources? = nil, applied: @escaping (SettingsResult, Bool) -> Void) {
         self.engine = engine
+        self.libraries = libraries ?? LibrarySources()
         self.applied = applied
     }
 
-    func read() { send(.readOnly, changing: false) }
+    func read() { send(.readOnly) }
 
     func refreshPasteAccess() { pasteGranted = ibis_native_paste_granted() }
 
@@ -282,35 +275,53 @@ private final class NativePreferences: ObservableObject {
                 searchGlyph: SearchGlyph? = nil) {
         guard saved != nil else { return }
         send(.patch(appearance: appearance, density: density, largerText: largerText, paste: paste,
-                    searchGlyph: searchGlyph), changing: true)
+                    searchGlyph: searchGlyph), confirming: { saved in
+            (appearance == nil || saved.appearance == appearance)
+                && (density == nil || saved.density == density)
+                && (largerText == nil || saved.largerText == largerText)
+                && (paste == nil || saved.paste == paste)
+                && (searchGlyph == nil || saved.searchGlyph == searchGlyph)
+        })
     }
 
-    func useSaved(_ reply: SettingsResult, resetText: Bool) {
+    func confirmLibrary(_ reply: SettingsResult) {
+        libraryRevision += 1
+        useSaved(reply, resetText: false)
+    }
+
+    private func useSaved(_ reply: SettingsResult, resetText: Bool) {
         saved = reply
+        libraries.read(reply.library)
         applied(reply, resetText)
     }
 
-    private func send(_ request: SettingsRequest, changing: Bool) {
+    private func send(_ request: SettingsRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil) {
         guard !busy else { return }
         busy = true
         problem = nil
+        let revision = libraryRevision
         Task {
             defer { busy = false }
-            do {
-                let reply = try await engine.settings(request)
-                useSaved(reply, resetText: request.largerText != nil)
-            } catch {
-                if changing {
-                    // A dropped reply can follow a committed write. Recover the saved view.
-                    if let reply = try? await engine.settings(.readOnly) {
-                        useSaved(reply, resetText: request.largerText != nil)
-                    } else {
-                        saved = nil
-                    }
-                } else {
-                    saved = nil
-                }
-                problem = PickerWords.text(changing && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
+            var reply = try? await engine.settings(request, confirming: matches)
+            if matches != nil, reply == nil || revision != libraryRevision {
+                // Resolve a lost reply or refresh after a concurrent library choice.
+                let latestRevision = libraryRevision
+                let latest = try? await engine.settings(.readOnly)
+                guard latestRevision == libraryRevision else { return }
+                // If the write replied, keep the newer library snapshot when refresh fails.
+                guard latest != nil || reply == nil else { return }
+                reply = latest
+            } else {
+                guard revision == libraryRevision else { return }
+            }
+
+            if let reply {
+                let confirmed = matches?(reply) ?? true
+                useSaved(reply, resetText: request.largerText != nil && confirmed)
+                if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
+            } else {
+                if revision == libraryRevision { saved = nil }
+                problem = PickerWords.text(matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
             }
         }
     }
@@ -398,7 +409,12 @@ private struct SettingsSidebar: View {
                     set: { pane in if let pane { select(pane) } }
                 )) {
                     ForEach(SettingsPane.allCases, id: \.self) { pane in
-                        Label { Text(pane.title) } icon: { PaneIcon(pane: pane) }.tag(pane)
+                        Label {
+                            Text(pane.title).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        } icon: {
+                            SettingsPaneIcon(pane: pane)
+                        }
+                        .tag(pane)
                     }
                 }
                 .listStyle(.sidebar)
@@ -432,6 +448,7 @@ private struct NativeSettingsForm: View {
     @ObservedObject var preferences: NativePreferences
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
+    @ObservedObject var libraries: LibrarySources
     @FocusState private var focused: SettingsSearchRow?
     @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsSearchRow?
     let libraryButton: SettingsLibraryButton
@@ -467,7 +484,7 @@ private struct NativeSettingsForm: View {
     private var revealWhenAvailable: SettingsSearchRow? {
         guard let target = preferences.revealed else { return nil }
         if target == .loginItem { return target }
-        guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !preferences.libraryBusy else { return nil }
+        guard preferences.saved != nil, !preferences.busy, !shortcuts.saving, !libraries.isReplacing else { return nil }
         return target
     }
 
@@ -490,10 +507,10 @@ private struct NativeSettingsForm: View {
                                 .padding(.vertical, 8)
                         }
                     case .library:
-                        librarySection(saved)
+                        librarySection
                     }
                 }
-                .disabled(preferences.busy || shortcuts.saving || preferences.libraryBusy)
+                .disabled(preferences.busy || shortcuts.saving || libraries.isReplacing)
             }
             if preferences.pane == .general { loginItemSection }
 
@@ -519,14 +536,11 @@ private struct NativeSettingsForm: View {
     private var loginItemSection: some View {
         Section {
             destination(.loginItem) {
-                control(.loginItem) {
-                    Toggle(isOn: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
-                        Text(SettingsSearchRow.loginItem.title)
-                        Text(PickerWords.text(.loginItemDescription))
-                    }
-                    .toggleStyle(.switch)
-                    .disabled(!loginItem.status.canToggle)
+                control(.loginItem, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
+                    Text(SettingsSearchRow.loginItem.title)
+                    Text(PickerWords.text(.loginItemDescription))
                 }
+                .disabled(!loginItem.status.canToggle)
             }
             LoginItemNotice(item: loginItem)
         }
@@ -538,40 +552,49 @@ private struct NativeSettingsForm: View {
             .accessibilityIdentifier("ibis.settings.\(row.rawValue)")
     }
 
+    private func control<Label: View>(
+        _ row: SettingsSearchRow, switching state: Binding<Bool>, accessibilityValue: Text? = nil,
+        @ViewBuilder label: () -> Label
+    ) -> some View {
+        control(row) {
+            let toggle = Toggle(isOn: state, label: label)
+                .toggleStyle(.switch)
+                .focusable()
+                .onKeyPress(.space) {
+                    let next = !state.wrappedValue
+                    Task { @MainActor in state.wrappedValue = next }
+                    return .handled
+                }
+            if let accessibilityValue {
+                toggle.accessibilityLabel(Text(row.title)).accessibilityValue(accessibilityValue)
+            } else {
+                toggle
+            }
+        }
+    }
+
     private func destination(_ row: SettingsSearchRow, @ViewBuilder content: () -> some View) -> some View {
         content().id(row)
             .listRowBackground(row == preferences.flashed ? Color.accentColor.opacity(0.14) : nil)
     }
 
-    private func librarySection(_ saved: SettingsResult) -> some View {
-        // The library in use shows even when it was opened for this session only.
-        let inUse = saved.library == nil ? preferences.inUse : nil
+    private var librarySection: some View {
+        let action: PickerWord = if libraries.missingFile != nil {
+            .findSource
+        } else if libraries.saved != nil {
+            .settingsReplaceLibrary
+        } else {
+            .choose
+        }
         return Section {
             destination(.library) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label {
-                        Text(saved.library?.name ?? inUse?.lastPathComponent ?? PickerWords.text(.noLibrarySelected))
-                        if let problem = preferences.libraryProblem {
-                            Text(problem)
-                        } else if let library = saved.library, library.missing {
-                            Text(PickerWords.text(.libraryMissing, library.name))
-                        } else if let file = saved.library?.file ?? inUse?.path {
-                            // Home as ~, as Finder writes it.
-                            Text((file as NSString).abbreviatingWithTildeInPath).truncationMode(.middle)
-                        } else if saved.library == nil {
-                            Text(PickerWords.text(.chooseHint))
-                        }
-                    } icon: {
-                        Image(systemName: saved.library?.missing == true ? "questionmark.folder" : "books.vertical")
-                            .foregroundStyle(.secondary)
-                    }
-                    SettingsLibraryButtonHost(
-                        button: libraryButton, title: PickerWords.text(saved.library?.missing == true ? .findSource : .choose)
-                    )
-                    .fixedSize()
+                HStack(alignment: .top, spacing: 12) {
+                    SettingsLibrarySources(libraries: libraries)
+                    SettingsLibraryButtonHost(button: libraryButton, title: PickerWords.text(action))
+                        .fixedSize()
                 }
             }
-            if preferences.libraryBusy { ProgressView().controlSize(.small) }
+            if libraries.isReplacing { ProgressView().controlSize(.small) }
         }
     }
 
@@ -604,32 +627,26 @@ private struct NativeSettingsForm: View {
     }
 
     private func pasteSection(_ saved: SettingsResult) -> some View {
-        Section(PickerWords.text(.pasteSettings)) {
+        let pasteReadiness = SettingsPasteReadiness(savedPaste: saved.paste, pasteGranted: preferences.pasteGranted)
+        let readiness = Text(PickerWords.text(pasteReadiness.wording))
+        return Section(PickerWords.text(.pasteSettings)) {
             destination(.paste) {
-                control(.paste) {
-                    Toggle(isOn: Binding(
-                        get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
-                    )) {
-                        Text(SettingsSearchRow.paste.title)
-                        // A healthy switch needs no words; copying instead does.
-                        if !saved.paste { Text(PickerWords.text(.copyMode)) }
-                    }
-                    .toggleStyle(.switch)
+                control(.paste, switching: Binding(
+                    get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
+                ), accessibilityValue: readiness) {
+                    Text(SettingsSearchRow.paste.title)
+                    readiness.foregroundStyle(.secondary).accessibilityHidden(true)
                 }
             }
-            if saved.paste && !preferences.pasteGranted {
+            if pasteReadiness == .accessNeeded {
                 VStack(alignment: .leading, spacing: 8) {
-                    Label {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(PickerWords.text(.pasteNeedsAccess))
-                            Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
-                        }
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.multicolor)
-                    }
+                    Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
+                    Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else if pasteReadiness == .copyOnly {
+                Text(PickerWords.text(.copyMode)).foregroundStyle(.secondary)
             }
         }
     }
@@ -671,11 +688,10 @@ private struct NativeSettingsForm: View {
                 }
             }
             destination(.largerText) {
-                control(.largerText) {
-                    Toggle(SettingsSearchRow.largerText.title, isOn: Binding(
-                        get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
-                    ))
-                    .toggleStyle(.switch)
+                control(.largerText, switching: Binding(
+                    get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
+                )) {
+                    Text(SettingsSearchRow.largerText.title)
                 }
             }
         }
@@ -701,7 +717,7 @@ private struct SearchResultRow: View {
 
     private var label: some View {
         HStack(spacing: 8) {
-            PaneIcon(pane: row.pane)
+            SettingsPaneIcon(pane: row.pane)
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                 if row.title != row.pane.title {
@@ -719,24 +735,5 @@ private struct SearchResultRow: View {
         if highlighted {
             RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .selectedContentBackgroundColor)).padding(.horizontal, 10)
         }
-    }
-}
-
-/// System Settings' pane icon: a white symbol on a coloured rounded square.
-private struct PaneIcon: View {
-    let pane: SettingsPane
-
-    var body: some View {
-        let style: (symbol: String, color: Color) = switch pane {
-        case .general: ("gearshape.fill", .gray)
-        case .appearance: ("circle.lefthalf.filled", .indigo)
-        case .library: ("books.vertical.fill", .orange)
-        }
-        Image(systemName: style.symbol)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 20, height: 20)
-            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(style.color.gradient))
-            .accessibilityHidden(true)
     }
 }
