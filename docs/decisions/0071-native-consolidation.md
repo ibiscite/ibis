@@ -35,3 +35,12 @@ choice recorded in #2137.
    and Arabic entries marked pending; a translation pass per area fills them
    in, and a numbered release still needs every translation (amends 0058 for
    Nightly).
+5. **Working order and checks (2026-12-01).** Every Mac screen reaches a
+   score of 9 before the same outcomes move to Windows and Linux; engine work
+   stays shared. The signed native Nightly updater lands once its independent
+   review is clear, and its paste permission is confirmed on the first real
+   Nightly update, with the final Tauri Nightly as the fallback. The next
+   numbered release waits for the native Mac app to be the default. When
+   independent reviewers score the product, the fixes they agree on go into
+   the backlog in order without a separate approval; disagreements about
+   direction go to the maintainer.
