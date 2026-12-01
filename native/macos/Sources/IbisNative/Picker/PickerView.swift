@@ -70,15 +70,12 @@ struct PickerView: View {
                         .anchor(.results)
                 }
                 if let notice = store.engineNotice {
-                    PickerNoticeLine(text: notice.text, kind: notice.kind, actionTitle: store.noticeActionTitle(notice),
-                                     actionKey: store.noticeActionKey(notice), perform: { store.actOnNotice(notice) },
-                                     dismiss: notice.dismissible ? { store.dismissNotice(notice) } : nil,
-                                     offersLogin: notice.prompt == .openAtLogin, grid: grid)
+                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid)
                         .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
                         .onAppear { store.noticeShown(notice) }
                         .anchor(.status)
                 } else if let problem = store.clientProblem {
-                    PickerNoticeLine(text: problem, kind: .problem, grid: grid).anchor(.status)
+                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid).anchor(.status)
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
@@ -612,18 +609,20 @@ private struct EmptyStateView: View {
 /// One line: the format, exactly what Return delivers, and the two keys.
 private struct Footer: View {
     @ObservedObject var store: PickerStore
+    @FocusState private var actionsFocused: Bool
     let grid: PickerGrid
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            PickerTextAction(store.formatName, grid: grid, style: .menu) { store.openFormatMenu() }
+            PickerTextAction(store.formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
+                .pickerKeyboardFocus(enabled: store.canChooseFormat)
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
-            .disabled(!store.canChooseFormat)
-            .help(store.formatContext.isEmpty ? store.formatName : store.formatContext)
-            .accessibilityLabel(PickerWords.text(.formatValue, store.formatName))
-            .accessibilityHint(store.formatContext)
-            .anchor(.format)
+                .disabled(!store.canChooseFormat)
+                .help(store.formatContext.isEmpty ? store.formatName : store.formatContext)
+                .accessibilityLabel(PickerWords.text(.formatValue, store.formatName))
+                .accessibilityHint(store.formatContext)
+                .anchor(.format)
 
             CitationPreview(store: store, grid: grid)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -640,13 +639,15 @@ private struct Footer: View {
                 deliveryButton(store.deliveryTitle)
                 deliveryButton(store.deliveryShortTitle)
             }
+            .pickerKeyboardFocus(enabled: store.canDeliver, activate: deliver)
             .layoutPriority(1)
             .anchor(.delivery)
 
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K") {
-                store.openActionsMenu()
-            }
+            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K",
+                             perform: store.openActionsMenu)
+            .pickerKeyboardFocus()
             .fixedSize()
+            .focused($actionsFocused)
             .help(PickerWords.text(.actionsTitle))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
@@ -655,12 +656,17 @@ private struct Footer: View {
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
+        .onAppear { store.panel?.focusFooter = { actionsFocused = true } }
+        .onDisappear { store.panel?.focusFooter = nil }
+    }
+
+    private func deliver() {
+        store.deliver(copyOnly: store.optionHeld)
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon) {
-            store.deliver(copyOnly: store.optionHeld)
-        }
+        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon,
+                         perform: deliver)
         .fixedSize()
         .disabled(!store.canDeliver)
         .accessibilityLabel(store.deliveryTitle)
@@ -680,19 +686,22 @@ private struct CitationPreview: View {
         HStack(spacing: 8 * grid.s) {
             if let preview = store.state?.preview, !preview.text.isEmpty {
                 let provisional = Set(store.citation.indices.filter { !store.citation[$0].added })
-                Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
-                                         quiet: provisional))
-                    .pickerText(.citation, grid)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(preview.text)
-                    .accessibilityLabel(PickerWords.text(.token, preview.text))
-                    .onTapGesture { store.citationClicked() }
+                Button(action: store.citationClicked) {
+                    Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
+                                             quiet: provisional))
+                        .pickerText(.citation, grid)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .buttonStyle(.plain)
+                .pickerKeyboardFocus(activate: store.citationClicked)
+                .help(preview.text)
+                .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
             if added.count > 1 {
-                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu) {
-                    store.openCitationMenu()
-                }
+                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
+                                 perform: store.openCitationMenu)
+                .pickerKeyboardFocus()
                 .fixedSize()
             }
         }

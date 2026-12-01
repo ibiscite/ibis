@@ -22,6 +22,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var commandHold: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
     private var preferences: Set<AnyCancellable> = []
+    var focusFooter: (() -> Void)?
     var openSettings: (() -> Void)?
     var openLibrary: (() -> Void)?
     /// Review shots open on one display for an invented app, never the one in front.
@@ -337,12 +338,19 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let key = event.specialKey
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
-        if character == "\t" || character == "\u{19}", modifiers.isEmpty || modifiers == [.shift] {
-            if modifiers.isEmpty, !event.isARepeat { store.add() }
-            return true
+        let searchFocused = store.searchField?.hasFocus == true
+        if character == "\t" || character == "\u{19}", searchFocused {
+            if modifiers.isEmpty {
+                if !event.isARepeat { store.add() }
+                return true
+            }
+            if modifiers == [.shift] {
+                if !event.isARepeat { focusFooter?() }
+                return true
+            }
         }
         if isReturn {
-            if modifiers.isEmpty {
+            if modifiers.isEmpty, searchFocused {
                 if !event.isARepeat { submit() }
                 return true
             }
@@ -356,7 +364,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !event.isARepeat, !store.escape() { dismiss() }
             return true
         }
-        if store.searchField?.hasFocus == true, modifiers.isEmpty {
+        if searchFocused, modifiers.isEmpty {
             if key == .upArrow || key == .downArrow {
                 store.move(key == .upArrow ? -1 : 1)
                 return true

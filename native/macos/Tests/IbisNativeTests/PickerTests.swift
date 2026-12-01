@@ -608,6 +608,37 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testShiftTabLeavesSearchAndTabStillAddsFromSearch() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("north")
+        try await eventually { store.settled && store.canDeliver && store.anchors[.actions] != nil }
+        let search = try XCTUnwrap(panel.searchField)
+        XCTAssertTrue(search.hasFocus)
+
+        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
+        try await eventually(details: "Shift-Tab moves focus out of the search field.") { !search.hasFocus }
+        XCTAssertEqual(store.query, "north")
+        XCTAssertTrue(store.added.isEmpty)
+        let tab = try keyEvent("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        let enter = try keyEvent("\r", key: UInt16(kVK_Return), flags: [], to: panel)
+        XCTAssertFalse(panel.routeKey(tab), "The focused control gets Tab for navigation.")
+        XCTAssertFalse(panel.routeKey(enter), "The focused control gets Return.")
+        panel.focusSearch()
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await eventually { store.settled && store.added.count == 1 }
+        XCTAssertTrue(search.hasFocus)
+    }
+
+    @MainActor
     private func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
         window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
     }
