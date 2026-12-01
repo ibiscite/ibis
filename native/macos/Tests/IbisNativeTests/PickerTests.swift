@@ -675,7 +675,7 @@ final class PickerTests: XCTestCase {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let cases: [(PickerCommand, Bool)] = [(.dismissNotice, false), (.respondToNotice, false), (.dismissNotice, true)]
-        for (command, click) in cases {
+        for (command, useMouse) in cases {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             var deliveries = 0
@@ -694,26 +694,20 @@ final class PickerTests: XCTestCase {
                 store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
             }
             let search = try XCTUnwrap(panel.searchField)
-            let control: PickerControl = click ? .actions : .notice(command)
+            let control: PickerControl = useMouse ? .actions : .notice(command)
             panel.keyboardFocus?.wrappedValue = control
             try await eventually { panel.keyboardFocus?.wrappedValue == control && !search.hasFocus }
 
-            if click {
+            if useMouse {
                 let line = try XCTUnwrap(store.anchors[.status])
                 let grid = PickerGrid(s: store.scale)
                 let height = try XCTUnwrap(panel.contentView?.bounds.height)
                 let location = NSPoint(x: line.maxX - grid.trailing - 24 * grid.s, y: height - line.midY)
-                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                    let event = try XCTUnwrap(NSEvent.mouseEvent(
-                        with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
-                    ))
-                    panel.sendEvent(event)
-                }
+                try click(at: location, in: panel)
             } else {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
-            try await eventually(details: "Notice action \(command), mouse click \(click).") {
+            try await eventually(details: "Notice action \(command), mouse click \(useMouse).") {
                 store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
             }
 
