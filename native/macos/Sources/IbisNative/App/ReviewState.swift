@@ -88,7 +88,7 @@ enum ReviewState: String, CaseIterable {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger: .general
         case .settingsAppearance, .settingsAppearanceLarger: .appearance
-        case .settingsLibrary, .settingsLibraryLarger: .library
+        case .settingsLibrary, .settingsLibraryLarger: .libraries
         default: nil
         }
     }

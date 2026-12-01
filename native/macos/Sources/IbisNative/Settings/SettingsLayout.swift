@@ -6,7 +6,7 @@ struct SettingsPaneIcon: View {
     private var symbol: String {
         switch pane {
         case .general: "gearshape"
-        case .library: "books.vertical"
+        case .libraries: "books.vertical"
         case .appearance: "circle.lefthalf.filled"
         }
     }

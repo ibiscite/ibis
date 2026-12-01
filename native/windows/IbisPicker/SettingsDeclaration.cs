@@ -12,7 +12,4 @@ internal static partial class SettingsDeclaration
     };
 
     internal static string Text(string id) => Words[Language][id];
-
-    internal static string PickerValue(string saved) => SearchGlyph.Control is SettingsControl.Choice choice &&
-        choice.Options.All(option => option.Id != saved) ? choice.Default : saved;
 }

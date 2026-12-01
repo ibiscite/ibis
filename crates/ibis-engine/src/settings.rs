@@ -14,7 +14,7 @@
 use ibis_os::sync::MutexExt;
 pub mod backup;
 pub mod declaration;
-pub use declaration::SearchGlyph;
+pub use declaration::{Appearance, Density, SearchGlyph};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Watching};
@@ -251,15 +251,6 @@ impl std::fmt::Debug for EditorEndpoint {
     }
 }
 
-/// How much each result row shows (ADR 0020).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum Density {
-    #[default]
-    Compact,
-    Comfortable,
-}
-
 /// What each unset switch means. Choices with several values own theirs as
 /// their type's `Default`. These are the only place a default is written: the
 /// file names only choices that differ ([`unless_default`]), and the app reads
@@ -350,16 +341,6 @@ pub struct Delights {
     /// practice paste (maintainer, 2026-11-18); it is never offered again.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub practice_offered: bool,
-}
-
-/// Settings owns these choices until the picker consumes the same event fields.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum Appearance {
-    #[default]
-    System,
-    Light,
-    Dark,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

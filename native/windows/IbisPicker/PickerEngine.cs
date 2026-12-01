@@ -12,7 +12,7 @@ namespace IbisPicker;
 internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats,
     string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
-internal sealed record PickerSettings(string SearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
+internal sealed record PickerSettings(string SearchGlyph, string PickerSearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
 internal sealed record SettingsPatch(string? SearchGlyph = null, string? LibraryFile = null);
 internal sealed record PickerStatus(string Text);
 internal sealed record PickerNotice(string Kind, string Text);
