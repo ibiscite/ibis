@@ -41,9 +41,10 @@ current PNGs. `screencapture` needs Screen Recording permission for the
 terminal once.
 
 The build produces `target/native-macos/Ibis.app` with the bundle ID
-`com.ibiscite.ibis.native` and a local ad-hoc signature. `--show` explicitly
-opens the picker at launch. Use ⇧⌘Y or the Ibis menu-bar item to summon it
-later. To change the key, open Settings and select the shortcut next to
+`com.ibiscite.ibis.native` and a local ad-hoc signature. Opening Ibis manually
+shows the picker. `--show` only affects an update relaunch, when it opens the
+picker. Use ⇧⌘Y or the Ibis menu-bar item to summon it later.
+To change the key, open Settings and select the shortcut next to
 **Open Ibis**. **Use Default** returns to ⇧⌘Y when it is available. If
 another app, including another copy of Ibis, already uses ⇧⌘Y, choose
 **Shortcuts…** from the Ibis menu-bar item and record an unused shortcut.
