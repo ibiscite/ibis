@@ -191,46 +191,6 @@ fn write_generated() {
     let schema: serde_json::Value = serde_json::from_slice(&schema).unwrap_or_else(|e| panic!("{e}"));
     let schema = serde_json::to_string_pretty(&schema).unwrap_or_else(|e| panic!("{e}")) + "\n";
     std::fs::write(directory.join("cli-schema.json"), schema).unwrap_or_else(|e| panic!("{e}"));
-    std::fs::write(
-        directory.join("picker-schema.json"),
-        ibis_engine::PickerMethod::schemas().to_string(),
-    )
-    .unwrap_or_else(|e| panic!("{e}"));
-    let picker_words: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
-        .into_iter()
-        .map(|language| (language.tag(), ibis_engine::picker::shell_words(language)))
-        .collect();
-    std::fs::write(
-        directory.join("picker-words.json"),
-        serde_json::to_vec(&picker_words).unwrap_or_else(|e| panic!("{e}")),
-    )
-    .unwrap_or_else(|e| panic!("{e}"));
-    use ibis_engine::settings::declaration;
-    std::fs::write(
-        directory.join("settings-schema.json"),
-        serde_json::to_vec(&declaration::schema()).unwrap(),
-    )
-    .unwrap();
-    let settings: std::collections::BTreeMap<_, _> = declaration::Platform::ALL
-        .into_iter()
-        .map(|platform| {
-            let languages: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
-                .into_iter()
-                .map(|language| {
-                    let settings = declaration::for_platform(platform, language).unwrap_or_else(|id| {
-                        panic!("missing settings word {id} for {} on {}", language.tag(), platform.id())
-                    });
-                    (language.tag(), settings)
-                })
-                .collect();
-            (platform.id(), languages)
-        })
-        .collect();
-    std::fs::write(
-        directory.join("settings-declarations.json"),
-        serde_json::to_vec(&settings).unwrap(),
-    )
-    .unwrap();
     // Export the runtime's code-to-exit mapping rather than parsing Rust in gen.mjs.
     let errors: Vec<_> = ibis_core::contract::ErrorCode::ALL
         .into_iter()
