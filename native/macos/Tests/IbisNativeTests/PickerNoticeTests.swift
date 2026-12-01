@@ -10,7 +10,7 @@ final class PickerNoticeTests: XCTestCase {
             let key = try XCTUnwrap(command.key)
             let name = PickerWords.text(title)
             XCTAssertEqual(store.title(command), name)
-            let item = try XCTUnwrap(store.actionsMenu().item(withTitle: name))
+            let item = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: name))
             XCTAssertEqual(item.keyEquivalent, key.key)
             XCTAssertEqual(item.keyEquivalentModifierMask, key.modifiers)
             XCTAssertEqual(PickerCommand.matching(key.key, modifiers: key.modifiers), command)
@@ -18,7 +18,7 @@ final class PickerNoticeTests: XCTestCase {
 
         let cases: [(NoticePrompt, PickerWord, PickerWord, PickerCommand)] = [
             (.openAtLogin, .loginOfferTurnOn, .loginOfferNotNow, .dismissNotice),
-            (.restartToUpdate, .noticeRestartAction, .cancel, .respondToNotice),
+            (.restartToUpdate, .noticeRestartAction, .dismissNotice, .respondToNotice),
         ]
         for (prompt, response, dismissal, command) in cases {
             let fixture = try Fixture()
@@ -42,8 +42,8 @@ final class PickerNoticeTests: XCTestCase {
             XCTAssertTrue(store.run(command))
             try await eventually { store.settled && store.engineNotice?.prompt != prompt }
             XCTAssertTrue(store.noticeCommands.isEmpty)
-            XCTAssertNil(store.actionsMenu().item(withTitle: PickerWords.text(response)))
-            XCTAssertNil(store.actionsMenu().item(withTitle: PickerWords.text(dismissal)))
+            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(response)))
+            XCTAssertNil(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(dismissal)))
             XCTAssertEqual(accepted, command == .respondToNotice ? [prompt] : [])
         }
     }

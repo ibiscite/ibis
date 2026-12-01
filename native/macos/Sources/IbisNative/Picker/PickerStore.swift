@@ -269,15 +269,6 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func noticeActionKey(_ notice: PickerNotice) -> String? {
-        switch notice.action {
-        case .startOver: PickerCommand.startOver.keyGlyph
-        case .fix where notice.status?.fix == .chooseLibrary: PickerCommand.chooseLibrary.keyGlyph
-        case .fix where notice.status?.fix == .chooseFormat: PickerCommand.format.keyGlyph
-        default: nil
-        }
-    }
-
     func noticeShown(_ notice: PickerNotice) {
         guard let prompt = notice.prompt, prompt != .shorthandTip,
               shownPrompt?.0 != notice.opening || shownPrompt?.1 != prompt else { return }
@@ -300,6 +291,7 @@ final class PickerStore: ObservableObject {
     }
 
     func actOnNotice(_ notice: PickerNotice) {
+        defer { restoreSearchFocus() }
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
@@ -315,6 +307,7 @@ final class PickerStore: ObservableObject {
     func dismissNotice(_ notice: PickerNotice) {
         guard let prompt = notice.prompt else { return }
         send(.noticeFeedback(feedback: .dismissed, opening: notice.opening, prompt: prompt))
+        restoreSearchFocus()
     }
 
     func offerNotices(_ offers: [NoticePrompt], completedDeliveries: UInt64) {
@@ -875,12 +868,12 @@ final class PickerStore: ObservableObject {
         return true
     }
 
-    /// Escape: the popover, then Peek, then the field's text; else the picker closes.
-    func escape() -> Bool {
-        if practicing { return false }
+    /// Escape closes an open detail first, then returns to search or clears it.
+    func escape(returningToSearch: Bool = false) -> Bool {
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
-        guard !query.isEmpty else { return false }
+        if returningToSearch, searchField != nil { focusSearch(); return true }
+        guard !practicing, !query.isEmpty else { return false }
         query = ""
         send(.clearSearch)
         focusSearch()
@@ -1036,6 +1029,12 @@ final class PickerStore: ObservableObject {
     }
 
     func focusSearch() { searchField?.focus(caretAtEnd: true) }
+
+    func restoreSearchFocus() {
+        guard panel?.pickerIsOpen == true, panel?.isKeyWindow == true,
+              editing == nil, !choosingLibrary, searchField?.hasFocus == false else { return }
+        focusSearch()
+    }
 
     func showNumbers(_ show: Bool) { if numbers != show { numbers = show } }
 

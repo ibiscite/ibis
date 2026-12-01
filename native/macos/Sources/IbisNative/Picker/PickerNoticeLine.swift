@@ -6,6 +6,7 @@ struct PickerNoticeLine: View {
     var notice: PickerNotice?
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         HStack(spacing: grid.title - grid.edge - grid.icon) {
@@ -35,13 +36,29 @@ struct PickerNoticeLine: View {
 
     private func action(_ command: PickerCommand) -> some View {
         let title = store.title(command)
-        return PickerTextAction(title, grid: grid, key: command.keyGlyph) {
-            store.run(command)
+        return actionButton(command, title: title)
+            .focused(focus, equals: .notice(command))
+            .help(title)
+            .accessibilityHint(command.keyGlyph ?? "")
+            .layoutPriority(1)
+    }
+
+    @ViewBuilder
+    private func actionButton(_ command: PickerCommand, title: String) -> some View {
+        let perform: () -> Void = { store.run(command) }
+        if command == .dismissNotice, notice?.prompt != .openAtLogin {
+            Button(action: perform) {
+                Label(title, systemImage: "xmark").labelStyle(.iconOnly)
+                    .frame(width: 22 * grid.s, height: 22 * grid.s)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .pickerKeyboardFocus(activate: perform)
+            .accessibilityLabel(title)
+        } else {
+            PickerTextAction(title, grid: grid, key: command.keyGlyph, perform: perform)
+                .pickerKeyboardFocus()
         }
-        .pickerKeyboardFocus()
-        .help(title)
-        .accessibilityHint(command.keyGlyph ?? "")
-        .layoutPriority(1)
     }
 
     private var symbol: String {

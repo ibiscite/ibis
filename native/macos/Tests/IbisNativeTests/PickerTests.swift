@@ -624,18 +624,104 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
 
+        let footer = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: PickerWords.text(.focusFooter)))
+        XCTAssertEqual(footer.keyEquivalent, "\t")
+        XCTAssertEqual(footer.keyEquivalentModifierMask, [.shift])
+
         try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
-        try await eventually(details: "Shift-Tab moves focus out of the search field.") { !search.hasFocus }
+        try await eventually { panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus }
         XCTAssertEqual(store.query, "north")
         XCTAssertTrue(store.added.isEmpty)
         let tab = try keyEvent("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
         let enter = try keyEvent("\r", key: UInt16(kVK_Return), flags: [], to: panel)
         XCTAssertFalse(panel.routeKey(tab), "The focused control gets Tab for navigation.")
         XCTAssertFalse(panel.routeKey(enter), "The focused control gets Return.")
-        panel.focusSearch()
+
+        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
+        try await eventually { panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus }
+
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertTrue(search.hasFocus)
+        XCTAssertTrue(panel.pickerIsOpen)
+        XCTAssertEqual(store.query, "north")
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.query.isEmpty && store.settled }
+
+        store.type("north")
+        try await eventually { store.settled && store.canDeliver }
+        panel.keyboardFocus?.wrappedValue = .citation
+        try await eventually { panel.keyboardFocus?.wrappedValue == .citation && !search.hasFocus }
+        store.type("zzqxv")
+        try await eventually { store.settled && !store.canDeliver && search.hasFocus }
+        XCTAssertEqual(store.query, "zzqxv")
+
+        store.type("north")
+        try await eventually { store.settled && store.canDeliver }
         try send("\t", key: UInt16(kVK_Tab), to: panel)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertTrue(search.hasFocus)
+
+        try send("\t", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
+        try await eventually { panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus }
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertTrue(search.hasFocus)
+        XCTAssertTrue(panel.pickerIsOpen)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
+    func testNoticeActionsRestoreTypingAndReturnWithKeyboardOrMouse() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let cases: [(PickerCommand, Bool)] = [(.dismissNotice, false), (.respondToNotice, false), (.dismissNotice, true)]
+        for (command, click) in cases {
+            let fixture = try Fixture()
+            try fixture.identifyDaemon()
+            var deliveries = 0
+            let store = PickerStore(engine: fixture.client(), file: fixture.library, nativeWriteCitation: { _, _ in
+                deliveries += 1
+                return 1
+            })
+            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.performNoticeOffer = { _ in }
+            store.offerNotices([.openAtLogin], completedDeliveries: 3)
+            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+            panel.pinned = ("com.example.invented-writer", "Invented Writer", NSScreen.main)
+            panel.summon()
+            defer { panel.dismiss() }
+            try await eventually {
+                store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
+            }
+            let search = try XCTUnwrap(panel.searchField)
+            let control: PickerControl = click ? .actions : .notice(command)
+            panel.keyboardFocus?.wrappedValue = control
+            try await eventually { panel.keyboardFocus?.wrappedValue == control && !search.hasFocus }
+
+            if click {
+                let line = try XCTUnwrap(store.anchors[.status])
+                let grid = PickerGrid(s: store.scale)
+                let height = try XCTUnwrap(panel.contentView?.bounds.height)
+                let location = NSPoint(x: line.maxX - grid.trailing - 24 * grid.s, y: height - line.midY)
+                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                    let event = try XCTUnwrap(NSEvent.mouseEvent(
+                        with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0
+                    ))
+                    panel.sendEvent(event)
+                }
+            } else {
+                try send(" ", key: UInt16(kVK_Space), to: panel)
+            }
+            try await eventually(details: "Notice action \(command), mouse click \(click).") {
+                store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
+            }
+
+            try send("n", key: UInt16(kVK_ANSI_N), to: panel)
+            try await eventually { store.query == "n" && store.settled && store.canDeliver }
+            try send("\r", key: UInt16(kVK_Return), to: panel)
+            try await eventually { deliveries == 1 }
+        }
     }
 
     @MainActor

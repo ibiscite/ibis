@@ -1,5 +1,10 @@
 import SwiftUI
 
+enum PickerControl: Hashable {
+    case actions, format, citation, references, delivery
+    case notice(PickerCommand)
+}
+
 extension View {
     /// Explicit focus also works when macOS Keyboard Navigation is off.
     /// Full Keyboard Access can still press the underlying native button.

@@ -3,13 +3,14 @@ import AppKit
 /// Every picker command, with its key. ⌘K lists those that can run now,
 /// grouped, as a native menu; the same keys work without opening it.
 enum PickerCommand: CaseIterable, Hashable {
-    case toggle, page, peek, format, keepOrder, undo, startOver
+    case focusFooter, toggle, page, peek, format, keepOrder, undo, startOver
     case clearSearch, respondToNotice, dismissNotice
     case library, openSource, locateLibrary, chooseLibrary, reload
     case largerText, smallerText, settings
 
     var title: PickerWord {
         switch self {
+        case .focusFooter: .focusFooter
         case .toggle: .add
         case .page: .editPage
         case .peek: .peek
@@ -19,7 +20,7 @@ enum PickerCommand: CaseIterable, Hashable {
         case .startOver: .startOver
         case .clearSearch: .clear
         case .respondToNotice: .noticeRestartAction
-        case .dismissNotice: .cancel
+        case .dismissNotice: .dismissNotice
         case .library: .library
         case .openSource: .openSource
         case .locateLibrary: .findSource
@@ -42,6 +43,7 @@ enum PickerCommand: CaseIterable, Hashable {
     /// The key equivalent, as AppKit matches it and as its menu item shows it.
     var key: (key: String, modifiers: NSEvent.ModifierFlags)? {
         switch self {
+        case .focusFooter: ("\t", [.shift])
         case .toggle: ("\r", [.shift])
         case .page: ("l", [.command])
         case .peek: ("y", [.command])
@@ -67,6 +69,7 @@ enum PickerCommand: CaseIterable, Hashable {
         let prefix = [(NSEvent.ModifierFlags.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
             .filter { modifiers.contains($0.0) }.map(\.1).joined()
         let glyph = switch key {
+        case "\t": "⇥"
         case "\r": "↩"
         case "\u{7f}": "⌫"
         default: key.uppercased()
@@ -95,7 +98,8 @@ enum PickerCommand: CaseIterable, Hashable {
     static func matching(_ key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
         guard let key else { return nil }
         if key == "+" || key == "=", modifiers == [.command] || modifiers == [.command, .shift] { return .largerText }
-        return allCases.first { $0.key?.key == key && $0.key?.modifiers == modifiers }
+        let equivalent = key == "\u{19}" ? "\t" : key
+        return allCases.first { $0.key?.key == equivalent && $0.key?.modifiers == modifiers }
     }
 }
 
@@ -107,6 +111,7 @@ extension PickerStore {
 
     func canRun(_ command: PickerCommand) -> Bool {
         switch command {
+        case .focusFooter: showsFooter && !practicing
         case .clearSearch, .respondToNotice, .dismissNotice: noticeCommands.contains(command)
         case .toggle, .peek: highlight != nil && libraryReady
         case .page: !citation.isEmpty
@@ -154,6 +159,7 @@ extension PickerStore {
             return true
         }
         switch command {
+        case .focusFooter: panel?.keyboardFocus?.wrappedValue = .actions
         case .clearSearch, .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: if let highlight { toggle(highlight) }
@@ -236,11 +242,13 @@ extension PickerStore {
 
     /// ⌘K: every command that can run now, grouped, with its key equivalent.
     func openActionsMenu() {
-        panel?.popUp(actionsMenu(), at: anchors[.actions])
-        if panel?.pickerIsOpen == true, !choosingLibrary, editing == nil { focusSearch() }
+        var selected: PickerCommand?
+        panel?.popUp(actionsMenu { selected = $0 }, at: anchors[.actions])
+        restoreSearchFocus()
+        if let selected { run(selected) }
     }
 
-    func actionsMenu() -> NSMenu {
+    func actionsMenu(onSelect: @escaping (PickerCommand) -> Void) -> NSMenu {
         let menu = NSMenu()
         var group: PickerWord?
         for command in PickerCommand.allCases where canRun(command) {
@@ -249,7 +257,7 @@ extension PickerStore {
                 menu.addItem(.sectionHeader(title: PickerWords.text(command.group)))
                 group = command.group
             }
-            let item = PickerMenuItem(title(command)) { [weak self] in self?.run(command) }
+            let item = PickerMenuItem(title(command)) { onSelect(command) }
             if let key = command.key {
                 item.keyEquivalent = key.key
                 item.keyEquivalentModifierMask = key.modifiers

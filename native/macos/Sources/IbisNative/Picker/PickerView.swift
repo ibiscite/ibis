@@ -42,6 +42,7 @@ struct PickerGrid {
 
 struct PickerView: View {
     @ObservedObject var store: PickerStore
+    @FocusState private var focusedControl: PickerControl?
 
     var body: some View {
         let grid = PickerGrid(s: store.scale)
@@ -70,23 +71,33 @@ struct PickerView: View {
                         .anchor(.results)
                 }
                 if let notice = store.engineNotice {
-                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid)
+                    PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid, focus: $focusedControl)
                         .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
                         .onAppear { store.noticeShown(notice) }
                         .anchor(.status)
                 } else if let problem = store.clientProblem {
-                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid).anchor(.status)
+                    PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid, focus: $focusedControl).anchor(.status)
                 }
                 if store.practicing {
                     Divider().frame(height: 1)
                     PickerPracticeLine(store: store, grid: grid)
                 } else if store.showsFooter {
                     Divider().frame(height: 1)
-                    Footer(store: store, grid: grid)
+                    Footer(store: store, grid: grid, focus: $focusedControl)
                 }
                 if !store.showsList { Spacer(minLength: 0) }
             }
             .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
+        }
+        .onAppear { store.panel?.keyboardFocus = $focusedControl }
+        .onDisappear { store.panel?.keyboardFocus = nil }
+        .onChange(of: focusedControl) { previous, next in
+            guard previous != nil, next == nil else { return }
+            // SwiftUI can clear a binding as a control leaves the hierarchy.
+            // Let any new focus settle before returning to the AppKit field.
+            Task { @MainActor in
+                if focusedControl == nil { store.restoreSearchFocus() }
+            }
         }
     }
 }
@@ -609,13 +620,14 @@ private struct EmptyStateView: View {
 /// One line: the format, exactly what Return delivers, and the two keys.
 private struct Footer: View {
     @ObservedObject var store: PickerStore
-    @FocusState private var actionsFocused: Bool
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
             PickerTextAction(store.formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
                 .pickerKeyboardFocus(enabled: store.canChooseFormat)
+                .focused(focus, equals: .format)
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
                 .disabled(!store.canChooseFormat)
@@ -624,7 +636,7 @@ private struct Footer: View {
                 .accessibilityHint(store.formatContext)
                 .anchor(.format)
 
-            CitationPreview(store: store, grid: grid)
+            CitationPreview(store: store, grid: grid, focus: focus)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .anchor(.citation)
                 .popover(isPresented: Binding(
@@ -640,6 +652,7 @@ private struct Footer: View {
                 deliveryButton(store.deliveryShortTitle)
             }
             .pickerKeyboardFocus(enabled: store.canDeliver, activate: deliver)
+            .focused(focus, equals: .delivery)
             .layoutPriority(1)
             .anchor(.delivery)
 
@@ -647,7 +660,7 @@ private struct Footer: View {
                              perform: store.openActionsMenu)
             .pickerKeyboardFocus()
             .fixedSize()
-            .focused($actionsFocused)
+            .focused(focus, equals: .actions)
             .help(PickerWords.text(.actionsTitle))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
@@ -656,8 +669,6 @@ private struct Footer: View {
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
-        .onAppear { store.panel?.focusFooter = { actionsFocused = true } }
-        .onDisappear { store.panel?.focusFooter = nil }
     }
 
     private func deliver() {
@@ -680,6 +691,7 @@ private struct Footer: View {
 private struct CitationPreview: View {
     @ObservedObject var store: PickerStore
     let grid: PickerGrid
+    let focus: FocusState<PickerControl?>.Binding
 
     var body: some View {
         let added = store.added
@@ -695,6 +707,7 @@ private struct CitationPreview: View {
                 }
                 .buttonStyle(.plain)
                 .pickerKeyboardFocus(activate: store.citationClicked)
+                .focused(focus, equals: .citation)
                 .help(preview.text)
                 .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
@@ -702,6 +715,7 @@ private struct CitationPreview: View {
                 PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
                                  perform: store.openCitationMenu)
                 .pickerKeyboardFocus()
+                .focused(focus, equals: .references)
                 .fixedSize()
             }
         }

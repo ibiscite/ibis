@@ -50,11 +50,13 @@ enum PickerWord {
     case density
     case details
     case disconnected
+    case dismissNotice
     case editPage
     case emptyLibrary
     case emptyLibraryHint
     case findLibrary
     case findSource
+    case focusFooter
     case format
     case formatCustom
     case formatDefault
@@ -261,11 +263,13 @@ enum PickerWords {
             .density: "الصفوف",
             .details: "تفاصيل الاستشهاد",
             .disconnected: "توقّف محرك Ibis. حاول مجددًا.",
+            .dismissNotice: "تجاهل الإشعار",
             .editPage: "تعديل الصفحة أو الموضع",
             .emptyLibrary: "اكتب للعثور على مرجع",
             .emptyLibraryHint: "ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.",
             .findLibrary: "البحث عن {IBIS_VALUE}…",
             .findSource: "بحث…",
+            .focusFooter: "نقل التركيز إلى أسفل نافذة الاختيار",
             .format: "التنسيق",
             .formatCustom: "تنسيق مخصّص",
             .formatDefault: "التنسيق الافتراضي",
@@ -459,11 +463,13 @@ enum PickerWords {
             .density: "Zeilen",
             .details: "Zitationsdetails",
             .disconnected: "Die Ibis-Engine wurde beendet. Versuchen Sie es erneut.",
+            .dismissNotice: "Hinweis schließen",
             .editPage: "Seite oder Fundstelle bearbeiten",
             .emptyLibrary: "Tippen, um eine Referenz zu finden",
             .emptyLibraryHint: "Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.",
             .findLibrary: "{IBIS_VALUE} suchen…",
             .findSource: "Suchen…",
+            .focusFooter: "Fußleiste fokussieren",
             .format: "Format",
             .formatCustom: "Eigenes Format",
             .formatDefault: "Standardformat",
@@ -657,11 +663,13 @@ enum PickerWords {
             .density: "Rows",
             .details: "Citation details",
             .disconnected: "The Ibis engine stopped. Try again.",
+            .dismissNotice: "Dismiss Notice",
             .editPage: "Edit Page or Locator",
             .emptyLibrary: "Type to find a reference",
             .emptyLibraryHint: "Search by title, author, year or key.",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
+            .focusFooter: "Focus Picker Footer",
             .format: "Format",
             .formatCustom: "Custom format",
             .formatDefault: "Default format",
