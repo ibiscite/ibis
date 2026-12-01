@@ -171,7 +171,10 @@ and commit identities always run. The desktop bundle, frontend tests, app
 lint and app tests are selected together when the Tauri code or its Rust
 dependencies can change. Generated-file checks use the headless generator
 when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
-on Ubuntu, macOS and Windows, with one job per system. A newer push to a PR
+on Ubuntu, macOS and Windows, with one job per system. An app-only Swift change
+runs the native Mac picker on macOS alongside the always-on checks. The Mac
+build also runs when its FFI, bundled CLI, or shared inputs change. The local
+gate runs the same Mac build and tests on macOS. A newer push to a PR
 cancels its superseded build. Label edits leave build checks in place.
 Add `ci:full` before the next push to request the full suite.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits

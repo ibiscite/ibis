@@ -92,7 +92,7 @@ class CiResultTest(unittest.TestCase):
         # Planned jobs need the plan, which a fork's run skips, so they skip too.
         for condition in [
             "needs.plan.result == 'success'",
-            "needs.plan.outputs.rust == 'true'",
+            "(needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true')",
             "(needs.plan.outputs.desktop == 'true' && needs.interface.result == 'success')",
             "(needs.plan.outputs.desktop == 'false' && needs.interface.result == 'skipped')",
         ]:
@@ -102,7 +102,11 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["web"]["needs"], "plan")
         self.assertEqual(jobs["pictures"]["if"], "needs.plan.outputs.pictures == 'true'")
         self.assertEqual(jobs["conformance"]["if"], "needs.plan.outputs.csl == 'true'")
-        self.assertEqual(jobs["rust"]["strategy"]["matrix"]["os"], ["ubuntu-24.04", "macos-15", "windows-2025"])
+        self.assertEqual(
+            jobs["rust"]["strategy"]["matrix"]["os"],
+            "${{ fromJSON(needs.plan.outputs.rust == 'true' && "
+            "'[\"ubuntu-24.04\",\"macos-15\",\"windows-2025\"]' || '[\"macos-15\"]') }}",
+        )
         native_checkout = next(step for step in jobs["rust"]["steps"] if "actions/checkout@" in step.get("uses", ""))
         self.assertNotIn("path", native_checkout["with"])  # The path guard uses the hosted workspace roots.
         self.assertEqual(jobs["rust"]["needs"], ["plan", "interface"])
@@ -140,7 +144,7 @@ class CiResultTest(unittest.TestCase):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
         self.assertEqual(plan["outputs"], {
-            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "winui", "desktop"]},
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
@@ -153,7 +157,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["SELECTION"], "${{ vars.CI_SELECTION }}")
         self.assertFalse(choose.get("continue-on-error", False))
         result = next(step for step in jobs["result"]["steps"] if step.get("run") == "scripts/ci-result.sh")
-        self.assertEqual(result["env"]["SELECTED"], "rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}")
+        self.assertEqual(result["env"]["SELECTED"], "rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}")
         self.assertEqual(result["env"]["WORKSPACE"], "${{ needs.plan.outputs.workspace }}")
         self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "web", "dependencies"]))
         # Every job the result needs is either always required, planned or qualification.
@@ -174,10 +178,13 @@ class CiResultTest(unittest.TestCase):
         for name, system, flag in [
             ("Install GTK picker libraries (Linux)", "Linux", "gtk"),
             ("Check the GTK picker (Linux)", "Linux", "gtk"),
+            ("Build and test the native Mac picker", "macOS", "macos"),
             ("Build the WinUI picker (Windows)", "Windows", "winui"),
         ]:
             self.assertEqual(by_name[name]["if"], f"runner.os == '{system}' && needs.plan.outputs.{flag} == 'true'")
             self.assertFalse(by_name[name].get("continue-on-error", False))
+
+        self.assertEqual(by_name["Build and test the native Mac picker"]["run"], "bash scripts/check.sh macos")
 
     def test_prose_keeps_script_checks_without_installing_the_desktop(self):
         jobs = self.workflow["jobs"]

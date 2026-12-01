@@ -39,6 +39,7 @@ jobs:
       pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
       gtk: ${{ steps.plan.outputs.gtk }}
+      macos: ${{ steps.plan.outputs.macos }}
       winui: ${{ steps.plan.outputs.winui }}
       desktop: ${{ steps.plan.outputs.desktop }}
       macos_runner: ${{ steps.runner.outputs.macos_runner }}
@@ -235,10 +236,11 @@ jobs:
   rust:
     needs: [plan, interface]
     if: >-
-      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.rust == 'true'
+      ${{ !cancelled() && needs.plan.result == 'success'
+      && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true')
       && ((needs.plan.outputs.desktop == 'true' && needs.interface.result == 'success')
       || (needs.plan.outputs.desktop == 'false' && needs.interface.result == 'skipped')) }}
-    name: Rust and desktop (${{ matrix.os }})
+    name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and desktop' || 'Native Mac picker' }} (${{ matrix.os }})
     # Only reviewed main runs may use the optional Mac runner.
     runs-on: >-
       ${{ matrix.os == 'macos-15' && github.event_name != 'pull_request'
@@ -247,8 +249,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Each selected Rust check uses one job and one shared build per system.
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        # Share the build on Mac when Rust is also selected.
+        os: ${{ fromJSON(needs.plan.outputs.rust == 'true' && '["ubuntu-24.04","macos-15","windows-2025"]' || '["macos-15"]') }}
     defaults:
       run:
         # bash stops at the first failing command on every OS; PowerShell on
@@ -360,10 +362,8 @@ jobs:
         run: cargo check --manifest-path native/linux/Cargo.toml --locked
 
       - name: Build and test the native Mac picker
-        if: runner.os == 'macOS'
-        run: |
-          bash scripts/native-macos.sh build
-          bash scripts/native-macos.sh test
+        if: runner.os == 'macOS' && needs.plan.outputs.macos == 'true'
+        run: bash scripts/check.sh macos
 
       - name: Build the WinUI picker (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
@@ -374,7 +374,7 @@ jobs:
         run: cargo test -p ibis-desktop --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
 
       - name: Test the scripts (macOS and Windows)
-        if: (runner.os == 'Windows' || runner.os == 'macOS')
+        if: (runner.os == 'Windows' || runner.os == 'macOS') && needs.plan.outputs.rust == 'true'
         run: bash scripts/check.sh scripts
 
       - name: Exercise the native picker (Linux)
@@ -738,7 +738,12 @@ jobs:
         env:
           RESULTS: ${{ needs.plan.result }} ${{ needs.web.result }} ${{ needs.dependencies.result }}
           # Each planned job as name:selected:result; see scripts/ci-result.sh.
-          SELECTED: rust:${{ needs.plan.outputs.rust }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}
+          SELECTED: >-
+            rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }}
+            pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }}
+            csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }}
+            release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}
+            interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}
           WORKSPACE: ${{ needs.plan.outputs.workspace }}
           QUALIFICATION: ${{ needs.webkit.result }} ${{ needs.fuzz.result }} ${{ needs.installed.result }}
           EVENT: ${{ github.event_name }}
