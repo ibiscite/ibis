@@ -65,12 +65,15 @@ nothing that macOS already draws.
   the ↩ key cap. A click opens Details for one reference and the references
   menu for several. The delivery button falls back to one word ("Paste",
   "Copy") rather than clip, reads "Copy Citation ⌥↩" while Option is held, and
-  sits beside a labelled "Actions ⌘K". A removal says "Removed Vale · Undo ⌘Z"
+  sits beside a labelled "Actions ⌘K". Without a citation, the bar shows a
+  disabled Copy Citation action. A removal says "Removed Vale · Undo ⌘Z"
   for four seconds.
 - **Empty states:** a search that misses keeps the previous results height and
   offers Clear Search and Open Library. Before a library is chosen, the search
-  field says “Choose a library to search” and typing opens the chooser. A
-  library file dropped from Finder opens as the chooser would open it. Peek
+  field says “Choose a library to search” and typing opens the chooser. When
+  the saved file is unreadable, the picker names it and offers Choose Library.
+  When the file is missing, Find File opens the file chooser for the saved
+  library. A library file dropped from Finder opens as the chooser would open it. Peek
   follows ↑ and ↓.
 - **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
   offline [gallery](../../native/macos/README.md) with light and dark captures

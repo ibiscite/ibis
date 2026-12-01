@@ -109,9 +109,9 @@ final class PickerAppearanceTests: XCTestCase {
         let height = store.resultsLayout(in: size, grid: grid).viewport.height
 
         store.type("zzqxv")
-        try await eventually { store.settled && store.emptyState == .noMatches }
+        try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
         XCTAssertTrue(store.showsFooter)
-        XCTAssertFalse(store.canDeliver)
+        XCTAssertFalse(store.canRun(.deliver))
         XCTAssertEqual(store.emptyViewport(.noMatches, in: size, grid: grid), height)
     }
 

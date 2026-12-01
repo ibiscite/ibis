@@ -53,7 +53,7 @@ final class LoginOfferTests: XCTestCase {
 
         store.present(app: nil)
         try await eventually { store.catalog != nil && !store.isOpening }
-        if store.emptyState == .practiceOffer {
+        if store.screen?.empty?.kind == .practiceOffer {
             store.startPractice()
             try await eventually { store.practicing && store.settled }
             store.type("lantern")
@@ -71,7 +71,7 @@ final class LoginOfferTests: XCTestCase {
         }
         func requestDelivery() async throws {
             store.type("lantern")
-            try await eventually { store.settled && store.canDeliver }
+            try await eventually { store.settled && store.canRun(.deliver) }
             let previousWrites = writes
             store.deliver(copyOnly: true)
             try await eventually { writes > previousWrites && !store.isDelivering }

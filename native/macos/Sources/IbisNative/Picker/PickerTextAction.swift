@@ -6,6 +6,8 @@ import SwiftUI
 struct PickerTextAction: View {
     enum Style { case link, prominent, command, menu }
 
+    @Environment(\.isEnabled) private var isEnabled
+
     let title: String
     let grid: PickerGrid
     let style: Style
@@ -47,14 +49,14 @@ struct PickerTextAction: View {
                         .pickerSymbol(.chevron, grid)
                         .accessibilityHidden(true)
                 }
-                if let key { KeyCap(key, grid: grid, selected: style == .prominent) }
+                if let key { KeyCap(key, grid: grid, selected: isEnabled && style == .prominent, enabled: isEnabled) }
             }
         }
     }
     @ViewBuilder private var label: some View {
         let text = Text(title).underline(style == .link).font(grid.textFont(.action)).lineLimit(1)
         if style == .prominent { text }
-        else { text.foregroundStyle(grid.textColor(.action)) }
+        else { text.foregroundStyle(grid.textColor(isEnabled ? .action : .quiet)) }
     }
 
 }

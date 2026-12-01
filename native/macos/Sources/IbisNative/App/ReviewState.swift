@@ -28,6 +28,8 @@ enum ReviewState: String, CaseIterable {
     case settingsEngineFailure = "settings-engine-failure"
     case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
+    case reloading
+
     private enum Surface: String {
         case picker, settings
         case firstRun = "first-run"
@@ -102,6 +104,22 @@ enum ReviewState: String, CaseIterable {
             arguments.indices.contains(index + 1) ? ReviewState(rawValue: arguments[index + 1]) : nil
         }
     }()
+
+    private static let reloadCapture = AsyncStream<Void>.makeStream()
+
+    static func pickerOpen(using engine: EngineClient) -> ((PickerOpenRequest) async throws -> PickerOpenResult)? {
+        guard requested == .reloading else { return nil }
+        return { request in
+            let opened = try await engine.open(request)
+            if request.reload == true {
+                // The capture runner ends this process after taking the in-flight shot.
+                var capture = reloadCapture.stream.makeAsyncIterator()
+                _ = await capture.next()
+                try Task.checkCancellation()
+            }
+            return opened
+        }
+    }
 
     private var settingsPane: SettingsPane? {
         switch self {
@@ -193,6 +211,7 @@ enum ReviewState: String, CaseIterable {
         case .noticeOffer:
             store.type("shore")
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
+        case .reloading: store.type("shore")
         case .noMatches:
             store.type("shore")
             await settle(store)
@@ -202,7 +221,7 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             await waitFor("results height and footer after no matches") {
                 guard let priorHeight, let emptyHeight = store.anchors[.results]?.height else { return false }
-                return store.emptyState == .noMatches && abs(priorHeight - emptyHeight) <= 0.5
+                return store.screen?.empty?.kind == .noMatches && abs(priorHeight - emptyHeight) <= 0.5
                     && store.anchors[.delivery] != nil
             }
         case .practice:
@@ -212,9 +231,9 @@ enum ReviewState: String, CaseIterable {
             await settle(store)
             guard store.practiceResult?.preview != nil else { trace("practice preview missing"); return }
         case .missingLibrary:
-            guard case .missing = store.emptyState else { trace("missing library state absent"); return }
+            guard store.screen?.empty?.kind == .missing else { trace("missing library state absent"); return }
         case .unreadableLibrary:
-            guard case .unreadable = store.emptyState else { trace("unreadable library state absent"); return }
+            guard store.screen?.empty?.kind == .unreadable else { trace("unreadable library state absent"); return }
         case .larger: store.changeSize(50); store.type("invented"); store.showNumbers(true)
         case .draft, .details:
             store.type("shore")
@@ -246,6 +265,18 @@ enum ReviewState: String, CaseIterable {
         }
         await settle(store)
         await waitFor("picker layout") { resultsFit(panel) }
+        if self == .reloading {
+            await waitFor("focused footer") {
+                panel.keyboardFocus?.wrappedValue = .format
+                return panel.keyboardFocus?.wrappedValue == .format && store.searchField?.hasFocus == false
+            }
+            let height = panel.frame.height
+            store.reload()
+            await waitFor("the reloading footer") {
+                store.isOpening && store.anchors[.delivery] != nil
+                    && panel.keyboardFocus?.wrappedValue == .format && panel.frame.height == height
+            }
+        }
         guard columnsLineUp(store) else { exit(1) }
         if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
         if self == .refusedPaste, store.engineNotice?.kind != .copy {
@@ -305,7 +336,13 @@ enum ReviewState: String, CaseIterable {
     }
 
     private func settle(_ store: PickerStore) async {
-        await waitFor("the picker engine") { store.settled && !store.isChangingFormat }
+        await waitFor("the picker engine") {
+            if !store.isOpening, let problem = store.clientProblem {
+                trace(problem)
+                exit(1)
+            }
+            return store.settled && !store.isChangingFormat
+        }
         trace("settled")
     }
 

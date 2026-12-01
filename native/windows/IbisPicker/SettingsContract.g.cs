@@ -134,6 +134,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "الاختصارات",
             ["shortcuts-description"] = "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
             ["shortcuts-use-default"] = "استخدام الافتراضي",
+            ["requestFailed"] = "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
         },
         ["de"] = new() {
             ["palette-words-choose-source"] = "bibliothek datei bib zotero öffnen wechseln ändern",
@@ -156,6 +157,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Tastenkürzel",
             ["shortcuts-description"] = "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
             ["shortcuts-use-default"] = "Standard verwenden",
+            ["requestFailed"] = "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
         },
         ["en-US"] = new() {
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
@@ -178,6 +180,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Shortcuts",
             ["shortcuts-description"] = "Click the shortcut, then type a new one. Esc cancels.",
             ["shortcuts-use-default"] = "Use Default",
+            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
         },
     };
 }

@@ -6,11 +6,6 @@ enum PickerWord {
     case accessAdd
     case accessTitle
     case accessWait
-    case actionWordsChoose
-    case actionWordsText
-    case actionsCitation
-    case actionsIbis
-    case actionsLibrary
     case actionsTitle
     case add
     case after
@@ -29,7 +24,6 @@ enum PickerWord {
     case chooseHint
     case chooseLibraryFile
     case chooseTitle
-    case chooseToSearch
     case cited
     case citedHere
     case clear
@@ -43,33 +37,21 @@ enum PickerWord {
     case copyCitation
     case copyFailed
     case copyMode
-    case copyShort
     case dark
     case density
     case details
     case disconnected
     case dismissNotice
     case editPage
-    case emptyLibrary
-    case emptyLibraryHint
     case findLibrary
     case findSource
     case format
-    case formatCustom
     case formatDefault
     case formatForOne
     case formatForget
     case formatHeld
-    case formatKeyGroup
     case formatLibraryUsual
-    case formatProject
-    case formatProjectBlocked
     case formatRememberFor
-    case formatRemembered
-    case formatStyleGroup
-    case formatSuggestedFor
-    case formatSuggestion
-    case formatValue
     case invalidFrame
     case keepOrder
     case largerText
@@ -84,15 +66,12 @@ enum PickerWord {
     case loginItemUnavailable
     case loginOfferNotNow
     case loginOfferTurnOn
-    case missingHint
     case missingShortcut
     case moveEarlier
     case moveLater
     case newerEngine
     case noEngine
     case noLibrarySelected
-    case noMatchesHint
-    case noMatchesIn
     case noticeRestartAction
     case open
     case openLibrary
@@ -111,7 +90,6 @@ enum PickerWord {
     case pasteSecureField
     case pasteSecureInput
     case pasteSelectionNotShown
-    case pasteShort
     case pasteTargetChanged
     case pasteTryAgain
     case pasteUnavailable
@@ -128,15 +106,12 @@ enum PickerWord {
     case references
     case reload
     case remove
-    case removeToken
     case removedToken
     case requestFailed
     case resetPosition
     case restoreShortcut
     case returnKey
-    case sampleIntro
     case sampleReferences
-    case sampleSearchHint
     case search
     case secureInputShortcut
     case settings
@@ -164,11 +139,8 @@ enum PickerWord {
     case showInFinder
     case startOver
     case system
-    case textLarger
-    case textSmaller
     case token
     case tryAgain
-    case trySamples
     case undo
     case untitled
     case usePreviousZotero
@@ -244,11 +216,6 @@ enum PickerWords {
             .accessAdd: "فعّل {IBIS_VALUE} في قائمة التطبيقات. إذا لم يظهر في القائمة، اضغط على + أسفلها. اختر التطبيق من المجلد المعروض هنا، ثم اضغط على «فتح».",
             .accessTitle: "السماح لـ {IBIS_VALUE} باللصق",
             .accessWait: "إذا كانت الصلاحية مفعّلة، أغلق {IBIS_VALUE} وافتحه مجددًا. حتى ذلك الحين، تُنسخ الاستشهادات للصقها بـ ⌘V.",
-            .actionWordsChoose: "مكتبة ملف bib zotero فتح تبديل تغيير",
-            .actionWordsText: "تكبير النص أو تصغيره",
-            .actionsCitation: "هذا الاستشهاد",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "هذه المكتبة",
             .actionsTitle: "الإجراءات",
             .add: "إضافة إلى الاستشهاد",
             .after: "نص بعده",
@@ -267,7 +234,6 @@ enum PickerWords {
             .chooseHint: "اختر Zotero أو ملف مكتبة للبحث فيه.",
             .chooseLibraryFile: "اختيار ملف مكتبة…",
             .chooseTitle: "اختر مكتبة",
-            .chooseToSearch: "اختر مكتبة للبحث",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد بها هنا مؤخرًا",
             .clear: "مسح البحث",
@@ -281,33 +247,21 @@ enum PickerWords {
             .copyCitation: "نسخ الاستشهاد",
             .copyFailed: "تغيّرت الحافظة أو تعذّرت الكتابة فيها.",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
-            .copyShort: "نسخ",
             .dark: "داكن",
             .density: "الصفوف",
             .details: "تفاصيل الاستشهاد",
             .disconnected: "توقّف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
             .editPage: "تعديل الصفحة أو الموضع",
-            .emptyLibrary: "اكتب للعثور على مرجع",
-            .emptyLibraryHint: "ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.",
             .findLibrary: "البحث عن {IBIS_VALUE}…",
             .findSource: "بحث…",
             .format: "التنسيق",
-            .formatCustom: "تنسيق مخصّص",
             .formatDefault: "التنسيق الافتراضي",
             .formatForOne: "هذه المرة فقط",
             .formatForget: "انسَ تنسيق {IBIS_VALUE}",
             .formatHeld: "يسري {IBIS_VALUE} على هذه المرة فقط.",
-            .formatKeyGroup: "تنسيقات المفاتيح",
             .formatLibraryUsual: "استخدم {IBIS_VALUE} مجددًا",
-            .formatProject: "المشروع: {IBIS_VALUE}",
-            .formatProjectBlocked: "افتح {IBIS_VALUE} في منتقي سطح المكتب للتحقق من قائمة المراجع قبل الاستشهاد.",
             .formatRememberFor: "تذكّر التنسيق لـ {IBIS_VALUE}",
-            .formatRemembered: "محفوظ لـ {IBIS_VALUE}.",
-            .formatStyleGroup: "أنماط الاستشهاد",
-            .formatSuggestedFor: "مقترح لـ {IBIS_VALUE}.",
-            .formatSuggestion: "مقترح إلى أن تختار تنسيقًا.",
-            .formatValue: "التنسيق، {IBIS_VALUE}",
             .invalidFrame: "أرسل محرك Ibis ردًا غير صالح.",
             .keepOrder: "الإبقاء على ترتيبي",
             .largerText: "نص أكبر",
@@ -322,15 +276,12 @@ enum PickerWords {
             .loginItemUnavailable: "تعذّر على {IBIS_VALUE} التحقق مما إذا كان يعمل عند تسجيل الدخول. راجع إعدادات النظام > عام > عناصر تسجيل الدخول.",
             .loginOfferNotNow: "ليس الآن",
             .loginOfferTurnOn: "تفعيل",
-            .missingHint: "ربما نُقل الملف أو تغيّر اسمه.",
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "نقل إلى الأمام",
             .moveLater: "نقل إلى الخلف",
             .newerEngine: "يعمل إصدار أحدث من محرك Ibis. ابنِ التطبيق الأصلي بالإصدار الأحدث.",
             .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
             .noLibrarySelected: "لم تُختر أي مكتبة",
-            .noMatchesHint: "جرّب اسم عائلة أو سنة أو كلمات أقل.",
-            .noMatchesIn: "لا نتائج في {IBIS_VALUE}",
             .noticeRestartAction: "إعادة التشغيل للتحديث",
             .open: "فتح Ibis",
             .openLibrary: "فتح المكتبة",
@@ -349,7 +300,6 @@ enum PickerWords {
             .pasteSecureField: "يخفي هذا الحقل ما تكتبه.",
             .pasteSecureInput: "الإدخال الآمن بلوحة المفاتيح مفعّل.",
             .pasteSelectionNotShown: "لا يستبدل Ibis سوى النص الذي عرضه لك.",
-            .pasteShort: "لصق",
             .pasteTargetChanged: "تغيّر التطبيق أو النافذة المستهدفة.",
             .pasteTryAgain: "عُد إلى مستندك وافتح Ibis مجددًا. اضغط Enter للمحاولة مرة أخرى.",
             .pasteUnavailable: "تعذّر على Ibis التحقق من وجهة النص.",
@@ -366,15 +316,12 @@ enum PickerWords {
             .references: "المراجع",
             .reload: "إعادة تحميل المكتبة",
             .remove: "إزالة من الاستشهاد",
-            .removeToken: "إزالة {IBIS_VALUE} من الاستشهاد",
             .removedToken: "تمت إزالة {IBIS_VALUE}",
             .requestFailed: "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
             .resetPosition: "إعادة تعيين موضع منتقي الاستشهادات",
             .restoreShortcut: "استخدام الافتراضي",
             .returnKey: "مفتاح الإدخال",
-            .sampleIntro: "جرّب اقتباسًا هنا قبل اختيار مكتبة.",
             .sampleReferences: "مراجع نموذجية",
-            .sampleSearchHint: "ابحث عن «lantern»، واختر مرجع «Lantern gardens»، ثم اضغط Enter.",
             .search: "البحث في المراجع",
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
@@ -402,11 +349,8 @@ enum PickerWords {
             .showInFinder: "إظهار في Finder",
             .startOver: "البدء من جديد",
             .system: "النظام",
-            .textLarger: "تكبير النص",
-            .textSmaller: "تصغير النص",
             .token: "استشهاد: {IBIS_VALUE}",
             .tryAgain: "إعادة المحاولة",
-            .trySamples: "تجربة مراجع نموذجية",
             .undo: "تراجع",
             .untitled: "بلا عنوان",
             .usePreviousZotero: "استخدام Zotero من إصدار Nightly السابق",
@@ -469,11 +413,6 @@ enum PickerWords {
             .accessAdd: "Aktivieren Sie {IBIS_VALUE} in der App-Liste. Falls die App fehlt, klicken Sie unter der Liste auf +. Wählen Sie die App im hier angezeigten Ordner aus und klicken Sie dann auf „Öffnen“.",
             .accessTitle: "{IBIS_VALUE} das Einfügen erlauben",
             .accessWait: "Wenn der Schalter schon an ist, beenden Sie {IBIS_VALUE} und öffnen Sie es erneut. Bis dahin werden Zitate zum Einfügen mit ⌘V kopiert.",
-            .actionWordsChoose: "bibliothek datei bib zotero öffnen wechseln ändern",
-            .actionWordsText: "Text vergrößern oder verkleinern",
-            .actionsCitation: "Diese Zitation",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "Diese Bibliothek",
             .actionsTitle: "Aktionen",
             .add: "Zur Zitation hinzufügen",
             .after: "Text danach",
@@ -492,7 +431,6 @@ enum PickerWords {
             .chooseHint: "Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.",
             .chooseLibraryFile: "Bibliotheksdatei wählen…",
             .chooseTitle: "Bibliothek auswählen",
-            .chooseToSearch: "Wählen Sie eine Bibliothek für die Suche",
             .cited: "Im Zitat",
             .citedHere: "Hier zuletzt zitiert",
             .clear: "Suche löschen",
@@ -506,33 +444,21 @@ enum PickerWords {
             .copyCitation: "Zitat kopieren",
             .copyFailed: "Die Zwischenablage hat sich geändert oder konnte nicht beschrieben werden.",
             .copyMode: "Ibis kopiert Zitate. Drücken Sie ⌘V zum Einfügen.",
-            .copyShort: "Kopieren",
             .dark: "Dunkel",
             .density: "Zeilen",
             .details: "Zitationsdetails",
             .disconnected: "Die Ibis-Engine wurde beendet. Versuchen Sie es erneut.",
             .dismissNotice: "Hinweis schließen",
             .editPage: "Seite oder Fundstelle bearbeiten",
-            .emptyLibrary: "Tippen, um eine Referenz zu finden",
-            .emptyLibraryHint: "Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.",
             .findLibrary: "{IBIS_VALUE} suchen…",
             .findSource: "Suchen…",
             .format: "Format",
-            .formatCustom: "Eigenes Format",
             .formatDefault: "Standardformat",
             .formatForOne: "Nur dieses Mal",
             .formatForget: "Format für {IBIS_VALUE} vergessen",
             .formatHeld: "{IBIS_VALUE} gilt nur für dieses Mal.",
-            .formatKeyGroup: "Schlüsselformate",
             .formatLibraryUsual: "Wieder {IBIS_VALUE} verwenden",
-            .formatProject: "Projekt: {IBIS_VALUE}",
-            .formatProjectBlocked: "Öffne {IBIS_VALUE} in der Desktop-Auswahl, um die Bibliografie vor dem Zitieren zu prüfen.",
             .formatRememberFor: "Für {IBIS_VALUE} merken",
-            .formatRemembered: "Für {IBIS_VALUE} gespeichert.",
-            .formatStyleGroup: "Zitierstile",
-            .formatSuggestedFor: "Für {IBIS_VALUE} empfohlen.",
-            .formatSuggestion: "Vorgeschlagen, bis Sie ein Format wählen.",
-            .formatValue: "Format, {IBIS_VALUE}",
             .invalidFrame: "Die Ibis-Engine hat eine ungültige Antwort gesendet.",
             .keepOrder: "Meine Reihenfolge beibehalten",
             .largerText: "Größerer Text",
@@ -547,15 +473,12 @@ enum PickerWords {
             .loginItemUnavailable: "{IBIS_VALUE} konnte nicht prüfen, ob es startet, wenn Sie sich anmelden. Sehen Sie in Systemeinstellungen > Allgemein > Anmeldeobjekte nach.",
             .loginOfferNotNow: "Nicht jetzt",
             .loginOfferTurnOn: "Aktivieren",
-            .missingHint: "Die Datei wurde möglicherweise verschoben oder umbenannt.",
             .missingShortcut: "Das Tastenkürzel von Ibis ist nicht verfügbar.",
             .moveEarlier: "Nach vorne",
             .moveLater: "Nach hinten",
             .newerEngine: "Eine neuere Ibis-Engine läuft. Bauen Sie die native App mit der neueren Version.",
             .noEngine: "Ibis konnte seine lokale Engine nicht starten.",
             .noLibrarySelected: "Keine Bibliothek gewählt",
-            .noMatchesHint: "Versuchen Sie einen Nachnamen, ein Jahr oder weniger Wörter.",
-            .noMatchesIn: "Keine Treffer in {IBIS_VALUE}",
             .noticeRestartAction: "Zum Aktualisieren neu starten",
             .open: "Ibis öffnen",
             .openLibrary: "Bibliothek öffnen",
@@ -574,7 +497,6 @@ enum PickerWords {
             .pasteSecureField: "Dieses Feld verbirgt deine Eingabe.",
             .pasteSecureInput: "Die sichere Tastatureingabe ist eingeschaltet.",
             .pasteSelectionNotShown: "Ibis ersetzt nur Text, den es dir gezeigt hat.",
-            .pasteShort: "Einfügen",
             .pasteTargetChanged: "Die Ziel-App oder das Zielfenster hat sich geändert.",
             .pasteTryAgain: "Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.",
             .pasteUnavailable: "Ibis konnte das Ziel für den Text nicht bestätigen.",
@@ -591,15 +513,12 @@ enum PickerWords {
             .references: "Referenzen",
             .reload: "Bibliothek neu laden",
             .remove: "Aus Zitation entfernen",
-            .removeToken: "{IBIS_VALUE} aus der Zitation entfernen",
             .removedToken: "{IBIS_VALUE} entfernt",
             .requestFailed: "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
             .resetPosition: "Position der Zitationsauswahl zurücksetzen",
             .restoreShortcut: "Standard verwenden",
             .returnKey: "Eingabetaste",
-            .sampleIntro: "Probiere hier ein Zitat aus, bevor du eine Bibliothek wählst.",
             .sampleReferences: "Beispielreferenzen",
-            .sampleSearchHint: "Suchen Sie nach „lantern“, wählen Sie die Referenz „Lantern gardens“ und drücken Sie Enter.",
             .search: "Referenzen suchen",
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
@@ -627,11 +546,8 @@ enum PickerWords {
             .showInFinder: "Im Finder zeigen",
             .startOver: "Neu beginnen",
             .system: "System",
-            .textLarger: "Größere Schrift",
-            .textSmaller: "Kleinere Schrift",
             .token: "Zitat: {IBIS_VALUE}",
             .tryAgain: "Erneut versuchen",
-            .trySamples: "Beispielreferenzen ausprobieren",
             .undo: "Rückgängig",
             .untitled: "Ohne Titel",
             .usePreviousZotero: "Zotero aus der vorherigen Nightly verwenden",
@@ -694,11 +610,6 @@ enum PickerWords {
             .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
             .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
-            .actionWordsChoose: "library file bib zotero open switch change",
-            .actionWordsText: "Make text larger or smaller",
-            .actionsCitation: "This citation",
-            .actionsIbis: "Ibis",
-            .actionsLibrary: "This library",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
@@ -717,7 +628,6 @@ enum PickerWords {
             .chooseHint: "Choose Zotero or a library file to search.",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
-            .chooseToSearch: "Choose a library to search",
             .cited: "In citation",
             .citedHere: "Cited here recently",
             .clear: "Clear Search",
@@ -731,33 +641,21 @@ enum PickerWords {
             .copyCitation: "Copy Citation",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
-            .copyShort: "Copy",
             .dark: "Dark",
             .density: "Rows",
             .details: "Citation details",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
             .editPage: "Edit Page or Locator",
-            .emptyLibrary: "Type to find a reference",
-            .emptyLibraryHint: "Search by title, author, year or key.",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
             .format: "Format",
-            .formatCustom: "Custom format",
             .formatDefault: "Default format",
             .formatForOne: "This paste only",
             .formatForget: "Forget format for {IBIS_VALUE}",
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
-            .formatKeyGroup: "Key formats",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
-            .formatProject: "Project: {IBIS_VALUE}",
-            .formatProjectBlocked: "Open {IBIS_VALUE} in the desktop picker to check its bibliography before citing.",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
-            .formatRemembered: "Remembered for {IBIS_VALUE}.",
-            .formatStyleGroup: "Citation styles",
-            .formatSuggestedFor: "Suggested for {IBIS_VALUE}.",
-            .formatSuggestion: "Suggested until you choose a format.",
-            .formatValue: "Format, {IBIS_VALUE}",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerText: "Larger text",
@@ -772,15 +670,12 @@ enum PickerWords {
             .loginItemUnavailable: "{IBIS_VALUE} could not check whether it starts when you log in. Look in System Settings > General > Login Items.",
             .loginOfferNotNow: "Not Now",
             .loginOfferTurnOn: "Turn On",
-            .missingHint: "It may have moved or been renamed.",
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
             .newerEngine: "A newer Ibis engine is running. Build the native app with the newer Ibis.",
             .noEngine: "Ibis could not start its local engine.",
             .noLibrarySelected: "No library chosen",
-            .noMatchesHint: "Try a surname, year or fewer words.",
-            .noMatchesIn: "No matches in {IBIS_VALUE}",
             .noticeRestartAction: "Restart to Update",
             .open: "Open Ibis",
             .openLibrary: "Open Library",
@@ -799,7 +694,6 @@ enum PickerWords {
             .pasteSecureField: "This field hides what you type.",
             .pasteSecureInput: "Secure Keyboard Entry is on.",
             .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteShort: "Paste",
             .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
@@ -816,15 +710,12 @@ enum PickerWords {
             .references: "References",
             .reload: "Reload Library",
             .remove: "Remove from Citation",
-            .removeToken: "Remove {IBIS_VALUE} from citation",
             .removedToken: "Removed {IBIS_VALUE}",
             .requestFailed: "Ibis couldn’t finish this request. Try again.",
             .resetPosition: "Reset Picker Position",
             .restoreShortcut: "Use Default",
             .returnKey: "Return",
-            .sampleIntro: "Try one citation here before choosing a library.",
             .sampleReferences: "Sample references",
-            .sampleSearchHint: "Search for “lantern”, choose the lantern gardens reference, then press Enter.",
             .search: "Search references",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
@@ -852,11 +743,8 @@ enum PickerWords {
             .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
-            .textLarger: "Larger Text",
-            .textSmaller: "Smaller Text",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
-            .trySamples: "Try Sample References",
             .undo: "Undo",
             .untitled: "Untitled",
             .usePreviousZotero: "Use Zotero from Previous Nightly",

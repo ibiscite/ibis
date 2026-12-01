@@ -1,4 +1,4 @@
-use super::super::tests::{act, scope, session, two_books};
+use super::super::tests::{act, ready_library, scope, session, two_books};
 use super::*;
 use serde_json::json;
 
@@ -30,7 +30,7 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     let mut restarted = session(&engine, "apa");
     let state = restarted.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
         crate::catalogue::Language::English,
@@ -69,7 +69,7 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
     let resume = picker.take_resume_at(false, at + Duration::from_secs(179));
     let reopened = picker.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
         crate::catalogue::Language::English,
@@ -117,7 +117,7 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
     let mut restarted = session(&engine, "apa");
     let state = restarted.open(
         &engine,
-        true,
+        ready_library(),
         scope("apa"),
         Vec::new(),
         crate::catalogue::Language::English,
