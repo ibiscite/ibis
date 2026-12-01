@@ -243,6 +243,11 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   scrolling, focus and control access at 200% text as well. See the amended
   answer in [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md)
   and Apple’s [Accessibility guidance](https://developer.apple.com/design/human-interface-guidelines/accessibility).
+- **VoiceOver follows the picker.** Moving through results reads the title and
+  first author. Holding an arrow key reads the latest selection when movement
+  settles. VoiceOver reads the result count after typing, new notices and
+  changes to the citation, including Undo and Start Over. Tab reads the
+  reference it added.
 
 ## Platform building blocks
 
