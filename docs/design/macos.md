@@ -54,7 +54,8 @@ nothing that macOS already draws.
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
 - **Type on glass:** named styles in `PickerGrid` set the font and ink for
   the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
-  notices use a quiet colour derived from the system label. On the selection,
+  notices use a quiet colour derived from the system label. Settings uses the
+  same ink for supporting text. On the selection,
   the system accent determines which ink has stronger contrast. Inline text
   actions use medium-weight label ink with an underline. Filled buttons and
   menu controls keep their native cues.

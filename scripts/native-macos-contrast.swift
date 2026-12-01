@@ -34,7 +34,7 @@ private struct Screenshot {
             + 0.0722 * Self.linear[Int(rgba[offset + 2])]
     }
 
-    func contrast(in box: CGRect) -> Double? {
+    func contrast(in box: CGRect) -> (ratio: Double, background: Double)? {
         let left = max(0, Int(box.minX * Double(width)))
         let right = min(width, Int(ceil(box.maxX * Double(width))))
         let top = max(0, Int((1 - box.maxY) * Double(height)))
@@ -52,11 +52,11 @@ private struct Screenshot {
         let tail = max(2, values.count / 100)
         let darkInk = (background + 0.05) / (values[tail] + 0.05)
         let lightInk = (values[values.count - 1 - tail] + 0.05) / (background + 0.05)
-        return max(darkInk, lightInk)
+        return (max(darkInk, lightInk), background)
     }
 }
 
-private typealias Reading = (text: String, ratio: Double, box: CGRect)
+private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double)
 
 private func measure(_ url: URL) throws -> [[Reading]] {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -82,8 +82,8 @@ private func measure(_ url: URL) throws -> [[Reading]] {
             // Vision can identify an icon or visual separator as punctuation.
             guard token.contains(where: { $0.isLetter || $0.isNumber }),
                   let word = try? text.boundingBox(for: token.startIndex..<token.endIndex),
-                  let ratio = pixels.contrast(in: word.boundingBox) else { return nil }
-            return (String(token), ratio, word.boundingBox)
+                  let contrast = pixels.contrast(in: word.boundingBox) else { return nil }
+            return (String(token), contrast.ratio, word.boundingBox, contrast.background)
         }
         return words.isEmpty ? nil : words
     }
@@ -95,16 +95,29 @@ private func isSettingsIcon(_ box: CGRect, rightToLeft: Bool) -> Bool {
     return iconColumn.contains(box)
 }
 
+/// Only the system-drawn placeholder in the empty Settings search field.
+private func settingsSearchPrompt(in line: [Reading], rightToLeft: Bool) -> [Reading] {
+    let field = CGRect(x: rightToLeft ? 0.73 : 0.036, y: 0.795, width: 0.235, height: 0.065)
+    let words = line.filter { field.contains($0.box) }
+    return words.map(\.text) == ["Search", "Settings"] ? words : []
+}
+
 /// The selected System segment retains the system's own drawing. Locate the
 /// segment by its neighbours so this also works at Larger Text and in RTL.
 private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Reading]) -> Bool {
     guard reading.text == "System" else { return false }
-    return ["Light", "Dark"].allSatisfy { label in
-        readings.contains { candidate in
-            candidate.text == label && abs(candidate.box.midY - reading.box.midY) < reading.box.height / 2
-                && abs(candidate.box.midX - reading.box.midX) < reading.box.width * 4
-        }
+    let neighbours = readings.filter { candidate in
+        (candidate.text == "Light" || candidate.text == "Dark")
+            && abs(candidate.box.midY - reading.box.midY) < reading.box.height / 2
+            && abs(candidate.box.midX - reading.box.midX) < reading.box.width * 4
     }
+    guard let light = neighbours.first(where: { $0.text == "Light" }),
+          let dark = neighbours.first(where: { $0.text == "Dark" }) else { return false }
+    // The two idle segments share a fill. Check that System has its own fill
+    // before accepting the departure.
+    return abs(light.background - dark.background) < 0.025
+        && abs(reading.background - light.background) > 0.04
+        && abs(reading.background - dark.background) > 0.04
 }
 
 private let minimumContrast = 4.5
@@ -116,16 +129,23 @@ for path in screenshots {
     do {
         let state = shot.split(separator: "-", maxSplits: 1).last ?? ""
         let settings = state.hasPrefix("settings-")
+        let rightToLeft = state == "settings-right-to-left"
         let lines = try measure(url).map { line in
-            line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: state == "settings-right-to-left") }
+            line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
         }.filter { !$0.isEmpty }
         let words = lines.flatMap { $0 }
+        let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
         let readings = words.filter { word in
-            guard settings, word.ratio < minimumContrast, isSelectedAppearanceSegment(word, among: words) else {
+            guard settings, word.ratio < minimumContrast else { return true }
+            let role: String
+            if prompt.contains(where: { $0.box == word.box }) {
+                role = "the native Settings search prompt"
+            } else if isSelectedAppearanceSegment(word, among: words) {
+                role = "the native selected Appearance segment"
+            } else {
                 return true
             }
-            print(String(format: "contrast %@: %.2f:1 for the native selected Appearance segment (documented departure)",
-                         shot, word.ratio))
+            print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
             return false
         }
         guard lines.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {

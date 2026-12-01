@@ -57,9 +57,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         window.center()
         window.delegate = self
         let prompt = PickerWords.text(.settingsSearch)
-        searchField.placeholderAttributedString = NSAttributedString(
-            string: prompt, attributes: [.foregroundColor: NSColor.labelColor]
-        )
+        searchField.placeholderString = prompt
         searchField.setAccessibilityLabel(prompt)
         searchField.sendsSearchStringImmediately = true
         searchField.delegate = self
@@ -261,7 +259,12 @@ private final class SettingsHostWindow: NSWindow {
 final class NativePreferences: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
-    @Published private(set) var problem: String?
+    struct Problem {
+        let message: String
+        var cause: String? = nil
+    }
+
+    @Published private(set) var problem: Problem?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane = .general
     @Published var search = SettingsSearch()
@@ -346,11 +349,23 @@ final class NativePreferences: ObservableObject {
         let revision = libraryRevision
         Task {
             defer { busy = false }
-            var reply = try? await request()
+            var reply: SettingsResult?
+            var cause: String?
+            do {
+                reply = try await request()
+            } catch {
+                cause = (error as? LocalizedError)?.errorDescription
+            }
             if matches != nil, reply == nil || revision != libraryRevision {
                 // Resolve a lost reply or refresh after a concurrent library choice.
                 let latestRevision = libraryRevision
-                let latest = try? await engine.readSettings()
+                let latest: SettingsResult?
+                do {
+                    latest = try await engine.readSettings()
+                } catch {
+                    latest = nil
+                    cause = (error as? LocalizedError)?.errorDescription
+                }
                 guard latestRevision == libraryRevision else { return }
                 // If the write replied, keep the newer library snapshot when refresh fails.
                 guard latest != nil || reply == nil else { return }
@@ -362,10 +377,11 @@ final class NativePreferences: ObservableObject {
             if let reply {
                 let confirmed = matches?(reply) ?? true
                 useSaved(reply, resetText: resettingText && confirmed)
-                if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
+                if !confirmed { problem = Problem(message: PickerWords.text(.settingsSaveFailed)) }
             } else {
                 if revision == libraryRevision { saved = nil }
-                problem = PickerWords.text(matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
+                let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
+                problem = Problem(message: PickerWords.text(wording), cause: cause)
             }
         }
     }
@@ -476,6 +492,7 @@ private struct SettingsSidebar: View {
         List {
             if preferences.search.matches.isEmpty {
                 Text(PickerWords.text(.settingsNoResults, preferences.search.query))
+                    .foregroundStyle(NativeInk.quietText)
             }
             ForEach(preferences.search.matches) { row in
                 SearchResultRow(row: row, highlighted: row == preferences.search.highlighted) { reveal(row) }
@@ -534,6 +551,21 @@ private struct NativeSettingsForm: View {
     private var settingsForm: some View {
         Form {
             let saved = preferences.saved
+            if let problem = preferences.problem {
+                Section {
+                    if saved == nil {
+                        LabeledContent {
+                            Button(PickerWords.text(.tryAgain)) { preferences.read() }
+                        } label: {
+                            problemLabel(problem)
+                        }
+                    } else {
+                        problemLabel(problem)
+                    }
+                }
+            } else if preferences.busy && saved == nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            }
             ForEach(preferences.pane.page.groups, id: \.id) { group in
                 let rows = group.rows.filter { saved != nil || $0.binding == .native(key: .loginItem) }
                 if !rows.isEmpty {
@@ -562,24 +594,17 @@ private struct NativeSettingsForm: View {
                         .padding(.vertical, 8)
                 }
             }
-
-            if let problem = preferences.problem {
-                Section {
-                    if saved == nil {
-                        LabeledContent {
-                            Button(PickerWords.text(.tryAgain)) { preferences.read() }
-                        } label: {
-                            Text(problem)
-                        }
-                    } else {
-                        Text(problem)
-                    }
-                }
-            } else if preferences.busy && saved == nil {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
-            }
         }
         .formStyle(.grouped)
+    }
+
+    private func problemLabel(_ problem: NativePreferences.Problem) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(problem.message)
+            if let cause = problem.cause {
+                Text(cause).font(.callout).foregroundStyle(NativeInk.quietText)
+            }
+        }
     }
 
     @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult) -> some View {
@@ -618,7 +643,7 @@ private struct NativeSettingsForm: View {
         control(row.id, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(SettingsDeclaration.text(row.label))
-                Text(SettingsDeclaration.text(row.help)).font(.callout)
+                Text(SettingsDeclaration.text(row.help)).font(.callout).foregroundStyle(NativeInk.quietText)
             }
         }
         .disabled(!loginItem.status.canToggle)
@@ -707,13 +732,13 @@ private struct NativeSettingsForm: View {
         }
         let status = VStack(alignment: .leading, spacing: 8) {
             Text(SettingsDeclaration.text(row.label))
-            Text(PickerWords.text(wording)).font(.callout)
+            Text(PickerWords.text(wording)).font(.callout).foregroundStyle(NativeInk.quietText)
         }
         return VStack(alignment: .leading, spacing: 8) {
             if needsAccess {
                 status
-                Text(PickerWords.text(.pasteNeedsAccess))
-                Text(PickerWords.text(.pasteTryAgain))
+                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(NativeInk.quietText)
+                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(NativeInk.quietText)
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
                 }
@@ -753,6 +778,7 @@ private struct SearchResultRow: View {
                 Text(row.title)
                 if row.title != row.pane.title {
                     Text(row.pane.title).font(.caption)
+                        .foregroundStyle(highlighted ? ink : NativeInk.quietText)
                 }
             }
         }
