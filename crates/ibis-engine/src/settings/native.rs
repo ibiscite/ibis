@@ -256,12 +256,15 @@ mod tests {
 
     #[test]
     fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
-        use crate::settings::declaration::{Binding, Control, PAGES, Preference};
+        use crate::catalogue::Language;
+        use crate::settings::declaration::{Binding, Control, Platform, Preference, for_platform};
 
-        let mut rows = PAGES
+        let declaration = for_platform(Platform::MacOS, Language::English).unwrap();
+        let mut rows = declaration
+            .pages
             .iter()
-            .flat_map(|page| page.groups)
-            .flat_map(|group| group.rows)
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.rows)
             .filter(|row| {
                 matches!(
                     row.binding,
@@ -270,7 +273,7 @@ mod tests {
                     }
                 )
             });
-        let Control::Choice { options, default } = rows.next().unwrap().control else {
+        let Control::Choice { options, default, .. } = rows.next().unwrap().control else {
             panic!("the symbol is a choice");
         };
         assert!(rows.next().is_none());

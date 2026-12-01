@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 pub struct Page {
     pub id: PageId,
     pub title: &'static str,
-    pub groups: &'static [Group],
+    pub groups: Vec<Group>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -18,7 +18,7 @@ pub struct Page {
 pub struct Group {
     pub id: &'static str,
     pub title: Option<&'static str>,
-    pub rows: &'static [Row],
+    pub rows: Vec<Row>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -31,7 +31,7 @@ pub struct Row {
     pub search_words: &'static [&'static str],
     pub control: Control,
     pub binding: Binding,
-    pub capability: Option<Capability>,
+    pub capability: Capability,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -47,7 +47,16 @@ pub enum Control {
     Choice {
         options: &'static [OptionLabel],
         default: &'static str,
+        style: ChoiceStyle,
     },
+}
+
+#[derive(Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "SettingsChoiceStyle")]
+pub enum ChoiceStyle {
+    Menu,
+    Segmented,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -101,10 +110,11 @@ pub enum RowId {
     LargerText,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsCapability")]
 pub enum Capability {
+    Always,
     NativePaste,
     LoginItem,
     PickerAppearance,
@@ -184,8 +194,12 @@ declared_choice! {
 }
 
 impl Preference {
+    pub const fn label_id(self) -> &'static str {
+        self.row().label
+    }
+
     /// Every preference in the declaration has exactly one row definition.
-    pub const fn row(self) -> Row {
+    const fn row(self) -> Row {
         let (id, label, help, search_words, control, capability) = match self {
             Self::SearchGlyph => (
                 RowId::SearchGlyph,
@@ -195,8 +209,9 @@ impl Preference {
                 Control::Choice {
                     options: SearchGlyph::OPTIONS,
                     default: SearchGlyph::DEFAULT.id(),
+                    style: ChoiceStyle::Menu,
                 },
-                None,
+                Capability::Always,
             ),
             Self::Appearance => (
                 RowId::Appearance,
@@ -206,8 +221,9 @@ impl Preference {
                 Control::Choice {
                     options: Appearance::OPTIONS,
                     default: Appearance::DEFAULT.id(),
+                    style: ChoiceStyle::Segmented,
                 },
-                Some(Capability::PickerAppearance),
+                Capability::PickerAppearance,
             ),
             Self::Density => (
                 RowId::Density,
@@ -217,8 +233,9 @@ impl Preference {
                 Control::Choice {
                     options: Density::OPTIONS,
                     default: Density::DEFAULT.id(),
+                    style: ChoiceStyle::Menu,
                 },
-                Some(Capability::PickerAppearance),
+                Capability::PickerAppearance,
             ),
             Self::LargerText => (
                 RowId::LargerText,
@@ -228,7 +245,7 @@ impl Preference {
                 Control::Switch {
                     default: DEFAULTS.larger_text,
                 },
-                Some(Capability::PickerAppearance),
+                Capability::PickerAppearance,
             ),
             Self::Paste => (
                 RowId::Paste,
@@ -238,7 +255,7 @@ impl Preference {
                 Control::Switch {
                     default: DEFAULTS.paste,
                 },
-                Some(Capability::NativePaste),
+                Capability::NativePaste,
             ),
         };
         Row {
@@ -253,117 +270,165 @@ impl Preference {
     }
 }
 
-pub static PAGES: &[Page] = &[
-    Page {
-        id: PageId::General,
-        title: "settings-general",
-        groups: &[
-            Group {
-                id: "opening",
-                title: Some("settings-shortcuts"),
-                rows: &[Row {
-                    id: RowId::Shortcut,
-                    label: "picker-native-open",
-                    help: "shortcuts-description",
-                    search_words: &["settings-shortcut-words", "shortcuts-use-default"],
-                    control: Control::ShortcutRecorder,
-                    binding: Binding::Native {
-                        key: Native::OpeningShortcut,
-                    },
-                    capability: None,
-                }],
-            },
-            Group {
-                id: "delivery",
-                title: Some("general-paste-title"),
-                rows: &[
-                    Preference::Paste.row(),
-                    Row {
-                        id: RowId::PasteAccess,
-                        label: "picker-native-settings-paste-access",
-                        help: "general-paste-guide-why",
-                        search_words: &["settings-paste-words"],
-                        control: Control::PermissionStatus,
+fn pages() -> Vec<Page> {
+    vec![
+        Page {
+            id: PageId::General,
+            title: "settings-general",
+            groups: vec![
+                Group {
+                    id: "opening",
+                    title: Some("settings-shortcuts"),
+                    rows: vec![Row {
+                        id: RowId::Shortcut,
+                        label: "picker-native-open",
+                        help: "shortcuts-description",
+                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
+                        control: Control::ShortcutRecorder,
                         binding: Binding::Native {
-                            key: Native::PasteAccess,
+                            key: Native::OpeningShortcut,
                         },
-                        capability: None,
-                    },
-                ],
-            },
-            Group {
-                id: "startup",
-                title: None,
-                rows: &[Row {
-                    id: RowId::LoginItem,
-                    label: "general-login-label",
-                    help: "general-login-description",
-                    search_words: &["settings-startup-words"],
-                    control: Control::Switch { default: false },
-                    binding: Binding::Native { key: Native::LoginItem },
-                    capability: Some(Capability::LoginItem),
-                }],
-            },
-        ],
-    },
-    Page {
-        id: PageId::Libraries,
-        title: "picker-native-settings-libraries",
-        groups: &[Group {
-            id: "source",
-            title: None,
-            rows: &[Row {
-                id: RowId::Library,
-                label: "picker-library-region",
-                help: "picker-native-settings-library-description",
-                search_words: &[
-                    "picker-native-settings-replace-library",
-                    "picker-native-settings-session-source",
-                    "palette-words-choose-source",
-                ],
-                control: Control::LibraryList,
-                binding: Binding::Action {
-                    key: Action::ChooseLibrary,
+                        capability: Capability::Always,
+                    }],
                 },
-                capability: None,
-            }],
-        }],
-    },
-    Page {
-        id: PageId::Appearance,
-        title: "settings-look",
-        groups: &[Group {
-            id: "picker",
-            title: Some("picker-native-settings-picker"),
-            rows: &[
-                Preference::Appearance.row(),
-                Preference::SearchGlyph.row(),
-                Preference::Density.row(),
-                Preference::LargerText.row(),
+                Group {
+                    id: "delivery",
+                    title: Some("general-paste-title"),
+                    rows: vec![
+                        Preference::Paste.row(),
+                        Row {
+                            id: RowId::PasteAccess,
+                            label: "picker-native-settings-paste-access",
+                            help: "general-paste-guide-why",
+                            search_words: &["settings-paste-words"],
+                            control: Control::PermissionStatus,
+                            binding: Binding::Native {
+                                key: Native::PasteAccess,
+                            },
+                            capability: Capability::NativePaste,
+                        },
+                    ],
+                },
+                Group {
+                    id: "startup",
+                    title: None,
+                    rows: vec![Row {
+                        id: RowId::LoginItem,
+                        label: "general-login-label",
+                        help: "general-login-description",
+                        search_words: &["settings-startup-words"],
+                        control: Control::Switch { default: false },
+                        binding: Binding::Native { key: Native::LoginItem },
+                        capability: Capability::LoginItem,
+                    }],
+                },
             ],
-        }],
-    },
-];
+        },
+        Page {
+            id: PageId::Libraries,
+            title: "picker-native-settings-libraries",
+            groups: vec![Group {
+                id: "source",
+                title: None,
+                rows: vec![Row {
+                    id: RowId::Library,
+                    label: "picker-library-region",
+                    help: "picker-native-settings-library-description",
+                    search_words: &[
+                        "picker-native-settings-replace-library",
+                        "picker-native-settings-session-source",
+                        "palette-words-choose-source",
+                    ],
+                    control: Control::LibraryList,
+                    binding: Binding::Action {
+                        key: Action::ChooseLibrary,
+                    },
+                    capability: Capability::Always,
+                }],
+            }],
+        },
+        Page {
+            id: PageId::Appearance,
+            title: "settings-look",
+            groups: vec![Group {
+                id: "picker",
+                title: Some("picker-native-settings-picker"),
+                rows: vec![
+                    Preference::Appearance.row(),
+                    Preference::SearchGlyph.row(),
+                    Preference::Density.row(),
+                    Preference::LargerText.row(),
+                ],
+            }],
+        },
+    ]
+}
 
 pub fn schema() -> schemars::Schema {
     schemars::schema_for!(Page)
 }
 
-/// Compile the Fluent IDs used by the declaration for the native clients.
-pub fn words(language: Language) -> Result<BTreeMap<&'static str, String>, &'static str> {
+#[derive(Clone, Copy)]
+pub enum Platform {
+    MacOS,
+    Windows,
+    Linux,
+}
+
+impl Platform {
+    pub const ALL: [Self; 3] = [Self::MacOS, Self::Windows, Self::Linux];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::MacOS => "macos",
+            Self::Windows => "windows",
+            Self::Linux => "linux",
+        }
+    }
+
+    fn supports(self, capability: Capability) -> bool {
+        match capability {
+            Capability::Always => true,
+            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance => {
+                matches!(self, Self::MacOS)
+            }
+        }
+    }
+
+    fn text(self, language: Language, id: &'static str) -> Result<String, &'static str> {
+        catalogue::text_in(language, id, None, &[("platform", self.id())]).ok_or(id)
+    }
+}
+
+#[derive(Serialize)]
+pub struct Declaration {
+    pub pages: Vec<Page>,
+    pub words: BTreeMap<&'static str, String>,
+}
+
+/// Compile the rows the native shell supports and the words they use.
+pub fn for_platform(platform: Platform, language: Language) -> Result<Declaration, &'static str> {
+    let mut pages = pages();
+    pages.retain_mut(|page| {
+        page.groups.retain_mut(|group| {
+            group.rows.retain(|row| platform.supports(row.capability));
+            !group.rows.is_empty()
+        });
+        !page.groups.is_empty()
+    });
+
     let mut words = BTreeMap::new();
-    let mut add = |id: &'static str| -> Result<(), &'static str> {
-        let text = catalogue::text_in(language, id, None, &[("platform", "macos")]).ok_or(id)?;
-        words.insert(id, text);
+    let mut add = |id| -> Result<(), &'static str> {
+        words.insert(id, platform.text(language, id)?);
         Ok(())
     };
-    for page in PAGES {
+    for page in &pages {
         add(page.title)?;
-        for group in page.groups {
+        for group in &page.groups {
             if let Some(title) = group.title {
                 add(title)?;
             }
-            for row in group.rows {
+            for row in &group.rows {
                 add(row.label)?;
                 add(row.help)?;
                 for &id in row.search_words {
@@ -377,7 +442,7 @@ pub fn words(language: Language) -> Result<BTreeMap<&'static str, String>, &'sta
             }
         }
     }
-    Ok(words)
+    Ok(Declaration { pages, words })
 }
 
 #[cfg(test)]
@@ -385,13 +450,48 @@ mod tests {
     use super::*;
 
     #[test]
+    fn native_paste_rows_are_only_declared_on_mac() {
+        for platform in Platform::ALL {
+            let declaration = for_platform(platform, Language::English).unwrap();
+            let paste_rows: Vec<_> = declaration
+                .pages
+                .iter()
+                .flat_map(|page| &page.groups)
+                .flat_map(|group| &group.rows)
+                .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
+                .collect();
+            if matches!(platform, Platform::MacOS) {
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert!(declaration.words["general-paste-description"].contains("⌘V"));
+            } else {
+                assert!(paste_rows.is_empty());
+                assert!(!declaration.words.contains_key("general-paste-title"));
+                assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+            }
+        }
+    }
+
+    #[test]
+    fn catalogue_selectors_use_the_requested_platform() {
+        // Login is currently a Mac-only row. Exercise the same word resolver for
+        // the other platforms before they provide a native login control.
+        for (platform, label) in [
+            (Platform::MacOS, "Open at login"),
+            (Platform::Windows, "Start when you sign in"),
+            (Platform::Linux, "Start on login"),
+        ] {
+            assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
+        }
+    }
+
+    #[test]
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
-        let mut declared: Vec<_> = PAGES
+        let mut declared: Vec<_> = pages()
             .iter()
-            .flat_map(|page| page.groups)
-            .flat_map(|group| group.rows)
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.rows)
             .filter_map(|row| match &row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
                 Binding::Native { .. } | Binding::Action { .. } => None,

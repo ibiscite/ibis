@@ -685,19 +685,29 @@ private struct NativeSettingsForm: View {
     }
 
     private func permissionRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
-        let readiness = SettingsPasteReadiness(savedPaste: saved.paste, pasteGranted: preferences.pasteGranted)
-        return VStack(alignment: .leading, spacing: 8) {
+        let needsAccess = saved.paste && !preferences.pasteGranted
+        let wording: PickerWord = if !saved.paste {
+            .copyMode
+        } else if needsAccess {
+            .settingsPasteAccessNeeded
+        } else {
+            .settingsPasteReady
+        }
+        let status = VStack(alignment: .leading, spacing: 8) {
             Text(SettingsDeclaration.text(row.label))
-            if readiness == .copyOnly {
-                Text(PickerWords.text(.copyMode)).foregroundStyle(.secondary)
-            } else {
-                Text(PickerWords.text(readiness.wording)).foregroundStyle(.secondary)
-            }
-            if readiness == .accessNeeded {
+            Text(PickerWords.text(wording)).foregroundStyle(.secondary)
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            if needsAccess {
+                status
                 Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
                 Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
+                }
+            } else {
+                control(row.id) {
+                    status.accessibilityElement(children: .combine).focusable()
                 }
             }
         }

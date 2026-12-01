@@ -1,10 +1,12 @@
 use crate::engine::{OpenedLibrary, SettingsState, absolute_filename};
 use crate::word;
 use adw::prelude::*;
-use gtk::{gdk, gio, glib};
+use gtk::{gio, glib};
 use ibis_engine::catalogue;
 use ibis_engine::settings::SearchGlyph;
-use ibis_engine::settings::declaration::{Binding, Control, OptionLabel, PAGES, PageId, Preference};
+use ibis_engine::settings::declaration::{
+    self, Binding, Control, Declaration, OptionLabel, PageId, Platform, Preference, Row,
+};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -59,42 +61,34 @@ impl Settings {
         let select_symbol = Rc::new(select_symbol);
         let mut symbol = None;
 
-        for page in PAGES {
+        let declaration = declaration::for_platform(Platform::Linux, catalogue::language())
+            .unwrap_or_else(|id| panic!("missing settings word {id}"));
+        let text = |id| declaration.words[id].as_str();
+
+        for page in &declaration.pages {
             let icon = match page.id {
                 PageId::General => "preferences-system-symbolic",
                 PageId::Libraries => "folder-documents-symbolic",
                 PageId::Appearance => "preferences-desktop-theme-symbolic",
             };
             let shown = adw::PreferencesPage::builder()
-                .title(word(page.title))
+                .title(text(page.title))
                 .icon_name(icon)
                 .build();
-            let mut has_rows = false;
-            for group in page.groups {
+            for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 if let Some(title) = group.title {
-                    section.set_title(&word(title));
+                    section.set_title(text(title));
                 }
-                let mut has_controls = false;
-                for row in group.rows.iter().filter(|row| row.capability.is_none()) {
-                    let label = word(row.label);
+                for row in &group.rows {
+                    let label = text(row.label);
                     match (&row.control, &row.binding) {
                         (Control::ShortcutRecorder, _) => {
-                            shortcut.set_title(&label);
+                            shortcut.set_title(label);
                             section.add(&shortcut);
                         }
-                        (Control::PermissionStatus, _) => section.add(
-                            &adw::ActionRow::builder()
-                                .title(label)
-                                .subtitle(format!(
-                                    "{} · {}",
-                                    word("shortcuts-action-copy-only"),
-                                    gtk::accelerator_get_label(gdk::Key::Return, gdk::ModifierType::empty())
-                                ))
-                                .build(),
-                        ),
                         (Control::LibraryList, _) => {
-                            library.set_title(&label);
+                            library.set_title(label);
                             section.add(&library);
                             section.add(&active_source);
                             section.add(&problem);
@@ -105,22 +99,18 @@ impl Settings {
                                 key: Preference::SearchGlyph,
                             },
                         ) => {
-                            let picker = SymbolChoice::new(&label, &word(row.help), options, Rc::clone(&select_symbol));
+                            let picker = SymbolChoice::new(row, options, &declaration, Rc::clone(&select_symbol));
                             section.add(&picker.row);
                             symbol = Some(picker);
                         }
-                        (Control::Choice { .. } | Control::Switch { .. }, _) => continue,
+                        (Control::Choice { .. } | Control::Switch { .. } | Control::PermissionStatus, _) => {
+                            unreachable!("GNOME settings cannot render {:?}", row.id)
+                        }
                     }
-                    has_controls = true;
                 }
-                if has_controls {
-                    shown.add(&section);
-                    has_rows = true;
-                }
+                shown.add(&section);
             }
-            if has_rows {
-                window.add(&shown);
-            }
+            window.add(&shown);
         }
 
         let files = Rc::new(RefCell::new(FileOptions::default()));
@@ -271,20 +261,26 @@ struct SymbolChoice {
     row: adw::ActionRow,
     control: gtk::MenuButton,
     action: gio::SimpleAction,
-    options: &'static [OptionLabel],
+    options: Vec<(&'static str, String)>,
 }
 
 impl SymbolChoice {
     fn new(
-        label: &str,
-        help: &str,
-        options: &'static [OptionLabel],
+        row: &Row,
+        options: &[OptionLabel],
+        declaration: &Declaration,
         select: Rc<impl Fn(SearchGlyph) + 'static>,
     ) -> Rc<Self> {
+        let label = declaration.words[row.label].as_str();
+        let help = declaration.words[row.help].as_str();
+        let options: Vec<_> = options
+            .iter()
+            .map(|option| (option.id, declaration.words[option.label].clone()))
+            .collect();
         let menu = gio::Menu::new();
-        for option in options {
-            let item = gio::MenuItem::new(Some(&word(option.label)), None);
-            item.set_action_and_target_value(Some("symbol.choose"), Some(&option.id.to_variant()));
+        for (id, label) in &options {
+            let item = gio::MenuItem::new(Some(label), None);
+            item.set_action_and_target_value(Some("symbol.choose"), Some(&(*id).to_variant()));
             menu.append_item(&item);
         }
         let action = gio::SimpleAction::new_stateful("choose", Some(glib::VariantTy::STRING), &"".to_variant());
@@ -324,11 +320,9 @@ impl SymbolChoice {
     }
 
     fn confirm(&self, saved: &str) {
-        let known = self.options.iter().find(|option| option.id == saved);
-        self.action
-            .set_state(&known.map_or("", |option| option.id).to_variant());
-        self.control
-            .set_label(&known.map_or_else(String::new, |option| word(option.label)));
+        let known = self.options.iter().find(|(id, _)| *id == saved);
+        self.action.set_state(&known.map_or("", |(id, _)| *id).to_variant());
+        self.control.set_label(known.map_or("", |(_, label)| label.as_str()));
         self.row.set_subtitle("");
         self.set_enabled(true);
     }
@@ -393,15 +387,23 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn search_symbol_selects_only_recognised_saved_ids_and_saves_once() {
         adw::init().unwrap();
-        let Control::Choice { options, .. } = Preference::SearchGlyph.row().control else {
+        let declaration = declaration::for_platform(Platform::Linux, catalogue::Language::English).unwrap();
+        let row = declaration
+            .pages
+            .iter()
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.rows)
+            .find(|row| row.id == declaration::RowId::SearchGlyph)
+            .unwrap();
+        let Control::Choice { options, .. } = row.control else {
             panic!("the search symbol is a choice");
         };
         let requests = Rc::new(RefCell::new(Vec::new()));
         let selected = Rc::clone(&requests);
         let choice = SymbolChoice::new(
-            "Search field symbol",
-            "",
+            row,
             options,
+            &declaration,
             Rc::new(move |glyph| {
                 selected.borrow_mut().push(glyph);
             }),

@@ -17,19 +17,3 @@ struct SettingsPaneIcon: View {
             .accessibilityHidden(true)
     }
 }
-
-enum SettingsPasteReadiness {
-    case copyOnly, accessNeeded, ready
-
-    var wording: PickerWord {
-        switch self {
-        case .copyOnly: .settingsCopyOnly
-        case .accessNeeded: .settingsPasteAccessNeeded
-        case .ready: .settingsPasteReady
-        }
-    }
-
-    init(savedPaste: Bool, pasteGranted: Bool) {
-        self = savedPaste ? (pasteGranted ? .ready : .accessNeeded) : .copyOnly
-    }
-}

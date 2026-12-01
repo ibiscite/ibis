@@ -33,18 +33,22 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const cli = section(read("docs/cli.md"), BEGIN, END, made("cli-options.md"));
   const surface = made("cli-surface.json");
   const errors = JSON.parse(surface).errors.map(({ code, exit }) => `| ${exit} | \`${code}\` |\n`).join("");
-  const settings = JSON.parse(made("settings-pages.json"));
+  const settings = JSON.parse(made("settings-declarations.json"));
+  const settingsPages = Object.fromEntries(Object.entries(settings).map(([platform, languages]) =>
+    [platform, languages["en-US"].pages]));
+  const settingsWords = (platform) => Object.fromEntries(Object.entries(settings[platform]).map(([language, settings]) =>
+    [language, settings.words]));
+  const macWords = settingsWords("macos");
   const settingsSchema = JSON.parse(made("settings-schema.json"));
-  const settingsWords = JSON.parse(made("settings-words.json"));
   const pickerWords = JSON.parse(made("picker-words.json"));
-  for (const [language, words] of Object.entries(settingsWords)) {
+  for (const [language, words] of Object.entries(macWords)) {
     for (const [id, value] of Object.entries(words)) {
       if (Object.hasOwn(pickerWords[language], id)) throw new Error(`duplicate picker word ${id}`);
       pickerWords[language][id] = value;
     }
   }
   const desktop = headless ? null : JSON.parse(made("desktop-contract.json"));
-  if (desktop) desktop.constants.SETTINGS_PAGES = settings;
+  if (desktop) desktop.constants.SETTINGS_PAGES = settingsPages;
   return {
     "fixtures/engine-contract.schema.json": made("engine-contract.schema.json"),
     "fixtures/mcp-tools.json": made("mcp-tools.json"),
@@ -52,8 +56,8 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     "fixtures/cli-surface.json": surface,
     "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(JSON.parse(made("picker-schema.json"))),
     "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
-    "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settings, settingsWords),
-    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(settingsSchema, settings, settingsWords, true),
+    "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settingsPages.macos, macWords),
+    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(settingsSchema, settingsPages.windows, settingsWords("windows"), true),
     "docs/cli.md": section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
     ...(headless ? {} : { "apps/desktop/src/bindings.ts": bindings(desktop, settingsSchema) }),
   };
@@ -182,7 +186,7 @@ export function bindings(contract, settings) {
   });
   const constants = Object.entries(contract.constants).map(
     ([name, value]) => {
-      const constraint = settings && name === "SETTINGS_PAGES" ? " satisfies readonly SettingsPage[]" : "";
+      const constraint = settings && name === "SETTINGS_PAGES" ? " satisfies Record<string, readonly SettingsPage[]>" : "";
       return `export const ${name} = ${JSON.stringify(value)} as const${constraint};\n`;
     },
   );

@@ -15,7 +15,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
         ("settingsSavedSource", "picker-native-settings-saved-source"),
         ("settingsSessionSource", "picker-native-settings-session-source"),
-        ("settingsCopyOnly", "picker-copy-only"),
         ("settingsPasteReady", "picker-native-settings-paste-ready"),
         (
             "settingsPasteAccessNeeded",

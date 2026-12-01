@@ -13,7 +13,7 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertTrue(search.matches.contains { $0.id == .searchGlyph })
         }
         XCTAssertNil(symbol.control.selection("future-symbol"))
-        guard case .choice(let defaultId, _) = symbol.control else { return XCTFail("Expected a choice.") }
+        guard case .choice(let defaultId, _, _) = symbol.control else { return XCTFail("Expected a choice.") }
         XCTAssertEqual(symbol.control.selection(defaultId), defaultId)
     }
 
@@ -118,7 +118,7 @@ final class SettingsSearchTests: XCTestCase {
         defer { window.orderOut(nil) }
         try await eventually { saved == initial }
 
-        func searchAndActivate(_ row: SettingsRow) async throws {
+        func searchAndFocus(_ row: SettingsRow) async throws {
             let field = settings.searchField
             XCTAssertTrue(window.makeFirstResponder(field))
             let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
@@ -129,11 +129,17 @@ final class SettingsSearchTests: XCTestCase {
                 guard let responder = window.firstResponder else { return false }
                 return responder !== window && responder !== editor && responder !== field
             }
+        }
+
+        func searchAndActivate(_ row: SettingsRow) async throws {
+            try await searchAndFocus(row)
             try pressSpace(in: window)
         }
 
+        try await searchAndFocus(SettingsDeclaration.pasteAccess)
         try await searchAndActivate(SettingsDeclaration.paste)
         try await eventually { saved?.paste == true }
+        try await searchAndFocus(SettingsDeclaration.pasteAccess)
         try await searchAndActivate(SettingsDeclaration.largerText)
         try await eventually { saved?.largerText == true }
         try await searchAndActivate(SettingsDeclaration.loginItem)

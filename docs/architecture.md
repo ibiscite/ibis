@@ -358,12 +358,13 @@ the cross-process lock and perform atomic saves. Backup validation and preparati
 are shared; desktop owns dialogs and single-use restore previews.
 
 The engine's Settings declaration owns the pages, rows, controls and Fluent
-messages. `scripts/gen.mjs` generates Swift, C# and TypeScript types and
-checks the data against the schema. The Mac and GNOME apps render the rows
-they support. Mac Settings search indexes the same rows, including help and
-choice labels. The saved Search field symbol ID can be unfamiliar to this
-build. The engine also returns the effective symbol for the picker, while
-Settings leaves the choice unselected and keeps Libraries available.
+messages. Every row declares a capability. The engine returns the rows the
+native shell supports and resolves their wording for its platform and language.
+`scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
+against the schema. Mac Settings search indexes the same rows as the form,
+including help and choice labels. If the saved Search field symbol ID is
+unfamiliar, the engine supplies the effective symbol for the picker. Settings
+leaves the choice unselected and keeps Libraries available.
 
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.

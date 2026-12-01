@@ -9,16 +9,21 @@ enum SettingsBinding: Hashable, Sendable {
     case action(key: SettingsAction)
 }
 enum SettingsCapability: String, Hashable, Sendable {
+    case always = "always"
     case nativePaste = "native-paste"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+}
+enum SettingsChoiceStyle: String, Hashable, Sendable {
+    case menu = "menu"
+    case segmented = "segmented"
 }
 enum SettingsControl: Hashable, Sendable {
     case `switch`(`default`: Bool)
     case shortcutRecorder
     case libraryList
     case permissionStatus
-    case choice(`default`: String, options: [SettingsOption])
+    case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
 }
 struct SettingsGroup: Hashable, Sendable {
     let id: String
@@ -48,7 +53,7 @@ enum SettingsPreference: String, Hashable, Sendable {
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
-    let capability: SettingsCapability?
+    let capability: SettingsCapability
     let control: SettingsControl
     let help: String
     let id: SettingsRowId
@@ -81,7 +86,7 @@ enum SettingsDeclaration {
                     rows: [
                         SettingsRow(
                             binding: .native(key: .openingShortcut),
-                            capability: nil,
+                            capability: .always,
                             control: .shortcutRecorder,
                             help: "shortcuts-description",
                             id: .shortcut,
@@ -105,7 +110,7 @@ enum SettingsDeclaration {
                         ),
                         SettingsRow(
                             binding: .native(key: .pasteAccess),
-                            capability: nil,
+                            capability: .nativePaste,
                             control: .permissionStatus,
                             help: "general-paste-guide-why",
                             id: .pasteAccess,
@@ -141,7 +146,7 @@ enum SettingsDeclaration {
                     rows: [
                         SettingsRow(
                             binding: .action(key: .chooseLibrary),
-                            capability: nil,
+                            capability: .always,
                             control: .libraryList,
                             help: "picker-native-settings-library-description",
                             id: .library,
@@ -173,7 +178,8 @@ enum SettingsDeclaration {
                                     SettingsOption(id: "system", label: "look-system"),
                                     SettingsOption(id: "light", label: "look-light"),
                                     SettingsOption(id: "dark", label: "look-dark")
-                                ]
+                                ],
+                                style: .segmented
                             ),
                             help: "look-appearance-description",
                             id: .appearance,
@@ -182,14 +188,15 @@ enum SettingsDeclaration {
                         ),
                         SettingsRow(
                             binding: .preference(key: .searchGlyph),
-                            capability: nil,
+                            capability: .always,
                             control: .choice(
                                 default: "bird",
                                 options: [
                                     SettingsOption(id: "bird", label: "picker-native-search-glyph-bird"),
                                     SettingsOption(id: "magnifier", label: "picker-native-search-glyph-magnifier"),
                                     SettingsOption(id: "none", label: "picker-native-search-glyph-none")
-                                ]
+                                ],
+                                style: .menu
                             ),
                             help: "picker-native-search-glyph-help",
                             id: .searchGlyph,
@@ -204,7 +211,8 @@ enum SettingsDeclaration {
                                 options: [
                                     SettingsOption(id: "compact", label: "general-density-compact"),
                                     SettingsOption(id: "comfortable", label: "general-density-comfortable")
-                                ]
+                                ],
+                                style: .menu
                             ),
                             help: "general-rows-description",
                             id: .density,

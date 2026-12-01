@@ -3,7 +3,7 @@ import SwiftUI
 extension SettingsControl {
     var options: [SettingsOption] {
         switch self {
-        case .choice(_, let options): options
+        case .choice(_, let options, _): options
         case .switch, .shortcutRecorder, .libraryList, .permissionStatus: []
         }
     }
@@ -19,10 +19,10 @@ struct SettingsChoice: View {
     let change: (SettingsBinding, String) -> Void
 
     var body: some View {
-        if row.id == .appearance {
+        if case .choice(_, _, .segmented) = row.control {
             picker.pickerStyle(.segmented)
         } else {
-            picker
+            picker.pickerStyle(.menu)
         }
     }
 

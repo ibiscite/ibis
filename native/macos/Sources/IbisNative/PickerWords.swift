@@ -139,7 +139,6 @@ enum PickerWord {
     case search
     case secureInputShortcut
     case settings
-    case settingsCopyOnly
     case settingsNoResults
     case settingsPasteAccessNeeded
     case settingsPasteReady
@@ -377,7 +376,6 @@ enum PickerWords {
             .search: "البحث في المراجع",
             .secureInputShortcut: "الإدخال الآمن بلوحة المفاتيح مفعّل. قد لا يعمل الاختصار.",
             .settings: "الإعدادات…",
-            .settingsCopyOnly: "نسخ فقط",
             .settingsNoResults: "لا إعدادات تطابق «{IBIS_VALUE}»",
             .settingsPasteAccessNeeded: "النسخ فقط · يلزم الإذن",
             .settingsPasteReady: "إذن اللصق متاح",
@@ -602,7 +600,6 @@ enum PickerWords {
             .search: "Referenzen suchen",
             .secureInputShortcut: "Die sichere Tastatureingabe ist eingeschaltet. Der Kurzbefehl ist möglicherweise nicht verfügbar.",
             .settings: "Einstellungen…",
-            .settingsCopyOnly: "Nur kopieren",
             .settingsNoResults: "Keine Einstellungen zu „{IBIS_VALUE}“",
             .settingsPasteAccessNeeded: "Nur kopieren · Zugriff fehlt",
             .settingsPasteReady: "Einfügezugriff verfügbar",
@@ -827,7 +824,6 @@ enum PickerWords {
             .search: "Search references",
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
-            .settingsCopyOnly: "Copy Only",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
             .settingsPasteAccessNeeded: "Copy only · access needed",
             .settingsPasteReady: "Paste access ready",

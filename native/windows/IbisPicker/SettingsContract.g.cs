@@ -9,20 +9,21 @@ internal abstract record SettingsBinding {
     internal sealed record Native(SettingsNative Key) : SettingsBinding;
     internal sealed record Action(SettingsAction Key) : SettingsBinding;
 }
-internal enum SettingsCapability { NativePaste, LoginItem, PickerAppearance }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance }
+internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsControl {
     internal sealed record Switch(bool Default) : SettingsControl;
     internal sealed record ShortcutRecorder : SettingsControl;
     internal sealed record LibraryList : SettingsControl;
     internal sealed record PermissionStatus : SettingsControl;
-    internal sealed record Choice(string Default, SettingsOption[] Options) : SettingsControl;
+    internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl;
 }
 internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Appearance }
 internal enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste }
-internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability? Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
+internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
 internal enum SettingsRowId { Shortcut, Paste, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
 
@@ -35,7 +36,7 @@ internal static partial class SettingsDeclaration {
                     [
                         new SettingsRow(
                             new SettingsBinding.Native(SettingsNative.OpeningShortcut),
-                            null,
+                            SettingsCapability.Always,
                             new SettingsControl.ShortcutRecorder(),
                             "shortcuts-description",
                             SettingsRowId.Shortcut,
@@ -44,45 +45,6 @@ internal static partial class SettingsDeclaration {
                         )
                     ],
                     "settings-shortcuts"
-                ),
-                new SettingsGroup(
-                    "delivery",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.Paste),
-                            SettingsCapability.NativePaste,
-                            new SettingsControl.Switch(true),
-                            "general-paste-description",
-                            SettingsRowId.Paste,
-                            "general-paste-label",
-                            ["settings-paste-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.PasteAccess),
-                            null,
-                            new SettingsControl.PermissionStatus(),
-                            "general-paste-guide-why",
-                            SettingsRowId.PasteAccess,
-                            "picker-native-settings-paste-access",
-                            ["settings-paste-words"]
-                        )
-                    ],
-                    "general-paste-title"
-                ),
-                new SettingsGroup(
-                    "startup",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.LoginItem),
-                            SettingsCapability.LoginItem,
-                            new SettingsControl.Switch(false),
-                            "general-login-description",
-                            SettingsRowId.LoginItem,
-                            "general-login-label",
-                            ["settings-startup-words"]
-                        )
-                    ],
-                    null
                 )
             ],
             SettingsPageId.General,
@@ -95,7 +57,7 @@ internal static partial class SettingsDeclaration {
                     [
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ChooseLibrary),
-                            null,
+                            SettingsCapability.Always,
                             new SettingsControl.LibraryList(),
                             "picker-native-settings-library-description",
                             SettingsRowId.Library,
@@ -119,60 +81,21 @@ internal static partial class SettingsDeclaration {
                     "picker",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.Appearance),
-                            SettingsCapability.PickerAppearance,
-                            new SettingsControl.Choice(
-                                "system",
-                                [
-                                    new SettingsOption("system", "look-system"),
-                                    new SettingsOption("light", "look-light"),
-                                    new SettingsOption("dark", "look-dark")
-                                ]
-                            ),
-                            "look-appearance-description",
-                            SettingsRowId.Appearance,
-                            "look-appearance",
-                            ["settings-appearance-words"]
-                        ),
-                        new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.SearchGlyph),
-                            null,
+                            SettingsCapability.Always,
                             new SettingsControl.Choice(
                                 "bird",
                                 [
                                     new SettingsOption("bird", "picker-native-search-glyph-bird"),
                                     new SettingsOption("magnifier", "picker-native-search-glyph-magnifier"),
                                     new SettingsOption("none", "picker-native-search-glyph-none")
-                                ]
+                                ],
+                                SettingsChoiceStyle.Menu
                             ),
                             "picker-native-search-glyph-help",
                             SettingsRowId.SearchGlyph,
                             "picker-native-search-glyph",
                             ["picker-native-search-glyph-words"]
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.Density),
-                            SettingsCapability.PickerAppearance,
-                            new SettingsControl.Choice(
-                                "compact",
-                                [
-                                    new SettingsOption("compact", "general-density-compact"),
-                                    new SettingsOption("comfortable", "general-density-comfortable")
-                                ]
-                            ),
-                            "general-rows-description",
-                            SettingsRowId.Density,
-                            "picker-native-density",
-                            []
-                        ),
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.LargerText),
-                            SettingsCapability.PickerAppearance,
-                            new SettingsControl.Switch(false),
-                            "look-text-size-description",
-                            SettingsRowId.LargerText,
-                            "backup-setting-larger-text",
-                            ["look-text-size", "shortcuts-action-text-size"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -184,39 +107,15 @@ internal static partial class SettingsDeclaration {
     ];
     internal static readonly SettingsPage GeneralPage = Pages[0];
     internal static readonly SettingsRow Shortcut = Pages[0].Groups[0].Rows[0];
-    internal static readonly SettingsRow Paste = Pages[0].Groups[1].Rows[0];
-    internal static readonly SettingsRow PasteAccess = Pages[0].Groups[1].Rows[1];
-    internal static readonly SettingsRow LoginItem = Pages[0].Groups[2].Rows[0];
     internal static readonly SettingsPage LibrariesPage = Pages[1];
     internal static readonly SettingsRow Library = Pages[1].Groups[0].Rows[0];
     internal static readonly SettingsPage AppearancePage = Pages[2];
-    internal static readonly SettingsRow Appearance = Pages[2].Groups[0].Rows[0];
-    internal static readonly SettingsRow SearchGlyph = Pages[2].Groups[0].Rows[1];
-    internal static readonly SettingsRow Density = Pages[2].Groups[0].Rows[2];
-    internal static readonly SettingsRow LargerText = Pages[2].Groups[0].Rows[3];
+    internal static readonly SettingsRow SearchGlyph = Pages[2].Groups[0].Rows[0];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["ar"] = new() {
-            ["backup-setting-larger-text"] = "نص أكبر",
-            ["general-density-comfortable"] = "مريحة",
-            ["general-density-compact"] = "مضغوطة",
-            ["general-login-description"] = "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
-            ["general-login-label"] = "الفتح عند تسجيل الدخول",
-            ["general-paste-description"] = "وإلا فسينسخ Ibis وتضغط أنت ⌘V.",
-            ["general-paste-guide-why"] = "ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.",
-            ["general-paste-label"] = "اللصق في التطبيق الذي جئت منه",
-            ["general-paste-title"] = "اللصق",
-            ["general-rows-description"] = "الصفوف المضغوطة تعرض مراجع أكثر، سطرًا لكل مرجع؛ والمريحة تمنح كل مرجع سطرين.",
-            ["look-appearance"] = "المظهر",
-            ["look-appearance-description"] = "اتبع النظام، أو اختر «فاتح» أو «داكن» لـ Ibis.",
-            ["look-dark"] = "داكن",
-            ["look-light"] = "فاتح",
-            ["look-system"] = "النظام",
-            ["look-text-size"] = "حجم النص",
-            ["look-text-size-description"] = "حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.",
             ["palette-words-choose-source"] = "مكتبة ملف bib zotero فتح تبديل تغيير",
             ["picker-library-region"] = "المكتبة",
-            ["picker-native-density"] = "الصفوف",
             ["picker-native-open"] = "فتح Ibis",
             ["picker-native-search-glyph"] = "رمز حقل البحث",
             ["picker-native-search-glyph-bird"] = "طائر Ibis",
@@ -226,42 +125,19 @@ internal static partial class SettingsDeclaration {
             ["picker-native-search-glyph-words"] = "رمز شعار طائر عدسة شريط البحث",
             ["picker-native-settings-libraries"] = "المكتبات",
             ["picker-native-settings-library-description"] = "اختر المكتبة التي يبحث فيها Ibis.",
-            ["picker-native-settings-paste-access"] = "إذن اللصق",
             ["picker-native-settings-picker"] = "منتقي الاستشهادات",
             ["picker-native-settings-replace-library"] = "استبدال المكتبة…",
             ["picker-native-settings-session-source"] = "مكتبة هذه الجلسة",
-            ["settings-appearance-words"] = "الوضع الداكن داكن فاتح سمة النظام",
             ["settings-general"] = "عام",
             ["settings-look"] = "المظهر",
-            ["settings-paste-words"] = "لصق نسخ الحافظة Enter",
             ["settings-shortcut-words"] = "لوحة مفاتيح اختصار مفتاح ربط",
             ["settings-shortcuts"] = "الاختصارات",
-            ["settings-startup-words"] = "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
-            ["shortcuts-action-text-size"] = "تكبير النص أو تصغيره",
             ["shortcuts-description"] = "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
             ["shortcuts-use-default"] = "استخدام الافتراضي",
         },
         ["de"] = new() {
-            ["backup-setting-larger-text"] = "Größerer Text",
-            ["general-density-comfortable"] = "Komfortabel",
-            ["general-density-compact"] = "Kompakt",
-            ["general-login-description"] = "Hält das Tastenkürzel nach einem Neustart bereit.",
-            ["general-login-label"] = "Beim Anmelden öffnen",
-            ["general-paste-description"] = "Sonst kopiert Ibis, und Sie drücken ⌘V.",
-            ["general-paste-guide-why"] = "Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.",
-            ["general-paste-label"] = "In die vorherige App einfügen",
-            ["general-paste-title"] = "Einfügen",
-            ["general-rows-description"] = "Kompakte Zeilen zeigen mehr Referenzen, je eine Zeile; komfortable geben jeder Referenz zwei Zeilen.",
-            ["look-appearance"] = "Erscheinungsbild",
-            ["look-appearance-description"] = "Dem System folgen oder Hell bzw. Dunkel für Ibis wählen.",
-            ["look-dark"] = "Dunkel",
-            ["look-light"] = "Hell",
-            ["look-system"] = "System",
-            ["look-text-size"] = "Textgröße",
-            ["look-text-size-description"] = "Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.",
             ["palette-words-choose-source"] = "bibliothek datei bib zotero öffnen wechseln ändern",
             ["picker-library-region"] = "Bibliothek",
-            ["picker-native-density"] = "Zeilen",
             ["picker-native-open"] = "Ibis öffnen",
             ["picker-native-search-glyph"] = "Symbol im Suchfeld",
             ["picker-native-search-glyph-bird"] = "Ibis-Vogel",
@@ -271,42 +147,19 @@ internal static partial class SettingsDeclaration {
             ["picker-native-search-glyph-words"] = "Symbol Logo Vogel Lupe Suchleiste",
             ["picker-native-settings-libraries"] = "Bibliotheken",
             ["picker-native-settings-library-description"] = "Wähle die Bibliothek, in der Ibis sucht.",
-            ["picker-native-settings-paste-access"] = "Einfügezugriff",
             ["picker-native-settings-picker"] = "Auswahlfenster",
             ["picker-native-settings-replace-library"] = "Bibliothek ersetzen…",
             ["picker-native-settings-session-source"] = "Bibliothek für diese Sitzung",
-            ["settings-appearance-words"] = "dunkelmodus dunkel hell thema design system",
             ["settings-general"] = "Allgemein",
             ["settings-look"] = "Erscheinungsbild",
-            ["settings-paste-words"] = "einfügen kopieren zwischenablage enter",
             ["settings-shortcut-words"] = "tastatur tastenkürzel tastenbelegung kurzbefehl",
             ["settings-shortcuts"] = "Tastenkürzel",
-            ["settings-startup-words"] = "autostart start neustart anmelden anmeldung systemstart",
-            ["shortcuts-action-text-size"] = "Text vergrößern oder verkleinern",
             ["shortcuts-description"] = "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
             ["shortcuts-use-default"] = "Standard verwenden",
         },
         ["en-US"] = new() {
-            ["backup-setting-larger-text"] = "Larger text",
-            ["general-density-comfortable"] = "Comfortable",
-            ["general-density-compact"] = "Compact",
-            ["general-login-description"] = "Keeps the shortcut ready after a restart.",
-            ["general-login-label"] = "Open at login",
-            ["general-paste-description"] = "Otherwise Ibis copies and you press ⌘V.",
-            ["general-paste-guide-why"] = "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
-            ["general-paste-label"] = "Paste into the app you came from",
-            ["general-paste-title"] = "Pasting",
-            ["general-rows-description"] = "Compact rows fit more references, one line each; comfortable rows give every reference two lines.",
-            ["look-appearance"] = "Appearance",
-            ["look-appearance-description"] = "Follow the system, or choose Light or Dark for Ibis.",
-            ["look-dark"] = "Dark",
-            ["look-light"] = "Light",
-            ["look-system"] = "System",
-            ["look-text-size"] = "Text size",
-            ["look-text-size-description"] = "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
             ["picker-library-region"] = "Library",
-            ["picker-native-density"] = "Rows",
             ["picker-native-open"] = "Open Ibis",
             ["picker-native-search-glyph"] = "Search field symbol",
             ["picker-native-search-glyph-bird"] = "Ibis bird",
@@ -316,18 +169,13 @@ internal static partial class SettingsDeclaration {
             ["picker-native-search-glyph-words"] = "icon logo bird magnifier search bar",
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
-            ["picker-native-settings-paste-access"] = "Paste access",
             ["picker-native-settings-picker"] = "Picker",
             ["picker-native-settings-replace-library"] = "Replace Library…",
             ["picker-native-settings-session-source"] = "Library for this session",
-            ["settings-appearance-words"] = "dark mode light theme system",
             ["settings-general"] = "General",
             ["settings-look"] = "Appearance",
-            ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
-            ["settings-startup-words"] = "startup launch restart login",
-            ["shortcuts-action-text-size"] = "Make text larger or smaller",
             ["shortcuts-description"] = "Click the shortcut, then type a new one. Esc cancels.",
             ["shortcuts-use-default"] = "Use Default",
         },
