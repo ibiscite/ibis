@@ -12,11 +12,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+mod actions;
 mod draft;
 mod format_scope;
 mod practice;
 mod session;
 mod words;
+pub use actions::{PickerAction, PickerActionId, PickerEmpty, PickerEmptyKind, PickerPresentation, PickerScreen};
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
@@ -115,7 +117,7 @@ pub struct PickerOpenResult {
     pub state: PickerState,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Clone, Serialize, JsonSchema)]
 pub struct PickerLibrary {
     pub name: String,
     pub kind: LibraryKind,
@@ -136,8 +138,8 @@ pub struct PickerFormat {
     pub id: String,
     pub name: String,
     pub forms: Vec<CitationForm>,
-    /// A style can use the writer's order instead of its own.
-    pub can_keep_order: bool,
+    /// The heading for this format in the menu.
+    pub group: String,
 }
 
 /// Load the same source for a picker opening or a proposed settings choice.
@@ -176,7 +178,7 @@ pub fn open_result(
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
-    session: impl FnOnce(&PickerFormatScope, bool) -> PickerState,
+    session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
 ) -> PickerOpenResult {
     use settings::LibrarySetting;
     let loaded = settings::load(path);
@@ -206,31 +208,40 @@ pub fn open_result(
             file,
         }
     });
-    let status = error
-        .into_iter()
-        .zip(&library)
-        .map(|(error, library)| {
-            let (text, fix) = if library.condition == PickerLibraryCondition::Missing {
-                (
-                    word(language, "picker-native-library-missing", &[("name", &library.name)]),
-                    PickerFix::LocateLibrary,
-                )
-            } else {
-                (problem_text(language, &error.into()), PickerFix::ChooseLibrary)
-            };
-            PickerStatus {
-                kind: PickerStatusKind::Library,
-                text,
-                fix: Some(fix),
-                item: None,
-            }
-        })
-        .collect();
+    let problem = library.as_ref().and_then(|library| {
+        let (cause, message, fix) = match library.condition {
+            PickerLibraryCondition::Ready => return None,
+            PickerLibraryCondition::Missing => (
+                PickerProblemKind::LibraryMissing,
+                "picker-native-library-missing",
+                PickerFix::LocateLibrary,
+            ),
+            PickerLibraryCondition::Unreadable => (
+                PickerProblemKind::LibraryUnreadable,
+                "picker-native-library-unreadable",
+                PickerFix::ChooseLibrary,
+            ),
+        };
+        Some(PickerStatus::problem(
+            language,
+            cause,
+            message,
+            Some(("name", &library.name)),
+            Some(fix),
+            None,
+        ))
+    });
     let format_scope = PickerFormatScope::for_destination(settings, app, site);
-    let ready = library
-        .as_ref()
-        .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
-    let state = session(&format_scope, ready);
+    let state = session(
+        &format_scope,
+        PickerOpening {
+            library: library.clone(),
+            problem: problem.clone(),
+            target_app: app.map(|app| app.id.clone()),
+            text_percent: if settings.portable.larger_text() { 150 } else { 100 },
+        },
+    );
+    let status = problem.into_iter().collect();
     PickerOpenResult {
         library,
         status,
@@ -243,7 +254,15 @@ pub fn open_result(
                 id: entry.id.clone(),
                 name: output_name(entry, language),
                 forms: entry.forms.clone(),
-                can_keep_order: matches!(entry.output, OutputSpec::Csl { .. }),
+                group: word(
+                    language,
+                    if matches!(entry.output, OutputSpec::Csl { .. }) {
+                        "picker-formatted-styles"
+                    } else {
+                        "picker-key-formats"
+                    },
+                    &[],
+                ),
             })
             .collect(),
         forms: CitationForm::ALL
@@ -278,6 +297,10 @@ pub fn open_result(
 }
 
 fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
+    assert!(
+        !id.starts_with("error-"),
+        "native picker words must use a domain message: {id}"
+    );
     catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
@@ -292,8 +315,10 @@ fn output_name(output: &outputs::OutputInfo, language: Language) -> String {
     catalogue::text_in(language, &id, None, &[]).unwrap_or_else(|| output.name.clone())
 }
 
-fn problem_text(language: Language, problem: &Problem) -> String {
-    catalogue::message_in(language, &problem.info.message, Audience::App)
+// Contract diagnostics can carry an ErrorCode fallback for automation. Native
+// display text is only taken from a domain message, with a picker-specific fallback.
+fn native_message(language: Language, message: &Message) -> Option<String> {
+    (!message.id.starts_with("error-")).then(|| catalogue::message_in(language, message, Audience::App))
 }
 
 #[derive(Clone)]
@@ -321,12 +346,89 @@ pub struct PickerSection {
     pub rows: Vec<PickerRow>,
 }
 
+/// Facts captured when opening a library. The session keeps them for later replies.
+#[derive(Default)]
+pub struct PickerOpening {
+    pub library: Option<PickerLibrary>,
+    pub problem: Option<PickerStatus>,
+    pub target_app: Option<String>,
+    pub text_percent: u16,
+}
+
+impl PickerOpening {
+    pub fn ready(&self) -> bool {
+        self.library
+            .as_ref()
+            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready)
+    }
+}
+
 #[derive(Clone, Serialize, JsonSchema)]
 pub struct PickerStatus {
     pub kind: PickerStatusKind,
+    pub cause: PickerProblemKind,
+    pub subject: Option<String>,
     pub text: String,
     pub fix: Option<PickerFix>,
     pub item: Option<ItemRef>,
+}
+
+impl PickerStatus {
+    fn problem(
+        language: Language,
+        cause: PickerProblemKind,
+        message: &str,
+        subject: Option<(&str, &str)>,
+        fix: Option<PickerFix>,
+        item: Option<ItemRef>,
+    ) -> Self {
+        let args = subject.as_slice();
+        Self {
+            kind: cause.kind(),
+            cause,
+            subject: subject.map(|(_, value)| value.to_owned()),
+            text: word(language, message, args),
+            fix,
+            item,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerProblemKind {
+    NoLibrary,
+    LibraryMissing,
+    LibraryUnreadable,
+    LibraryRefreshFailed,
+    LibraryWarnings,
+    UnmatchedReference,
+    ProjectBibliographyRequired,
+    FormatUnavailable,
+    InvalidLocator,
+    InvalidCitation,
+    NoSelection,
+    OrderUnavailable,
+    NothingToUndo,
+    NoDraft,
+    NoMissingFile,
+    TextSizeLimit,
+    NoSearch,
+    NoNotice,
+}
+
+impl PickerProblemKind {
+    fn kind(self) -> PickerStatusKind {
+        match self {
+            Self::NoLibrary
+            | Self::LibraryMissing
+            | Self::LibraryUnreadable
+            | Self::LibraryRefreshFailed
+            | Self::LibraryWarnings
+            | Self::NoMissingFile => PickerStatusKind::Library,
+            _ => PickerStatusKind::Citation,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -346,6 +448,20 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+}
+
+impl PickerFix {
+    fn label_id(self) -> &'static str {
+        match self {
+            Self::ChooseLibrary => "picker-choose-library-menu",
+            Self::LocateLibrary => "picker-native-locate-file",
+            Self::ReloadLibrary => "picker-reload-library",
+            Self::ClearSearch => "picker-clear-search",
+            Self::ChooseFormat => "picker-change-format",
+            Self::EditLocator => "locator-page",
+            Self::EditCitation => "picker-citation-details",
+        }
+    }
 }
 
 /// One reference as typed: the search, and the prefix and locator read around it.
@@ -634,12 +750,14 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
         .findings
         .into_iter()
         .filter_map(|finding| {
-            let (text, fix) = match finding {
+            let (cause, text, fix) = match finding {
                 health::SourceFinding::RefreshFailed { .. } => (
+                    PickerProblemKind::LibraryRefreshFailed,
                     word(language, "app-library-not-refreshed", &[]),
                     Some(PickerFix::ReloadLibrary),
                 ),
                 health::SourceFinding::SourceWarnings { count, .. } => (
+                    PickerProblemKind::LibraryWarnings,
                     catalogue::count_in(language, "library-entries-to-check", count).unwrap_or_default(),
                     None,
                 ),
@@ -647,6 +765,8 @@ fn source_status(health: health::SourceHealth, language: Language) -> Vec<Picker
             };
             Some(PickerStatus {
                 kind: PickerStatusKind::Library,
+                cause,
+                subject: None,
                 text,
                 fix,
                 item: None,
@@ -727,11 +847,15 @@ pub(crate) fn search(
             .and_then(|list| list.missing.first().cloned())
             .unwrap_or_else(|| typed.to_owned())
     };
-    let blocking = |query: &str| PickerStatus {
-        kind: PickerStatusKind::Citation,
-        text: word(language, "picker-native-unmatched-segment", &[("query", query)]),
-        fix: Some(PickerFix::ClearSearch),
-        item: None,
+    let blocking = |query: &str| {
+        PickerStatus::problem(
+            language,
+            PickerProblemKind::UnmatchedReference,
+            "picker-native-unmatched-segment",
+            Some(("query", query)),
+            Some(PickerFix::ClearSearch),
+            None,
+        )
     };
     for typed in pieces.into_iter().map(str::trim).filter(|part| !part.is_empty()) {
         let (found, _) = search_one(typed)?;
@@ -839,17 +963,25 @@ pub(crate) fn preview(
         )
         .and_then(|work| work.run());
     let status = |problem: Problem| {
-        let fix = match problem.info.recovery() {
-            Recovery::ChooseOutput | Recovery::ChooseStyle => Some(PickerFix::ChooseFormat),
-            Recovery::EditLocator => Some(PickerFix::EditLocator),
-            Recovery::ChooseForm | Recovery::EditCitation => Some(PickerFix::EditCitation),
-            _ => None,
+        use PickerProblemKind as P;
+        let (cause, fix) = match problem.info.recovery() {
+            Recovery::ChooseOutput | Recovery::ChooseStyle => (P::FormatUnavailable, Some(PickerFix::ChooseFormat)),
+            Recovery::EditLocator => (P::InvalidLocator, Some(PickerFix::EditLocator)),
+            Recovery::ChooseForm | Recovery::EditCitation => (P::InvalidCitation, Some(PickerFix::EditCitation)),
+            _ => (P::InvalidCitation, None),
         };
+        let item = problem.info.item.map(|item| *item);
         PickerStatus {
             kind: PickerStatusKind::Citation,
-            text: problem_text(language, &problem),
+            cause,
+            subject: item
+                .as_ref()
+                .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
+                .and_then(|entry| entry.row.title.clone()),
+            text: native_message(language, &problem.info.message)
+                .unwrap_or_else(|| word(language, "picker-native-citation-unavailable", &[])),
             fix,
-            item: problem.info.item.map(|item| *item),
+            item,
         }
     };
     match result {
@@ -861,9 +993,11 @@ pub(crate) fn preview(
             warnings: result
                 .warnings
                 .into_iter()
-                .map(|warning| PickerWarning {
-                    item: warning.item,
-                    text: catalogue::message_in(language, &warning.message, Audience::App),
+                .filter_map(|warning| {
+                    Some(PickerWarning {
+                        item: warning.item,
+                        text: native_message(language, &warning.message)?,
+                    })
                 })
                 .collect(),
             problem: result.failure.map(status),

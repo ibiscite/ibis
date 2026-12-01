@@ -59,10 +59,10 @@ struct PickerView: View {
                         .frame(height: grid.hint, alignment: .top)
                         .accessibilityLabel(readsAs)
                 }
-                if let empty = store.emptyState {
+                if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
                     EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(empty, in: geometry.size, grid: grid))
+                        .frame(height: store.emptyViewport(empty.kind, in: geometry.size, grid: grid))
                         .anchor(.results)
                 } else if store.showsList {
                     Divider().frame(height: 1)
@@ -536,16 +536,16 @@ extension PickerSectionKind {
 // MARK: Status and empty states
 
 private struct EmptyStateView: View {
-    let state: PickerStore.EmptyState
+    let state: PickerEmpty
     let store: PickerStore
     let grid: PickerGrid
 
     var body: some View {
         Group {
-            if state == .noMatches {
+            if state.kind == .noMatches {
                 VStack(spacing: 3 * grid.s) {
-                    Text(content.title).pickerText(.panelTitle, grid)
-                    Text(PickerWords.text(content.hint)).pickerText(.quiet, grid)
+                    Text(state.title).pickerText(.panelTitle, grid)
+                    if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
                     HStack(spacing: 12 * grid.s) { actions }
                         .pickerText(.body, grid)
                 }
@@ -559,20 +559,20 @@ private struct EmptyStateView: View {
 
     private var card: some View {
         ContentUnavailableView {
-            if let symbol = content.symbol {
-                Label(content.title, systemImage: symbol).pickerText(.panelTitle, grid)
+            if let symbol {
+                Label(state.title, systemImage: symbol).pickerText(.panelTitle, grid)
             } else {
-                Text(content.title).pickerText(.panelTitle, grid)
+                Text(state.title).pickerText(.panelTitle, grid)
             }
         } description: {
-            Text(PickerWords.text(content.hint)).pickerText(.quiet, grid)
+            if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
         } actions: {
             actions.pickerText(.body, grid)
         }
         .controlSize(grid.s >= 1.4 ? .large : .regular)
         // A library file dragged from Finder opens as the chooser would open it.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard state == .choose || state == .practiceOffer, let provider = providers.first else { return false }
+            guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
                 DispatchQueue.main.async { _ = store.dropLibrary(url.standardizedFileURL) }
@@ -582,35 +582,25 @@ private struct EmptyStateView: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if let primary = content.primary {
-            PickerTextAction(primary, grid: grid, style: store.isKey ? .prominent : .link) {
-                store.emptyAction(primary: true)
+        if let primary = state.primary {
+            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .link) {
+                store.run(primary.id)
             }
+            .disabled(!primary.enabled)
         }
-        if let secondary = content.secondary {
-            PickerTextAction(secondary, grid: grid) { store.emptyAction(primary: false) }
+        if let secondary = state.secondary {
+            PickerTextAction(secondary.label, grid: grid) { store.run(secondary.id) }
+                .disabled(!secondary.enabled)
         }
     }
 
-    private var content: (symbol: String?, title: String, hint: PickerWord, primary: String?, secondary: String?) {
-        switch state {
-        case .newLibrary:
-            ("books.vertical", PickerWords.text(.emptyLibrary), .emptyLibraryHint, nil, nil)
-        case .noMatches:
-            // The field already shows the search glyph; the message needs none of its own.
-            (nil, PickerWords.text(.noMatchesIn, store.libraryName), .noMatchesHint, PickerWords.text(.clear),
-             PickerWords.text(.openLibrary))
-        case .practiceOffer:
-            ("quote.bubble", PickerWords.text(.sampleReferences), .sampleIntro, PickerWords.text(.trySamples),
-             PickerWords.text(.ownLibrary))
-        case .practiceSearch:
-            (nil, PickerWords.text(.sampleReferences), .sampleSearchHint, nil, nil)
-        case .choose:
-            ("books.vertical", PickerWords.text(.chooseTitle), .chooseHint, PickerWords.text(.choose), nil)
-        case let .missing(title, name):
-            ("questionmark.folder", title, .missingHint, PickerWords.text(.findLibrary, name), PickerWords.text(.choose))
-        case let .unreadable(problem):
-            ("exclamationmark.triangle", problem, .chooseHint, PickerWords.text(.choose), nil)
+    private var symbol: String? {
+        switch state.kind {
+        case .newLibrary, .choose: "books.vertical"
+        case .practiceOffer: "quote.bubble"
+        case .missing: "questionmark.folder"
+        case .unreadable: "exclamationmark.triangle"
+        case .noMatches, .practiceSearch: nil
         }
     }
 }
@@ -623,17 +613,19 @@ private struct Footer: View {
     let grid: PickerGrid
     let focus: FocusState<PickerControl?>.Binding
 
+    private var formatName: String { store.screen?.formatName ?? "" }
+
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            PickerTextAction(store.formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
-                .pickerKeyboardFocus(enabled: store.canChooseFormat)
+            PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
+                .pickerKeyboardFocus(enabled: store.canRun(.format))
                 .focused(focus, equals: .format)
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
-                .disabled(!store.canChooseFormat)
-                .help(store.formatContext.isEmpty ? store.formatName : store.formatContext)
-                .accessibilityLabel(PickerWords.text(.formatValue, store.formatName))
-                .accessibilityHint(store.formatContext)
+                .disabled(!store.canRun(.format))
+                .help(store.screen?.formatContext ?? formatName)
+                .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
+                .accessibilityHint(store.screen?.formatContext ?? "")
                 .anchor(.format)
 
             CitationPreview(store: store, grid: grid, focus: focus)
@@ -651,7 +643,7 @@ private struct Footer: View {
                 deliveryButton(store.deliveryTitle)
                 deliveryButton(store.deliveryShortTitle)
             }
-            .pickerKeyboardFocus(enabled: store.canDeliver, activate: deliver)
+            .pickerKeyboardFocus(enabled: store.canRun(store.optionHeld ? .copy : .deliver), activate: deliver)
             .focused(focus, equals: .delivery)
             .layoutPriority(1)
             .anchor(.delivery)
@@ -679,9 +671,9 @@ private struct Footer: View {
         PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon,
                          perform: deliver)
         .fixedSize()
-        .disabled(!store.canDeliver)
+        .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
-        .accessibilityHint(PickerWords.text(.returnKey))
+        .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
     }
 }
 

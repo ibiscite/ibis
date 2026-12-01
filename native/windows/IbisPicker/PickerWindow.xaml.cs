@@ -187,7 +187,7 @@ public sealed partial class PickerWindow : Window
         if (opened is not null)
         {
             library = opened.Library;
-            libraryProblem = ready ? null : opened.Status.FirstOrDefault()?.Text ?? "The library could not be opened.";
+            libraryProblem = ready ? null : state?.Screen.Empty?.Title;
             ShowSearchGlyph(opened.SearchGlyph);
         }
 
@@ -401,8 +401,6 @@ public sealed partial class PickerWindow : Window
             FormatMenu.Items.Add(item);
             formats.Add(choice.Id, item);
         }
-
-        FormatChooser.IsEnabled = choices.Length > 0;
     }
 
     private void SelectFormat(string? id)
@@ -561,21 +559,19 @@ public sealed partial class PickerWindow : Window
             if (currentInput)
             {
                 if (state.Format is { } id && formats.TryGetValue(id, out var format))
-                {
                     format.IsChecked = true;
-                    FormatLabel.Text = format.Text;
-                    AutomationProperties.SetName(FormatChooser, $"Citation format, {format.Text}");
-                }
+                FormatLabel.Text = state.Screen.FormatName;
+                FormatChooser.IsEnabled = state.Screen.Action("format").Enabled;
+                ToolTipService.SetToolTip(FormatChooser, state.Screen.FormatContext);
+                AutomationProperties.SetName(FormatChooser, state.Screen.FormatAccessibilityLabel);
+                CopyCitation.Content = state.Screen.Action("copy").Label;
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
-                string? status = state.Status.FirstOrDefault()?.Text;
-                if (status == state.Notice?.Text)
-                    status = null;
-                Status.Text = status ?? state.CountLabel ?? "";
+                Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
             }
 
-            preview = selected >= 0 && currentInput && state.Preview is { IsReady: true } ? state.Preview : null;
+            preview = currentInput && state.Screen.Action("copy").Enabled ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
         }
         finally

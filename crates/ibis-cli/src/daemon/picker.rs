@@ -258,10 +258,11 @@ impl Picker<'_> {
             source.as_ref(),
             error,
             request.language,
-            |scope, ready| {
+            |scope, opening| {
+                let ready = opening.ready();
                 session.open(
                     engine,
-                    ready,
+                    opening,
                     scope.clone(),
                     recent,
                     request.language,

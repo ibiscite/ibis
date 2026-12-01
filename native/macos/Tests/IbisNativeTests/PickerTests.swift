@@ -115,12 +115,14 @@ final class PickerTests: XCTestCase {
             try await eventually { store.libraryReady && store.settled }
             store.useFormatOnce("apa")
             store.type("invented")
-            try await eventually { store.canDeliver && store.settled }
+            try await eventually { store.canRun(.deliver) && store.settled }
             XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
+                XCTAssertEqual(store.engineNotice?.text, "1 entry to check")
+            } else {
+                XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
             }
-            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
             store.dismiss()
         }
 
@@ -132,7 +134,7 @@ final class PickerTests: XCTestCase {
         store.add()
         store.type("bridges")
         store.add()
-        try await eventually { store.settled && store.added.count == 2 && store.canDeliver }
+        try await eventually { store.settled && store.added.count == 2 && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
         let settledCitation = store.state?.preview?.text
         store.pasteTargetActivated(43)
@@ -189,7 +191,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.present(app: fixture.opening.app)
         defer { store.dismiss() }
-        try await eventually { store.canDeliver && store.settled }
+        try await eventually { store.canRun(.deliver) && store.settled }
         store.useFormatOnce("apa")
         let first = try XCTUnwrap(store.highlight)
         store.move(1)
@@ -198,7 +200,7 @@ final class PickerTests: XCTestCase {
 
         // What is typed around a search becomes the highlighted reference's page and prefix.
         store.type("see north 12")
-        try await eventually { store.settled && store.canDeliver }
+        try await eventually { store.settled && store.canRun(.deliver) }
         XCTAssertEqual(store.citation.first?.details.prefix, "see")
         XCTAssertEqual(store.citation.first?.note, "p. 12")
         XCTAssertNotNil(store.state?.readsAs)
@@ -250,7 +252,7 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(choseLibrary)
         _ = try await engine.chooseLibrary(fixture.library)
         store.useSavedLibrary()
-        try await eventually { store.canDeliver && store.rows.count == 2 }
+        try await eventually { store.canRun(.deliver) && store.rows.count == 2 }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
         store.add()
@@ -268,7 +270,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.rows.count == 1 }
         XCTAssertEqual(store.query, "invented", "A new library keeps the search")
         XCTAssertTrue(store.added.isEmpty, "and starts a new citation.")
-        XCTAssertTrue(store.canDeliver, store.state?.preview?.problem?.text ?? "The new citation should be ready.")
+        XCTAssertTrue(store.canRun(.deliver), store.state?.preview?.problem?.text ?? "The new citation should be ready.")
     }
 
     @MainActor
@@ -288,7 +290,7 @@ final class PickerTests: XCTestCase {
         store.deliver()
         XCTAssertFalse(store.returnPending)
         store.type("north")
-        try await eventually { store.settled && store.canDeliver }
+        try await eventually { store.settled && store.canRun(.deliver) }
         XCTAssertFalse(store.isDelivering)
         XCTAssertFalse(store.returnPending)
     }
@@ -345,7 +347,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
-        try await eventually { store.canDeliver && store.settled }
+        try await eventually { store.canRun(.deliver) && store.settled }
         let initial = store.state?.format
         store.type("north 417")
         try await eventually { store.settled }
@@ -406,7 +408,7 @@ final class PickerTests: XCTestCase {
         store.dismiss()
         store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42) { (nil, seed) }
         store.type("bridges")
-        try await eventually { store.settled && store.query == "bridges" && store.canDeliver }
+        try await eventually { store.settled && store.query == "bridges" && store.canRun(.deliver) }
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
     }
 
@@ -435,7 +437,7 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
         try await eventually { panel.isVisible && panel.searchField?.hasFocus == true }
         store.type("invented")
-        try await eventually { store.settled && store.canDeliver && store.rows.count == 16 }
+        try await eventually { store.settled && store.canRun(.deliver) && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
         XCTAssertEqual(search.accessibilityLabel(), "Search references")
@@ -620,7 +622,7 @@ final class PickerTests: XCTestCase {
         defer { panel.dismiss() }
         try await eventually { store.libraryReady && store.settled }
         store.type("north")
-        try await eventually { store.settled && store.canDeliver && store.anchors[.actions] != nil }
+        try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.actions] != nil }
         let search = try XCTUnwrap(panel.searchField)
         XCTAssertTrue(search.hasFocus)
 
@@ -648,15 +650,15 @@ final class PickerTests: XCTestCase {
         try await eventually { store.query.isEmpty && store.settled }
 
         store.type("north")
-        try await eventually { store.settled && store.canDeliver }
+        try await eventually { store.settled && store.canRun(.deliver) }
         panel.keyboardFocus?.wrappedValue = .citation
         try await eventually { panel.keyboardFocus?.wrappedValue == .citation && !search.hasFocus }
         store.type("zzqxv")
-        try await eventually { store.settled && !store.canDeliver && search.hasFocus }
+        try await eventually { store.settled && !store.canRun(.deliver) && search.hasFocus }
         XCTAssertEqual(store.query, "zzqxv")
 
         store.type("north")
-        try await eventually { store.settled && store.canDeliver }
+        try await eventually { store.settled && store.canRun(.deliver) }
         try send("\t", key: UInt16(kVK_Tab), to: panel)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertTrue(search.hasFocus)
@@ -712,7 +714,7 @@ final class PickerTests: XCTestCase {
             }
 
             try send("n", key: UInt16(kVK_ANSI_N), to: panel)
-            try await eventually { store.query == "n" && store.settled && store.canDeliver }
+            try await eventually { store.query == "n" && store.settled && store.canRun(.deliver) }
             try send("\r", key: UInt16(kVK_Return), to: panel)
             try await eventually { deliveries == 1 }
         }

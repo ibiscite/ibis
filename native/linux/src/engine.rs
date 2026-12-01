@@ -96,8 +96,8 @@ pub struct Opened {
     pub search_glyph: SearchGlyph,
     pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
+    paste_enabled: bool,
     pub library: Option<OpenedLibrary>,
-    pub status: Vec<Status>,
     pub state: State,
 }
 
@@ -116,28 +116,45 @@ pub struct State {
     pub highlight: Option<ItemRef>,
     pub preview: Option<Preview>,
     pub notice: Option<Status>,
-    pub status: Vec<Status>,
+    pub screen: Screen,
 }
 
-impl State {
-    pub fn notice_text(&self) -> Option<&str> {
-        let notice = self.notice.as_ref();
-        if notice.is_some_and(|notice| notice.kind == "copy")
-            && let Some(warning) = self.status.iter().find(|status| status.kind == "library")
-        {
-            return Some(&warning.text);
-        }
-        notice
-            .or_else(|| self.status.first())
-            .map(|message| message.text.as_str())
+#[derive(Deserialize)]
+pub struct Screen {
+    actions: Vec<Action>,
+    empty: Option<Empty>,
+    pub format_name: String,
+    pub format_context: Option<String>,
+    pub format_accessibility_label: String,
+}
+
+impl Screen {
+    pub fn action(&self, id: &str) -> Option<&Action> {
+        self.actions.iter().find(|action| action.id == id)
     }
+
+    pub fn empty_text(&self) -> Option<&str> {
+        self.empty.as_ref().map(|empty| empty.title.as_str())
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Action {
+    id: String,
+    pub label: String,
+    pub enabled: bool,
+}
+
+#[derive(Deserialize)]
+struct Empty {
+    title: String,
 }
 
 #[derive(Deserialize)]
 pub struct Format {
     pub id: String,
     pub name: String,
-    pub can_keep_order: bool,
+    pub group: String,
 }
 
 #[derive(Deserialize)]
@@ -169,18 +186,10 @@ pub struct Preview {
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
-    problem: Option<Status>,
 }
 
-impl Preview {
-    pub fn checked(self) -> Option<Self> {
-        (self.problem.is_none() && !self.ticket.is_empty()).then_some(self)
-    }
-}
-
-#[derive(Clone, Deserialize)]
+#[derive(Deserialize)]
 pub struct Status {
-    kind: String,
     pub text: String,
 }
 
@@ -231,9 +240,10 @@ impl Stream {
             "picker/open",
             json!({ "file": file, "language": catalogue::language() }),
         )?;
+        let copy = if opened.paste_enabled { "copy-only" } else { "paste-off" };
         opened.state = self.request(
             "picker/act",
-            json!({ "intent": "notice-context", "copy": "copy-only", "offers": [], "tip": false }),
+            json!({ "intent": "notice-context", "copy": copy, "offers": [], "tip": false }),
         )?;
         Ok(opened)
     }
@@ -279,28 +289,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refused_preview_cannot_copy_and_ranked_notice_wins() {
-        let state: State = serde_json::from_value(json!({
-            "query": "Lanterns",
-            "sections": [],
-            "preview": {
-                "ticket": "test-ticket", "content_hash": "test-hash", "text": "(Vale, 2026)",
-                "problem": { "kind": "citation", "text": "Choose another format." }
-            },
-            "notice": { "kind": "problem", "text": "Choose another format." },
-            "status": [{ "kind": "library", "text": "The library has changed." }]
-        }))
-        .unwrap();
-
-        assert_eq!(state.notice_text(), Some("Choose another format."));
-        assert!(state.preview.and_then(Preview::checked).is_none());
-    }
-
-    #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
         use ibis_engine::catalogue::Language;
-        use ibis_engine::format::FormatFrom;
-        use ibis_engine::picker::{PickerFormatScope, PickerIntent, PickerNoticeCopyReason, PickerSession};
+        use ibis_engine::picker::{PickerIntent, PickerNoticeCopyReason, PickerSession, open_result};
         use ibis_engine::{Cancellation, Engine};
 
         let path =
@@ -308,16 +299,16 @@ mod tests {
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file_observed(&path, &Cancellation::default()).unwrap();
         let mut picker = PickerSession::default();
-        let scope = PickerFormatScope {
-            format: Some("pandoc".into()),
-            from: FormatFrom::Yours,
-            usual_format: Some("pandoc".into()),
-            remembers_for: None,
-            remembered_for: None,
-            project: None,
-            requires_bibliography: false,
-        };
-        picker.open(&engine, true, scope, Vec::new(), Language::English, None);
+        let source = ibis_engine::settings::LibrarySetting::Bibtex(path.clone());
+        open_result(
+            &path.with_extension("json"),
+            None,
+            None,
+            Some(&source),
+            None,
+            Language::English,
+            |scope, opening| picker.open(&engine, opening, scope.clone(), Vec::new(), Language::English, None),
+        );
         picker
             .act(
                 &engine,
@@ -326,6 +317,14 @@ mod tests {
                     offers: Vec::new(),
                     tip: false,
                     completed_deliveries: 0,
+                },
+            )
+            .unwrap();
+        picker
+            .act(
+                &engine,
+                PickerIntent::UseFormat {
+                    id: Some("pandoc".into()),
                 },
             )
             .unwrap();
@@ -338,23 +337,13 @@ mod tests {
             )
             .unwrap();
         let reply = serde_json::to_value(reply).unwrap();
-        assert_eq!(reply["notice"]["kind"], "copy");
+        assert_eq!(reply["notice"]["kind"], "problem");
         let state: State = serde_json::from_value(reply).unwrap();
 
         assert_eq!(state.sections.iter().flat_map(|section| &section.rows).count(), 1);
-        assert_eq!(state.notice_text(), Some("1 entry to check"));
-        assert_eq!(state.preview.and_then(Preview::checked).unwrap().text, "[@lantern]");
-    }
-
-    #[test]
-    fn preview_requires_a_ticket() {
-        for (ticket, can_copy) in [("", false), ("test-ticket", true)] {
-            let preview: Preview = serde_json::from_value(json!({
-                "ticket": ticket, "content_hash": "test-hash", "text": "(Vale, 2026)", "problem": null
-            }))
-            .unwrap();
-            assert_eq!(preview.checked().is_some(), can_copy);
-        }
+        assert_eq!(state.notice.unwrap().text, "1 entry to check");
+        assert!(state.screen.action("copy").unwrap().enabled);
+        assert_eq!(state.preview.unwrap().text, "[@lantern]");
     }
 
     #[test]
