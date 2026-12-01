@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { NIGHTLY_PUBKEY, PACKAGES, compareVersions, expectedVersion, feedKeyId, feedPublicKey, keyId, manifest, nightlyConfig, nightlyVersion, previousNightlyIdentity } from "./update-feed.mjs";
+import { NIGHTLY_PUBKEY, PACKAGES, bridgeNeeded, compareVersions, expectedVersion, feedKeyId, feedPublicKey, keyId, manifest, nightlyConfig, nightlyVersion, previousNightlyIdentity } from "./update-feed.mjs";
 
 const fixture = (name) => readFileSync(new URL(`../fixtures/updates/${name}`, import.meta.url), "utf8");
 const testKey = fixture("test-key.pub");
@@ -18,7 +18,7 @@ test("previous identity lookup reads actual published and current source", () =>
 });
 
 test("keeping the previous nightly never blocks publication on unavailable identity evidence", { skip: process.platform === "win32" }, () => {
-  for (const mode of ["published", "current", "source-error", "unknown", "moved", "tag-error", "no-feed"]) {
+  for (const mode of ["published", "current", "rolling", "source-error", "unknown", "moved", "tag-error", "no-feed"]) {
     const dir = mkdtempSync(join(tmpdir(), "ibis-previous-"));
     try {
       mkdirSync(join(dir, "scripts"));
@@ -31,9 +31,10 @@ const mode = process.env.TEST_MODE;
 if (args.includes("release download")) {
   if (mode === "no-feed") process.exit(1);
   fs.writeFileSync("previous/latest.json", "{}");
+  if (mode === "rolling") fs.writeFileSync("previous/tauri-nightly.json", '{"rolling":true}');
 } else if (args.includes("contents/scripts/update-feed.mjs")) {
   if (mode === "source-error") process.exit(1);
-  const source = mode === "current" ? fs.readFileSync(process.env.CURRENT_SOURCE) : mode === "unknown" ? Buffer.from("unknown source") : fs.readFileSync(process.env.PUBLISHED_SOURCE);
+  const source = ["current", "rolling"].includes(mode) ? fs.readFileSync(process.env.CURRENT_SOURCE) : mode === "unknown" ? Buffer.from("unknown source") : fs.readFileSync(process.env.PUBLISHED_SOURCE);
   console.log(source.toString("base64"));
 } else if (args.includes("git/ref/tags/nightly")) {
   if (mode === "tag-error") process.exit(1);
@@ -51,7 +52,8 @@ if (args.includes("release download")) {
       assert.equal(result.status, 0, `${mode}: ${result.stdout}${result.stderr}`);
       if (mode !== "no-feed") {
         const identity = readFileSync(join(dir, "previous/identifier.txt"), "utf8").trim();
-        assert.equal(identity, mode === "published" ? "io.github.ibiscite.ibis.nightly" : mode === "current" ? "com.ibiscite.ibis.nightly" : "unavailable", mode);
+        assert.equal(identity, mode === "published" ? "io.github.ibiscite.ibis.nightly" : ["current", "rolling"].includes(mode) ? "com.ibiscite.ibis.nightly" : "unavailable", mode);
+        if (mode === "rolling") assert.equal(JSON.parse(readFileSync(join(dir, "previous/latest.json"), "utf8")).rolling, true);
       }
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -103,14 +105,25 @@ test("Stable and Nightly Linux package file sets never share icons, launchers or
 
 // The update test's "Decide whether to run" script, from the publisher's
 // checkout, with only the network (curl), Git (the version) and jq replaced.
-function decide(t, { identity, previousVersion = "0.2.4-nightly.20261030000000", published = "0.2.4-nightly.20261031000000", previousKey = signature, publishedKey = signature, feed = true, curl = 0 } = {}) {
+function decide(t, { identity, previousVersion = "0.2.4-nightly.20261030000000", published = "0.2.4-nightly.20261031000000", previousKey = signature, publishedKey = signature, feed = true, curl = 0, endpointStatus = 200 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-decide-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const name of ["scripts", "previous", "bin"]) mkdirSync(join(dir, name));
   copyFileSync(new URL("./update-feed.mjs", import.meta.url), join(dir, "scripts/update-feed.mjs"));
   const node = process.execPath.replaceAll("'", "'\\''");
   writeFileSync(join(dir, "bin/node"), `#!/bin/sh\nif [ "$1" = scripts/update-feed.mjs ] && [ "$2" = version ]; then\n  echo 0.2.4-nightly.20261031000000\nelse\n  exec '${node}' "$@"\nfi\n`, { mode: 0o755 });
-  writeFileSync(join(dir, "bin/curl"), `#!/bin/sh\n[ "$CURL_STATUS" = 0 ] || exit "$CURL_STATUS"\n[ "$2" = https://github.com/example/ibis/releases/download/nightly/latest.json ] && [ "$3" = -o ] || exit 2\nprintf '%s' "$PUBLISHED_FEED" > "$4"\n`, { mode: 0o755 });
+  writeFileSync(join(dir, "bin/curl"), `#!/bin/sh
+[ "$CURL_STATUS" = 0 ] || exit "$CURL_STATUS"
+base=https://github.com/example/ibis/releases/download/nightly
+if [ "$1" = -sSL ] && [ "$4" = "$base/tauri-nightly.json" ] && [ "$5" = -o ]; then
+  printf '%s' "$PUBLISHED_FEED" > "$6"
+  printf '%s' "$ENDPOINT_STATUS"
+elif [ "$ENDPOINT_STATUS" = 404 ] && [ "$2" = "$base/latest.json" ] && [ "$3" = -o ]; then
+  printf '%s' "$PUBLISHED_FEED" > "$4"
+else
+  exit 2
+fi
+`, { mode: 0o755 });
   writeFileSync(join(dir, "bin/jq"), `#!/bin/sh\n[ "$1" = -r ] && [ "$2" = .version ] && [ $# = 3 ] || exit 2\nexec '${node}' -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8")).version)' "$3"\n`, { mode: 0o755 });
   const feedFor = (version, key) => JSON.stringify({ version, platforms: { "linux-x86_64": { signature: key } } });
   if (feed) writeFileSync(join(dir, "previous/latest.json"), feedFor(previousVersion, previousKey));
@@ -119,7 +132,7 @@ function decide(t, { identity, previousVersion = "0.2.4-nightly.20261030000000",
   writeFileSync(join(dir, "output"), "");
   const result = spawnSync(fileURLToPath(new URL("./update-test-decision.sh", import.meta.url)), [], {
     cwd: dir, encoding: "utf8", timeout: 30000,
-    env: { ...process.env, [pathKey]: `${join(dir, "bin")}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", PACKAGE: "Ibis-Linux.AppImage", GITHUB_OUTPUT: join(dir, "output"), CURL_STATUS: String(curl), PUBLISHED_FEED: feedFor(published, publishedKey) },
+    env: { ...process.env, [pathKey]: `${join(dir, "bin")}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", PACKAGE: "Ibis-Linux.AppImage", GITHUB_OUTPUT: join(dir, "output"), CURL_STATUS: String(curl), ENDPOINT_STATUS: String(endpointStatus), PUBLISHED_FEED: feedFor(published, publishedKey) },
   });
   return { ...result, output: readFileSync(join(dir, "output"), "utf8") };
 }
@@ -148,6 +161,9 @@ test("the update test runs only when the previous nightly can update to the publ
     assert.equal(result.output, "version=0.2.4-nightly.20261031000000\n", scenario);
     assert.match(result.stdout, notice, scenario);
   }
+  const legacy = decide(t, { identity, endpointStatus: 404 });
+  assert.equal(legacy.status, 0, legacy.stdout + legacy.stderr);
+  assert.match(legacy.output, /run=true/);
   const unreadable = decide(t, { identity, curl: 22 });
   assert.equal(unreadable.status, 22, "an unreadable published feed fails instead of skipping");
   assert.doesNotMatch(unreadable.output, /run=/);
@@ -204,6 +220,11 @@ test("the bridge signs and keeps the four packages at a common version", () => {
   const feed = manifest(options);
   assert.deepEqual(Object.fromEntries(Object.entries(feed.platforms).map(([target, info]) => [target, info.url])),
     Object.fromEntries(Object.entries(PACKAGES).map(([target, file]) => [target, `${base}/${file.replace(/^Ibis-/, "Ibis-Nightly-bridge-")}`])));
+  const assets = new Set(Object.values(feed.platforms).map(({ url }) => url.split("/").at(-1)));
+  assert.equal(bridgeNeeded(manifest({ ...options, bridge: false }), new Set()), true);
+  assert.equal(bridgeNeeded(feed, assets), false);
+  assets.delete("Ibis-Nightly-bridge-macOS-Intel.app.tar.gz");
+  assert.throws(() => bridgeNeeded(feed, assets), /missing packages/);
   delete signatures["Ibis-macOS-Intel.app.tar.gz"];
   assert.throws(() => manifest(options), /no signature for Ibis-macOS-Intel.app.tar.gz/);
   assert.match(nightlyConfig(options.version, "darwin").plugins.updater.endpoints[0], /\/latest\.json$/);

@@ -7,7 +7,13 @@
 set -euo pipefail
 version=$(node scripts/update-feed.mjs version)
 echo "version=$version" >> "$GITHUB_OUTPUT"
-curl -fsSL "https://github.com/$REPO/releases/download/nightly/latest.json" -o published.json
+base="https://github.com/$REPO/releases/download/nightly"
+status=$(curl -sSL --write-out '%{http_code}' "$base/tauri-nightly.json" -o published.json)
+case "$status" in
+  200) ;;
+  404) curl -fsSL "$base/latest.json" -o published.json ;;
+  *) echo "::error::Nightly manifest returned HTTP $status."; exit 1 ;;
+esac
 published=$(jq -r .version published.json)
 if [ ! -f previous/latest.json ] || [ ! -f "previous/$PACKAGE" ]; then
   echo "::notice::Update test skipped: the previous nightly had no update feed or no $PACKAGE."

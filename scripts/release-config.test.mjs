@@ -159,7 +159,9 @@ function fixture(t, initial = {}) {
   writeFileSync(join(dir, "dist/Ibis-synthetic.zip"), "invented package");
   const hash = createHash("sha256").update("invented package").digest("hex");
   writeFileSync(join(dir, "dist/SHA256SUMS-synthetic.txt"), `${hash}  Ibis-synthetic.zip\n`);
-  writeFileSync(join(dir, "feed/latest.json"), JSON.stringify({ version: "0.2.3" }));
+  for (const feed of ["latest.json", "tauri-nightly.json"]) {
+    writeFileSync(join(dir, "feed", feed), JSON.stringify({ version: "0.2.3" }));
+  }
   {
     for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]) {
       const name = `Ibis-macOS-${platform}-20261031000000-invented.app.tar.gz`;
@@ -416,7 +418,7 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     const result = f.run("nightly", { TAG: "nightly" });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(f.state().releases.nightly.isDraft, false);
-    assert.equal(JSON.parse(f.state().releases.nightly.assets["latest.json"]).version, "0.2.3");
+    assert.equal(JSON.parse(f.state().releases.nightly.assets["tauri-nightly.json"]).version, "0.2.3");
     const { calls, releases } = f.state();
     for (const arch of ["arm64", "x86_64"]) {
       const cast = `appcast-${arch}.xml`;
@@ -427,6 +429,33 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     }
     assert.equal(calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
   }
+});
+
+test("nightly publishes a signed-version bridge once and keeps its feed and archives", { skip }, (t) => {
+  const f = fixture(t, { currentSha: "b".repeat(40) });
+  const names = ["macOS-Apple-silicon.app.tar.gz", "macOS-Intel.app.tar.gz", "Windows-setup.exe", "Linux.AppImage"]
+    .map((suffix) => `Ibis-Nightly-bridge-${suffix}`);
+  mkdirSync(join(f.dir, "feed/bridge"));
+  for (const name of names) writeFileSync(join(f.dir, "feed/bridge", name), "invented bridge package");
+  const legacy = JSON.stringify({ version: "0.2.4-nightly.20261031000000" });
+  writeFileSync(join(f.dir, "feed/bridge/latest.json"), legacy);
+
+  const first = f.run("nightly", { TAG: "nightly" });
+  assert.equal(first.status, 0, first.stdout + first.stderr);
+  const { calls } = f.state();
+  const rolling = calls.findIndex((args) => args.includes("feed/tauri-nightly.json"));
+  const packages = calls.findIndex((args) => names.every((name) => args.includes(`feed/bridge/${name}`)));
+  const freeze = calls.findIndex((args) => args.includes("feed/bridge/latest.json"));
+  assert.ok(rolling >= 0 && packages > rolling && freeze > packages);
+
+  rmSync(join(f.dir, "feed/bridge"), { recursive: true });
+  writeFileSync(join(f.dir, "feed/tauri-nightly.json"), '{"version":"0.2.5-nightly.20261101000000"}');
+  const next = f.run("nightly", { TAG: "nightly" });
+  assert.equal(next.status, 0, next.stdout + next.stderr);
+  const { assets } = f.state().releases.nightly;
+  assert.equal(assets["latest.json"], legacy);
+  for (const name of names) assert.equal(assets[name], "invented bridge package");
+  assert.equal(JSON.parse(assets["tauri-nightly.json"]).version, "0.2.5-nightly.20261101000000");
 });
 
 test("nightly read failures and malformed ref responses stop before any publication mutation", { skip }, (t) => {

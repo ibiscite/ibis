@@ -141,6 +141,25 @@ export function keyId(wrapped) {
   return raw.subarray(2, 10).toString("hex");
 }
 
+function bridgeAsset(file) {
+  return file.replace(/^Ibis-/, "Ibis-Nightly-bridge-");
+}
+
+export function bridgeNeeded(feed, assets) {
+  const { version, platforms } = feed ?? {};
+  if (typeof version !== "string" || !version.includes("-nightly.") || !platforms || typeof platforms !== "object") {
+    throw new Error("Invalid legacy Nightly manifest");
+  }
+  const entries = Object.entries(PACKAGES).filter(([target, file]) => {
+    return platforms[target]?.url?.endsWith(`/${bridgeAsset(file)}`);
+  });
+  if (!entries.length) return true;
+  if (entries.length !== Object.keys(PACKAGES).length || entries.some(([, file]) => !assets.has(bridgeAsset(file)))) {
+    throw new Error("The published Nightly bridge is missing packages");
+  }
+  return false;
+}
+
 export function manifest({ version, notes, date, base, signatures, publicKey, bridge = false }) {
   const expected = keyId(publicKey);
   const platforms = {};
@@ -155,7 +174,7 @@ export function manifest({ version, notes, date, base, signatures, publicKey, br
       ? comment.slice("trusted comment: ".length).split("\t").find((field) => field.startsWith("version:"))?.slice(8)
       : undefined;
     if (signed !== version) throw new Error(`${file} has no matching signed version`);
-    const asset = bridge ? file.replace(/^Ibis-/, "Ibis-Nightly-bridge-") : file;
+    const asset = bridge ? bridgeAsset(file) : file;
     platforms[target] = { signature: signature.trim(), url: `${base}/${asset}` };
   }
   return { version, notes, pub_date: date, platforms };
@@ -206,6 +225,9 @@ function main([command, ...args]) {
     console.log(previousNightlyIdentity(readFileSync(args[0], "utf8")));
   } else if (command === "update-packages" && args.length === 1) {
     for (const [, file] of updatePackages(args[0])) console.log(file);
+  } else if (command === "bridge-needed" && args.length === 2) {
+    const [feed, assets] = args;
+    console.log(bridgeNeeded(JSON.parse(readFileSync(feed, "utf8")), new Set(assets.split("\n"))));
   } else if (command === "manifest" && (args.length === 4 || (args.length === 5 && args[4] === "bridge"))) {
     const [dir, base, version, notes, mode] = args;
     const bridge = mode === "bridge";
@@ -223,9 +245,9 @@ function main([command, ...args]) {
       publicKey: feedPublicKey(version, config.plugins.updater.pubkey),
       bridge,
     });
-    writeFileSync(join(dir, bridge ? "legacy-latest.json" : "latest.json"), `${JSON.stringify(feed, null, 2)}\n`);
+    writeFileSync(join(dir, bridge ? "bridge/latest.json" : "latest.json"), `${JSON.stringify(feed, null, 2)}\n`);
   } else {
-    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | config <version> | feed-key <latest.json> | update-packages <version> | manifest <dir> <download-base> <version> <notes> [bridge]");
+    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | config <version> | feed-key <latest.json> | update-packages <version> | bridge-needed <latest.json> <assets> | manifest <dir> <download-base> <version> <notes> [bridge]");
   }
 }
 
