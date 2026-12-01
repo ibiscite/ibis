@@ -281,11 +281,17 @@ class CiResultTest(unittest.TestCase):
             self.assertEqual(jobs[name]["needs"], ["inputs", "nightly-commit", "notices"])
             self.assertEqual(jobs[name]["if"], build_gate.replace(" }}", " && needs.notices.result == 'success' }}"))
         nightly_checks = PREVIEW_BUILDS + PREVIEW_VERIFIERS + ["sbom", "install"]
-        self.assertEqual(jobs["nightly"]["needs"], nightly_checks)
+        bridge_checks = ["notices", "verify-tauri-pointer", "sbom-tauri-pointer"]
+        self.assertEqual(jobs["nightly"]["needs"], nightly_checks + bridge_checks)
         self.assertEqual(jobs["nightly"]["if"],
                          "${{ !cancelled() && github.ref == 'refs/heads/main' "
                          "&& (github.event_name == 'schedule' || inputs.publish) && "
-                         + " && ".join(f"needs.{name}.result == 'success'" for name in nightly_checks) + " }}")
+                         + " && ".join(f"needs.{name}.result == 'success'" for name in nightly_checks)
+                         + " && ((needs.notices.outputs.tauri_pointer == 'true' && needs.verify-tauri-pointer.result == 'success'"
+                         + " && needs.sbom-tauri-pointer.result == 'success') || (needs.notices.outputs.tauri_pointer == 'false'"
+                         + " && needs.verify-tauri-pointer.result == 'skipped' && needs.sbom-tauri-pointer.result == 'skipped')) }}")
+        self.assertEqual(jobs["verify-tauri-pointer"]["steps"], jobs["verify-linux"]["steps"])
+        self.assertEqual(jobs["sbom-tauri-pointer"]["steps"], jobs["sbom"]["steps"])
         # build needs the nightly choice, which a tag skips; anything after build that
         # relied on the implicit success() check would be skipped with it.
         for name in PREVIEW_SIGNERS + PREVIEW_VERIFIERS + ["sbom", "install", "publish", "stable-feed", "nightly"]:

@@ -32,5 +32,27 @@ done <<< "$packages"
 mkdir -p feed
 mv dist/*.sig feed/
 node scripts/update-feed.mjs manifest feed "$url" "$version" "$notes"
+if [ "$1" = nightly ]; then
+  mv feed/latest.json feed/tauri-nightly.json
+  if [ -d pointer/dist ]; then
+    mkdir feed/bridge
+    for platform in macOS-Apple-silicon macOS-Intel; do
+      archive="pointer/dist/Ibis-$platform.app.tar.gz"
+      apps/desktop/node_modules/.bin/tauri signer sign --app-version "$version" "$archive" > /dev/null
+      mv "$archive.sig" feed/
+      ln "$archive" "feed/bridge/Ibis-Nightly-bridge-$platform.app.tar.gz"
+      cp "pointer/sbom/Ibis-$platform.cdx.json" "feed/bridge/Ibis-Nightly-bridge-$platform.cdx.json"
+    done
+    for platform in Windows Linux; do
+      cp "sbom/Ibis-$platform.cdx.json" "feed/bridge/Ibis-Nightly-bridge-$platform.cdx.json"
+    done
+    ln dist/Ibis-Windows-setup.exe feed/bridge/Ibis-Nightly-bridge-Windows-setup.exe
+    ln dist/Ibis-Linux.AppImage feed/bridge/Ibis-Nightly-bridge-Linux.AppImage
+    (cd feed/bridge && shasum -a 256 Ibis-Nightly-bridge-*.app.tar.gz Ibis-Nightly-bridge-*.exe Ibis-Nightly-bridge-*.AppImage) > feed/bridge/Ibis-Nightly-bridge-SHA256SUMS.txt
+    node scripts/update-feed.mjs manifest feed "$url" "$version" "On Mac, Ibis Nightly has moved to the native app." bridge
+  fi
+  cat feed/tauri-nightly.json
+else
+  cat feed/latest.json
+fi
 rm feed/*.sig
-cat feed/latest.json

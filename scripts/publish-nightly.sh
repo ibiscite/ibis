@@ -41,10 +41,17 @@ for asset in feed/*.app.tar.gz; do
     gh release upload "$TAG" "$asset" --repo "$REPO"
   fi
 done
-gh release upload "$TAG" feed/latest.json feed/appcast-*.xml --repo "$REPO" --clobber
+gh release upload "$TAG" feed/tauri-nightly.json feed/appcast-*.xml --repo "$REPO" --clobber
+# The old URL must always offer the exact bridge version. Existing Windows
+# and Linux clients take it once to learn their new rolling feed URL.
+if [ -f feed/bridge/latest.json ]; then
+  gh release upload "$TAG" feed/bridge/Ibis-Nightly-bridge-* --repo "$REPO" --clobber
+  gh release upload "$TAG" feed/bridge/latest.json --repo "$REPO" --clobber
+fi
 # Remove packages this build no longer produces, such as an old version number.
 names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
 while IFS= read -r name; do
+  case "$name" in latest.json|Ibis-Nightly-bridge-*) continue ;; esac
   if [ -n "$name" ] && [ ! -e "dist/$name" ] && [ ! -e "feed/$name" ] && [ ! -e "sbom/$name" ]; then gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes; fi
 done <<< "$names"
 # Move the tag (or create it, on the first run or if it was removed),

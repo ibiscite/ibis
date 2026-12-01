@@ -32,6 +32,8 @@ mod menu_bar;
 #[cfg(target_os = "macos")]
 mod native_corners;
 mod native_feel;
+#[cfg(target_os = "macos")]
+mod nightly_pointer;
 mod notice;
 #[cfg(target_os = "macos")]
 mod panel;
@@ -364,6 +366,8 @@ fn main() {
     match app {
         Ok(app) => app.run(|app, event| {
             match &event {
+                #[cfg(target_os = "macos")]
+                tauri::RunEvent::Ready => nightly_pointer::announce(app),
                 tauri::RunEvent::MainEventsCleared => sizing::settled(app),
                 tauri::RunEvent::ExitRequested { .. } => {
                     sizing::flush(app, true);
