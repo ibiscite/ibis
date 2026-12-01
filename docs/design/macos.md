@@ -88,6 +88,11 @@ The maintainer chose these from A/B mock-ups on 2026-11-28 (round four). Each
 item below is an issue in the tracking issue's **Backlog**, built in that
 order; this page stays the design they follow.
 
+- **Opening Ibis shows the picker** (the maintainer, 2026-11-30,
+  [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
+  Applications to show the picker, including when Ibis is already running.
+  With no saved library, the picker offers the first-run choices. Open at
+  Login starts Ibis quietly in the menu bar.
 - **Settings open on General.** On 2026-11-30 the maintainer chose General as
   the opening pane. The working shortcut and its status appear on the shortcut
   row, paste readiness on the paste row, and the current and saved sources on

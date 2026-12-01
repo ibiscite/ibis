@@ -122,6 +122,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var launchToggleRequests: [OpaquePointer]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),
            let image = NSImage(contentsOfFile: path) {
             image.isTemplate = true
@@ -153,17 +154,27 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.shortcuts.layoutChanged() }
         }
         if let appearance = launch.appearance { NSApp.appearance = NSAppearance(named: appearance) }
+        let requests = launchToggleRequests ?? []
+        launchToggleRequests = nil
         if let state = ReviewState.requested {
             Task { await state.run(panel: panel, settings: settings) }
-        } else if launch.show {
-            panel.summon()
+        } else {
+            showPicker(for: .launch(event: event, showRequested: launch.show, pendingToggle: !requests.isEmpty))
         }
-        let requests = launchToggleRequests
-        launchToggleRequests = nil
-        requests?.forEach { _ = answerToggle($0) }
+        requests.forEach { _ = answerToggle($0) }
         #if canImport(Sparkle)
         updater?.start()
         #endif
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        showPicker(for: .reopen)
+        return false
+    }
+
+    private func showPicker(for request: PickerOpening) {
+        guard request.shouldShow, !restartingForUpdate, !panel.pickerIsOpen else { return }
+        panel.summon()
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
