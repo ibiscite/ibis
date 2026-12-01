@@ -73,7 +73,13 @@ part_csl() {
   cargo test --locked -p ibis-csl --lib conformance -- --ignored
 }
 
+part_macos() {
+  bash scripts/native-macos.sh build
+  bash scripts/native-macos.sh test
+}
+
 ALL=(identities desktop-deps scripts web interface format brand lint lint-app test test-app fidelity generated csl)
+[ "$(uname -s)" != Darwin ] || ALL+=(macos)
 if [ "$#" -eq 0 ]; then
   plan=$(node scripts/ci-plan.mjs --local)
   echo "$plan"
@@ -94,6 +100,7 @@ if [ "$#" -eq 0 ]; then
     *rust=true*) parts+=(generated-headless);;
   esac
   case "$plan" in *csl=true*) parts+=(csl);; esac
+  case "$plan" in *macos=true*) [ "$(uname -s)" != Darwin ] || parts+=(macos);; esac
   case "$plan" in *pictures=true*) echo "The picture gate runs on CI; render locally with: pnpm -C apps/desktop canvas";; esac
 elif [ "$*" = all ]; then
   parts=("${ALL[@]}")

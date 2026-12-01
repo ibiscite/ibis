@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "winui", "desktop"];
+export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
@@ -19,6 +19,7 @@ const ALWAYS_FULL = [
   /(^|\/)\.cargo(\/|$)/,
   /^docs\/cli\.md$/,
   /^apps\/desktop\/src\/bindings\.ts$/,
+  /^native\/macos\/Sources\/IbisNative\/(EngineContract|PickerWords)\.swift$/,
 ];
 // These content files are outside the canvas graph. Generated files take the
 // ALWAYS_FULL path before this classification is used.
@@ -38,7 +39,8 @@ const DOCS = [
 const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
 // The interface: its own tests, the pictures, and the app that embeds it.
 const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
-const NATIVE_SHELL = /^native\/(linux|windows)\//;
+const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
+const MACOS_BUNDLE_ICON = "apps/desktop/src-tauri/icons/icon.icns";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DESKTOP = join(ROOT, "apps", "desktop");
 
@@ -158,13 +160,18 @@ export function plan(paths, workspace) {
   // GTK links Rust crates directly. WinUI calls the CLI daemon.
   const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
   const winui = nativeShells.has("windows") || affected.has("ibis");
+  // The Mac app links the FFI archive, embeds the CLI, and copies the Tauri icon.
+  const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis") ||
+    paths.includes(MACOS_BUNDLE_ICON);
   const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`), ...(interfaceChanged ? ["the interface"] : [])];
   return {
-    rust: workspaceAffected || tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged || nativeShells.size > 0,
+    rust: tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged ||
+      nativeShells.has("linux") || nativeShells.has("windows"),
     workspace: workspaceAffected,
     pictures: interfaceChanged,
     csl: affected.has("ibis-csl"),
     gtk,
+    macos,
     winui,
     desktop: interfaceChanged || affected.has("ibis-desktop"),
     full: false,
@@ -295,8 +302,9 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
-    // Website copy, prose, and workspace Rust source are outside the canvas graph.
-    const possibleInputs = paths.filter((path) => !isContent(path) && !/^crates\/.+\.rs$/.test(path));
+    // Website copy, prose, workspace Rust source and native Swift are outside the canvas graph.
+    const possibleInputs = paths.filter((path) => !isContent(path) &&
+      !/^crates\/.+\.rs$/.test(path) && !/^native\/macos\/.+\.swift$/.test(path));
     if (!possibleInputs.length) return chosen;
     // Deleting a possible input can remove a member of a glob from the new graph.
     const removed = possibleInputs.find((path) => !tracked.has(path));
