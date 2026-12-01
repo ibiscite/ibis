@@ -575,8 +575,14 @@ class Check:
         expected = updater_build(self.options.version, self.options.previous_build)
         found = info.get("CFBundleVersion")
         self.require(found == expected, f"Info.plist says Mac build {found!r}, not {expected}")
-        self.require("SUFeedURL" not in info and "SUPublicEDKey" not in info,
-                     "the disposable native updater package must have no feed or update key")
+        if self.options.sparkle_config:
+            config = plistlib.loads(Path(self.options.sparkle_config).read_bytes())
+            config["SUFeedURL"] = config["SUFeedURL"].replace("arm64.xml", f"{self.arch}.xml")
+            for key, value in config.items():
+                self.require(info.get(key) == value, f"the app has an unexpected {key}")
+        else:
+            self.require("SUFeedURL" not in info and "SUPublicEDKey" not in info,
+                         "the disposable native updater package must have no feed or update key")
         framework = app / "Contents/Frameworks/Sparkle.framework"
         manifest = framework / "Resources/Info.plist"
         self.require(manifest.is_file() and plistlib.loads(manifest.read_bytes()).get("CFBundleShortVersionString") == "2.10.1",
@@ -702,7 +708,7 @@ def verify(dist, target, notices_folder, options):
     if options.native_updater:
         if len(app_files) != 2 or app_files[0] != app_files[1]:
             raise Failure("the disk image and native update archive do not hold the same signed app")
-        print(f"ok   matching dormant Sparkle packages, Mac build {updater_build(options.version, options.previous_build)}")
+        print(f"ok   matching Sparkle packages, Mac build {updater_build(options.version, options.previous_build)}")
 
 
 
@@ -764,11 +770,12 @@ def main():
     parser.add_argument("--signing-leaf")
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--native-updater", action="store_true", help="verify disposable Sparkle packages without a feed")
+    parser.add_argument("--sparkle-config", help="require the specified published Sparkle configuration")
     parser.add_argument("--previous-build", help="require a Mac build greater than this numeric version")
     options = parser.parse_args()
     options.build = options.build or options.version
-    if options.previous_build is not None and not options.native_updater:
-        parser.error("--previous-build requires --native-updater")
+    if (options.previous_build is not None or options.sparkle_config) and not options.native_updater:
+        parser.error("--previous-build and --sparkle-config require --native-updater")
     try:
         if options.native_updater:
             if (options.target not in ("aarch64-apple-darwin", "x86_64-apple-darwin") or

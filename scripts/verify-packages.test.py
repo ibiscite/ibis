@@ -29,7 +29,7 @@ NOTICES = {
 VERSION = "0.4.1-nightly.20261125000000"
 BUILD = VERSION + "+abc1234"
 OPTIONS = argparse.Namespace(version=VERSION, build=BUILD, identifier=None, signing_leaf=None,
-                             product="Ibis Nightly", native_updater=False, previous_build=None)
+                             product="Ibis Nightly", native_updater=False, sparkle_config=None, previous_build=None)
 
 
 def options(**changes):

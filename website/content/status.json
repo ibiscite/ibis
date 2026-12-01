@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Automatic updates for Mac Nightly",
+      "note": "Ibis automatically downloads verified updates in the background. Choose Restart to Update from the menu bar when it’s ready."
+    },
+    {
       "text": "A native picker for macOS",
       "note": "Ibis Nightly installs alongside the numbered preview on macOS 15 or later. It can reuse Zotero libraries chosen in the previous Nightly."
     },
@@ -101,10 +105,6 @@
     },
     {
       "text": "Complete citation forms, with real style previews."
-    },
-    {
-      "text": "Automatic Mac updates with Sparkle",
-      "note": "Restart to Update will install a verified update when you’re ready. About Ibis will show what changed."
     },
     {
       "text": "Find and cite PDF passages in the native Mac Library",

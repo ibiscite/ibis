@@ -83,9 +83,23 @@ On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
 15 or later. It bundles the matching `ibis` command and engine. Open the disk
-image and drag Ibis Nightly to Applications. To update, use the new disk image
-and choose **Replace** when Finder asks. The Nightly in-app update feed serves
-Windows and Linux.
+image and drag Ibis Nightly to Applications. Sparkle checks and downloads
+updates automatically. **Restart to Update** in the menu bar applies a staged
+update when no citation is in progress. If updating fails, quit Ibis Nightly,
+drag it from a fresh disk image to Applications and choose **Replace**.
+
+The native app uses architecture-specific signed appcasts on the rolling
+Nightly release. The archive and disk image must contain the same signed app.
+The Nightly publishing job uses the pinned Sparkle tool and the
+`nightly` environment's `SPARKLE_EDDSA_PRIVATE_KEY` (the base64 seed exported by
+`generate_keys -x`) after it verifies package checksums, provenance and SBOMs.
+The matching public key lives in `native/macos/NightlyUpdate.plist`. Keep a
+secure backup of the signing key. To restore it, import the backup with
+Sparkle's `generate_keys --account ibis-native-nightly -f FILE` and set the
+same environment secret. If the key is lost, replace it, update the public
+key and direct existing installs to reinstall from the verified disk image.
+The existing Ibis certificate is self-signed, so recovery cannot rely on
+Sparkle's Developer ID key rotation.
 
 A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version

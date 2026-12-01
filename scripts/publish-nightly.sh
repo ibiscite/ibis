@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Preview's "Replace the nightly pre-release" step (preview.yml), from the
 # repository root: replaces the rolling nightly release TAG with dist/ and
-# feed/latest.json, unless it already holds this commit SHA or a later one.
+# the signed update feeds, unless it already holds this commit SHA or a later one.
 # GH_TOKEN, REPO, SHA, TAG come from the workflow.
 set -euo pipefail
 node scripts/ci-main.mjs
@@ -16,7 +16,7 @@ version=$(node scripts/update-feed.mjs version)
 cat > notes.md <<EOF
 **Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. For the steadier version, use the [newest numbered preview release](https://github.com/$REPO/releases/latest).
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 15 and later. Download a new disk image to update it. Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available). Ibis Nightly installs beside the stable Ibis and uses its own settings. In-app updates are available on Windows and Linux.
+**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 15 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available). Ibis Nightly installs beside the stable Ibis and uses its own settings.
 
 **Command line:** \`ibis-<system>.tar.gz\` (\`ibis-Windows.zip\` on Windows) holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
 
@@ -32,9 +32,16 @@ if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
 fi
 # Packages and signatures first; the update file last, so an app never
 # reads a feed that names packages not yet uploaded.
+published=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '[.assets[].name] | join(" ")')
 gh release upload "$TAG" dist/* --repo "$REPO" --clobber
-gh release upload "$TAG" feed/latest.json --repo "$REPO" --clobber
 gh release upload "$TAG" sbom/*.cdx.json --repo "$REPO" --clobber
+# A versioned Mac archive remains valid for the preceding feed throughout upload.
+for asset in feed/*.app.tar.gz; do
+  if [[ " $published " != *" ${asset##*/} "* ]]; then
+    gh release upload "$TAG" "$asset" --repo "$REPO"
+  fi
+done
+gh release upload "$TAG" feed/latest.json feed/appcast-*.xml --repo "$REPO" --clobber
 # Remove packages this build no longer produces, such as an old version number.
 names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
 while IFS= read -r name; do
