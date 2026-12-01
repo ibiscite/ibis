@@ -23,6 +23,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     git: `if [ "$1" = -C ]; then shift 2; fi
     case "$1" in
       rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; --git-path) echo "$ROOT/checked-head";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
+      symbolic-ref) echo "refs/heads/$BRANCH";;
       merge-base) if [ -n "$BASE_SHA" ]; then echo "$BASE_SHA"; else echo "${baseSha}"; fi;;
       status) [ "$STATUS_ERROR" = 0 ] || exit "$STATUS_ERROR"; if [ "$DIRTY" = 1 ]; then echo ' M synthetic'; fi;;
       rev-list) echo "$SHA";;
@@ -31,7 +32,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n';;
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) case "$2" in
-        list) printf 'worktree %s\\0\\0worktree %s\\0\\0' "$ROOT/checkout" "$ROOT/ibis-work/fix-shelf";;
+        list) printf 'worktree %s\\0branch refs/heads/main\\0\\0worktree %s\\0branch refs/heads/%s\\0\\0' "$ROOT/checkout" "$ROOT/ibis-work/fix-shelf" "\${REGISTERED_BRANCH:-fix-shelf}";;
         add) mkdir -p "$5";;
         move) mv -- "$4" "$5";;
         remove) rm -rf "$4";;
@@ -121,7 +122,7 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   assert.match(ended.calls, /worktree remove -- .*\/ibis-work\/\.retire-fix-shelf\.[^/]+\/checkout/);
   assert.match(ended.calls, new RegExp(`update-ref --no-deref -d refs/heads/fix-shelf ${sha}`));
   assert.equal(run({}, ["start", "fix-shelf"]).status, 0);
-  const alreadyDeleted = run({ BRANCH: "main", BRANCH_EXISTS: "0" }, ["end", "fix-shelf"]);
+  const alreadyDeleted = run({ BRANCH: "main", REGISTERED_BRANCH: "main", BRANCH_EXISTS: "0" }, ["end", "fix-shelf"]);
   assert.equal(alreadyDeleted.status, 0, alreadyDeleted.stdout + alreadyDeleted.stderr);
   assert.doesNotMatch(alreadyDeleted.calls, /update-ref/);
   assert.notEqual(run({}, ["start", "../bad"]).status, 0);
@@ -142,9 +143,22 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   const paths = Object.fromEntries(
     ["merged", "also-merged", "stale", "dirty", "private", "locked", "paused", "racing-data", "advanced", "parent", "late-single", "late-bulk", "reused-single", "reused-bulk", "failed-removal"].map((name) => [name, join(managed, name)]),
   );
-  paths.external = join(root, "external");
+  paths.external = join(root, "agent host", "unnamed-directory");
+  paths["host/renamed"] = join(root, "agent host", "by branch");
+  paths["external-dirty"] = join(root, "agent host", "working changes");
   paths.nested = join(managed, "other", "nested");
   for (const [name, path] of Object.entries(paths)) git(primary, "worktree", "add", "-qb", name, path);
+  const detached = join(root, "agent host", "detached");
+  git(primary, "worktree", "add", "-q", "--detach", detached, "main");
+  const unrelated = join(managed, "host", "missing");
+  git(primary, "worktree", "add", "-qf", unrelated, "main");
+  const externalMain = join(root, "agent host", "retired");
+  git(primary, "worktree", "add", "-qf", externalMain, "main");
+  mkdirSync(join(externalMain, "target"));
+  writeFileSync(join(externalMain, "target/record"), "ignored local work");
+  symlinkSync(externalMain, join(managed, "retired"), "dir");
+  const duplicate = join(root, "agent host", "duplicate");
+  git(primary, "worktree", "add", "-qf", duplicate, "locked");
   // On a case-insensitive filesystem Git can retain the alias in the registration.
   const alias = join(managed, "PARENT");
   const insensitive = existsSync(alias);
@@ -161,9 +175,10 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   assert.equal(git(paths.paused, "status", "--porcelain"), "");
   git(primary, "worktree", "lock", "--reason", "synthetic", paths.locked);
   writeFileSync(join(paths.dirty, "untracked"), "local work");
+  writeFileSync(join(paths["external-dirty"], "untracked"), "local work outside ibis-work");
   mkdirSync(join(paths.private, ".local"));
   writeFileSync(join(paths.private, ".local/private"), "invented private data");
-  symlinkSync(paths.external, join(managed, "alias"), "dir");
+  symlinkSync(paths["external-dirty"], join(managed, "alias"), "dir");
   mkdirSync(join(managed, "unregistered"));
 
   writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
@@ -171,6 +186,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
     while [ "$#" -gt 0 ]; do
       if [ "$1" = --head ]; then
         case "$2" in
+          host/missing|retired) echo "$ADVANCED_SHA"; exit 0;;
           late-single|late-bulk)
             child="$MANAGED/$2/target/child"
             if [ ! -e "$child/.git" ]; then
@@ -227,13 +243,31 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   const reused = end("reused-single", primary);
   assert.equal(reused.status, 0, reused.stdout + reused.stderr);
   assert.match(reused.stdout, /Retired reused-single/);
+  const hosted = end("host/renamed", primary);
+  assert.equal(hosted.status, 0, hosted.stdout + hosted.stderr);
+  assert.match(hosted.stdout, /Retired host\/renamed/);
+  const missing = end("host/missing", primary);
+  assert.equal(missing.status, 1, missing.stdout + missing.stderr);
+  assert.match(missing.stdout, /Worktree not found/);
+  assert.equal(git(unrelated, "symbolic-ref", "HEAD").trim(), "refs/heads/main");
+  const aliasOutside = end("retired", primary);
+  assert.equal(aliasOutside.status, 1, aliasOutside.stdout + aliasOutside.stderr);
+  assert.match(aliasOutside.stdout, /Worktree not found/);
+  assert.equal(readFileSync(join(externalMain, "target/record"), "utf8"), "ignored local work");
+  const dirtyOutside = end("external-dirty", primary);
+  assert.equal(dirtyOutside.status, 1, dirtyOutside.stdout + dirtyOutside.stderr);
+  assert.match(dirtyOutside.stderr, /Preserving external-dirty because it has uncommitted changes/);
   const result = end("--merged", paths.merged);
   assert.equal(result.status, 2, result.stdout + result.stderr);
-  for (const name of ["merged", "also-merged", "reused-single", "reused-bulk"]) {
+  for (const name of ["merged", "also-merged", "reused-single", "reused-bulk", "host/renamed", "external", "nested"]) {
     assert.equal(existsSync(paths[name]), false, name);
     assert.equal(git(primary, "branch", "--list", name), "");
   }
-  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "nested", "external", "parent", "child"]) assert.ok(existsSync(paths[name]), name);
+  for (const name of ["stale", "dirty", "private", "locked", "paused", "racing-data", "external-dirty", "parent", "child"]) assert.ok(existsSync(paths[name]), name);
+  assert.ok(existsSync(primary));
+  assert.ok(existsSync(detached));
+  assert.ok(existsSync(duplicate));
+  assert.match(result.stderr, /Preserving locked because its branch is checked out in another worktree/);
   assert.ok(existsSync(join(managed, "alias")));
   assert.ok(existsSync(join(managed, "unregistered")));
   assert.match(result.stderr, /Preserving private because \.local exists/);
