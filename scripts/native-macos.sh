@@ -240,7 +240,7 @@ if [[ "$mode" == shots ]]; then
     "$lsregister" -u "$app" 2>/dev/null || true
     if [[ -n "$baseline" ]]; then
       "$lsregister" -u "$baseline/target/native-macos/Ibis.app" 2>/dev/null || true
-      git worktree remove --force "$baseline"
+      git worktree remove --force "$baseline" || true
     fi
     rm -rf -- "$config"
   }
@@ -249,18 +249,35 @@ if [[ "$mode" == shots ]]; then
   trap 'exit 143' TERM
 
   manifest() {
-    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2"
-    [[ -s "$2" ]] || { echo 'The app did not list its review states.' >&2; exit 1; }
+    local deadline=$((SECONDS + 15)) result=0
+    IBIS_CONFIG_DIR="$config/list" "$1/Contents/MacOS/IbisNative" --list-review-states > "$2" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      if (( SECONDS >= deadline )); then
+        printf 'Timed out listing review states from %s.\n' "$1" >&2
+        kill -KILL "$pid" 2>/dev/null || true
+        wait "$pid" 2>/dev/null || true
+        pid=''
+        exit 1
+      fi
+      sleep 0.1
+    done
+    wait "$pid" || result=$?
+    pid=''
+    if (( result != 0 )) || [[ ! -s "$2" ]]; then
+      printf 'The app did not list its review states from %s.\n' "$1" >&2
+      exit 1
+    fi
   }
 
   idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF / 1000000000)}'; }
 
   capture_shots() {
     local bundle=$1 library=$2 states=$3 destination=$4
-    local state _surface fixture capture appearance profile picture kind place
+    local state _surface fixture capture _code _name appearance profile picture kind place
     local args=()
     mkdir -p "$destination"
-    while IFS=$'\t' read -r state _surface fixture capture; do
+    while IFS=$'\t' read -r state _surface fixture capture _code _name; do
       for appearance in light dark; do
         # The picker takes keys without activating. Give the person time to stop typing.
         for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
@@ -302,20 +319,25 @@ if [[ "$mode" == shots ]]; then
   }
 
   gallery_shot() {
-    local state=$1 appearance=$2 prefix=$3 column=$4
+    local state=$1 appearance=$2 prefix=$3 column=$4 missing=$5 width
     local file="$prefix$appearance-$state.png" id="$column-$appearance-$state"
-    printf '<figure id="%s"><figcaption><a href="#%s">%s · %s</a></figcaption>\n' "$id" "$id" "$column" "$appearance"
+    printf '<figure id="%s"><figcaption><a href="#%s">%s %s</a></figcaption>\n' "$id" "$id" "$column" "$appearance"
     if [[ -s "$out/$file" ]]; then
-      printf '<a href="%s"><img src="%s" alt="%s, %s, %s" loading="lazy"></a>\n' "$file" "$file" "$state" "$column" "$appearance"
+      width=$(sips -g pixelWidth -g dpiWidth "$out/$file" |
+        awk '/pixelWidth:/ { width = $2 } /dpiWidth:/ { dpi = $2 } END {
+          if (width <= 0) exit 1
+          printf "%.0f", (dpi > 0 ? width * 72 / dpi : width / 2)
+        }')
+      printf '<a href="%s"><img src="%s" width="%s" alt="%s, %s %s" loading="lazy"></a>\n' \
+        "$file" "$file" "$width" "$state" "$column" "$appearance"
     else
-      printf '<p>No capture</p>\n'
+      printf '<p>%s</p>\n' "$missing"
     fi
     printf '</figure>\n'
   }
 
   gallery() {
-    local group name state surface fixture capture columns=2
-    [[ -z "$before" ]] || columns=4
+    local group name state surface _fixture _capture code _name missing
     cat <<'HTML'
 <!doctype html>
 <html lang="en">
@@ -328,6 +350,8 @@ if [[ "$mode" == shots ]]; then
   nav a { margin-right: 1rem; }
   section { margin-block: 2rem; }
   article { border-top: 1px solid GrayText; padding-bottom: 1rem; }
+  .row { overflow-x: auto; padding: .25rem; }
+  .shots { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(14rem, max-content); gap: 1rem; width: max-content; }
   figure { margin: 0; min-width: 0; }
   figcaption { margin-bottom: .5rem; }
   img { display: block; max-width: 100%; height: auto; }
@@ -337,30 +361,42 @@ if [[ "$mode" == shots ]]; then
 HTML
     [[ -z "$before" ]] || printf '<p>Before · <code>%s</code></p>\n' "${before:0:12}"
     printf '<nav aria-label="Surfaces">\n'
-    for group in picker settings first-run; do
-      case "$group" in picker) name=Picker;; settings) name=Settings;; first-run) name='First run';; esac
-      if awk -F '\t' -v group="$group" '$2 == group { found = 1 } END { exit !found }' "$config/selected"; then
-        printf '<a href="#%s">%s</a>\n' "$group" "$name"
-      fi
-    done
+    while IFS=$'\t' read -r group name; do
+      printf '<a href="#%s">%s</a>\n' "$group" "$name"
+    done < "$config/surfaces"
     printf '</nav>\n'
-    for group in picker settings first-run; do
-      case "$group" in picker) name=Picker;; settings) name=Settings;; first-run) name='First run';; esac
-      if ! awk -F '\t' -v group="$group" '$2 == group { found = 1 } END { exit !found }' "$config/selected"; then continue; fi
+    while IFS=$'\t' read -r group name; do
       printf '<section id="%s"><h2>%s</h2>\n' "$group" "$name"
-      while IFS=$'\t' read -r state surface fixture capture; do
+      while IFS=$'\t' read -r state surface _fixture _capture code _name; do
         [[ "$surface" == "$group" ]] || continue
-        printf '<article id="%s"><h3>%s</h3><div style="display:grid;gap:1rem;grid-template-columns:repeat(%s,minmax(0,1fr))">\n' "$state" "$state" "$columns"
+        printf '<article id="%s"><h3><code>%s</code> · %s</h3><div class="row"><div class="shots">\n' "$state" "$code" "$state"
         if [[ -n "$before" ]]; then
-          gallery_shot "$state" light before/ Before
-          gallery_shot "$state" dark before/ Before
+          missing='Capture failed'
+          if ! awk -F '\t' -v state="$state" '$1 == state { found = 1 } END { exit !found }' "$config/before-selected"; then
+            missing='New in this build'
+          fi
+          gallery_shot "$state" light before/ Before "$missing"
         fi
-        gallery_shot "$state" light '' After
-        gallery_shot "$state" dark '' After
-        printf '</div></article>\n'
+        gallery_shot "$state" light '' After 'Capture failed'
+        if [[ -n "$before" ]]; then gallery_shot "$state" dark before/ Before "$missing"; fi
+        gallery_shot "$state" dark '' After 'Capture failed'
+        printf '</div></div></article>\n'
       done < "$config/selected"
       printf '</section>\n'
-    done
+    done < "$config/surfaces"
+  }
+
+  legacy_names() {
+    # Read the historical list in the baseline checkout. Current fixture and
+    # capture metadata apply to the states with the same names.
+    awk '
+      /^[[:space:]]*states=\(/ { sub(/^[^(]*\(/, ""); in_list = 1 }
+      in_list {
+        done = sub(/\).*/, "")
+        for (i = 1; i <= NF; i++) print $i
+        if (done) exit
+      }
+    ' "$1"
   }
 
   printf '%s\n' 'This invented library is invalid CSL JSON.' > "$config/Unreadable.csljson"
@@ -368,24 +404,23 @@ HTML
   select_states() { ONLY="$only" awk -F '\t' 'ENVIRON["ONLY"] == "" || $1 == ENVIRON["ONLY"]' "$1"; }
   select_states "$config/states" > "$config/selected"
   [[ -s "$config/selected" ]] || { printf 'Unknown review state: %s\n' "$only" >&2; exit 2; }
+  awk -F '\t' 'BEGIN { OFS = FS } !seen[$2]++ { print $2, $6 }' "$config/selected" > "$config/surfaces"
   status=0
   if [[ -n "$before" ]]; then
     git worktree add --detach "$config/baseline" "$before"
     baseline="$config/baseline"
     before_app="$baseline/target/native-macos/Ibis.app"
+    (cd "$baseline" && bash scripts/native-macos.sh build)
     if git -C "$baseline" grep -q -e '--list-review-states' -- native/macos/Sources/IbisNative/App/ReviewState.swift; then
-      (cd "$baseline" && bash scripts/native-macos.sh build)
       manifest "$before_app" "$config/before-states"
       select_states "$config/before-states" > "$config/before-selected"
-      capture_shots "$before_app" "$baseline/native/macos/Review.csljson" "$config/before-selected" "$config/before"
     else
-      # Older refs own their state list in the old capture command.
-      if ! (cd "$baseline" && bash scripts/native-macos.sh shots "$config/before"); then
-        compgen -G "$config/before/*.png" >/dev/null || exit 1
-        echo 'The baseline capture reported a failure. Review its output above.' >&2
-        status=1
-      fi
+      legacy_names "$baseline/scripts/native-macos.sh" > "$config/legacy-names"
+      [[ -s "$config/legacy-names" ]] || { echo 'The baseline has no review state list.' >&2; exit 1; }
+      awk -F '\t' 'NR == FNR { old[$1] = 1; next } $1 in old' \
+        "$config/legacy-names" "$config/selected" > "$config/before-selected"
     fi
+    capture_shots "$before_app" "$baseline/native/macos/Review.csljson" "$config/before-selected" "$config/before"
     mkdir -p "$out/before"
     while IFS=$'\t' read -r state _; do
       for appearance in light dark; do

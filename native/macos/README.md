@@ -30,12 +30,14 @@ text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings
 and first run in light and dark. Each capture runs in an isolated profile
-with invented data. Click an image to see its full size, and use its caption
-link to identify it in review comments. `shots DIR` writes the gallery and
+with invented data. Refer to a state by its code in review comments (for
+example, P1 for the first picker state). Click an image to open the PNG or use
+its caption link to jump to that image. `shots DIR` writes the gallery and
 PNGs to a different folder. `--only STATE` retakes and shows just that state.
-`--before REF` builds the comparison in a temporary worktree and includes
-its light and dark captures for the same states. Refs from before the
-gallery capture their full state list.
+`--before REF` builds the comparison in a temporary worktree. It puts the
+before and after captures together for each appearance at the captured
+window size. Scroll a row horizontally when the images are wider than
+the page.
 The command checks column alignment and measures text contrast from the
 current PNGs. `screencapture` needs Screen Recording permission for the
 terminal once.
