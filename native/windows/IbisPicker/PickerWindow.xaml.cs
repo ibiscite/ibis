@@ -171,13 +171,13 @@ public sealed partial class PickerWindow : Window
             // This shell always copies. Report the capability once per engine opening.
             var reason = opened.PasteEnabled ? PickerNoticeCopyReason.CopyOnly : PickerNoticeCopyReason.PasteOff;
             state = opened.Library?.Condition == "ready"
-                ? await client.SetCopyNoticeContextAsync(reason, closing.Token)
+                ? await client.SetCopyPresentationAsync(reason, closing.Token)
                 : opened.State;
         }
-        catch (PickerRequestException error)
+        catch (PickerRequestException)
         {
             opened = null;
-            libraryProblem = error.Message;
+            libraryProblem = SettingsDeclaration.Text("requestFailed");
         }
         if (closing.IsCancellationRequested)
             return;
@@ -363,13 +363,13 @@ public sealed partial class PickerWindow : Window
                 await OpenLibrary(client, initial: false, confirmed: state);
             }
         }
-        catch (PickerRequestException error)
+        catch (PickerRequestException)
         {
             if (chooser is null)
-                settingsWindow?.ShowFailure(error.Message);
+                settingsWindow?.ShowFailure(SettingsDeclaration.Text("requestFailed"));
             else
             {
-                chooser.ShowLibraryProblem(error.Message);
+                chooser.ShowLibraryProblem(SettingsDeclaration.Text("requestFailed"));
                 libraryRefused = true;
             }
         }
@@ -522,10 +522,10 @@ public sealed partial class PickerWindow : Window
                 {
                     await next(connected);
                 }
-                catch (PickerRequestException error)
+                catch (PickerRequestException)
                 {
                     if (!closing.IsCancellationRequested)
-                        Status.Text = error.Message;
+                        Status.Text = SettingsDeclaration.Text("requestFailed");
                 }
             }
         }

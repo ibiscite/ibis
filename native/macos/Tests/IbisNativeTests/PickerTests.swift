@@ -119,10 +119,8 @@ final class PickerTests: XCTestCase {
             XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
-                XCTAssertEqual(store.engineNotice?.text, "1 entry to check")
-            } else {
-                XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
             }
+            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
             store.dismiss()
         }
 
@@ -670,6 +668,57 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
+    func testReloadKeepsTheFooterAndItsFocusedControl() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("north")
+        try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.delivery] != nil }
+
+        let reload: [(PickerControl, () throws -> Void)] = [
+            (.format, { try self.send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
+            (.actions, {
+                let menu = store.actionsMenu { store.run($0) }
+                let item = try XCTUnwrap(menu.item(withTitle: PickerWords.text(.reload)))
+                menu.performActionForItem(at: menu.index(of: item))
+            }),
+            (.delivery, {
+                let problem = PickerStatus(cause: .libraryRefreshFailed, fix: .reloadLibrary, item: nil,
+                                           kind: .library, subject: nil, text: "The library could not be refreshed.")
+                store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload),
+                                               command: .reload, dismissible: false, kind: .problem,
+                                               opening: 0, prompt: nil, status: problem, text: problem.text))
+            }),
+        ]
+        for (control, start) in reload {
+            panel.keyboardFocus?.wrappedValue = control
+            try await eventually { panel.keyboardFocus?.wrappedValue == control && panel.searchField?.hasFocus == false }
+            let height = panel.frame.height
+            let delivery = store.deliveryTitle
+            try start()
+            XCTAssertTrue(store.isOpening)
+            XCTAssertTrue(store.showsFooter)
+            XCTAssertEqual(store.deliveryTitle, delivery)
+            XCTAssertFalse(store.canRun(.reload))
+            XCTAssertFalse(store.canRun(.format))
+            XCTAssertFalse(store.canRun(.deliver))
+            try await eventually { store.settled && store.canRun(.deliver) }
+            XCTAssertEqual(panel.frame.height, height)
+            XCTAssertEqual(panel.keyboardFocus?.wrappedValue, control)
+            XCTAssertEqual(panel.searchField?.hasFocus, false)
+            XCTAssertNotNil(store.anchors[.delivery])
+        }
     }
 
     @MainActor

@@ -41,7 +41,6 @@ final class PickerStore: ObservableObject {
     }
 
     @Published private var failure: Failure?
-    private var noticeCopy: PickerNoticeCopyReason?
     private var shownPrompt: (UInt64, NoticePrompt)?
     private var availableNoticeOffers: [NoticePrompt] = []
     private var completedNoticeDeliveries: UInt64?
@@ -166,7 +165,7 @@ final class PickerStore: ObservableObject {
     func entry(_ item: ItemRef) -> PickerEntry? { citation.first { $0.row.id == item } }
     func isAdded(_ item: ItemRef) -> Bool { added.contains { $0.row.id == item } }
 
-    var screen: PickerScreen? { isOpening ? nil : state?.screen }
+    var screen: PickerScreen? { state?.screen }
     var formatScope: PickerFormatScope? { state?.formatScope }
 
     private var showsPaste: Bool {
@@ -192,7 +191,7 @@ final class PickerStore: ObservableObject {
     }
 
     var showsList: Bool { !rows.isEmpty }
-    var showsFooter: Bool { libraryReady && screen != nil }
+    var showsFooter: Bool { libraryReady }
     var searchNeedsLibrary: Bool { !isOpening && !practicing && !libraryReady }
 
     /// Native failures that cannot be included in an engine reply.
@@ -227,7 +226,13 @@ final class PickerStore: ObservableObject {
     }
 
     func actOnNotice(_ notice: PickerNotice) {
-        defer { restoreSearchFocus() }
+        let focusedFooter = panel?.keyboardFocus?.wrappedValue.map { control in
+            if case .notice = control { return false }
+            return true
+        } ?? false
+        defer {
+            if notice.status?.fix != .reloadLibrary || !focusedFooter { restoreSearchFocus() }
+        }
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
@@ -249,16 +254,13 @@ final class PickerStore: ObservableObject {
     func offerNotices(_ offers: [NoticePrompt], completedDeliveries: UInt64) {
         availableNoticeOffers = offers
         completedNoticeDeliveries = completedDeliveries
-        updateNoticeContext(force: true)
+        updateNoticeContext()
     }
 
-    private func updateNoticeContext(force: Bool = false) {
+    private func updateNoticeContext() {
         guard opening != nil, libraryReady, !isOpening, !practicing else { return }
-        let copy = PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision)
-        guard force || copy != noticeCopy else { return }
-        noticeCopy = copy
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
-        send(.noticeContext(completedDeliveries: deliveries, copy: copy, offers: availableNoticeOffers, tip: false))
+        send(.noticeContext(completedDeliveries: deliveries, offers: availableNoticeOffers, tip: false))
     }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
@@ -380,7 +382,12 @@ final class PickerStore: ObservableObject {
                 if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
                 refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
                 let openingTextPercent = hasTemporaryTextSize ? textPercent : (opened.largerText ? 150 : 100)
-                let presented = try await engine.act(.presentation(presentation: presentation(textPercent: openingTextPercent)))
+                let context = presentation(textPercent: openingTextPercent)
+                let presented = try await engine.act(.presentation(presentation: context))
+                if request.reload == true, ReviewState.requested == .reloading {
+                    // Hold the in-flight layout until the gallery captures it.
+                    try await Task.sleep(for: .seconds(30))
+                }
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
                 if typed != nil, selection != nil, !copyPreservingSelection {
@@ -395,8 +402,10 @@ final class PickerStore: ObservableObject {
                 isOpening = false
                 query = presented.query
                 apply(presented)
+                let updated = presentation(textPercent: openingTextPercent)
+                if context.copy != updated.copy { send(.presentation(presentation: updated)) }
                 shownPrompt = nil
-                updateNoticeContext(force: true)
+                updateNoticeContext()
                 if resumed { revealHighlight() }
                 if let text = typed {
                     searchInput(text)
@@ -758,7 +767,7 @@ final class PickerStore: ObservableObject {
         removalTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            self?.updateNoticeContext(force: true)
+            self?.updateNoticeContext()
         }
     }
 
@@ -853,10 +862,13 @@ final class PickerStore: ObservableObject {
 
     private func refreshPasteDecision(updateNotice: Bool = true, pasteEnabled: Bool? = nil) {
         guard let enabled = pasteEnabled ?? catalog?.pasteEnabled else { return }
+        let previous = pasteDecision
         pasteDecision = pasteTargetChanged
             ? IbisTargetChanged
             : nativePasteDecision(targetPID ?? 0, enabled, copyPreservingSelection)
-        if updateNotice, !isOpening { updateNoticeContext() }
+        if updateNotice, pasteDecision != previous {
+            send(.presentation(presentation: presentation(textPercent: textPercent)))
+        }
     }
 
     // MARK: Delivery

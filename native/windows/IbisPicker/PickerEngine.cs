@@ -47,7 +47,7 @@ public sealed partial record PickerRow(JsonElement Id, string? Title, string[] B
         item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
 }
 
-internal sealed class PickerRequestException(string message) : IOException(message);
+internal sealed class PickerRequestException : IOException { }
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
@@ -87,8 +87,8 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
 
-    public Task<PickerState> SetCopyNoticeContextAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new { intent = "notice-context", copy, offers = Array.Empty<string>(), tip = false }, cancellation);
+    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
+        ActAsync(new { intent = "presentation", presentation = new { copy, text_percent = 100 } }, cancellation);
 
     public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);
@@ -138,7 +138,7 @@ internal sealed class PickerEngine : IDisposable
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt32(out int receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
         if (response.RootElement.TryGetProperty("error", out _))
-            throw new PickerRequestException("Ibis couldn’t finish this request. Try again.");
+            throw new PickerRequestException();
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 

@@ -118,7 +118,7 @@ private struct SearchHeader: View {
     }
 
     var body: some View {
-        let placeholder = PickerWords.text(store.searchNeedsLibrary ? .chooseToSearch : .search)
+        let placeholder = store.screen?.searchPrompt ?? PickerWords.text(.search)
         HStack(spacing: 0) {
             if store.searchGlyph != .none {
                 SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
@@ -615,14 +615,19 @@ private struct Footer: View {
 
     private var formatName: String { store.screen?.formatName ?? "" }
 
+    private func keepsFocus(_ control: PickerControl, when enabled: Bool) -> Bool {
+        enabled || (store.isOpening && focus.wrappedValue == control)
+    }
+
     var body: some View {
         HStack(spacing: 12 * grid.s) {
             PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
-                .pickerKeyboardFocus(enabled: store.canRun(.format))
+                .disabled(!store.canRun(.format))
+                .pickerKeyboardFocus(enabled: keepsFocus(.format, when: store.canRun(.format)),
+                                     activate: store.openFormatMenu)
                 .focused(focus, equals: .format)
                 .frame(maxWidth: 140 * grid.s)
                 .fixedSize()
-                .disabled(!store.canRun(.format))
                 .help(store.screen?.formatContext ?? formatName)
                 .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
                 .accessibilityHint(store.screen?.formatContext ?? "")
@@ -643,14 +648,16 @@ private struct Footer: View {
                 deliveryButton(store.deliveryTitle)
                 deliveryButton(store.deliveryShortTitle)
             }
-            .pickerKeyboardFocus(enabled: store.canRun(store.optionHeld ? .copy : .deliver), activate: deliver)
+            .pickerKeyboardFocus(enabled: keepsFocus(.delivery, when: store.canRun(store.optionHeld ? .copy : .deliver)),
+                                 activate: deliver)
             .focused(focus, equals: .delivery)
             .layoutPriority(1)
             .anchor(.delivery)
 
             PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K",
                              perform: store.openActionsMenu)
-            .pickerKeyboardFocus()
+            .disabled(store.isOpening)
+            .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
             .help(PickerWords.text(.actionsTitle))
@@ -664,6 +671,7 @@ private struct Footer: View {
     }
 
     private func deliver() {
+        guard !store.isOpening else { return }
         store.deliver(copyOnly: store.optionHeld)
     }
 
@@ -803,19 +811,23 @@ struct KeyCap: View {
     let key: String
     let grid: PickerGrid
     let selected: Bool
+    let enabled: Bool
 
-    init(_ key: String, grid: PickerGrid, selected: Bool = false) {
+    init(_ key: String, grid: PickerGrid, selected: Bool = false, enabled: Bool = true) {
         self.key = key
         self.grid = grid
         self.selected = selected
+        self.enabled = enabled
     }
 
     var body: some View {
         Text(key)
-            .pickerText(.key, grid, selected: selected)
+            .font(grid.textFont(.key))
+            .foregroundStyle(grid.textColor(enabled ? .key : .quiet, selected: selected))
             .padding(.horizontal, 5 * grid.s)
             .padding(.vertical, 2 * grid.s)
-            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous).fill(Color.primary.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous)
+                .fill(Color.primary.opacity(enabled ? 0.07 : 0)))
             .accessibilityHidden(true)
     }
 }

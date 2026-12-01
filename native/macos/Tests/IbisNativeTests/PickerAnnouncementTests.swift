@@ -177,7 +177,7 @@ final class PickerAnnouncementTests: XCTestCase {
                     formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
                     notice: notice, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], barShortTitle: "", barTitle: "", copyShortTitle: "",
                     empty: nil, formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
-                    paste: false, rememberedFormatOwner: nil), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [])
+                    paste: false, rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [])
     }
 
     private func entry(_ row: PickerRow, added: Bool = true, note: String? = nil) -> PickerEntry {

@@ -788,9 +788,14 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         )
     };
     let unreadable = open(ErrorCode::BadInput.into());
+    assert_eq!(unreadable.state.screen.search_prompt, "Search unavailable");
     let empty = unreadable.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
-    assert_eq!(empty.title, "Ibis couldn’t read references.bib.");
+    assert_eq!(empty.title, "Ibis couldn’t read references.bib");
+    assert_eq!(
+        empty.detail.as_deref(),
+        Some("The library file does not contain valid reference data.")
+    );
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
     assert_eq!(unreadable.status[0].cause, PickerProblemKind::LibraryUnreadable);
     assert_eq!(unreadable.status[0].subject.as_deref(), Some("references.bib"));
@@ -800,6 +805,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         ..EngineError::new(ErrorCode::NotFound)
     };
     let missing = open(error);
+    assert_eq!(missing.state.screen.search_prompt, "Search unavailable");
     let empty = missing.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Missing));
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));

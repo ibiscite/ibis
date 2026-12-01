@@ -240,20 +240,16 @@ struct PickerAction: Codable, Hashable, Sendable {
     let group: String?
     let id: PickerActionId
     let label: String
-    let linuxKey: String?
     let macosKey: String?
     let refusal: PickerStatus?
-    let windowsKey: String?
 
     enum CodingKeys: String, CodingKey {
         case enabled = "enabled"
         case group = "group"
         case id = "id"
         case label = "label"
-        case linuxKey = "linux_key"
         case macosKey = "macos_key"
         case refusal = "refusal"
-        case windowsKey = "windows_key"
     }
 }
 
@@ -323,7 +319,6 @@ struct PickerDetails: Codable, Hashable, Sendable {
 
 struct PickerEmpty: Codable, Hashable, Sendable {
     let detail: String?
-    let file: String?
     let kind: PickerEmptyKind
     let primary: PickerAction?
     let returnRunsPrimary: Bool
@@ -332,7 +327,6 @@ struct PickerEmpty: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case detail = "detail"
-        case file = "file"
         case kind = "kind"
         case primary = "primary"
         case returnRunsPrimary = "return_runs_primary"
@@ -425,7 +419,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
-    case noticeContext(completedDeliveries: UInt64?, copy: PickerNoticeCopyReason?, offers: [NoticePrompt], tip: Bool)
+    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
@@ -440,7 +434,6 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case completedDeliveries = "completed_deliveries"
-        case copy = "copy"
         case offers = "offers"
         case tip = "tip"
         case presentation = "presentation"
@@ -487,10 +480,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
-        case let .noticeContext(completedDeliveries, copy, offers, tip):
+        case let .noticeContext(completedDeliveries, offers, tip):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
-            try container.encodeIfPresent(copy, forKey: .copy)
             try container.encode(offers, forKey: .offers)
             try container.encode(tip, forKey: .tip)
         case let .presentation(presentation):
@@ -792,6 +784,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatOwner: String?
     let paste: Bool
     let rememberedFormatOwner: String?
+    let searchPrompt: String
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
@@ -805,6 +798,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatOwner = "format_owner"
         case paste = "paste"
         case rememberedFormatOwner = "remembered_format_owner"
+        case searchPrompt = "search_prompt"
     }
 }
 

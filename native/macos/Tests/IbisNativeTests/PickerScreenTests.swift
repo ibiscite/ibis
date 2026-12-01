@@ -39,7 +39,7 @@ final class PickerScreenTests: XCTestCase {
 
         try await eventually { store.settled && store.state?.screen.empty?.kind == .unreadable }
         let empty = try XCTUnwrap(store.state?.screen.empty)
-        XCTAssertEqual(empty.file, "Unreadable.csljson")
+        XCTAssertNotNil(empty.detail)
         XCTAssertTrue(empty.title.contains("Unreadable.csljson"))
         XCTAssertEqual(empty.primary?.id, .chooseLibrary)
         XCTAssertTrue(empty.returnRunsPrimary)

@@ -22,6 +22,7 @@ pub struct PickerPresentation {
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
     pub empty: Option<PickerEmpty>,
+    pub search_prompt: String,
     pub format_context: Option<String>,
     pub format_owner: Option<String>,
     pub remembered_format_owner: Option<String>,
@@ -68,8 +69,6 @@ pub struct PickerAction {
     pub enabled: bool,
     pub refusal: Option<PickerStatus>,
     pub macos_key: Option<String>,
-    pub windows_key: Option<String>,
-    pub linux_key: Option<String>,
 }
 
 #[derive(Clone, Copy, Serialize, JsonSchema)]
@@ -89,7 +88,6 @@ pub struct PickerEmpty {
     pub kind: PickerEmptyKind,
     pub title: String,
     pub detail: Option<String>,
-    pub file: Option<String>,
     pub primary: Option<PickerAction>,
     pub secondary: Option<PickerAction>,
     /// Return opens the recovery or practice action on these screens.
@@ -100,6 +98,7 @@ pub(super) struct ScreenInput<'a> {
     pub language: Language,
     pub library: Option<&'a PickerLibrary>,
     pub library_problem: Option<&'a PickerStatus>,
+    pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
     pub paste_allowed: bool,
@@ -126,10 +125,11 @@ impl ScreenInput<'_> {
         let ready = self
             .library
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
-        let file = self
-            .library
-            .filter(|library| library.file.is_some())
-            .map(|library| library.name.as_str());
+        let search_prompt = w(match self.library {
+            _ if self.practice || ready => "picker-search-label",
+            None => "picker-native-choose-to-search",
+            Some(_) => "picker-native-search-unavailable",
+        });
         let format_name = self
             .format
             .and_then(outputs::find)
@@ -190,35 +190,34 @@ impl ScreenInput<'_> {
             && self.presentation.zotero_presence == Some(ZoteroPresence::Absent)
             && !self.presentation.has_previous_zotero;
         // The physical key name is shared; shells map modifier names to their toolkit.
-        // Windows and GTK share the bindings available in their current pickers.
         #[rustfmt::skip]
         let commands = [
-            (FocusFooter, w("picker-native-focus-footer"), "palette-citation", ready, LibraryRequired, Some("Shift+Tab"), None),
-            (Toggle, toggle, "palette-citation", selected, Select, Some("Shift+Return"), None),
-            (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select, Some("Command+l"), None),
-            (Peek, w("palette-peek"), "palette-citation", selected, Select, Some("Command+y"), None),
-            (Format, w(PickerFix::ChooseFormat.label_id()), "palette-citation", can_format, LibraryRequired, Some("Command+Shift+f"), None),
-            (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order, None, None),
-            (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, Some("Command+z"), None),
-            (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, Some("Command+Backspace"), None),
-            (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, Some("Control+Backspace"), None),
-            (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, Some("Command+Option+Return"), None),
-            (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice, Some("Command+Option+Backspace"), None),
-            (Library, w("picker-library-region"), "palette-library", self.library.is_some(), LibraryRequired, None, None),
-            (OpenSource, w("picker-native-open-source"), "palette-library", ready, LibraryRequired, Some("Command+o"), None),
-            (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile, Some("Command+Option+o"), None),
-            (ChooseLibrary, w(PickerFix::ChooseLibrary.label_id()), "palette-library", true, LibraryRequired, Some("Command+Shift+o"), None),
-            (Reload, w(PickerFix::ReloadLibrary.label_id()), "palette-library", self.library.is_some(), LibraryRequired, Some("Command+r"), None),
-            (LargerText, w("picker-native-text-larger"), "palette-ibis", text_percent < 200, TextSize, Some("Command+="), None),
-            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", text_percent > 100, TextSize, Some("Command+-"), None),
-            (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired, Some("Command+,"), Some("Control+,")),
-            (Copy, copy, "", self.can_deliver, NoCitation, Some("Option+Return"), Some("Enter")),
-            (Deliver, bar_title.clone(), "", self.can_deliver, NoCitation, Some("Return"), Some("Enter")),
-            (Practice, w("setup-samples"), "", can_practice, LibraryRequired, None, None),
+            (FocusFooter, w("picker-native-focus-footer"), "palette-citation", ready, LibraryRequired, Some("Shift+Tab")),
+            (Toggle, toggle, "palette-citation", selected, Select, Some("Shift+Return")),
+            (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select, Some("Command+l")),
+            (Peek, w("palette-peek"), "palette-citation", selected, Select, Some("Command+y")),
+            (Format, w(PickerFix::ChooseFormat.label_id()), "palette-citation", can_format, LibraryRequired, Some("Command+Shift+f")),
+            (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order, None),
+            (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo, Some("Command+z")),
+            (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft, Some("Command+Backspace")),
+            (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch, Some("Control+Backspace")),
+            (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, Some("Command+Option+Return")),
+            (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice, Some("Command+Option+Backspace")),
+            (Library, w("picker-library-region"), "palette-library", self.library.is_some(), LibraryRequired, None),
+            (OpenSource, w("picker-native-open-source"), "palette-library", ready, LibraryRequired, Some("Command+o")),
+            (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile, Some("Command+Option+o")),
+            (ChooseLibrary, w(PickerFix::ChooseLibrary.label_id()), "palette-library", true, LibraryRequired, Some("Command+Shift+o")),
+            (Reload, w(PickerFix::ReloadLibrary.label_id()), "palette-library", self.library.is_some(), LibraryRequired, Some("Command+r")),
+            (LargerText, w("picker-native-text-larger"), "palette-ibis", text_percent < 200, TextSize, Some("Command+=")),
+            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", text_percent > 100, TextSize, Some("Command+-")),
+            (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired, Some("Command+,")),
+            (Copy, copy, "", self.can_deliver, NoCitation, Some("Option+Return")),
+            (Deliver, bar_title.clone(), "", self.can_deliver, NoCitation, Some("Return")),
+            (Practice, w("setup-samples"), "", can_practice, LibraryRequired, None),
         ];
         let actions = commands
             .into_iter()
-            .map(|(id, label, group, enabled, refusal, macos_key, other_key)| {
+            .map(|(id, label, group, enabled, refusal, macos_key)| {
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),
                     Some(notice) if id == DismissNotice && notice.prompt == Some(super::NoticePrompt::OpenAtLogin) => {
@@ -234,8 +233,6 @@ impl ScreenInput<'_> {
                     enabled,
                     refusal: (!enabled).then(|| self.refusal(id, refusal)),
                     macos_key: macos_key.map(str::to_owned),
-                    windows_key: other_key.map(str::to_owned),
-                    linux_key: other_key.map(str::to_owned),
                 }
             })
             .collect::<Vec<_>>();
@@ -281,7 +278,10 @@ impl ScreenInput<'_> {
                     self.library_problem
                         .map(|problem| problem.text.clone())
                         .unwrap_or_else(|| word(lang, "picker-native-library-unreadable", &[("name", &library.name)])),
-                    Some(w("picker-native-library-unreadable-hint")),
+                    Some(
+                        self.library_problem_detail
+                            .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
+                    ),
                     Some(ChooseLibrary),
                     None,
                     true,
@@ -319,7 +319,6 @@ impl ScreenInput<'_> {
                     kind,
                     title,
                     detail,
-                    file: file.map(str::to_owned),
                     primary: primary.and_then(action),
                     secondary: secondary.and_then(action),
                     return_runs_primary,
@@ -329,6 +328,7 @@ impl ScreenInput<'_> {
         PickerScreen {
             actions,
             empty,
+            search_prompt,
             format_context,
             format_owner,
             remembered_format_owner,

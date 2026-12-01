@@ -243,7 +243,7 @@ impl Stream {
         let copy = if opened.paste_enabled { "copy-only" } else { "paste-off" };
         opened.state = self.request(
             "picker/act",
-            json!({ "intent": "notice-context", "copy": copy, "offers": [], "tip": false }),
+            json!({ "intent": "presentation", "presentation": { "copy": copy, "text_percent": 100 } }),
         )?;
         Ok(opened)
     }
@@ -291,7 +291,9 @@ mod tests {
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
         use ibis_engine::catalogue::Language;
-        use ibis_engine::picker::{PickerIntent, PickerNoticeCopyReason, PickerSession, open_result};
+        use ibis_engine::picker::{
+            PickerIntent, PickerNoticeCopyReason, PickerPresentation, PickerSession, open_result,
+        };
         use ibis_engine::{Cancellation, Engine};
 
         let path =
@@ -312,11 +314,11 @@ mod tests {
         picker
             .act(
                 &engine,
-                PickerIntent::NoticeContext {
-                    copy: Some(PickerNoticeCopyReason::CopyOnly),
-                    offers: Vec::new(),
-                    tip: false,
-                    completed_deliveries: 0,
+                PickerIntent::Presentation {
+                    presentation: PickerPresentation {
+                        copy: Some(PickerNoticeCopyReason::CopyOnly),
+                        ..PickerPresentation::default()
+                    },
                 },
             )
             .unwrap();

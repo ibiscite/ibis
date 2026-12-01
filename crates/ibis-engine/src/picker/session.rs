@@ -94,9 +94,8 @@ pub enum PickerIntent {
     Undo,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// The operating system's current reason that Return would copy.
+    /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
-        copy: Option<PickerNoticeCopyReason>,
         offers: Vec<NoticePrompt>,
         tip: bool,
         /// Real deliveries observed by this shell. The engine decides when to offer.
@@ -178,7 +177,6 @@ pub struct PickerSession {
     resumed: Option<String>,
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
-    copy_notice: Option<PickerNoticeCopyReason>,
     notice_offers: Vec<NoticePrompt>,
     notice_tip: bool,
     notice_completed_deliveries: u64,
@@ -373,18 +371,15 @@ impl PickerSession {
         use PickerIntent::*;
         match intent {
             NoticeContext {
-                copy,
                 offers,
                 tip,
                 completed_deliveries,
             } => {
-                self.copy_notice = copy;
                 self.notice_offers = offers;
                 self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;
             }
             Presentation { presentation } => {
-                self.copy_notice = presentation.copy;
                 self.presentation = presentation;
             }
             NoticeFeedback {
@@ -809,10 +804,27 @@ impl PickerSession {
                 && !preview.text.is_empty()
         });
         let copy = self
-            .copy_notice
+            .presentation
+            .copy
             .filter(|_| can_deliver)
             .map(|reason| reason.notice(language));
-        let library_warning = status.iter().find(|status| status.kind == PickerStatusKind::Library);
+        let reload = status
+            .iter()
+            .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
+            .cloned()
+            .map(PickerNotice::problem);
+        let copy = if cfg!(target_os = "linux") {
+            // GTK always copies and has only one status line.
+            let library_warning = status
+                .iter()
+                .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
+            reload
+                .clone()
+                .or_else(|| library_warning.cloned().map(PickerNotice::problem))
+                .or(copy)
+        } else {
+            copy
+        };
         let offers = self
             .notice_offers
             .iter()
@@ -839,20 +851,23 @@ impl PickerSession {
                 ))
             })
             .flatten();
-        let mut notice = self.notice_opening.choose(
-            NoticeCandidates {
-                problem: problem.clone().map(PickerNotice::problem).or_else(|| {
-                    let (at, text) = self.removal_notice.as_ref()?;
-                    (at.elapsed() < Duration::from_secs(4)).then(|| PickerNotice::removal(text.clone()))
-                }),
-                copy: library_warning.cloned().map(PickerNotice::problem).or(copy),
-                resumed: self.resumed.clone().map(PickerNotice::resumed),
-                offers,
-                tip,
-            },
-            &self.query,
-            &self.notice_memory,
-        );
+        let mut notice = self
+            .notice_opening
+            .choose(
+                NoticeCandidates {
+                    problem: problem.clone().map(PickerNotice::problem).or_else(|| {
+                        let (at, text) = self.removal_notice.as_ref()?;
+                        (at.elapsed() < Duration::from_secs(4)).then(|| PickerNotice::removal(text.clone()))
+                    }),
+                    copy,
+                    resumed: self.resumed.clone().map(PickerNotice::resumed),
+                    offers,
+                    tip,
+                },
+                &self.query,
+                &self.notice_memory,
+            )
+            .or(reload);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
             notice.resolve_action_label(language);
@@ -861,9 +876,10 @@ impl PickerSession {
             language,
             library: self.opening.library.as_ref(),
             library_problem: self.opening.problem.as_ref().or(self.problem.as_ref()),
+            library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
             presentation: &self.presentation,
-            paste_allowed: self.copy_notice.is_none(),
+            paste_allowed: self.presentation.copy.is_none(),
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),

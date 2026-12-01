@@ -231,12 +231,31 @@ pub fn open_result(
             None,
         ))
     });
+    let problem_detail = error.zip(source).and_then(|(error, source)| {
+        if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
+            return None;
+        }
+        let load = match source {
+            LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
+            LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
+        };
+        let reason = word(language, load.message_id(), &[]);
+        let mut chars = reason.chars();
+        let first = chars.next()?;
+        let sentence = format!("{}{}", first.to_uppercase(), chars.as_str());
+        Some(word(
+            language,
+            "picker-native-library-unreadable-detail",
+            &[("reason", sentence.trim_end_matches('.'))],
+        ))
+    });
     let format_scope = PickerFormatScope::for_destination(settings, app, site);
     let state = session(
         &format_scope,
         PickerOpening {
             library: library.clone(),
             problem: problem.clone(),
+            problem_detail,
             target_app: app.map(|app| app.id.clone()),
             text_percent: if settings.portable.larger_text() { 150 } else { 100 },
         },
@@ -297,10 +316,10 @@ pub fn open_result(
 }
 
 fn word(language: Language, id: &str, args: &[(&str, &str)]) -> String {
-    assert!(
-        !id.starts_with("error-"),
-        "native picker words must use a domain message: {id}"
-    );
+    if id.starts_with("error-") {
+        debug_assert!(false, "native picker words must use a domain message: {id}");
+        return word(language, "picker-native-request-failed", &[]);
+    }
     catalogue::text_in(language, id, None, args).unwrap_or_else(|| id.to_owned())
 }
 
@@ -351,6 +370,7 @@ pub struct PickerSection {
 pub struct PickerOpening {
     pub library: Option<PickerLibrary>,
     pub problem: Option<PickerStatus>,
+    pub problem_detail: Option<String>,
     pub target_app: Option<String>,
     pub text_percent: u16,
 }

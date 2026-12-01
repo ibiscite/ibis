@@ -19,7 +19,7 @@ extension PickerStore {
 
     /// The reply decides availability. A native operation can still be in flight.
     func canRun(_ id: PickerActionId) -> Bool {
-        guard action(id)?.enabled == true, !isDelivering else { return false }
+        guard !isOpening, !isDelivering, action(id)?.enabled == true else { return false }
         return switch id {
         case .format: !isChangingFormat
         case .chooseLibrary, .locateLibrary: !choosingLibrary
@@ -102,9 +102,10 @@ extension PickerStore {
 
     /// ⌘K: every command that can run now, grouped, with its key equivalent.
     func openActionsMenu() {
+        guard !isOpening else { return }
         var selected: PickerCommand?
         panel?.popUp(actionsMenu { selected = $0 }, at: anchors[.actions])
-        restoreSearchFocus()
+        if selected != .reload || panel?.keyboardFocus?.wrappedValue == nil { restoreSearchFocus() }
         if let selected { run(selected) }
     }
 

@@ -41,7 +41,7 @@ async Task CheckLibraryWarning()
         if (opened.Library?.Condition != "ready")
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
-        await engine.SetCopyNoticeContextAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
+        await engine.SetCopyPresentationAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
         var state = await engine.ActAsync(new { intent = "type", query = "lantern" }, CancellationToken.None);
         if (state.Rows.Length != 1 || state.Preview is null || !state.Screen.Action("copy").Enabled ||
             state.Notice is not { Kind: "problem", Text: "1 entry to check" })
