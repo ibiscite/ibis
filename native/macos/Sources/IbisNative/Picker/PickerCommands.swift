@@ -3,14 +3,13 @@ import AppKit
 /// Every picker command, with its key. ⌘K lists those that can run now,
 /// grouped, as a native menu; the same keys work without opening it.
 enum PickerCommand: CaseIterable, Hashable {
-    case focusFooter, toggle, page, peek, format, keepOrder, undo, startOver
+    case toggle, page, peek, format, keepOrder, undo, startOver
     case clearSearch, respondToNotice, dismissNotice
     case library, openSource, locateLibrary, chooseLibrary, reload
     case largerText, smallerText, settings
 
     var title: PickerWord {
         switch self {
-        case .focusFooter: .focusFooter
         case .toggle: .add
         case .page: .editPage
         case .peek: .peek
@@ -43,7 +42,6 @@ enum PickerCommand: CaseIterable, Hashable {
     /// The key equivalent, as AppKit matches it and as its menu item shows it.
     var key: (key: String, modifiers: NSEvent.ModifierFlags)? {
         switch self {
-        case .focusFooter: ("\t", [.shift])
         case .toggle: ("\r", [.shift])
         case .page: ("l", [.command])
         case .peek: ("y", [.command])
@@ -98,8 +96,7 @@ enum PickerCommand: CaseIterable, Hashable {
     static func matching(_ key: String?, modifiers: NSEvent.ModifierFlags) -> Self? {
         guard let key else { return nil }
         if key == "+" || key == "=", modifiers == [.command] || modifiers == [.command, .shift] { return .largerText }
-        let equivalent = key == "\u{19}" ? "\t" : key
-        return allCases.first { $0.key?.key == equivalent && $0.key?.modifiers == modifiers }
+        return allCases.first { $0.key?.key == key && $0.key?.modifiers == modifiers }
     }
 }
 
@@ -111,7 +108,6 @@ extension PickerStore {
 
     func canRun(_ command: PickerCommand) -> Bool {
         switch command {
-        case .focusFooter: showsFooter && !practicing
         case .clearSearch, .respondToNotice, .dismissNotice: noticeCommands.contains(command)
         case .toggle, .peek: highlight != nil && libraryReady
         case .page: !citation.isEmpty
@@ -159,7 +155,6 @@ extension PickerStore {
             return true
         }
         switch command {
-        case .focusFooter: panel?.keyboardFocus?.wrappedValue = .actions
         case .clearSearch, .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .toggle: if let highlight { toggle(highlight) }

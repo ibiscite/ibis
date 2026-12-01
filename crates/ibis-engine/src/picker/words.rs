@@ -109,7 +109,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("add", "key-add-to-citation"),
         ("remove", "key-remove-from-citation"),
         ("actionsTitle", "palette-actions-title"),
-        ("focusFooter", "picker-native-focus-footer"),
         ("settingsSearch", "settings-search"),
         ("settingsSearchResults", "settings-results"),
         ("formatDefault", "picker-pick-heading-default"),
