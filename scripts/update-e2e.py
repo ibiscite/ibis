@@ -694,7 +694,7 @@ def remaining(deadline, limit=10):
     return min(limit, value)
 
 
-def feed_version(url="https://github.com/ibiscite/ibis/releases/download/nightly/latest.json"):
+def feed_version(url="https://github.com/ibiscite/ibis/releases/download/nightly/tauri-nightly.json"):
     try:
         with urllib.request.urlopen(url, timeout=30) as response:
             return json.load(response).get("version")

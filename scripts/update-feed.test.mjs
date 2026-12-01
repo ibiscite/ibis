@@ -269,10 +269,10 @@ test("publication refuses missing or replayed signed versions", () => {
 });
 
 test("Ibis Nightly is a separate app that reads only the nightly feed", () => {
-  const config = nightlyConfig("0.1.1-nightly.20261019223000");
+  const config = nightlyConfig("0.1.1-nightly.20261019223000", "linux");
   assert.equal(config.identifier, "com.ibiscite.ibis.nightly");
   assert.equal(config.productName, "Ibis Nightly");
-  assert.deepEqual(config.plugins.updater.endpoints, ["https://github.com/ibiscite/ibis/releases/download/nightly/latest.json"]);
+  assert.deepEqual(config.plugins.updater.endpoints, ["https://github.com/ibiscite/ibis/releases/download/nightly/tauri-nightly.json"]);
   assert.ok(!config.bundle.targets.includes("rpm"));
   const stable = JSON.parse(readFileSync(new URL("../apps/desktop/src-tauri/tauri.conf.json", import.meta.url), "utf8"));
   assert.equal(config.plugins.updater.pubkey, NIGHTLY_PUBKEY, "Ibis Nightly trusts only the nightly key");
