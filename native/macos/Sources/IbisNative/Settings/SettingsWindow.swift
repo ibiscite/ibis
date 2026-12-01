@@ -107,6 +107,16 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         select(pane)
         showWindow(nil)
     }
+
+    func loadForReview() -> Bool {
+        if !preferences.busy, preferences.saved == nil, preferences.problem != nil { preferences.read() }
+        return reviewTextSize != nil
+    }
+
+    var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.largerText }
+
+    func useLargerTextForReview() { preferences.change(largerText: true) }
+
     var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
     func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
 

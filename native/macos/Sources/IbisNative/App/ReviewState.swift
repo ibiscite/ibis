@@ -19,9 +19,52 @@ enum ReviewState: String, CaseIterable {
     case settingsGeneral = "settings-general"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
+    case settingsGeneralLarger = "settings-general-larger"
+    case settingsAppearanceLarger = "settings-appearance-larger"
+    case settingsLibraryLarger = "settings-library-larger"
+
+    private enum Surface: String {
+        case picker, settings
+        case firstRun = "first-run"
+    }
+
+    private enum Fixture: String {
+        case library, none, missing, unreadable
+    }
+
+    private enum Capture: String {
+        case rect, window
+    }
+
+    private var surface: Surface {
+        if settingsPane != nil { return .settings }
+        switch self {
+        case .choose, .practice, .permissionCard: return .firstRun
+        default: return .picker
+        }
+    }
+
+    private var fixture: Fixture {
+        switch self {
+        case .choose, .practice, .permissionCard: return .none
+        case .missingLibrary: return .missing
+        case .unreadableLibrary: return .unreadable
+        default: return .library
+        }
+    }
+
+    private var capture: Capture { settingsPane == nil ? .rect : .window }
 
     static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
+        // The app's existing review dispatch also serves the capture manifest.
+        if arguments.contains("--list-review-states") {
+            for state in allCases {
+                print([state.rawValue, state.surface.rawValue, state.fixture.rawValue,
+                       state.capture.rawValue].joined(separator: "\t"))
+            }
+            exit(0)
+        }
         return arguments.firstIndex(of: "--state").flatMap { index in
             arguments.indices.contains(index + 1) ? ReviewState(rawValue: arguments[index + 1]) : nil
         }
@@ -29,14 +72,22 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral: .general
-        case .settingsAppearance: .appearance
-        case .settingsLibrary: .library
+        case .settingsGeneral, .settingsGeneralLarger: .general
+        case .settingsAppearance, .settingsAppearanceLarger: .appearance
+        case .settingsLibrary, .settingsLibraryLarger: .library
         default: nil
         }
     }
 
+    private var largerSettings: Bool {
+        switch self {
+        case .settingsGeneralLarger, .settingsAppearanceLarger, .settingsLibraryLarger: true
+        default: false
+        }
+    }
+
     func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
+        trace("start")
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
             (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
@@ -46,7 +97,7 @@ enum ReviewState: String, CaseIterable {
             guard let screen else { return }
             let card = PermissionHelper.shared.showForReview(on: screen)
             backdrop(behind: card)
-            await pause(500)
+            _ = await readyWindows { [card] }
             if let place = area(of: [card]) { report(place) }
             return
         }
@@ -54,17 +105,25 @@ enum ReviewState: String, CaseIterable {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             settings.show(settingsPane)
-            if let window = settings.window, let area = screen?.visibleFrame {
+            guard let window = settings.window else { return }
+            if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
-            await pause(900)
-            guard let window = settings.window else { return }
+            await waitFor("Settings to load", timeout: .seconds(30)) { settings.loadForReview() }
+            if largerSettings {
+                guard ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"]?.hasPrefix("/") == true else {
+                    trace("Larger Text capture requires an isolated settings directory")
+                    exit(1)
+                }
+                settings.useLargerTextForReview()
+                await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
+            }
+            _ = await readyWindows { [window] }
             report("\(window.windowNumber)")
             return
         }
         let store = panel.store
-        trace("start")
         // An invented app to paste into, never the one in front.
         let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
         let name = self == .copyReason ? "Preview" : "TextEdit"
@@ -92,15 +151,14 @@ enum ReviewState: String, CaseIterable {
         case .noMatches:
             store.type("shore")
             await settle(store)
+            await waitFor("search results to lay out") { resultsFit(panel) && store.anchors[.results] != nil }
             let priorHeight = store.anchors[.results]?.height
             store.type("zzqxv")
             await settle(store)
-            await pause(350)
-            guard let priorHeight, let emptyHeight = store.anchors[.results]?.height,
-                  store.emptyState == .noMatches, abs(priorHeight - emptyHeight) <= 0.5,
-                  store.anchors[.delivery] != nil else {
-                trace("results height or footer changed on no matches")
-                return
+            await waitFor("results height and footer after no matches") {
+                guard let priorHeight, let emptyHeight = store.anchors[.results]?.height else { return false }
+                return store.emptyState == .noMatches && abs(priorHeight - emptyHeight) <= 0.5
+                    && store.anchors[.delivery] != nil
             }
         case .practice:
             store.startReviewPractice()
@@ -142,17 +200,23 @@ enum ReviewState: String, CaseIterable {
         default: break
         }
         await settle(store)
-        await pause(500)
-        guard columnsLineUp(store), resultsFit(panel) else { exit(1) }
+        await waitFor("picker layout") { resultsFit(panel) }
+        guard columnsLineUp(store) else { exit(1) }
         if self == .larger, store.resultsLayout.maximumOffset > 0, !(await checkArrowReveal(panel)) { exit(1) }
         if self == .refusedPaste, store.engineNotice?.kind != .copy {
             trace("paste refusal notice missing")
             return
         }
-        let windows = NSApp.windows.filter {
-            $0.isVisible && $0.level >= .floating && $0 !== Self.backdropWindow && !$0.className.contains("StatusBar")
+        let windows = await readyWindows {
+            let windows = NSApp.windows.filter {
+                $0.isVisible && $0.level >= .floating && !$0.className.contains("StatusBar")
+            }
+            guard windows.contains(panel) else { return [] }
+            if self == .peek, !windows.contains(where: { $0 is PeekPanel }) { return [] }
+            if self == .details, !windows.contains(where: { $0 !== panel }) { return [] }
+            return windows
         }
-        guard panel.isVisible, let place = area(of: windows) else { trace("review window missing"); return }
+        guard let place = area(of: windows) else { return }
         report(place)
     }
 
@@ -195,18 +259,52 @@ enum ReviewState: String, CaseIterable {
         fflush(stdout)
     }
 
-    /// Waits up to 15 s for the engine to catch up, and says so when it never does.
     private func settle(_ store: PickerStore) async {
-        await pause(150)
-        for _ in 0..<300 {
-            if store.settled && !store.isChangingFormat {
-                trace("settled")
-                return
+        await waitFor("the picker engine") { store.settled && !store.isChangingFormat }
+        trace("settled")
+    }
+
+    private func waitFor(_ step: String, timeout: Duration = .seconds(15), _ condition: () -> Bool) async {
+        let clock = ContinuousClock()
+        let deadline = clock.now + timeout
+        repeat {
+            if condition() { return }
+            try? await Task.sleep(for: .milliseconds(25))
+        } while clock.now < deadline
+        trace("timeout waiting for \(step)")
+        exit(1)
+    }
+
+    /// Wait for layout and for the WindowServer to show the same opaque,
+    /// positioned windows on successive samples. Glass needs its backdrop too.
+    private func readyWindows(_ select: () -> [NSWindow]) async -> [NSWindow] {
+        var ready: [NSWindow] = []
+        var previous: [Int: CGRect] = [:]
+        await waitFor("visible review windows") {
+            let windows = select()
+            var visible = windows
+            if let backdrop = Self.backdropWindow { visible.append(backdrop) }
+            for window in visible {
+                window.contentView?.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
             }
-            await pause(50)
+            CATransaction.flush()
+            let onScreen = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
+            let ids = Set(visible.map(\.windowNumber))
+            var frames: [Int: CGRect] = [:]
+            for entry in onScreen ?? [] {
+                guard let id = entry[kCGWindowNumber as String] as? Int, ids.contains(id),
+                      let alpha = entry[kCGWindowAlpha as String] as? Double, alpha >= 0.99,
+                      let bounds = entry[kCGWindowBounds as String] as? NSDictionary,
+                      let frame = CGRect(dictionaryRepresentation: bounds), !frame.isEmpty else { continue }
+                frames[id] = frame
+            }
+            defer { previous = frames }
+            guard !windows.isEmpty, frames.count == visible.count, frames == previous else { return false }
+            ready = windows
+            return true
         }
-        trace("settle timeout")
-        FileHandle.standardError.write(Data("settle timeout \(rawValue)\n".utf8))
+        return ready
     }
 
     /// A dense fixture in the larger-text shot must visibly reveal both ends.
@@ -223,16 +321,14 @@ enum ReviewState: String, CaseIterable {
                 panel.sendEvent(event)
             }
             await settle(store)
-            await pause(250)
-            let layout = store.resultsLayout
-            guard store.highlight == item, store.revealRequest == nil, layout.visibleRows.contains(item),
-                  let clip = store.anchors[.results], let row = store.anchors[.selectedRow],
-                  row.minY >= clip.minY - 0.5, row.maxY <= clip.maxY + 0.5 else {
-                trace("reveal mismatch for \(item.key), offset \(layout.offset), "
-                      + "viewport \(store.anchors[.results].debugDescription), row \(store.anchors[.selectedRow].debugDescription)")
-                return false
+            await waitFor("arrow to reveal \(item.key)") {
+                let layout = store.resultsLayout
+                guard store.highlight == item, store.revealRequest == nil, layout.visibleRows.contains(item),
+                      let clip = store.anchors[.results], let row = store.anchors[.selectedRow],
+                      row.minY >= clip.minY - 0.5, row.maxY <= clip.maxY + 0.5 else { return false }
+                trace("arrow revealed \(item.key), offset \(layout.offset), row \(row.minY)...\(row.maxY) in \(clip.minY)...\(clip.maxY)")
+                return true
             }
-            trace("arrow revealed \(item.key), offset \(layout.offset), row \(row.minY)...\(row.maxY) in \(clip.minY)...\(clip.maxY)")
         }
         return panel.searchField?.hasFocus == true
     }
@@ -248,13 +344,11 @@ enum ReviewState: String, CaseIterable {
         guard let results = anchors[.results], abs(results.minY - expected.minY) <= 0.5,
               abs(results.height - expected.height) <= 0.5,
               controls.allSatisfy({ anchors[$0].map { bounds.contains($0) } == true }) else {
-            FileHandle.standardError.write(Data("results layout mismatch \(rawValue)\n".utf8))
             return false
         }
         if store.hasNotice {
             guard let status = anchors[.status], let delivery = anchors[.delivery],
                   results.maxY <= status.minY + 0.5, status.maxY <= delivery.minY + 0.5 else {
-                FileHandle.standardError.write(Data("status layout mismatch \(rawValue)\n".utf8))
                 return false
             }
         }
@@ -287,6 +381,4 @@ enum ReviewState: String, CaseIterable {
     }
 
     private static let launched = Date()
-
-    private func pause(_ milliseconds: Int) async { try? await Task.sleep(for: .milliseconds(milliseconds)) }
 }

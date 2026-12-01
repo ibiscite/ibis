@@ -71,11 +71,11 @@ nothing that macOS already draws.
   field says “Choose a library to search” and typing opens the chooser. A
   library file dropped from Finder opens as the chooser would open it. Peek
   follows ↑ and ↓.
-- **Review:** `scripts/native-macos.sh shots` saves every review state in light
-  and dark from the invented [review library](../../native/macos/Review.csljson).
-  It checks column alignment and measures each word from the composited PNGs
-  against a 4.5:1 floor for picker and Peek text. A state the engine never
-  caught up with prints `settle timeout STATE`.
+- **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
+  offline [gallery](../../native/macos/README.md) with light and dark captures
+  of the picker, Settings and first run. The captures use invented data.
+  The command checks column alignment and measures text from the composited
+  PNGs against a 4.5:1 floor for picker and Peek text.
 
 ### Native app direction
 
