@@ -20,6 +20,12 @@ Open at login starts Ibis in the menu bar and keeps the shortcut ready. macOS ow
 
 Pasting has a saved switch and a separate macOS permission status. With the switch off, Ibis copies. With it on, both Accessibility and the ability to post ⌘V must be available before Settings reports that Ibis can paste. The access explanation spans the card, with the Open System Settings button below it. The button requests access on demand. Ibis rechecks the grants when Settings regains focus. Return to the document and reopen Ibis to try a paste with the new permission. The shell and daemon still verify consent and the captured destination at delivery.
 
+On macOS and Windows, **Search field symbol** uses the same choices: **Ibis
+bird**, **Magnifying glass**, and **None**. New profiles start with the Ibis
+bird. If another version saved an unfamiliar symbol, the picker shows the bird
+and Settings leaves the control unselected until you choose a symbol. You can
+still view or change the library.
+
 ## Web settings
 
 [C18] Its own window (in the Dock and Alt+Tab while open), opened with **Settings…** (⌘,) from More, the menu bar or tray. A sidebar of pages runs under the window buttons, as in System Settings. Every change applies at once and reaches an open picker.

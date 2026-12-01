@@ -4,14 +4,14 @@
 //   node scripts/gen.mjs --check   # fail, naming each one, if any is stale
 //   node scripts/gen.mjs --headless # engine, MCP and CLI only; no desktop build or writes
 // Each crate writes its own files from an ignored test into one temporary
-// folder; this script places them, and turns the desktop's contract into
-// TypeScript and the picker's method schemas into Swift.
+// folder. This script places them and builds the client bindings and Settings
+// declarations from those files.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { swiftBindings, swiftWords } from "./gen-swift.mjs";
+import { swiftBindings, swiftSettings, swiftWords } from "./gen-swift.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 
@@ -32,15 +32,25 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const cli = section(read("docs/cli.md"), BEGIN, END, made("cli-options.md"));
   const surface = made("cli-surface.json");
   const errors = JSON.parse(surface).errors.map(({ code, exit }) => `| ${exit} | \`${code}\` |\n`).join("");
+  const settings = JSON.parse(made("settings-pages.json"));
+  const settingsWords = JSON.parse(made("settings-words.json"));
+  const pickerWords = JSON.parse(made("picker-words.json"));
+  for (const [language, words] of Object.entries(settingsWords)) {
+    Object.assign(pickerWords[language], words);
+  }
+  const desktop = headless ? null : JSON.parse(made("desktop-contract.json"));
+  if (desktop) desktop.constants.SETTINGS_PAGES = settings;
   return {
     "fixtures/engine-contract.schema.json": made("engine-contract.schema.json"),
     "fixtures/mcp-tools.json": made("mcp-tools.json"),
     "fixtures/cli-schema.json": made("cli-schema.json"),
     "fixtures/cli-surface.json": surface,
     "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(JSON.parse(made("picker-schema.json"))),
-    "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(JSON.parse(made("picker-words.json"))),
+    "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
+    "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": swiftSettings(settings),
+    "native/windows/IbisPicker/SettingsDeclaration.json": `${JSON.stringify({ pages: settings, words: settingsWords }, null, 2)}\n`,
     "docs/cli.md": section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
-    ...(headless ? {} : { "apps/desktop/src/bindings.ts": bindings(JSON.parse(made("desktop-contract.json"))) }),
+    ...(headless ? {} : { "apps/desktop/src/bindings.ts": bindings(desktop) }),
   };
 }
 

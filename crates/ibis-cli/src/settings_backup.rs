@@ -235,7 +235,11 @@ fn setting_label(setting: &str) -> String {
         "menu_bar" => "Menu bar item",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",
-        "search_glyph" => "Search field symbol",
+        "search_glyph" => {
+            let id = ibis_engine::settings::declaration::Preference::SearchGlyph.row().label;
+            return ibis_engine::catalogue::text_in(ibis_engine::catalogue::Language::English, id, None, &[])
+                .unwrap_or_else(|| id.into());
+        }
         "appearance" => "Appearance",
         "accent" => "Accent colour",
         _ => {

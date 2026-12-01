@@ -546,7 +546,7 @@ final class PickerStore: ObservableObject {
     func applySettings(_ settings: SettingsResult, resetTextSize: Bool) {
         appearance = settings.appearance
         density = settings.density
-        searchGlyph = settings.searchGlyph
+        searchGlyph = settings.pickerSearchGlyph
         if resetTextSize { hasTemporaryTextSize = false }
         if !hasTemporaryTextSize { textPercent = settings.largerText ? 150 : 100 }
     }

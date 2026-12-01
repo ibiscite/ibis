@@ -19,13 +19,7 @@
             <StackPanel Spacing="8">
                 <TextBlock Text="Appearance" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" />
-                <ComboBox x:Name="Glyph" Header="Search field symbol"
-                          AutomationProperties.Name="Search field symbol"
-                          IsEnabled="False" SelectionChanged="GlyphChanged">
-                    <ComboBoxItem x:Name="Bird" Content="Ibis bird" Tag="bird" />
-                    <ComboBoxItem x:Name="Magnifier" Content="Magnifying glass" Tag="magnifier" />
-                    <ComboBoxItem x:Name="None" Content="None" Tag="none" />
-                </ComboBox>
+                <ComboBox x:Name="Glyph" IsEnabled="False" SelectionChanged="GlyphChanged" />
                 <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>

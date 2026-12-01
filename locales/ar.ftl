@@ -2324,6 +2324,7 @@ picker-native-copy-citation = نسخ الاستشهاد
 picker-native-paste-short = لصق
 picker-native-no-matches-in = لا نتائج في { $name }
 picker-native-search-glyph = رمز حقل البحث
+picker-native-search-glyph-help = اختر الرمز الذي يظهر في بداية حقل البحث.
 picker-native-search-glyph-bird = طائر Ibis
 picker-native-search-glyph-magnifier = عدسة مكبّرة
 picker-native-search-glyph-none = بلا
