@@ -26,6 +26,13 @@ pub use session::{
 };
 pub use words::shell_words;
 
+fn native_destination(id: &str) -> AppId {
+    AppId {
+        system: crate::SYSTEM,
+        id: id.to_owned(),
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerCapturePolicyRequest {
@@ -34,16 +41,13 @@ pub struct PickerCapturePolicyRequest {
 }
 
 impl PickerCapturePolicyRequest {
-    /// Read policy before the shell takes focus. Only the bundle identifier
+    /// Read policy before the shell takes focus. Only the app identifier
     /// and a digest of the verified program location travel to the daemon.
     pub fn answer(&self, settings: &Path) -> Result<crate::grants::PasteChoice, EngineError> {
         if self.app.is_empty() || self.app.chars().any(char::is_control) {
             return Err(ErrorCode::BadInput.into());
         }
-        let app = AppId {
-            system: System::Macos,
-            id: self.app.clone(),
-        };
+        let app = native_destination(&self.app);
         crate::grants::paste_choice(settings, &app, self.identity.as_deref())
             .ok_or_else(|| ErrorCode::SourceUnavailable.into())
     }
@@ -80,10 +84,7 @@ impl PickerOpenRequest {
     }
 
     pub fn destination(&self) -> Option<AppId> {
-        self.app.as_ref().filter(|id| !id.is_empty()).map(|id| AppId {
-            system: System::Macos,
-            id: id.clone(),
-        })
+        self.app.as_deref().filter(|id| !id.is_empty()).map(native_destination)
     }
 
     pub fn site(&self) -> Option<AppId> {
