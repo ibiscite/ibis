@@ -72,3 +72,5 @@ built; this says which parts exist.
   4. typed citations.
 - **Settings:** shrinks to General, Appearance, AI Apps and Shortcuts, plus
   About.
+
+**Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
