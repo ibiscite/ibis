@@ -101,6 +101,13 @@ key and direct existing installs to reinstall from the verified disk image.
 The existing Ibis certificate is self-signed, so recovery cannot rely on
 Sparkle's Developer ID key rotation.
 
+The old Tauri Nightly URL, `latest.json`, stays on the transition release.
+Its signed Mac archives display a notice and link to the native download.
+The Windows and Linux archives from that same version point to
+`tauri-nightly.json` for subsequent updates. The Nightly release keeps the
+four transition archives, their checksums and SBOMs so older installs can
+still reach that release.
+
 A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version
 tags, the signing job uses the existing pinned certificate when configured.

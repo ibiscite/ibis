@@ -68,7 +68,7 @@
   "nightly": [
     {
       "text": "Automatic updates for Mac Nightly",
-      "note": "Ibis automatically downloads verified updates in the background. Choose Restart to Update from the menu bar when it’s ready."
+      "note": "Ibis automatically downloads verified updates in the background. Choose Restart to Update from the menu bar when it’s ready. The earlier Mac Nightly’s final update points to the native app."
     },
     {
       "text": "A native picker for macOS",
