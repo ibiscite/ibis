@@ -23,6 +23,10 @@ enum ReviewState: String, CaseIterable {
     case settingsGeneralLarger = "settings-general-larger"
     case settingsAppearanceLarger = "settings-appearance-larger"
     case settingsLibraryLarger = "settings-library-larger"
+    case settingsIncreaseContrast = "settings-increase-contrast"
+    case settingsRightToLeft = "settings-right-to-left"
+    case settingsEngineFailure = "settings-engine-failure"
+    case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
     private enum Surface: String {
         case picker, settings
@@ -38,7 +42,21 @@ enum ReviewState: String, CaseIterable {
     }
 
     private enum Fixture: String {
-        case library, none, missing, unreadable
+        case library, none, missing, unreadable, blockedProfile
+    }
+
+    private enum Display: String {
+        case standard
+        case increaseContrast = "increase-contrast"
+        case rightToLeft = "right-to-left"
+    }
+
+    private var display: Display {
+        switch self {
+        case .settingsIncreaseContrast, .settingsGeneralIncreaseContrast: .increaseContrast
+        case .settingsRightToLeft: .rightToLeft
+        default: .standard
+        }
     }
 
     private enum Capture: String {
@@ -58,6 +76,7 @@ enum ReviewState: String, CaseIterable {
         case .choose, .practice, .permissionCard: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
+        case .settingsEngineFailure: return .blockedProfile
         default: return .library
         }
     }
@@ -75,7 +94,7 @@ enum ReviewState: String, CaseIterable {
                 counts[surface, default: 0] += 1
                 let code = label.prefix + String(counts[surface, default: 0])
                 print([state.rawValue, surface.rawValue, state.fixture.rawValue,
-                       state.capture.rawValue, code, label.name].joined(separator: "\t"))
+                       state.capture.rawValue, code, label.name, state.display.rawValue].joined(separator: "\t"))
             }
             exit(0)
         }
@@ -86,8 +105,8 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral, .settingsGeneralLarger: .general
-        case .settingsAppearance, .settingsAppearanceLarger: .appearance
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast: .general
+        case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         default: nil
         }
@@ -124,7 +143,19 @@ enum ReviewState: String, CaseIterable {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
-            await waitFor("Settings to load", timeout: .seconds(30)) { settings.loadForReview() }
+            if display == .increaseContrast, !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+                trace("Increase Contrast is off")
+                exit(1)
+            }
+            if display == .rightToLeft, window.contentView?.userInterfaceLayoutDirection != .rightToLeft {
+                trace("right-to-left layout is off")
+                exit(1)
+            }
+            if self == .settingsEngineFailure {
+                await waitFor("the Settings read to fail") { settings.reviewReadFailed }
+            } else {
+                await waitFor("Settings to load", timeout: .seconds(30)) { settings.loadForReview() }
+            }
             if largerSettings {
                 guard ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"]?.hasPrefix("/") == true else {
                     trace("Larger Text capture requires an isolated settings directory")

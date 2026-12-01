@@ -2256,6 +2256,7 @@ picker-native-choose-to-search = اختر مكتبة للبحث
 picker-native-use-previous-zotero = استخدام Zotero من إصدار Nightly السابق
 picker-native-previous-zotero-unreadable = تعذّر على Ibis قراءة إعدادات المكتبة من إصدار Nightly السابق. اختر مكتبة للبحث فيها.
 picker-native-previous-zotero-group-unavailable = إحدى مجموعات Zotero من إصدار Nightly السابق غير متاحة. اختر مكتبة أخرى.
+picker-native-settings-read-failed = تعذّر على Ibis قراءة إعداداتك.
 picker-native-settings-replace-library = استبدال المكتبة…
 picker-native-settings-saved-source = المكتبة المحفوظة
 picker-native-settings-session-source = مكتبة هذه الجلسة
