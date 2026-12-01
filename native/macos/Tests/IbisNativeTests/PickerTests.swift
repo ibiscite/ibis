@@ -679,7 +679,7 @@ final class PickerTests: XCTestCase {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             var deliveries = 0
-            let store = PickerStore(engine: fixture.client(), file: fixture.library, nativeWriteCitation: { _, _ in
+            let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
                 deliveries += 1
                 return 1
             })

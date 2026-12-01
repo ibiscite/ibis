@@ -92,7 +92,7 @@ final class PickerStore: ObservableObject {
 
     private let engine: EngineClient
     private let loginOffer: LoginOffer?
-    private let nativeWriteCitation: (UInt32, PickerDeliverResult) -> UInt32
+    private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
     private lazy var practiceEngine = engine.practiceConnection()
@@ -128,13 +128,17 @@ final class PickerStore: ObservableObject {
     private var removalTask: Task<Void, Never>?
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
-         nativeWriteCitation: ((UInt32, PickerDeliverResult) -> UInt32)? = nil,
+         writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
         self.loginOffer = loginOffer
-        self.nativeWriteCitation = nativeWriteCitation ?? Self.writeCitation
+        if let writeCitation {
+            self.beginCitationWrite = { writeCitation }
+        } else {
+            self.beginCitationWrite = Self.beginNativeCitationWrite
+        }
         self.acknowledgeNoticeShown = acknowledgeNoticeShown ?? { _ = try await engine.act($0) }
         self.now = now
         self.file = file
@@ -925,8 +929,7 @@ final class PickerStore: ObservableObject {
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
-        let token = ibis_native_begin()
-        guard token != 0 else { return }
+        guard let writeCitation = beginCitationWrite() else { return }
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
@@ -939,7 +942,7 @@ final class PickerStore: ObservableObject {
                 let result = try await engine.deliver(request) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
-                    let receipt = self.nativeWriteCitation(token, grant)
+                    let receipt = writeCitation(grant)
                     if receipt != 0 { self.panel?.dismiss(forDelivery: true) }
                     return receipt
                 }
@@ -978,10 +981,14 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private static func writeCitation(_ token: UInt32, _ grant: PickerDeliverResult) -> UInt32 {
-        withUtf8(grant.text) { text in
-            withUtf8(grant.html) { html in
-                withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+    private static func beginNativeCitationWrite() -> ((PickerDeliverResult) -> UInt32)? {
+        let token = ibis_native_begin()
+        guard token != 0 else { return nil }
+        return { grant in
+            withUtf8(grant.text) { text in
+                withUtf8(grant.html) { html in
+                    withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+                }
             }
         }
     }
