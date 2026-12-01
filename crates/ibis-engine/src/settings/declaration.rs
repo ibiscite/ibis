@@ -129,24 +129,31 @@ pub static PAGES: &[Page] = &[Page {
 }];
 
 /// Compile the Fluent IDs used by the declaration for the native clients.
-pub fn words(language: Language) -> BTreeMap<&'static str, String> {
+pub fn words(language: Language) -> Result<BTreeMap<&'static str, String>, &'static str> {
     let mut words = BTreeMap::new();
-    let mut add = |id| {
-        let text = catalogue::text_in(language, id, None, &[]).unwrap_or_else(|| panic!("missing settings word {id}"));
+    let mut add = |id: &'static str| -> Result<(), &'static str> {
+        let text = catalogue::text_in(language, id, None, &[]).ok_or(id)?;
         words.insert(id, text);
+        Ok(())
     };
     for page in PAGES {
-        add(page.title);
+        add(page.title)?;
         for group in page.groups {
-            group.title.into_iter().for_each(&mut add);
+            if let Some(title) = group.title {
+                add(title)?;
+            }
             for row in group.rows {
-                add(row.label);
-                add(row.help);
-                row.search_words.iter().copied().for_each(&mut add);
+                add(row.label)?;
+                add(row.help)?;
+                for &id in row.search_words {
+                    add(id)?;
+                }
                 let Control::Choice { options, .. } = row.control;
-                options.iter().for_each(|option| add(option.label));
+                for option in options {
+                    add(option.label)?;
+                }
             }
         }
     }
-    words
+    Ok(words)
 }

@@ -208,7 +208,11 @@ fn write_generated() {
     use ibis_engine::settings::declaration;
     let settings_words: std::collections::BTreeMap<_, _> = ibis_engine::catalogue::Language::ALL
         .into_iter()
-        .map(|language| (language.tag(), declaration::words(language)))
+        .map(|language| {
+            let words = declaration::words(language)
+                .unwrap_or_else(|id| panic!("missing settings word {id} for {}", language.tag()));
+            (language.tag(), words)
+        })
         .collect();
     std::fs::write(
         directory.join("settings-pages.json"),
