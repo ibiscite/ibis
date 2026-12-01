@@ -86,6 +86,22 @@ enum ReviewState: String, CaseIterable {
         }
     }()
 
+    private static let reloadCapture = AsyncStream<Void>.makeStream()
+
+    static func pickerOpen(using engine: EngineClient) -> ((PickerOpenRequest) async throws -> PickerOpenResult)? {
+        guard requested == .reloading else { return nil }
+        return { request in
+            let opened = try await engine.open(request)
+            if request.reload == true {
+                // The capture runner ends this process after taking the in-flight shot.
+                var capture = reloadCapture.stream.makeAsyncIterator()
+                _ = await capture.next()
+                try Task.checkCancellation()
+            }
+            return opened
+        }
+    }
+
     private var settingsPane: SettingsPane? {
         switch self {
         case .settingsGeneral, .settingsGeneralLarger: .general

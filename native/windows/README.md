@@ -3,8 +3,8 @@
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
 highlight. The engine supplies notices in English, German or Arabic according
-to the Windows display language. When a citation is ready, the notice explains
-why the picker copies or shows a library warning that needs attention. Press
+to the Windows display language. When a citation is ready, the notice gives
+library warnings priority, then explains why the picker copies. Press
 Return or choose **Copy Citation** to copy the highlighted citation as plain
 text. If the selected citation form is unsupported, the notice explains the
 problem and copying is disabled. If a library fails to open, the status line
@@ -57,8 +57,8 @@ delivery and an installed MSIX package are future work.
 The console probe compares search, keyboard movement and preview text through
 the daemon and the private standard-stream engine. It checks that the private
 engine refuses a superseded preview and can copy again after a refused write.
-The probe also checks that a usable match stays copyable while the picker
-shows a library warning.
+The private-stream probe also checks that a library warning takes priority
+over the copy explanation and that the match stays copyable.
 A Unix host exercises the daemon turns through its local socket.
 
 ```powershell

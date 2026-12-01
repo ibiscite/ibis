@@ -16,7 +16,7 @@ await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
 Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
-Console.WriteLine("A citation problem blocks Copy and Return. A library warning can appear with a copy-only notice and a ready preview.");
+Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
 
 async Task CheckLibraryWarning()
@@ -45,7 +45,7 @@ async Task CheckLibraryWarning()
         var state = await engine.ActAsync(new { intent = "type", query = "lantern" }, CancellationToken.None);
         if (state.Rows.Length != 1 || state.Preview is null || !state.Screen.Action("copy").Enabled ||
             state.Notice is not { Kind: "problem", Text: "1 entry to check" })
-            throw new InvalidOperationException("Expected a copyable match with the resolved library warning.");
+            throw new InvalidOperationException("Expected the library warning to take priority with a copyable match.");
     }
     finally
     {

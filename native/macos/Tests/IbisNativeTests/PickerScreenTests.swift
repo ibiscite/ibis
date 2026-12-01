@@ -42,6 +42,9 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertNotNil(empty.detail)
         XCTAssertTrue(empty.title.contains("Unreadable.csljson"))
         XCTAssertEqual(empty.primary?.id, .chooseLibrary)
+        XCTAssertEqual(empty.secondary?.id, .locateLibrary)
+        XCTAssertEqual(empty.secondary?.enabled, true)
+        XCTAssertNil(store.screen?.searchPrompt)
         XCTAssertTrue(empty.returnRunsPrimary)
     }
 }

@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::actions::{PickerPresentation, PickerScreen, ScreenInput};
+use super::actions::{PickerNoticeSurface, PickerPresentation, PickerScreen, ScreenInput};
 use super::{PickerOpening, PickerProblemKind};
 
 mod notice;
@@ -813,8 +813,7 @@ impl PickerSession {
             .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
             .cloned()
             .map(PickerNotice::problem);
-        let copy = if cfg!(target_os = "linux") {
-            // GTK always copies and has only one status line.
+        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus {
             let library_warning = status
                 .iter()
                 .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
@@ -879,7 +878,8 @@ impl PickerSession {
             library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
             presentation: &self.presentation,
-            paste_allowed: self.presentation.copy.is_none(),
+            paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
+                && self.presentation.copy.is_none(),
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),

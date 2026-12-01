@@ -1,5 +1,6 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
+use ibis_engine::picker::PickerNoticeSurface;
 use ibis_engine::settings::native::{SettingsChangeRequest, SettingsPatch, SettingsReadRequest};
 use ibis_engine::{PickerMethod, catalogue, protocol, settings::SearchGlyph};
 use serde::Deserialize;
@@ -243,7 +244,12 @@ impl Stream {
         let copy = if opened.paste_enabled { "copy-only" } else { "paste-off" };
         opened.state = self.request(
             "picker/act",
-            json!({ "intent": "presentation", "presentation": { "copy": copy, "text_percent": 100 } }),
+            json!({
+                "intent": "presentation",
+                "presentation": {
+                    "copy": copy, "notice_surface": PickerNoticeSurface::CopyOnlyStatus, "text_percent": 100,
+                },
+            }),
         )?;
         Ok(opened)
     }
@@ -317,6 +323,7 @@ mod tests {
                 PickerIntent::Presentation {
                     presentation: PickerPresentation {
                         copy: Some(PickerNoticeCopyReason::CopyOnly),
+                        notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                         ..PickerPresentation::default()
                     },
                 },

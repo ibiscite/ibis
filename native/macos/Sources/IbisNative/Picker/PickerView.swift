@@ -118,7 +118,8 @@ private struct SearchHeader: View {
     }
 
     var body: some View {
-        let placeholder = store.screen?.searchPrompt ?? PickerWords.text(.search)
+        let label = PickerWords.text(.search)
+        let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
         HStack(spacing: 0) {
             if store.searchGlyph != .none {
                 SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
@@ -134,7 +135,7 @@ private struct SearchHeader: View {
                 text: store.query,
                 selectAllOnChange: store.selectionSeed,
                 placeholder: placeholder,
-                label: placeholder,
+                label: label,
                 style: .plain,
                 font: grid.fieldFont(.query),
                 textColor: grid.fieldColor(.query),

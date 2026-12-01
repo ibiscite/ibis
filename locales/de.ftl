@@ -2132,7 +2132,6 @@ picker-native-resumed-minutes =
     }
 picker-native-format = Format
 picker-native-format-value = Format, { $format }
-picker-native-search-unavailable = Suche nicht verfügbar
 picker-native-search-hint = Suchen Sie nach Titel, Autor, Jahr oder Schlüssel.
 picker-native-choose-title = Bibliothek auswählen
 picker-native-sample-intro = Probiere hier ein Zitat aus, bevor du eine Bibliothek wählst.

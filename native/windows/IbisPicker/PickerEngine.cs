@@ -16,6 +16,7 @@ internal sealed record PickerSettings(string SearchGlyph, string PickerSearchGly
 internal sealed record SettingsPatch(string SearchGlyph);
 internal sealed record PickerNotice(string Kind, string Text);
 internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
+internal enum PickerNoticeSurface { CopyOnlyStatus }
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
 internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
@@ -56,7 +57,11 @@ internal sealed class PickerEngine : IDisposable
     private static readonly JsonSerializerOptions Wire = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        Converters = { new JsonStringEnumConverter<PickerNoticeCopyReason>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false) },
+        Converters =
+        {
+            new JsonStringEnumConverter<PickerNoticeCopyReason>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
+            new JsonStringEnumConverter<PickerNoticeSurface>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
+        },
     };
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
@@ -88,7 +93,11 @@ internal sealed class PickerEngine : IDisposable
         CallAsync<PickerState>("picker/act", intent, cancellation);
 
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new { intent = "presentation", presentation = new { copy, text_percent = 100 } }, cancellation);
+        ActAsync(new
+        {
+            intent = "presentation",
+            presentation = new { copy, notice_surface = PickerNoticeSurface.CopyOnlyStatus, text_percent = 100 },
+        }, cancellation);
 
     public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);

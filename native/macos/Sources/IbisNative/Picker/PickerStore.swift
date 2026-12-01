@@ -84,6 +84,7 @@ final class PickerStore: ObservableObject {
     }
 
     private let engine: EngineClient
+    private let openPicker: (PickerOpenRequest) async throws -> PickerOpenResult
     private let loginOffer: LoginOffer?
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
@@ -122,11 +123,13 @@ final class PickerStore: ObservableObject {
     private var removalTask: Task<Void, Never>?
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
+         openPicker: ((PickerOpenRequest) async throws -> PickerOpenResult)? = nil,
          writeCitation: ((PickerDeliverResult) -> UInt32)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
          nativePasteDecision: @escaping (Int32, Bool, Bool) -> IbisDelivery = ibis_native_paste_decision) {
         self.engine = engine
+        self.openPicker = openPicker ?? engine.open
         self.loginOffer = loginOffer
         if let writeCitation {
             self.beginCitationWrite = { writeCitation }
@@ -369,7 +372,7 @@ final class PickerStore: ObservableObject {
                 outbox.removeAll()
                 sentDetails = [:]
                 chosenKind = [:]
-                let opened = try await engine.open(request)
+                let opened = try await openPicker(request)
                 try Task.checkCancellation()
                 let sources = opened.library == nil && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
@@ -384,10 +387,6 @@ final class PickerStore: ObservableObject {
                 let openingTextPercent = hasTemporaryTextSize ? textPercent : (opened.largerText ? 150 : 100)
                 let context = presentation(textPercent: openingTextPercent)
                 let presented = try await engine.act(.presentation(presentation: context))
-                if request.reload == true, ReviewState.requested == .reloading {
-                    // Hold the in-flight layout until the gallery captures it.
-                    try await Task.sleep(for: .seconds(30))
-                }
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
                 if typed != nil, selection != nil, !copyPreservingSelection {
@@ -496,7 +495,8 @@ final class PickerStore: ObservableObject {
 
     private func presentation(textPercent: Int) -> PickerPresentation {
         PickerPresentation(copy: PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision),
-                           hasPreviousZotero: hasPreviousZotero, targetName: pinnedDestination?.name ?? targetName,
+                           hasPreviousZotero: hasPreviousZotero, noticeSurface: .delivery,
+                           targetName: pinnedDestination?.name ?? targetName,
                            textPercent: UInt64(textPercent), zoteroPresence: discoveredZotero)
     }
 

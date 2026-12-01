@@ -46,7 +46,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
     private lazy var engine = EngineClient(binary: engineBinary)
     private lazy var loginItem = LoginItem()
-    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem))
+    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem),
+                                         openPicker: ReviewState.pickerOpen(using: engine))
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)

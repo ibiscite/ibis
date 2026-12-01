@@ -15,14 +15,26 @@ pub struct PickerPresentation {
     #[serde(default)]
     pub has_previous_zotero: bool,
     pub copy: Option<PickerNoticeCopyReason>,
+    #[serde(default)]
+    pub notice_surface: PickerNoticeSurface,
     pub text_percent: u16,
+}
+
+#[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum PickerNoticeSurface {
+    /// Return may paste. The notice explains the current delivery.
+    #[default]
+    Delivery,
+    /// Return always copies. One line holds both library warnings and delivery notices.
+    CopyOnlyStatus,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
     pub empty: Option<PickerEmpty>,
-    pub search_prompt: String,
+    pub search_prompt: Option<String>,
     pub format_context: Option<String>,
     pub format_owner: Option<String>,
     pub remembered_format_owner: Option<String>,
@@ -125,11 +137,7 @@ impl ScreenInput<'_> {
         let ready = self
             .library
             .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
-        let search_prompt = w(match self.library {
-            _ if self.practice || ready => "picker-search-label",
-            None => "picker-native-choose-to-search",
-            Some(_) => "picker-native-search-unavailable",
-        });
+        let search_prompt = (self.practice || ready).then(|| w("picker-search-label"));
         let format_name = self
             .format
             .and_then(outputs::find)
@@ -163,9 +171,7 @@ impl ScreenInput<'_> {
             "key-copy"
         });
         let selected = self.highlight.is_some() && ready;
-        let locate = self
-            .library
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Missing);
+        let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
         let text_percent = self.presentation.text_percent.max(100);
         let toggle = self
@@ -283,7 +289,7 @@ impl ScreenInput<'_> {
                             .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
                     ),
                     Some(ChooseLibrary),
-                    None,
+                    locate.then_some(LocateLibrary),
                     true,
                 ),
                 Some(library) if !self.query.trim().is_empty() => (

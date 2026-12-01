@@ -18,7 +18,9 @@ mod format_scope;
 mod practice;
 mod session;
 mod words;
-pub use actions::{PickerAction, PickerActionId, PickerEmpty, PickerEmptyKind, PickerPresentation, PickerScreen};
+pub use actions::{
+    PickerAction, PickerActionId, PickerEmpty, PickerEmptyKind, PickerNoticeSurface, PickerPresentation, PickerScreen,
+};
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
 pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};

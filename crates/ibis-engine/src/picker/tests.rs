@@ -774,21 +774,29 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let path = dir.path().join("references.bib");
     let source = settings::LibrarySetting::Bibtex(path.clone());
     let engine = Engine::new().unwrap();
-    let open = |error| {
+    let open = |source, error| {
         open_result(
             &dir.path().join("settings.json"),
             None,
             None,
-            Some(&source),
-            Some(error),
+            source,
+            error,
             Language::English,
             |scope, opening| {
                 PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
             },
         )
     };
-    let unreadable = open(ErrorCode::BadInput.into());
-    assert_eq!(unreadable.state.screen.search_prompt, "Search unavailable");
+    let unchosen = open(None, None);
+    assert!(unchosen.state.screen.search_prompt.is_none());
+    assert!(matches!(
+        unchosen.state.screen.empty.unwrap().kind,
+        PickerEmptyKind::Choose
+    ));
+
+    let error = Some(ErrorCode::BadInput.into());
+    let unreadable = open(Some(&source), error);
+    assert!(unreadable.state.screen.search_prompt.is_none());
     let empty = unreadable.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
     assert_eq!(empty.title, "Ibis couldn’t read references.bib");
@@ -797,6 +805,9 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         Some("The library file does not contain valid reference data.")
     );
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    let locate = empty.secondary.unwrap();
+    assert_eq!(locate.label, "Find File…");
+    assert!(matches!(locate.id, PickerActionId::LocateLibrary) && locate.enabled);
     assert_eq!(unreadable.status[0].cause, PickerProblemKind::LibraryUnreadable);
     assert_eq!(unreadable.status[0].subject.as_deref(), Some("references.bib"));
 
@@ -804,12 +815,49 @@ fn picker_open_names_the_library_and_offers_its_fix() {
         reason: Some(ErrorReason::MissingFile),
         ..EngineError::new(ErrorCode::NotFound)
     };
-    let missing = open(error);
-    assert_eq!(missing.state.screen.search_prompt, "Search unavailable");
+    let missing = open(Some(&source), Some(error));
+    assert!(missing.state.screen.search_prompt.is_none());
     let empty = missing.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Missing));
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ChooseLibrary));
+}
+
+#[test]
+fn picker_notice_order_follows_the_shell_surface() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+
+    for (notice_surface, expected_kind, expected_text) in [
+        (
+            "delivery",
+            "copy",
+            word(Language::English, "picker-native-paste-copy-only", &[]),
+        ),
+        ("copy-only-status", "problem", "1 entry to check".to_owned()),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({
+                "intent":"presentation",
+                "presentation":{"copy":"copy-only","notice_surface":notice_surface,"text_percent":100},
+            }),
+        );
+        assert!(
+            state
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == PickerActionId::Copy && action.enabled)
+        );
+        let notice = serde_json::to_value(state.notice.unwrap()).unwrap();
+        assert_eq!(notice["kind"], expected_kind);
+        assert_eq!(notice["text"], expected_text);
+    }
 }
 
 #[test]

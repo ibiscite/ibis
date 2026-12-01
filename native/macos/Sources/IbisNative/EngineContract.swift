@@ -578,6 +578,11 @@ enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case tip = "tip"
 }
 
+enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
+    case delivery = "delivery"
+    case copyOnlyStatus = "copy-only-status"
+}
+
 struct PickerOpenRequest: Codable, Hashable, Sendable {
     let app: String?
     let file: String?
@@ -672,6 +677,7 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
 struct PickerPresentation: Codable, Hashable, Sendable {
     let copy: PickerNoticeCopyReason?
     let hasPreviousZotero: Bool?
+    let noticeSurface: PickerNoticeSurface?
     let targetName: String?
     let textPercent: UInt64
     let zoteroPresence: ZoteroPresence?
@@ -679,6 +685,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case copy = "copy"
         case hasPreviousZotero = "has_previous_zotero"
+        case noticeSurface = "notice_surface"
         case targetName = "target_name"
         case textPercent = "text_percent"
         case zoteroPresence = "zotero_presence"
@@ -784,7 +791,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatOwner: String?
     let paste: Bool
     let rememberedFormatOwner: String?
-    let searchPrompt: String
+    let searchPrompt: String?
 
     enum CodingKeys: String, CodingKey {
         case actions = "actions"

@@ -2240,7 +2240,6 @@ picker-native-resumed-minutes =
     }
 picker-native-format = التنسيق
 picker-native-format-value = التنسيق، { $format }
-picker-native-search-unavailable = البحث غير متاح
 picker-native-search-hint = ابحث بالعنوان أو المؤلف أو السنة أو المفتاح.
 picker-native-choose-title = اختر مكتبة
 picker-native-sample-intro = جرّب اقتباسًا هنا قبل اختيار مكتبة.
