@@ -26,6 +26,7 @@ enum ReviewState: String, CaseIterable {
     case settingsIncreaseContrast = "settings-increase-contrast"
     case settingsRightToLeft = "settings-right-to-left"
     case settingsEngineFailure = "settings-engine-failure"
+    case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
     private enum Surface: String {
         case picker, settings
@@ -52,7 +53,7 @@ enum ReviewState: String, CaseIterable {
 
     private var display: Display {
         switch self {
-        case .settingsIncreaseContrast: .increaseContrast
+        case .settingsIncreaseContrast, .settingsGeneralIncreaseContrast: .increaseContrast
         case .settingsRightToLeft: .rightToLeft
         default: .standard
         }
@@ -104,7 +105,7 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure: .general
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         default: nil

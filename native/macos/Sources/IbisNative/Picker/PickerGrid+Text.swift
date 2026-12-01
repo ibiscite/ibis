@@ -41,7 +41,7 @@ extension PickerGrid {
         Color(nsColor: selected ? Self.selectedInk : fieldColor(style))
     }
 
-    func fieldColor(_ style: TextStyle) -> NSColor { style.isQuiet ? NativeInk.quiet : NativeInk.label }
+    func fieldColor(_ style: TextStyle) -> NSColor { style.isQuiet ? NativeInk.glassQuiet : NativeInk.glassLabel }
 
     // The person's system accent determines which ink reads on the selection.
     // 0.179 is the relative luminance where black and white have equal contrast.

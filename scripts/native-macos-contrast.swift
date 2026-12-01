@@ -130,6 +130,7 @@ private func settingsInk(in lines: [[Reading]]) -> (label: Double, quiet: Double
 }
 
 private let minimumContrast = 4.5
+private let maximumQuietContrastFraction = 0.7
 private let screenshots = CommandLine.arguments.dropFirst()
 private var passed = !screenshots.isEmpty
 for path in screenshots {
@@ -142,12 +143,12 @@ for path in screenshots {
         let lines = try measure(url).map { line in
             line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
         }.filter { !$0.isEmpty }
-        if state == "settings-general" || state == "settings-general-larger" {
+        if ["settings-general", "settings-general-larger", "settings-general-increase-contrast"].contains(state) {
             if let ink = settingsInk(in: lines) {
                 print(String(format: "contrast %@: %.2f:1 for the label, %.2f:1 for supporting text",
                              shot, ink.label, ink.quiet))
-                if ink.label <= ink.quiet {
-                    fputs("contrast \(shot): label contrast must exceed supporting text contrast\n", stderr)
+                if ink.quiet > maximumQuietContrastFraction * ink.label {
+                    fputs("contrast \(shot): supporting text contrast exceeds 70% of label contrast\n", stderr)
                     passed = false
                 }
             } else {

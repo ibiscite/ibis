@@ -54,8 +54,8 @@ nothing that macOS already draws.
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
 - **Type on glass:** named styles in `PickerGrid` set the font and ink for
   the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
-  notices use a quiet colour derived from the system label. Settings uses the
-  same label and quiet ink. On the selection,
+  notices use quiet ink derived from the system label and kept opaque over
+  glass. Settings blends its quiet ink against the Settings card. On the selection,
   the system accent determines which ink has stronger contrast. Inline text
   actions use medium-weight label ink with an underline. Filled buttons and
   menu controls keep their native cues.
@@ -78,8 +78,9 @@ nothing that macOS already draws.
   with Increase Contrast, in a right-to-left layout and after a failed engine
   read. The captures use invented data. The command checks column alignment
   and measures text from every composited PNG against a 4.5:1 floor. In
-  General it also checks that the Open at login label has more contrast than
-  its supporting text. See the
+  General it also checks that the Open at login supporting text reaches
+  4.5:1 and stays at or below 70% of its label’s contrast, including with
+  Increase Contrast. See the
   [departures table](../design.md#where-ibis-departs-from-macos) for any
   system-drawn text the checker excludes.
 
