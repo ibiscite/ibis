@@ -34,3 +34,5 @@ one Restart to Update item, and the update applies only when no citation is in
 progress ([#2135](https://github.com/ibiscite/ibis/issues/2135)). No update
 window interrupts an opening. About shows two lines of what is new. Store and
 Flathub installs update through their store.
+
+**Amended** 2026-11-30 by [0071](0071-native-consolidation.md).

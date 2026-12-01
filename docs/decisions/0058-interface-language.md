@@ -42,3 +42,5 @@ Decided 2026-11-18 with German and Arabic, the 0.4 order's first item
 - **Long words fit.** The canvas draws the picker, setup and Settings in each
   language, in light and dark, and the layout guards measure every slot's
   messages in every language at the narrowest window.
+
+**Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
