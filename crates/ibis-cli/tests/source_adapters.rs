@@ -18,9 +18,14 @@ use ibis_sources::adapter::SourceAdapter;
 use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
 
+const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+const FIXTURE_HANG: Duration = READINESS_TIMEOUT.saturating_mul(4);
+// Cleanup must be observed well before a fixture can exit on its own.
+const _: () = assert!(STOP_TIMEOUT.as_millis() <= FIXTURE_HANG.as_millis() / 4);
+
 fn main() {
     if std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new("--hold-pipe")) {
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(FIXTURE_HANG);
         return;
     }
     let program = std::env::args_os().next().map(PathBuf::from).unwrap_or_default();
@@ -117,7 +122,7 @@ fn fake() -> i32 {
                 }
             }
             // No EOF or valid answer is forthcoming.
-            std::thread::sleep(Duration::from_secs(30));
+            std::thread::sleep(FIXTURE_HANG);
         }
         "sequence" => {
             let counter = path.to_owned() + ".count";
@@ -420,7 +425,7 @@ fn last_good() {
         let hits = call(&engine, Method::Search, json!({"query": "lanterns"})).unwrap();
         assert_eq!(hits["hits"].as_array().unwrap().len(), 1, "{case}");
     }
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
     // The next good read clears the failure.
     fake.answer(read(invented()));
     call(&engine, Method::Libraries, json!({"action": "reload"})).unwrap();
@@ -703,7 +708,7 @@ fn termination_at_eof() {
             drop(input);
             let status = wait_for(
                 &format!("Ibis to exit after {signal} and stdin EOF"),
-                READINESS_TIMEOUT,
+                STOP_TIMEOUT,
                 || ibis.try_wait().unwrap().ok_or("Ibis is still running"),
             )
             .unwrap_or_else(|error| {
@@ -741,7 +746,7 @@ fn termination() {
         wait_for_marker("the adapter to record its PID", &adapter_pid);
         let adapter = Pid::from_raw(std::fs::read_to_string(&adapter_pid).unwrap().parse().unwrap());
         kill(Pid::from_raw(i32::try_from(ibis.id()).unwrap()), signal).unwrap();
-        let status = wait_for(&format!("Ibis to exit after {signal}"), READINESS_TIMEOUT, || {
+        let status = wait_for(&format!("Ibis to exit after {signal}"), STOP_TIMEOUT, || {
             ibis.try_wait().unwrap().ok_or("Ibis is still running")
         })
         .unwrap_or_else(|error| {
@@ -809,8 +814,8 @@ fn daemon_crash() {
     wait_for_marker("the daemon parser to record its PID", &parser);
     daemon.kill().unwrap();
     daemon.wait().unwrap();
-    assert_stopped(&parser);
-    assert_stopped(&descendant);
+    assert_stopped("the daemon parser", &parser);
+    assert_stopped("the daemon parser descendant", &descendant);
     assert_eq!(client.wait().unwrap().code(), Some(5));
 }
 
@@ -856,7 +861,7 @@ fn streaming_limit() {
     assert!(started.elapsed() < Duration::from_secs(10), "refused mid-stream");
     assert_eq!(failure["code"], "source-unavailable", "{failure}");
     assert_eq!(failure["reason"], "source-failed", "{failure}");
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
 }
 
 fn exited_with_child() {
@@ -867,15 +872,14 @@ fn exited_with_child() {
     engine
         .open_adapter(fake.adapter(), fake.library(), &Cancellation::default())
         .unwrap();
-    assert_stopped(&pid);
+    assert_stopped("the adapter descendant", &pid);
 }
 
-fn assert_stopped(pid: &Path) {
-    let pid = std::fs::read_to_string(pid).expect("the adapter actually spawned a descendant");
-    wait_for("the adapter descendant to exit", READINESS_TIMEOUT, || {
-        (!still_running(&pid))
-            .then_some(())
-            .ok_or("descendant is still running")
+fn assert_stopped(process: &str, pid_file: &Path) {
+    let pid = std::fs::read_to_string(pid_file)
+        .unwrap_or_else(|error| panic!("could not read the PID of {process}: {error}"));
+    wait_for(&format!("{process} (PID {pid}) to exit"), STOP_TIMEOUT, || {
+        (!still_running(&pid)).then_some(()).ok_or("process is still running")
     })
     .unwrap();
 }

@@ -933,9 +933,13 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             Value::Null
         };
         let before = saved_files();
-        assert_eq!(before[0].is_some(), saved_library);
-        assert_eq!(before[1].is_some(), saved_library);
-        assert_eq!(before[2].is_some(), saved_library);
+        for (name, contents) in paths[..3].iter().zip(&before) {
+            assert_eq!(
+                contents.is_some(),
+                saved_library,
+                "{name} existence before opening picker practice (saved_library={saved_library})"
+            );
+        }
 
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
