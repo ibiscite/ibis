@@ -254,7 +254,6 @@ struct PickerAction: Codable, Hashable, Sendable {
 }
 
 enum PickerActionId: String, Codable, Hashable, Sendable {
-    case focusFooter = "focus-footer"
     case respondToNotice = "respond-to-notice"
     case dismissNotice = "dismiss-notice"
     case toggle = "toggle"

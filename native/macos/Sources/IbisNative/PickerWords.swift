@@ -45,7 +45,6 @@ enum PickerWord {
     case editPage
     case findLibrary
     case findSource
-    case focusFooter
     case format
     case formatDefault
     case formatForOne
@@ -256,7 +255,6 @@ enum PickerWords {
             .editPage: "تعديل الصفحة أو الموضع",
             .findLibrary: "البحث عن {IBIS_VALUE}…",
             .findSource: "بحث…",
-            .focusFooter: "نقل التركيز إلى أسفل نافذة الاختيار",
             .format: "التنسيق",
             .formatDefault: "التنسيق الافتراضي",
             .formatForOne: "هذه المرة فقط",
@@ -454,7 +452,6 @@ enum PickerWords {
             .editPage: "Seite oder Fundstelle bearbeiten",
             .findLibrary: "{IBIS_VALUE} suchen…",
             .findSource: "Suchen…",
-            .focusFooter: "Fußleiste fokussieren",
             .format: "Format",
             .formatDefault: "Standardformat",
             .formatForOne: "Nur dieses Mal",
@@ -652,7 +649,6 @@ enum PickerWords {
             .editPage: "Edit Page or Locator",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
-            .focusFooter: "Focus Picker Footer",
             .format: "Format",
             .formatDefault: "Default format",
             .formatForOne: "This paste only",

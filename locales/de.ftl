@@ -2143,7 +2143,6 @@ picker-native-login-offer-not-now = Nicht jetzt
 picker-native-notice-restart = Ein Ibis-Update ist bereit.
 picker-native-notice-restart-action = Zum Aktualisieren neu starten
 picker-native-notice-dismiss = Hinweis schließen
-picker-native-focus-footer = Fußleiste fokussieren
 picker-native-choose-sources = Wählen Sie Zotero oder eine Bibliotheksdatei.
 picker-native-choose-hint = Wählen Sie Zotero oder eine Bibliotheksdatei zum Durchsuchen.
 picker-native-choose-to-search = Wählen Sie eine Bibliothek für die Suche

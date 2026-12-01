@@ -43,7 +43,6 @@ extension PickerStore {
             return true
         }
         switch command {
-        case .focusFooter: panel?.keyboardFocus?.wrappedValue = .actions
         case .clearSearch: clearSearch()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
