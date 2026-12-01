@@ -54,7 +54,7 @@ class CiResultTest(unittest.TestCase):
 
     def test_runs_whatever_its_needs_did(self):
         key, jobs = result_job(self.workflow)
-        self.assertEqual(str(jobs[key].get("if", "")).strip(), "always()")
+        self.assertEqual(jobs[key]["if"], "always()")
 
     def test_needs_every_other_job(self):
         key, jobs = result_job(self.workflow)
@@ -85,7 +85,7 @@ class CiResultTest(unittest.TestCase):
         events = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(events), {"push", "pull_request", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
-        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened", "edited"]})
+        self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened"]})
         jobs = self.workflow["jobs"]
         for name in ["plan", "web", "dependencies"]:
             self.assertEqual(jobs[name]["if"], FORK_GUARD)
@@ -111,10 +111,30 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["release-checks"]["needs"], "plan")
         self.assertEqual(jobs["release-checks"]["if"], "needs.plan.outputs.workspace == 'true'")
 
-    def test_a_newer_push_replaces_a_pull_requests_run_but_never_mains(self):
+    def test_build_concurrency_replaces_superseded_pull_request_runs(self):
         concurrency = self.workflow["concurrency"]
-        self.assertEqual(concurrency["group"], "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}")
+        self.assertEqual(
+            concurrency["group"],
+            "ci-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}",
+        )
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
+
+    def test_conventions_check_revalidates_edits_for_every_author(self):
+        text = (ROOT / ".github/workflows/conventions.yml").read_text(encoding="utf-8")
+        workflow = yaml.safe_load(text)
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(events["pull_request"]["types"]), {"opened", "edited", "synchronize", "reopened"})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        job = workflow["jobs"]["conventions"]
+        self.assertEqual(job["name"], "Pull request conventions")
+        self.assertNotIn("if", job)
+        checkout = next(step for step in job["steps"] if "actions/checkout@" in step.get("uses", ""))
+        self.assertEqual(checkout["with"]["fetch-depth"], 2)
+        self.assertFalse(checkout["with"]["persist-credentials"])
+        lint = next(step for step in job["steps"] if "pr-lint.mjs" in step.get("run", ""))
+        self.assertEqual(lint["run"], "node scripts/pr-lint.mjs --base HEAD^1")
+        self.assertNotIn("if", lint)
+        self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
 
     def test_the_plan_selects_jobs_and_ci_result_checks_each_selection(self):
         jobs = self.workflow["jobs"]

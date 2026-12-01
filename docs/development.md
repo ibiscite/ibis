@@ -111,8 +111,10 @@ and is never waited on.
    everything it finds before you push. `bash scripts/check.sh all` runs every
    part; `bash scripts/check.sh test-app` runs one. CI alone adds the other
    systems, the picture gate, actionlint, `cargo deny` and the release checks.
-3. **Push once and move on.** `bash scripts/land.sh` runs the check, pushes and
-   requests auto-merge. Start the next piece straight away: from `origin/main`
+3. **Push once and move on.** `bash scripts/land.sh` checks, pushes and requests
+   auto-merge. A successful `check.sh` can be reused on the same clean head and
+   merge base in this worktree, including after independent review. Handoff
+   edits leave the build running. Start the next piece from `origin/main`
    if it is independent, or from your branch's head if it builds on it. Never
    sleep or poll for CI; it reports back.
 4. **Fix what CI alone can see.** If CI fails, reproduce the job on that system

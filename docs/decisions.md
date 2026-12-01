@@ -109,7 +109,7 @@ the anchor older links use.
 [0048](decisions/0048-nix-install.md): the CLI builds from source on Linux and macOS, the desktop on Linux; independent CI reports hash repairs for agents.
 
 ## 0049 Hosted CI gates merges, development is local first
-[0049](decisions/0049-local-gate.md): work is proved locally with `scripts/check.sh` (the commands CI's jobs call), pushed in batches and never waits on CI; hosted **CI result** gates merges, with no merge queue; a pull request runs the jobs its paths select, main runs everything, and while main is red only fixes and reverts land.
+[0049](decisions/0049-local-gate.md): work is proved locally with `scripts/check.sh` (the commands CI's jobs call), pushed in batches and never waits on CI; hosted **CI result** and **Pull request conventions** gate merges, with no merge queue; a pull request runs the jobs its paths select, main runs everything, and while main is red only fixes and reverts land.
 
 ## 0050 The menu bar menu
 [0050](decisions/0050-menu-bar-menu.md): one native menu on every system, with one-click library switching, Copy Again for the frontmost app, a spoken state and text drops; no custom card.
@@ -170,3 +170,9 @@ the anchor older links use.
 
 ## 0069 A missing DOI can be looked up at doi.org, once allowed
 [0069](decisions/0069-doi-lookup.md): a DOI pasted into the picker is looked for in the library first; when missing, one row offers a lookup at `doi.org`, which asks once and is off until then; only the DOI is sent, the result goes to Ibis's own file or a manager that takes it locally, the permission is an engine setting shared with the CLI and MCP, and any other lookup needs its own decision.
+
+## 0070 Native feel with power, detect then confirm
+[0070](decisions/0070-native-feel-with-power.md): the native apps sit between each system's own apps and Raycast (system controls and plain words by default, every action on a key and in the command list); Ibis detects the library, styles, the app in front and paste readiness and shows what it found, with Settings holding only real preferences and overrides; Tauri features are kept as outcomes and redesigned per system, or dropped with a reason; every visible change is reviewed on one gallery page of affected screens, light and dark, before and after.
+
+## 0071 Native consolidation: updates, Settings, first run and pace
+[0071](decisions/0071-native-consolidation.md): Mac Nightly updates itself through Sparkle with a signed feed, quietly and with no switch, and Tauri Mac Nightly installs get one last build pointing to the native app (changes 0019 for Nightly); Settings has five panes (General, Citations, Libraries, Appearance, AI Apps and Command Line) added as each has content, with Citations showing, setting and forgetting usual formats and learned apps (amends 0063 point 2); every new user practises one citation inside Ibis before macOS asks for paste permission; the independent review guard covers paste, delivery, permissions, the updater and release, CI and landing scripts only, and Nightly features may land with English and pending German and Arabic text (amends 0058 for Nightly).
