@@ -1,0 +1,31 @@
+import AppKit
+
+@MainActor
+final class AppUpdates {
+    private let picker: () -> (PickerPanel, PickerStore)?
+
+    init(picker: @escaping () -> (PickerPanel, PickerStore)?) {
+        self.picker = picker
+    }
+
+    #if canImport(Sparkle)
+    private lazy var updater = NightlyUpdater.make { [weak self] in
+        guard let (panel, store) = self?.picker() else { return false }
+        return !panel.pickerIsOpen && store.canRestartForUpdate
+    }
+
+    var restarting: Bool { updater?.restarting == true }
+    var canTerminate: Bool { updater?.canTerminate != false }
+    var restartItem: NSMenuItem? { updater?.restartItem }
+    var releaseNotes: NSAttributedString? { updater?.releaseNotes }
+
+    func start() { updater?.start() }
+    #else
+    var restarting: Bool { false }
+    var canTerminate: Bool { true }
+    var restartItem: NSMenuItem? { nil }
+    var releaseNotes: NSAttributedString? { nil }
+
+    func start() {}
+    #endif
+}

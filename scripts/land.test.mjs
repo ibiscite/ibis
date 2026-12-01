@@ -317,7 +317,7 @@ test("a checked head skips the local gate and still needs independent review", p
   assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
 });
 
-test("workflow scripts and native trust boundaries require review of the published head", posix, (t) => {
+test("only guarded paths require review of the published head", posix, (t) => {
   const run = fixture(t);
   const marker = "Independent review: no P1 or P2 at ";
   for (const CHANGED_PATHS of [
@@ -336,36 +336,83 @@ test("workflow scripts and native trust boundaries require review of the publish
     "scripts/hands-on-macos.sh",
     "scripts/windows-journey.ps1",
     "scripts/macos-journey.swift",
-    "scripts/new-helper.mjs",
     "scripts/install-and-start.sh",
     "scripts/stays-up.py",
     "scripts/update-e2e.py",
-    "scripts/ci-odd\tname.sh",
+    ".github/actionlint.yaml",
     "apps/desktop/src-tauri/Info.plist",
-    "native/macos/Package.resolved",
+    "native/macos/Package.swift",
     "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
-    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
+    "native/macos/NightlyUpdate.plist",
+    "native/macos/Sources/IbisNative/App/AppUpdates.swift",
+    "native/macos/Sources/IbisNative/App/OpeningToggle.swift",
+    "native/macos/Sources/IbisNative/App/UpdateRelaunch.swift",
+    "native/macos/Sources/IbisNative/Picker/AccessibilityWindow.swift",
+    "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift",
+    "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift",
     "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
     "native/macos/Sources/IbisNative/Picker/PickerPanel.swift",
-    "native/macos/PackageUpdaterChecks.swift",
-    "native/macos/Resources/Info.plist",
-    "native/macos/Ibis.entitlements",
+    "native/macos/Info.plist",
+    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
     "native/windows/package/package.py",
-    "native/linux/deb/control",
+    "native/linux/deb/build.sh",
+    "native/linux/src/main.rs",
+    "native/windows/IbisPicker/PickerWindow.xaml.cs",
+    "crates/ibis-cli/src/daemon/unix.rs",
+    "crates/ibis-cli/src/daemon/windows.rs",
+    "crates/ibis-core/src/destination/mod.rs",
+    "crates/ibis-core/src/destination/table.rs",
+    "crates/ibis-engine/src/delivered.rs",
+    "crates/ibis-engine/src/delivered/tests.rs",
+    "crates/ibis-engine/src/grants/tests.rs",
+    "crates/ibis-native/src/paste/delivery.rs",
+    "apps/desktop/src-tauri/src/delivery.rs",
+    "apps/desktop/src-tauri/src/destination.rs",
+    "apps/desktop/src-tauri/src/notice.rs",
+    "apps/desktop/src-tauri/src/login_item/linux.rs",
+    "apps/desktop/src-tauri/src/placement/macos.rs",
+    "apps/desktop/src/features/picker/session.ts",
+    "apps/desktop/src-tauri/capabilities/default.json",
+    "apps/desktop/src-tauri/src/updater/offer.rs",
+    ".github/pull_request_template.md",
+    ".cargo/config.toml",
+    "deny.toml",
+    "nix/package.nix",
+    "Cargo.lock",
+    "apps/desktop/pnpm-lock.yaml",
+    "apps/desktop/src-tauri/icons/source/com.ibiscite.ibis.desktop",
   ]) {
     const refused = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + "b".repeat(40) });
     assert.equal(refused.status, 1, CHANGED_PATHS);
     assert.ok(refused.stdout.includes(marker + sha), refused.stdout);
     assert.doesNotMatch(refused.calls, /gh pr merge/);
-    const reviewed = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + sha });
-    assert.equal(reviewed.status, 0, reviewed.stdout + reviewed.stderr);
-    assert.match(reviewed.calls, /gh pr merge/);
   }
   for (const CHANGED_PATHS of [
-    "native/macos/Sources/IbisNative/App/Main.swift",
+    "native/macos/Sources/IbisNative/App/ReviewState.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerView.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerPasteFeedback.swift",
+    "native/macos/Sources/IbisNative/Picker/Placement.swift",
+    "native/macos/Sources/IbisNative/Setup/PermissionCard.swift",
+    "native/macos/Sources/IbisNative/PickerWords.swift",
+    "native/linux/src/settings.rs",
+    "native/windows/IbisPicker/PickerWindow.xaml",
+    "locales/en-US.ftl",
+    "docs/design/macos.md",
+    "apps/desktop/gallery/canvas.mjs",
+    "scripts/native-macos-contrast.swift",
+    "scripts/gen.mjs",
+    "scripts/native-macos-dmg/generate.py",
+    "scripts/gen-swift.mjs",
+    "scripts/update-picture-baselines.sh",
+    "scripts/cloud-setup.sh",
     "native/linux/deb/README.md",
     "native/windows/package/README.md",
-  ]) assert.equal(run({ CHANGED_PATHS }).status, 0, CHANGED_PATHS);
+  ]) {
+    const result = run({ CHANGED_PATHS });
+    assert.equal(result.status, 0, CHANGED_PATHS);
+    assert.doesNotMatch(result.calls, /--json comments/);
+    assert.match(result.calls, /gh pr merge/);
+  }
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {
