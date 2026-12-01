@@ -8,7 +8,9 @@ and uses the workspace Rust toolchain and Xcode 26 or its Command Line Tools.
 ```sh
 scripts/native-macos.sh install  # rebuild, replace /Applications/Ibis.app and open it
 scripts/native-macos.sh dev      # install, then open the picker on Review.csljson
-scripts/native-macos.sh shots    # screenshot every review state in light and dark
+scripts/native-macos.sh shots    # build the light and dark review gallery
+scripts/native-macos.sh shots --only settings-appearance-larger
+scripts/native-macos.sh shots --before origin/main
 scripts/native-macos.sh test
 scripts/native-macos.sh run --file apps/desktop/src-tauri/resources/samples.csljson --show
 ```
@@ -24,10 +26,19 @@ client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 `PickerCommands` the commands and native menus, `PickerPanel` the window and
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
 `Settings/`, `Setup/` (the permission card) and `Shared/` (`SystemGlass`, the
-text field). `shots` runs each `ReviewState` in an
-isolated profile and saves the PNGs under `target/native-macos/shots`. It checks column
-alignment and measures text contrast directly from the PNGs.
-`screencapture` needs Screen Recording permission for the terminal once.
+text field).
+
+Open `target/native-macos/shots/gallery.html` to review the picker, Settings
+and first run in light and dark. Each capture runs in an isolated profile
+with invented data. Click an image to see its full size, and use its caption
+link to identify it in review comments. `shots DIR` writes the gallery and
+PNGs to a different folder. `--only STATE` retakes and shows just that state.
+`--before REF` builds the comparison in a temporary worktree and includes
+its light and dark captures for the same states. Refs from before the
+gallery capture their full state list.
+The command checks column alignment and measures text contrast from the
+current PNGs. `screencapture` needs Screen Recording permission for the
+terminal once.
 
 The build produces `target/native-macos/Ibis.app` with the bundle ID
 `com.ibiscite.ibis.native` and a local ad-hoc signature. `--show` explicitly
