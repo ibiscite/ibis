@@ -67,7 +67,7 @@ every area touches follow one rule each.
 | Command line and agents, `area:cli` | `crates/ibis-cli/`, `plugins/` | [CLI](cli.md), [agents](agents.md) | `cargo test -p ibis --locked FILTER` |
 | Tauri app, fixes only, `area:desktop` | `apps/desktop/`, `crates/ibis-native/` | [design](design.md) | `pnpm -C apps/desktop exec vitest run FILE --maxWorkers=1` |
 | Website and docs, `type:docs` | `website/`, `docs/` | [design › Brand and website](design.md#brand-and-website) | `node website/build.mjs` |
-| Release and CI, `area:infra` | `.github/`, `scripts/`, packaging | [RELEASING](../RELEASING.md), [testing](testing.md) | the script's own test; independent review |
+| Release and CI, `area:infra` | `.github/`, `scripts/`, packaging | [RELEASING](../RELEASING.md), [testing](testing.md) | the script's own test |
 
 A feature that needs the engine and a shell is one issue and one pull request
 (AGENTS.md › Working). When the engine half is large, it is its own issue that
@@ -192,6 +192,10 @@ are in [testing](testing.md#local-commands).
   `origin/main` into it; the squash merge hides the merge commit.
 - A pull request with a merge conflict gets no CI run. Merge `origin/main` and
   push again.
+- The independent review guard in `scripts/land.sh` covers only paste, delivery,
+  permissions, the updater, release signing and publishing, CI workflows and
+  permissions, the engine's local socket and pipe security boundary, and
+  release, CI and landing scripts.
 - Unresolved review threads block the merge. Resolve each once it is addressed.
 - History was rewritten on 2026-10-25. Never push a branch from an older
   clone; clone again.

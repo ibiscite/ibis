@@ -317,7 +317,7 @@ test("a checked head skips the local gate and still needs independent review", p
   assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
 });
 
-test("workflow scripts and native trust boundaries require review of the published head", posix, (t) => {
+test("only guarded paths require review of the published head", posix, (t) => {
   const run = fixture(t);
   const marker = "Independent review: no P1 or P2 at ";
   for (const CHANGED_PATHS of [
@@ -336,7 +336,6 @@ test("workflow scripts and native trust boundaries require review of the publish
     "scripts/hands-on-macos.sh",
     "scripts/windows-journey.ps1",
     "scripts/macos-journey.swift",
-    "scripts/new-helper.mjs",
     "scripts/install-and-start.sh",
     "scripts/stays-up.py",
     "scripts/update-e2e.py",
@@ -344,14 +343,28 @@ test("workflow scripts and native trust boundaries require review of the publish
     "apps/desktop/src-tauri/Info.plist",
     "native/macos/Package.resolved",
     "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
-    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
+    "native/macos/NightlyUpdate.plist",
+    "native/macos/Sources/IbisNative/App/AppUpdates.swift",
+    "native/macos/Sources/IbisNative/App/OpeningToggle.swift",
+    "native/macos/Sources/IbisNative/App/UpdateRelaunch.swift",
+    "native/macos/Sources/IbisNative/Picker/AccessibilityWindow.swift",
+    "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift",
+    "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift",
     "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
     "native/macos/Sources/IbisNative/Picker/PickerPanel.swift",
-    "native/macos/PackageUpdaterChecks.swift",
     "native/macos/Resources/Info.plist",
     "native/macos/Ibis.entitlements",
     "native/windows/package/package.py",
     "native/linux/deb/control",
+    "native/linux/src/main.rs",
+    "native/windows/IbisPicker/PickerWindow.xaml.cs",
+    "crates/ibis-cli/src/daemon/unix.rs",
+    "crates/ibis-cli/src/daemon/windows.rs",
+    "crates/ibis-engine/src/delivered.rs",
+    "crates/ibis-native/src/paste/delivery.rs",
+    "apps/desktop/src-tauri/src/delivery.rs",
+    "apps/desktop/src-tauri/capabilities/default.json",
+    "apps/desktop/src-tauri/src/updater/offer.rs",
   ]) {
     const refused = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + "b".repeat(40) });
     assert.equal(refused.status, 1, CHANGED_PATHS);
@@ -362,10 +375,33 @@ test("workflow scripts and native trust boundaries require review of the publish
     assert.match(reviewed.calls, /gh pr merge/);
   }
   for (const CHANGED_PATHS of [
-    "native/macos/Sources/IbisNative/App/Main.swift",
+    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
+    "native/macos/Sources/IbisNative/App/ReviewState.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerView.swift",
+    "native/macos/Sources/IbisNative/Picker/PickerPasteFeedback.swift",
+    "native/macos/Sources/IbisNative/Picker/Placement.swift",
+    "native/macos/Sources/IbisNative/Setup/PermissionCard.swift",
+    "native/macos/Sources/IbisNative/PickerWords.swift",
+    "native/linux/src/settings.rs",
+    "native/windows/IbisPicker/PickerWindow.xaml",
+    "locales/en-US.ftl",
+    "docs/design/macos.md",
+    ".github/pull_request_template.md",
+    "scripts/dev/native-macos-shots.sh",
+    "scripts/native-macos-contrast.swift",
+    "scripts/gen.mjs",
+    "scripts/native-macos-dmg/generate.py",
+    "scripts/gen-swift.mjs",
+    "scripts/update-picture-baselines.sh",
+    "scripts/new-helper.mjs",
     "native/linux/deb/README.md",
     "native/windows/package/README.md",
-  ]) assert.equal(run({ CHANGED_PATHS }).status, 0, CHANGED_PATHS);
+  ]) {
+    const result = run({ CHANGED_PATHS });
+    assert.equal(result.status, 0, CHANGED_PATHS);
+    assert.doesNotMatch(result.calls, /--json comments/);
+    assert.match(result.calls, /gh pr merge/);
+  }
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {

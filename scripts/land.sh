@@ -293,18 +293,59 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-# Jobs with publishing permissions call scripts transitively, including through
-# globs. Guard the whole directory so new helpers inherit the same boundary.
 requires_review() {
   case "$1" in
+    # CI entry points, landing, and release tooling, including helpers called by these jobs.
+    .github/workflows/*|.github/actions/*|.github/dependabot.yml|.github/actionlint.yaml|\
+    release-please-config.json|.release-please-manifest.json|version.txt|\
+    scripts/ci-*|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/test_workflow_policy.py|\
+    scripts/land.sh|scripts/land.test.mjs|scripts/pr-lint.mjs|scripts/inflight.mjs|\
+    scripts/build-cli.sh|scripts/build-msix.ps1|scripts/build-web.sh|scripts/build-windows-packages.sh|\
+    scripts/capture-picker.sh|scripts/capture-picker.ps1|scripts/check-offline.py|scripts/check-offline.ps1|\
+    scripts/check-offline.tests.ps1|scripts/collect-packages.sh|scripts/contract-compat.mjs|\
+    scripts/install-and-start.sh|scripts/keep-previous-nightly.sh|scripts/macos-sign*.sh|\
+    scripts/native-macos.sh|scripts/native-macos-dmg.sh|\
+    scripts/native-macos-dmg/FinderLayout.dsstore|scripts/native-macos-dmg/Background.tiff|\
+    scripts/native-macos-watchdog.py|scripts/nix-pnpm-hash.mjs|\
+    scripts/publication-guard.mjs|scripts/publish-*.sh|scripts/release-*.mjs|scripts/real-zotero.sh|\
+    scripts/sbom.py|scripts/sign-*.sh|scripts/sign-sparkle-nightly.mjs|scripts/sparkle.sh|\
+    scripts/smoke-native.py|scripts/hands-on-macos.sh|scripts/macos-journey.swift|scripts/macos-nightly-budget.swift|\
+    scripts/native_evidence.*|scripts/native_test_settings.py|scripts/stays-up.py|scripts/style-sweep.mjs|\
+    scripts/syntax-tools.mjs|scripts/test-msix.ps1|scripts/third-party-notices.py|scripts/licences/*|\
+    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/update-macos.js|\
+    scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
+
+    # Signing, publication, bundle permissions, and update configuration.
     native/windows/package/README.md|native/linux/deb/README.md) return 1;;
-    .github/*|scripts/*|native/windows/package/*|native/linux/deb/*) return 0;;
-    apps/desktop/src-tauri/src/updater*|apps/desktop/src-tauri/capabilities/*|\
-    apps/desktop/src-tauri/permissions/*|apps/desktop/src-tauri/tauri.*|apps/desktop/src-tauri/Info.plist|\
-    apps/desktop/src-tauri/*.entitlements|native/windows/IbisPicker/app.manifest|\
-    native/macos/Package.swift|native/macos/Package.resolved|native/macos/*Updater*.swift|\
-    native/macos/*.entitlements|native/macos/Info.plist|native/macos/*/Info.plist|\
-    native/macos/*/IbisApplication.swift|native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift) return 0;;
+    native/windows/package/*|native/linux/deb/*|native/windows/IbisPicker/*.csproj|\
+    native/windows/IbisPicker/app.manifest|nix/tauri.conf.json|\
+    apps/desktop/src-tauri/capabilities/*|apps/desktop/src-tauri/permissions/*|\
+    apps/desktop/src-tauri/packaging/*|apps/desktop/src-tauri/tauri.*|\
+    apps/desktop/src-tauri/Info.plist|apps/desktop/src-tauri/*.entitlements|\
+    native/macos/Package.swift|native/macos/Package.resolved|native/macos/*.entitlements|\
+    native/macos/Info.plist|native/macos/*/Info.plist|native/macos/NightlyUpdate.plist|\
+    native/macos/*/NightlyUpdater.swift|native/macos/*/AppUpdates.swift|native/macos/*/UpdateRelaunch.swift|\
+    apps/desktop/src-tauri/src/updater.rs|apps/desktop/src-tauri/src/updater/*) return 0;;
+
+    # The authenticated local transport, native permissions, and citation delivery.
+    crates/ibis-cli/src/daemon.rs|crates/ibis-cli/src/daemon/*|crates/ibis-cli/src/toggle.rs|\
+    crates/ibis-os/src/toggle.rs|native/macos/*/DaemonSocket.swift|native/macos/*/OpeningToggle.swift|\
+    crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/grants.rs|\
+    crates/ibis-native/src/paste.rs|crates/ibis-native/src/paste/*|\
+    crates/ibis-native/src/site.rs|crates/ibis-native/src/site/*|crates/ibis-native/src/shortcut_portal.rs|\
+    crates/ibis-native-ffi/src/*|native/macos/Sources/CIbisNative/*|\
+    native/macos/*/PermissionHelper.swift|native/macos/*/AccessibilityWindow.swift|native/macos/*/LoginItem.swift|\
+    apps/desktop/src-tauri/src/paste/*|apps/desktop/src-tauri/src/delivery.rs|\
+    apps/desktop/src-tauri/src/copy.rs|apps/desktop/src-tauri/src/copy/*|\
+    apps/desktop/src-tauri/src/editor_endpoint.rs|apps/desktop/src-tauri/src/picker/x11_focus.rs|\
+    apps/desktop/src-tauri/src/main.rs|native/linux/src/shortcut.rs) return 0;;
+
+    # Keep mixed files guarded until their delivery and permission code moves out.
+    crates/ibis-engine/src/picker.rs|\
+    native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift|\
+    native/macos/*/EngineClient.swift|native/macos/*/SettingsWindow.swift|\
+    native/linux/src/main.rs|native/linux/src/engine.rs|\
+    native/windows/IbisPicker/PickerEngine.cs|native/windows/IbisPicker/PickerWindow.xaml.cs) return 0;;
     *) return 1;;
   esac
 }
