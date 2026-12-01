@@ -113,8 +113,9 @@ Test closed → visible → hidden → visible with the same build/channel.
 | Mac numbered preview (Ibis) and native Mac Nightly (Ibis Nightly) | Shift+Command+Y (⇧⌘Y) |
 | Windows and Linux X11 | Ctrl+Shift+Y |
 
-On either Mac build, click its icon in the menu bar and choose **Open Ibis**
-if the shortcut is unavailable. Change the opening shortcut in **Settings →
+Open native Ibis Nightly from Applications to show the picker. On either Mac
+build, you can also click its icon in the menu bar and choose **Open Ibis**.
+Change the opening shortcut in **Settings →
 Shortcuts**; an explicitly saved shortcut is kept. If Mac Nightly reports a
 shortcut conflict, choose **Shortcuts…** from its menu bar icon. If you run Ibis
 and Ibis Nightly together, give each app its own shortcut.
