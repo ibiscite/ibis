@@ -250,7 +250,7 @@ final class SettingsSearchTests: XCTestCase {
         }
         XCTAssertNil(settings.focusedRow)
         let readback = try await engine.readSettings()
-        XCTAssertEqual(readback.largerText, false)
+        XCTAssertEqual(readback.preferences.largerText, false)
         XCTAssertEqual(saved, initial)
     }
 
