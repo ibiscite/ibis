@@ -72,14 +72,17 @@ final class StagedUpdate {
     var canRestart: Bool { restartAllowed() }
 
     /// Sparkle staged an update. Look for an idle moment after Sparkle's
-    /// callback returns, then on a coarse timer while the update waits.
+    /// callback returns, then on a coarse timer while the update waits. Both run
+    /// only in the run loop's default mode, so neither fires while a menu is open.
     func stage(_ install: @escaping () -> Void) {
         self.install = install
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.installIfIdle() }
         }
-        DispatchQueue.main.async { [weak self] in _ = self?.installIfIdle() }
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+            MainActor.assumeIsolated { _ = self?.installIfIdle() }
+        }
     }
 
     /// Restart to Update: the person chose now, so only a citation in progress holds it.

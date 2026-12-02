@@ -56,16 +56,15 @@ final class UpdateRestartTests: XCTestCase {
     }
 
     @MainActor
-    func testStagingLooksForIdleAfterSparkleReturns() async {
+    func testStagingLooksForIdleAfterSparkleReturnsAndNotUnderAMenu() {
         var installs = 0
         let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, interval: 3600)
-        let installed = expectation(description: "installed when idle")
-        staged.stage {
-            installs += 1
-            installed.fulfill()
-        }
+        staged.stage { installs += 1 }
         XCTAssertEqual(installs, 0, "Sparkle's callback returns before the update installs")
-        await fulfillment(of: [installed], timeout: 5)
+        // An open menu runs the event-tracking mode.
+        RunLoop.main.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.1))
+        XCTAssertEqual(installs, 0, "an open menu holds the update")
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
         XCTAssertEqual(installs, 1)
     }
 
