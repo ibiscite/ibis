@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 
@@ -275,7 +275,7 @@ fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline()
     let socket = home.socket_path();
     let listener = UnixListener::bind(&socket).unwrap();
     let inode = std::fs::metadata(&socket).unwrap().ino();
-    let started = Instant::now();
+    let started = std::time::Instant::now();
     let output = search(search_cli(&home, &path));
     let after = std::fs::metadata(&socket).unwrap().ino();
     drop(listener);
@@ -768,7 +768,7 @@ fn picker_releases_a_delivery_whose_acknowledgement_stops_mid_frame() {
         }),
     );
     assert_eq!(grant["text"], preview["text"]);
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     wire.write_all(b"Content-Length: 4\r\n\r\nt").unwrap();
     assert!(read_response_frame(&mut reader).unwrap().is_none());
     assert!(start.elapsed() >= std::time::Duration::from_millis(ibis_core::destination::PASTE_DEADLINE_MS));
