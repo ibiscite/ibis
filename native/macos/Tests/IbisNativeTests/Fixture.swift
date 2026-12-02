@@ -117,6 +117,31 @@ extension NSWindow {
 }
 
 @MainActor
+extension PickerPanel {
+    /// Everything that decides where the next key goes.
+    var keyboardSnapshot: String {
+        focusSnapshot + ", keyboardFocus=\(keyboardFocus.map { String(describing: $0.wrappedValue) } ?? "unbound"), "
+            + "searchFocus=\(searchField?.hasFocus == true), pickerOpen=\(pickerIsOpen), settled=\(store.settled), "
+            + "opening=\(store.isOpening), editing=\(store.editing != nil)"
+    }
+
+    /// Waits for one named focus transition. An expired wait reports the window, responder and picker state.
+    func waitForFocus(_ transition: String, file: StaticString = #filePath, line: UInt = #line,
+                      _ condition: () -> Bool) async throws {
+        try await eventually(details: "Keyboard focus: \(transition)", observed: keyboardSnapshot, condition,
+                             file: file, line: line)
+    }
+
+    /// Moves SwiftUI focus to a footer or notice control and waits until it holds it.
+    func focus(_ control: PickerControl, file: StaticString = #filePath, line: UInt = #line) async throws {
+        keyboardFocus?.wrappedValue = control
+        try await waitForFocus("\(control) takes focus from search", file: file, line: line) {
+            keyboardFocus?.wrappedValue == control && searchField?.hasFocus == false
+        }
+    }
+}
+
+@MainActor
 extension PickerStore {
     func waitForDismissal(file: StaticString = #filePath, line: UInt = #line) async throws {
         let dismissal = try XCTUnwrap(dismissal, "Expected a picker dismissal.", file: file, line: line)

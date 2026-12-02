@@ -91,14 +91,6 @@ struct PickerView: View {
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
-        .onChange(of: focusedControl) { previous, next in
-            guard previous != nil, next == nil else { return }
-            // SwiftUI can clear a binding as a control leaves the hierarchy.
-            // Let any new focus settle before returning to the AppKit field.
-            Task { @MainActor in
-                if focusedControl == nil { store.restoreSearchFocus() }
-            }
-        }
     }
 }
 
@@ -616,15 +608,15 @@ private struct Footer: View {
 
     private var formatName: String { store.screen?.formatName ?? "" }
 
-    private func keepsFocus(_ control: PickerControl, when enabled: Bool) -> Bool {
-        enabled || (store.isOpening && focus.wrappedValue == control)
+    private func canHoldFocus(_ control: PickerControl) -> Bool {
+        store.canHoldFocus(control, focused: focus.wrappedValue)
     }
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
             PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
                 .disabled(!store.canRun(.format))
-                .pickerKeyboardFocus(enabled: keepsFocus(.format, when: store.canRun(.format)),
+                .pickerKeyboardFocus(enabled: canHoldFocus(.format),
                                      activate: store.openFormatMenu)
                 .focused(focus, equals: .format)
                 .frame(maxWidth: 140 * grid.s)
@@ -649,7 +641,7 @@ private struct Footer: View {
                 deliveryButton(store.deliveryTitle)
                 deliveryButton(store.deliveryShortTitle)
             }
-            .pickerKeyboardFocus(enabled: keepsFocus(.delivery, when: store.canRun(store.optionHeld ? .copy : .deliver)),
+            .pickerKeyboardFocus(enabled: canHoldFocus(.delivery),
                                  activate: deliver)
             .focused(focus, equals: .delivery)
             .layoutPriority(1)
@@ -697,7 +689,7 @@ private struct CitationPreview: View {
     var body: some View {
         let added = store.added
         HStack(spacing: 8 * grid.s) {
-            if let preview = store.state?.preview, !preview.text.isEmpty {
+            if store.canHoldFocus(.citation, focused: focus.wrappedValue), let preview = store.state?.preview {
                 let provisional = Set(store.citation.indices.filter { !store.citation[$0].added })
                 Button(action: store.citationClicked) {
                     Text(CitationText.styled(preview.display, fallback: preview.text, grid: grid,
@@ -712,7 +704,7 @@ private struct CitationPreview: View {
                 .help(preview.text)
                 .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
-            if added.count > 1 {
+            if store.canHoldFocus(.references, focused: focus.wrappedValue) {
                 PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
                                  perform: store.openCitationMenu)
                 .pickerKeyboardFocus()

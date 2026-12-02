@@ -644,8 +644,7 @@ final class PickerTests: XCTestCase {
             }),
         ]
         for (control, start) in reload {
-            panel.keyboardFocus?.wrappedValue = control
-            try await eventually { panel.keyboardFocus?.wrappedValue == control && panel.searchField?.hasFocus == false }
+            try await panel.focus(control)
             let height = panel.frame.height
             let delivery = store.deliveryTitle
             try start()
@@ -660,6 +659,44 @@ final class PickerTests: XCTestCase {
             XCTAssertEqual(panel.keyboardFocus?.wrappedValue, control)
             XCTAssertEqual(panel.searchField?.hasFocus, false)
             XCTAssertNotNil(store.anchors[.delivery])
+        }
+    }
+
+    @MainActor
+    func testSearchTakesTypingBackWhenTheFocusedFooterControlLeaves() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        let search = try XCTUnwrap(panel.searchField)
+
+        // A late reply can remove or disable the focused control: no match leaves no citation to deliver.
+        for control in [PickerControl.citation, .delivery] {
+            store.type("north")
+            try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.citation] != nil }
+            try await panel.focus(control)
+            store.type("zzqx")
+            try await eventually { store.settled && !store.canRun(.deliver) }
+            try await panel.waitForFocus("search returns when \(control) leaves") { search.hasFocus }
+            try send("v", key: UInt16(kVK_ANSI_V), to: panel)
+            try await eventually { store.settled && store.query == "zzqxv" }
+
+            // The control returns without taking focus back from search.
+            store.type("north")
+            try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.citation] != nil }
+            try send("e", key: UInt16(kVK_ANSI_E), to: panel)
+            try await panel.waitForFocus("search keeps typing after \(control) returns") {
+                store.settled && store.query == "northe" && search.hasFocus
+            }
+            store.type("")
+            try await eventually { store.settled && store.query.isEmpty }
         }
     }
 
@@ -688,10 +725,7 @@ final class PickerTests: XCTestCase {
             }
             let search = try XCTUnwrap(panel.searchField)
             let control: PickerControl = useMouse ? .actions : .notice(command)
-            panel.keyboardFocus?.wrappedValue = control
-            try await eventually(details: "The notice control should take keyboard focus.", observed: panel.focusSnapshot) {
-                panel.keyboardFocus?.wrappedValue == control && !search.hasFocus
-            }
+            try await panel.focus(control)
 
             if useMouse {
                 let line = try XCTUnwrap(store.anchors[.status])
@@ -702,7 +736,7 @@ final class PickerTests: XCTestCase {
             } else {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
-            try await eventually(details: "Notice action \(command), mouse click \(useMouse).") {
+            try await panel.waitForFocus("search returns after notice action \(command), mouse click \(useMouse)") {
                 store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
             }
 
