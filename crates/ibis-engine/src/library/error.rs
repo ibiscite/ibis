@@ -184,6 +184,15 @@ mod tests {
     }
 
     #[test]
+    fn a_file_without_an_answer_in_time_never_asks_for_a_download() {
+        // The load supervisor's deadline and its full set of stuck reads.
+        let error = LoadError::unavailable(false);
+        assert_eq!(error, LoadError::FILE_TIMED_OUT);
+        assert_eq!(error.message_id(), "app-library-file-timed-out");
+        assert!(!error.to_string().contains("online-only"), "{error}");
+    }
+
+    #[test]
     fn every_library_failure_has_catalogue_words() {
         let mut loads = vec![LoadError::NotLocal, LoadError::Stopped];
         for code in every::<ErrorCode>() {
