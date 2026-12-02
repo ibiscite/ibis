@@ -1,0 +1,65 @@
+name: Review gate
+
+# Guarded paths (.github/review-paths) need the maintainer's review marker
+# covering the pull request's head (decision 0073). pull_request_target runs
+# main's copy of this workflow and of scripts/review-check.mjs, so a pull
+# request cannot change its own gate. Its commits are fetched as data for
+# diffs and never checked out or run. review-rerun.yml reruns this check when
+# a marker is posted.
+#
+# pull_request_target never runs for a merge queue, so the same check passes
+# for a merge group without checking anything out: every pull request in the
+# group already passed this gate at its head before it could join the queue.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+  merge_group:
+    types: [checks_requested]
+
+permissions:
+  contents: read
+  issues: read # The review markers are pull request comments.
+  pull-requests: read
+
+concurrency:
+  group: review-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Review gate
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Pass the merge group
+        if: github.event_name == 'merge_group'
+        run: echo "Every pull request in this group passed the Review gate at its head."
+      - name: Check out main
+        if: github.event_name == 'pull_request_target'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history without file contents: the merge base and the changed
+          # paths need only commits and trees; the path lists are fetched later.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Set up Node.js
+        if: github.event_name == 'pull_request_target'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Fetch the pull request's commits without checking them out
+        if: github.event_name == 'pull_request_target'
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags --filter=blob:none origin "+refs/pull/$PR/head:refs/remotes/pull/head"
+      - name: Check the independent review
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.sha }}
+        run: node scripts/review-check.mjs

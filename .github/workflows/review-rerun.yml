@@ -1,0 +1,42 @@
+name: Rerun the review check
+
+# The required Review gate check reads the maintainer's review markers. A
+# marker posted, edited, edited out or deleted later reruns that check at the
+# pull request's head. This runs main's copy, checks out nothing, and runs no
+# pull request code; actions: write is what a rerun needs.
+on:
+  issue_comment:
+    types: [created, edited, deleted]
+
+permissions:
+  actions: write
+  pull-requests: read
+
+concurrency:
+  group: review-rerun-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    if: >-
+      github.event.issue.pull_request &&
+      github.event.comment.user.login == 'diyanko' &&
+      (contains(github.event.comment.body, 'Independent review: no P1 or P2 at ') ||
+      contains(github.event.changes.body.from, 'Independent review: no P1 or P2 at '))
+    name: Rerun the review check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - name: Rerun the Review gate at the head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.issue.number }}
+        run: |
+          head=$(gh pr view "$PR" --repo "$REPO" --json headRefOid --jq .headRefOid)
+          run=$(gh run list --repo "$REPO" --workflow review-gate.yml --event pull_request_target --commit "$head" \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -z "$run" ]; then echo "No Review gate run at $head yet; it reads the marker when it runs."; exit 0; fi
+          # A run in progress may have read the comments before this one.
+          gh run watch "$run" --repo "$REPO" --interval 10 >/dev/null || true
+          gh run rerun "$run" --repo "$REPO"
