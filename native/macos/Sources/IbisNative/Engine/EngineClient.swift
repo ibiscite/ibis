@@ -321,8 +321,14 @@ final class EngineClient: @unchecked Sendable {
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
         try socket.send(encoder.encode(request))
-        let reply = try decoder.decode(Reply<M.Reply>.self, from: socket.receive())
-        guard reply.jsonrpc == "2.0", reply.id == nextID else { throw DaemonError.invalidFrame }
+        return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+    }
+
+    /// The reply frame to request `id`; the contract fixture tests decode through it too.
+    static func reply<M: PickerRPC>(_ method: M.Type, id: UInt64, from frame: Data,
+                                    decoder: JSONDecoder = JSONDecoder()) throws -> M.Reply {
+        let reply = try decoder.decode(Reply<M.Reply>.self, from: frame)
+        guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }
         return result
