@@ -26,8 +26,8 @@ GNOME.
 | Platform | Packages | Primary version | Automated native scope |
 | --- | --- | --- | --- |
 | Windows | x64, Windows 10 22H2 and 11 | Windows 11, latest | Windows Server 2025 hosted runner (no Windows 11 hosted image exists), installation and native journey. |
-| macOS | Apple silicon and Intel, macOS 26 and 27 | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
-| Linux | x64, built on Ubuntu 26.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
+| macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
+| Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
 The [WinUI 3 development build](../native/windows/README.md) uses an
 invented library. Its [qualification record](../native/windows/qualification/README.md)

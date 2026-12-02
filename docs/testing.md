@@ -210,8 +210,10 @@ All three systems use GitHub-hosted runners by default
 ([decision 0049](decisions/0049-local-gate.md)). Tests run on the newest
 generally available images ([0074](decisions/0074-latest-os-first.md)):
 `ubuntu-26.04`, `xcode-27` (macOS 27; `macos-latest` is still macOS 26) and
-`windows-2025`. Release builds use the same images. Each workflow names an
-image once, at a YAML anchor. Pull requests use hosted
+`windows-2025`. Release builds use the same images, except the Linux
+packages, which build on `ubuntu-22.04` so a self-updating AppImage keeps
+starting where earlier builds ran. Each workflow names an image once, at a
+YAML anchor; the weekly Nix check uses the floating `-latest` labels. Pull requests use hosted
 runners. On push, scheduled, and manually dispatched CI runs on `main`, the
 repository variable `RUNNERS` can send the macOS Rust and desktop job to the
 maintainer's Mac. `{"macos":["self-hosted","ibis-mac"]}` maps that job to the

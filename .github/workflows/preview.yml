@@ -74,7 +74,8 @@ jobs:
       ((inputs.update_test && (github.ref != 'refs/heads/main' || inputs.publish)) ||
       (inputs.macos_installed_journey && (github.ref_type != 'branch' || github.ref_name == 'main' || inputs.publish || inputs.update_test)))
     # Each runner image is named once in this file, at its anchor: the newest
-    # generally available images (&linux, &macos, &windows) build and test.
+    # generally available images (&linux, &macos, &windows) build and test,
+    # except the Linux packages (build-linux).
     runs-on: &linux ubuntu-26.04
     timeout-minutes: 2
     steps:
@@ -274,7 +275,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
+          # Ubuntu 22.04's older glibc: the AppImage updates itself in place, so
+          # it must keep starting on every system an earlier build reached.
+          # GitHub retires this image by 2027-04-17 (actions/runner-images#14254).
+          - { name: Linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
     defaults: &bash-defaults
       run:
         shell: bash

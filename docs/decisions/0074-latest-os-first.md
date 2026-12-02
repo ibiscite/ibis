@@ -15,12 +15,14 @@ macOS 15 minimum of [0065](0065-one-warm-engine-thin-shells.md) and
 2. **The latest version of each comes first:** macOS 27, the latest Windows 11
    and Ubuntu 26.04 with GNOME are where Ibis is optimised and stabilised.
 3. **The minimums are real:** the native Mac app targets macOS 26 and its
-   update feed refuses older systems; Linux packages build on the newest
-   generally available Ubuntu image, so they need its glibc; Windows support
+   update feed refuses older systems; Windows support
    starts at Windows 10 22H2 (the Store package stays Windows 11 only). Code and
    checks that exist only for older systems are deleted.
 4. **Hosted CI builds and tests on the newest generally available GitHub
    images:** `ubuntu-26.04`, `xcode-27` (macOS 27) and `windows-2025`. There is
-   no x64 Windows 11 hosted image; Windows Server 2025 is the closest.
+   no x64 Windows 11 hosted image; Windows Server 2025 is the closest. Linux
+   packages keep building on Ubuntu 22.04: the AppImage updates itself, and a
+   build that needs a newer glibc would stop starting on systems older builds
+   reached. They move once the Windows and Linux Nightly is paused.
 5. **The maintainer's machines are the primary evidence for the latest
    versions** where they run them ([testing](../testing.md#where-checks-run)).
