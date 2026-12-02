@@ -8,11 +8,12 @@ fi
 
 mode=${1:-}
 case "$mode" in
-  build|test|run|dev|install|shots|package) shift ;;
+  build|test|run|dev|install|shots|package|package-app) shift ;;
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
       '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
+      '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
       '       scripts/native-macos.sh shots [DIR] [--only STATE] [--before REF]  build the review gallery' >&2
@@ -70,7 +71,14 @@ rust_bin="$CARGO_TARGET_DIR/debug"
 product=Ibis
 sparkle_dir=
 
-if [[ "$mode" == package ]]; then
+if [[ "$mode" == package || "$mode" == package-app ]]; then
+  if [[ "$mode" == package-app ]]; then
+    [[ $# == 4 ]] || { echo 'Expected TARGET NOTICES SPARKLE_ARCHIVE VERSION' >&2; exit 2; }
+    version=$4
+    set -- "$1" "$2" "$3"
+  else
+    version=$(node scripts/update-feed.mjs version)
+  fi
   [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
   case "$target" in
@@ -79,7 +87,6 @@ if [[ "$mode" == package ]]; then
     *) echo "Unknown native macOS target: $target" >&2; exit 2 ;;
   esac
   product='Ibis Nightly'
-  version=$(node scripts/update-feed.mjs version)
   commit=$(git rev-parse HEAD)
   export IBIS_VERSION="$version+${commit:0:7}"
   export MACOSX_DEPLOYMENT_TARGET=$deployment
@@ -150,7 +157,7 @@ cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
 cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
-if [[ "$mode" == package ]]; then
+if [[ "$mode" == package || "$mode" == package-app ]]; then
   plist="$app/Contents/Info.plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
@@ -183,6 +190,7 @@ codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 
+if [[ "$mode" == package-app ]]; then exit; fi
 if [[ "$mode" == package ]]; then
   mkdir -p "$bundle/dmg"
   bash scripts/native-macos-dmg.sh "$app" "$bundle/dmg/$product.dmg"
