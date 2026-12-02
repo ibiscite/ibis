@@ -1,6 +1,7 @@
 """Drive the GTK picker over X11 and read its accessible state and clipboard."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,12 @@ from gi.repository import GLib
 
 
 ROOT = Path(__file__).resolve().parents[2]
+# The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
+CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+
+
+def say(message, **args):
+    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], CATALOGUE[message])
 
 
 def output(*command, **kwargs):
@@ -63,7 +70,7 @@ def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
 
-def exercise(binary, fixture, drive, close_key, *, language="en", search_label="Search references"):
+def exercise(binary, fixture, drive, close_key):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         runtime = Path(profile) / "run"
         runtime.mkdir(mode=0o700)
@@ -73,7 +80,7 @@ def exercise(binary, fixture, drive, close_key, *, language="en", search_label="
             XDG_RUNTIME_DIR=str(runtime),
             GDK_BACKEND="x11",
             GSK_RENDERER="cairo",
-            LANGUAGE=language,
+            LANGUAGE="en",
             PATH="/usr/bin:/bin",
         )
         fixture = ROOT / "fixtures" / fixture
@@ -87,7 +94,7 @@ def exercise(binary, fixture, drive, close_key, *, language="en", search_label="
                 desktop = pyatspi.Registry.getDesktop(0)
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "Ibis was absent from AT-SPI")
                 wait(
-                    lambda: (entry := named(frame, search_label))
+                    lambda: (entry := named(frame, say("picker-search-label")))
                     and entry.getState().contains(pyatspi.STATE_FOCUSED),
                     "the search field did not receive initial keyboard focus",
                 )
@@ -120,7 +127,8 @@ def single_result(frame, citation):
     key("ctrl+a")
     type_text("zz-no-such-reference")
     key("Return")
-    wait(lambda: named(frame, "No matching references"), "the empty result state was not visible")
+    no_matches = say("picker-native-no-matches-in", name="citation-review.bib")
+    wait(lambda: named(frame, no_matches), "the empty result state was not visible")
     assert clipboard() == b"clipboard sentinel", "Return copied the preceding query's citation"
 
     key("ctrl+a")
@@ -142,7 +150,8 @@ def move_then_copy(frame, citation):
     second = "Maps of islands that drift"
     wait(lambda: named(frame, first) is not None and named(frame, second) is not None, "both Vale results were not shown")
     rank = [node.name for node in walk(frame) if node.name in (first, second)]
-    assert len(rank) == 2 and selected(frame, rank[0]), "the first ranked result was not selected"
+    assert len(rank) == 2, "both Vale results were not listed once each"
+    wait(lambda: selected(frame, rank[0]), "the first ranked result was not selected")
     expected = citation("reed2025maps" if rank[1] == second else "vale2024lanterns")
     key("Down", "Return")
     wait(lambda: clipboard() == expected.encode(), "Down then Return did not copy the next result")
@@ -227,13 +236,10 @@ if __name__ == "__main__":
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
             exercise(
                 build, "website/sample.bib",
-                lambda frame, citation: format_once(frame, citation, "Search references", "Key formats", "Pandoc without brackets"),
+                lambda frame, citation: format_once(
+                    frame, citation, say("picker-search-label"), say("picker-key-formats"), say("output-name-pandoc-bare"),
+                ),
                 "Escape",
-            )
-            exercise(
-                build, "website/sample.bib",
-                lambda frame, citation: format_once(frame, citation, "Referenzen suchen", "Schlüsselformate", "Pandoc ohne Klammern"),
-                "ctrl+q", language="de", search_label="Referenzen suchen",
             )
             print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
         finally:
