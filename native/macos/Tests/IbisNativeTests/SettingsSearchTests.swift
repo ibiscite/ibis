@@ -128,10 +128,8 @@ final class SettingsSearchTests: XCTestCase {
             field.stringValue = SettingsDeclaration.text(row.label)
             settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
             XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-            try await eventually(details: "Search should move keyboard focus to \(SettingsDeclaration.text(row.label)).") {
-                guard let responder = window.firstResponder else { return false }
-                return responder !== window && responder !== editor && responder !== field
-            }
+            try await eventually(details: "Search should move keyboard focus to \(SettingsDeclaration.text(row.label)).",
+                                 observed: window.focusSnapshot) { settings.focusedRow == row.id }
         }
 
         func searchAndActivate(_ row: SettingsRow) async throws {
@@ -147,6 +145,46 @@ final class SettingsSearchTests: XCTestCase {
         try await eventually { saved?.largerText == true }
         try await searchAndActivate(SettingsDeclaration.loginItem)
         try await eventually { systemStatus == .enabled }
+    }
+
+    @MainActor
+    func testEveryDeclaredRowOpensItsPane() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        let login = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
+        var saved: SettingsResult?
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login) { reply, _ in
+            saved = reply
+        }
+        let window = try XCTUnwrap(settings.window)
+        defer { window.orderOut(nil) }
+        settings.showWindow(nil)
+        try await eventually { saved != nil }
+
+        for page in SettingsDeclaration.pages {
+            for row in page.groups.flatMap(\.rows) {
+                let label = SettingsDeclaration.text(row.label)
+                settings.show(row: row.id)
+                XCTAssertEqual(window.title, SettingsDeclaration.text(page.title), label)
+                switch row.control {
+                case .switch, .permissionStatus:
+                    try await eventually(details: "Opening \(label) should focus it.", observed: window.focusSnapshot) {
+                        settings.focusedRow == row.id
+                    }
+                case .libraryList:
+                    try await eventually(details: "Opening \(label) should focus its action.", observed: window.focusSnapshot) {
+                        (window.firstResponder as? NSView)?.accessibilityIdentifier() == "ibis.settings.\(row.id.rawValue)"
+                    }
+                case .choice, .shortcutRecorder:
+                    // Without Full Keyboard Access these controls cannot hold focus yet (#2419).
+                    break
+                }
+            }
+        }
     }
 
     @MainActor
@@ -221,3 +259,4 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 }
+
