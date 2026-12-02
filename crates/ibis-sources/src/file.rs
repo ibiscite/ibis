@@ -62,6 +62,32 @@ pub enum SourceError {
     AttachmentOutsideLibrary,
 }
 
+impl SourceError {
+    /// A failure that can pass by itself, such as a brief I/O failure, a
+    /// sharing lock or a read that stalled, so one more read may succeed.
+    pub(crate) fn is_transient(self) -> bool {
+        matches!(self, Self::Unavailable | Self::TimedOut)
+    }
+}
+
+/// A watch read that failed transiently is read once more before its error
+/// is reported, since one interrupted observation cannot overturn an open.
+#[derive(Default)]
+struct TransientRetry {
+    retried: bool,
+}
+
+impl TransientRetry {
+    /// Whether to read again rather than report `error`. Never twice in a
+    /// row, and never for the error that is already reported.
+    fn retry(&mut self, error: Option<SourceError>, reported: Option<SourceError>) -> bool {
+        let transient = error.is_some_and(SourceError::is_transient);
+        let retry = transient && !self.retried && error != reported;
+        self.retried = transient;
+        retry
+    }
+}
+
 fn file_io_error(error: std::io::Error) -> SourceError {
     if error.kind() == std::io::ErrorKind::NotFound {
         SourceError::Missing
@@ -853,7 +879,7 @@ impl SourceWatch {
                 // Windows reports one delete as several directory events: the
                 // same failure is one report until a read succeeds again.
                 let mut reported = None;
-                let mut unavailable_once = false;
+                let mut transient = TransientRetry::default();
                 while events.recv().is_ok() && !stop.load(Ordering::SeqCst) {
                     loop {
                         if stop.load(Ordering::SeqCst) {
@@ -894,12 +920,9 @@ impl SourceWatch {
                         dirty.store(true, Ordering::SeqCst);
                     }
                     if !stop.load(Ordering::SeqCst) {
-                        // A single interrupted observation cannot overturn a
-                        // successful open. Retry even if the OS sends no event
-                        // when a Windows sharing lock or a brief I/O failure ends.
-                        let unavailable = matches!(candidate, Err(SourceError::Unavailable));
-                        let confirm = unavailable && !unavailable_once && reported != Some(SourceError::Unavailable);
-                        unavailable_once = unavailable;
+                        // Retry even if the OS sends no event when a Windows
+                        // sharing lock, a brief I/O failure or a stall ends.
+                        let confirm = transient.retry(candidate.as_ref().err().copied(), reported);
                         if confirm || matches!(candidate, Err(SourceError::Changing)) {
                             let _ = retry.try_send(());
                             continue;
@@ -1020,6 +1043,27 @@ mod subprocess_watchdog;
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_watch_reads_once_more_after_a_transient_failure_before_reporting_it() {
+        let mut retry = TransientRetry::default();
+        // A read that ran out of time gets the same one retry as an I/O failure.
+        for error in [SourceError::TimedOut, SourceError::Unavailable] {
+            assert!(retry.retry(Some(error), None), "{error:?}");
+            assert!(!retry.retry(Some(error), None), "{error:?} retried twice");
+            assert!(!retry.retry(None, None));
+        }
+        // An error already on screen is not retried again; a different one is.
+        assert!(!retry.retry(Some(SourceError::TimedOut), Some(SourceError::TimedOut)));
+        assert!(!retry.retry(None, Some(SourceError::TimedOut)));
+        assert!(retry.retry(Some(SourceError::Unavailable), Some(SourceError::TimedOut)));
+        // Failures that will not pass by themselves are reported at once.
+        assert!(!retry.retry(None, None));
+        for error in [SourceError::Missing, SourceError::Unreadable, SourceError::TooLarge] {
+            assert!(!error.is_transient());
+            assert!(!retry.retry(Some(error), None), "{error:?}");
+        }
+    }
 
     /// The size boundary is exact for both a load and a reload. The clock is
     /// frozen, so the result never depends on how fast this computer reads.

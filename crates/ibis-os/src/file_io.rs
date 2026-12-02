@@ -74,7 +74,8 @@ impl<'a> Scope<'a> {
 }
 
 /// One call's deadline, shared with its worker. Once the call has returned
-/// to its caller, a late worker can neither extend it nor keep working.
+/// to its caller, a late worker can no longer extend it and its answer is
+/// dropped; a worker that is still working keeps its slot until it returns.
 struct Deadline {
     until: Mutex<Instant>,
     budget: Duration,

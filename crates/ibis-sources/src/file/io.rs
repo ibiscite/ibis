@@ -1,8 +1,9 @@
 #![allow(clippy::disallowed_methods)]
 //! Filesystem calls may block inside a driver, including metadata queries.
 //! Bound the caller's wait and the number of detached calls; never join one.
-//! A load may wait two seconds in all on calls that make no progress; a read
-//! keeps going while it delivers at least one step every two seconds.
+//! A load's calls share two seconds of waiting. Each step a read delivers
+//! restores the full two seconds, so the read keeps going while it delivers a
+//! step every two seconds, and the calls after it start with up to two again.
 use super::*;
 use ibis_core::contract::Availability;
 use std::sync::OnceLock;
