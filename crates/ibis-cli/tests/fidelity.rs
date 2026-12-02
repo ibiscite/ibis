@@ -263,7 +263,9 @@ fn pandoc_filter_renders_what_the_bib_renders() {
             String::from_utf8_lossy(&out.stderr).into_owned(),
         )
     };
-    let path = serde_json::to_string(&bib.to_string_lossy()).unwrap_or_else(|e| panic!("{e}"));
+    // Pandoc reads metadata values as Markdown, where a Windows `\Users` is raw TeX.
+    let path = bib.to_string_lossy().replace('\\', "/");
+    let path = serde_json::to_string(&path).unwrap_or_else(|e| panic!("{e}"));
     let (from_bib, _) = render(format!("bibliography: {path}\n"));
     let (from_ibis, warnings) = render(format!("ibis:\n  file: {path}\n"));
     assert_eq!(from_ibis, from_bib);
