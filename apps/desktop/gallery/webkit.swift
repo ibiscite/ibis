@@ -119,6 +119,7 @@ func accentRGB(_ appearance: NSAppearance) -> [Double] {
     (NSSize(width: 640, height: 240), .aqua, "short", "light"),
     (NSSize(width: 920, height: 560), .aqua, "reveal", "light"),
   ] + modes.map { (NSSize(width: 720, height: 480), $0.mac, "layers", $0.chosen == "system" ? $0.name : $0.chosen) }
+  var engine = ""
   for run in passes {
     let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -30000, y: -30000), size: run.size), styleMask: .borderless, backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: run.mac)!
@@ -132,9 +133,27 @@ func accentRGB(_ appearance: NSAppearance) -> [Double] {
     let broken = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String] ?? [raw]
     let mode = run.pass == "layers" ? " (\(run.mac == .aqua ? "Mac light" : "Mac dark"), \(run.theme))" : ""
     failures += broken.map { "\($0)\(mode)" }
+    // Keep a picture of every scenario a guard failed on, as this pass drew it.
+    let failed = Set(broken.compactMap { line -> String? in
+      let name = String(line.prefix { $0 != ":" && $0 != " " })
+      return name.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil ? name : nil
+    })
+    for scenario in failed.sorted() {
+      _ = try? await view.evaluateJavaScript("IbisCanvas.mount(document.getElementById('host'), { scenario: '\(scenario)', theme: '\(run.theme)' }); 0")
+      try? await Task.sleep(nanoseconds: 500_000_000)
+      if let png = try? await capturePNG(view) {
+        try? png.write(to: out.appendingPathComponent("guard-\(run.pass)-\(run.mac == .aqua ? "mac-light" : "mac-dark")-\(run.theme)-\(scenario).png"))
+      }
+    }
+    if !broken.isEmpty, engine.isEmpty { engine = (try? await view.evaluateJavaScript("navigator.userAgent")) as? String ?? "unknown" }
     window.orderOut(nil); window.contentView = nil
   }
   print(failures.isEmpty ? "WebKit colours and layout: every accent, mode and screen passes." : failures.joined(separator: "\n"))
+  if !failures.isEmpty {
+    let macOS = ProcessInfo.processInfo.operatingSystemVersionString
+    try? ([macOS, engine.isEmpty ? "WebKit: see the colour pictures" : engine] + failures).joined(separator: "\n")
+      .write(to: out.appendingPathComponent("failures.txt"), atomically: true, encoding: .utf8)
+  }
   return failures.isEmpty ? 0 : 1
 }
 
