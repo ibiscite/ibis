@@ -52,11 +52,7 @@ internal static partial class SettingsDeclaration {
                             "shortcuts-action-open",
                             SettingsRowId.Shortcut,
                             "picker-native-open",
-                            [
-                                "settings-shortcut-words",
-                                "shortcuts-use-default",
-                                "shortcuts-refusal-unavailable"
-                            ]
+                            ["settings-shortcut-words", "shortcuts-use-default"]
                         )
                     ],
                     "settings-shortcuts"
@@ -143,7 +139,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-words"] = "لوحة مفاتيح اختصار مفتاح ربط",
             ["settings-shortcuts"] = "الاختصارات",
             ["shortcuts-action-open"] = "من أي تطبيق",
-            ["shortcuts-refusal-unavailable"] = "الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.",
+            ["shortcuts-refusal-unavailable"] = "قد يكون تطبيق آخر يستخدم هذا الاختصار. افتح Ibis من قائمة ابدأ.",
             ["shortcuts-use-default"] = "استخدام الافتراضي",
             ["requestFailed"] = "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
         },
@@ -168,7 +164,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-words"] = "tastatur tastenkürzel tastenbelegung kurzbefehl",
             ["settings-shortcuts"] = "Tastenkürzel",
             ["shortcuts-action-open"] = "Aus jeder App",
-            ["shortcuts-refusal-unavailable"] = "Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.",
+            ["shortcuts-refusal-unavailable"] = "Eine andere App verwendet dieses Tastenkürzel möglicherweise. Öffnen Sie Ibis über das Startmenü.",
             ["shortcuts-use-default"] = "Standard verwenden",
             ["requestFailed"] = "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
         },
@@ -193,7 +189,7 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
             ["shortcuts-action-open"] = "From any app",
-            ["shortcuts-refusal-unavailable"] = "Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.",
+            ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
             ["shortcuts-use-default"] = "Use Default",
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
         },

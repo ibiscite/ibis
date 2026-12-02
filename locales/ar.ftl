@@ -537,7 +537,11 @@ shortcuts-refusal-needs-modifier = أضف Control أو Alt أو Command. لا ي
 shortcuts-refusal-app-shortcut = هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.
 shortcuts-refusal-alt-gr = يُستخدم Ctrl+Alt مع مفتاح كتابة بديلًا عن AltGr في Windows. جرّب اختصارًا آخر.
 shortcuts-refusal-in-use = قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.
-shortcuts-refusal-unavailable = الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] قد يكون تطبيق آخر يستخدم هذا الاختصار. افتح Ibis من قائمة ابدأ.
+       *[linux] الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.
+    }
 shortcuts-refusal-not-saved = الاختصار يعمل الآن، لكن تعذّر على Ibis حفظه للمرة القادمة. حاول مرة أخرى.
 shortcuts-command-format = تغيير التنسيق
 shortcuts-command-pin = إبقاء النافذة مفتوحة

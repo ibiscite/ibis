@@ -52,6 +52,8 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertEqual(search.highlighted?.id, .paste)
             search.update("dark theme")
             XCTAssertEqual(search.highlighted?.id, .appearance)
+            search.update("launch")
+            XCTAssertEqual(search.highlighted?.id, .loginItem)
         }
 
         search.update("ivoryquartzmissing")

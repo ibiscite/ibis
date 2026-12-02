@@ -91,11 +91,7 @@ enum SettingsDeclaration {
                             help: "shortcuts-description",
                             id: .shortcut,
                             label: "picker-native-open",
-                            searchWords: [
-                                "settings-shortcut-words",
-                                "shortcuts-use-default",
-                                "shortcuts-refusal-unavailable"
-                            ]
+                            searchWords: ["settings-shortcut-words", "shortcuts-use-default"]
                         )
                     ],
                     title: "settings-shortcuts"
@@ -302,7 +298,6 @@ enum SettingsDeclaration {
         "settings-startup-words": .settingsStartupWords,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,
-        "shortcuts-refusal-unavailable": .shortcutsRefusalUnavailable,
         "shortcuts-use-default": .shortcutsUseDefault,
     ]
 }

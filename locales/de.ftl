@@ -537,7 +537,11 @@ shortcuts-refusal-needs-modifier = Nehmen Sie Control, Alt oder Command dazu. Sh
 shortcuts-refusal-app-shortcut = Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.
 shortcuts-refusal-alt-gr = Ctrl+Alt mit einer Schreibtaste dient unter Windows als AltGr. Versuchen Sie ein anderes Tastenkürzel.
 shortcuts-refusal-in-use = Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.
-shortcuts-refusal-unavailable = Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] Eine andere App verwendet dieses Tastenkürzel möglicherweise. Öffnen Sie Ibis über das Startmenü.
+       *[linux] Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.
+    }
 shortcuts-refusal-not-saved = Das Tastenkürzel funktioniert jetzt, aber Ibis konnte es nicht für später speichern. Versuchen Sie es erneut.
 shortcuts-command-format = Format ändern
 shortcuts-command-pin = Fenster offen halten

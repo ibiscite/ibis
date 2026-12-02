@@ -285,11 +285,7 @@ fn pages() -> Vec<Page> {
                         id: RowId::Shortcut,
                         label: "picker-native-open",
                         help: "shortcuts-description",
-                        search_words: &[
-                            "settings-shortcut-words",
-                            "shortcuts-use-default",
-                            "shortcuts-refusal-unavailable",
-                        ],
+                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
                         control: Control::ShortcutRecorder,
                         binding: Binding::Native {
                             key: Native::OpeningShortcut,
@@ -402,8 +398,24 @@ impl Platform {
         }
     }
 
-    fn text(self, language: Language, id: &'static str) -> Result<String, &'static str> {
-        catalogue::text_in(language, id, None, &[("platform", self.id())]).ok_or(id)
+    fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
+        catalogue::text_in(language, id, None, &[("platform", self.id())]).ok_or(DeclarationError::MissingWord(id))
+    }
+}
+
+/// Why a shell's Settings declaration could not be compiled.
+#[derive(Debug, PartialEq, Eq)]
+pub enum DeclarationError {
+    MissingWord(&'static str),
+    NoDesktopControl(RowId),
+}
+
+impl std::fmt::Display for DeclarationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingWord(id) => write!(f, "missing settings word {id}"),
+            Self::NoDesktopControl(row) => write!(f, "settings row {row:?} has no Windows or Linux control"),
+        }
     }
 }
 
@@ -412,6 +424,9 @@ pub struct Declaration<C = Control> {
     pub pages: Vec<Page<C>>,
     pub words: BTreeMap<&'static str, String>,
 }
+
+/// The words the Windows and Linux opening-shortcut status shows when the system refuses the shortcut.
+const SHORTCUT_STATUS_WORDS: &[&str] = &["shortcuts-refusal-unavailable"];
 
 /// The controls the GTK and WinUI Settings windows can render.
 #[derive(Serialize, JsonSchema)]
@@ -427,21 +442,22 @@ pub enum DesktopControl {
 }
 
 impl Control {
-    fn desktop(&self, binding: &Binding) -> Option<DesktopControl> {
+    /// A row Windows or Linux supports but cannot draw is an error, never a row left out.
+    fn desktop(&self, row: RowId, binding: &Binding) -> Result<DesktopControl, DeclarationError> {
         match self {
-            Self::ShortcutRecorder => Some(DesktopControl::ShortcutStatus),
-            Self::LibraryList => Some(DesktopControl::LibraryList),
+            Self::ShortcutRecorder => Ok(DesktopControl::ShortcutStatus),
+            Self::LibraryList => Ok(DesktopControl::LibraryList),
             Self::Choice { options, default, .. } => match binding {
                 Binding::Preference {
                     key: Preference::SearchGlyph,
-                } => Some(DesktopControl::SearchGlyphChoice { options, default }),
+                } => Ok(DesktopControl::SearchGlyphChoice { options, default }),
                 Binding::Preference {
                     key: Preference::Appearance | Preference::Density | Preference::LargerText | Preference::Paste,
                 }
                 | Binding::Native { .. }
-                | Binding::Action { .. } => None,
+                | Binding::Action { .. } => Err(DeclarationError::NoDesktopControl(row)),
             },
-            Self::Switch { .. } | Self::PermissionStatus => None,
+            Self::Switch { .. } | Self::PermissionStatus => Err(DeclarationError::NoDesktopControl(row)),
         }
     }
 }
@@ -451,25 +467,28 @@ pub fn desktop_schema() -> schemars::Schema {
 }
 
 /// Compile the declaration for GTK or WinUI using their renderable controls.
-pub fn desktop(platform: DesktopPlatform, language: Language) -> Result<Declaration<DesktopControl>, &'static str> {
+pub fn desktop(
+    platform: DesktopPlatform,
+    language: Language,
+) -> Result<Declaration<DesktopControl>, DeclarationError> {
     let platform = Platform::from(platform);
     let pages = platform_pages(platform)
         .into_iter()
-        .filter_map(|page| {
-            let groups: Vec<_> = page
+        .map(|page| {
+            let groups = page
                 .groups
                 .into_iter()
-                .filter_map(|group| {
-                    let rows: Vec<_> = group
+                .map(|group| {
+                    let rows = group
                         .rows
                         .into_iter()
-                        .filter_map(|row| {
-                            let control = row.control.desktop(&row.binding)?;
+                        .map(|row| {
+                            let control = row.control.desktop(row.id, &row.binding)?;
                             let help = match control {
                                 DesktopControl::ShortcutStatus => "shortcuts-action-open",
                                 DesktopControl::LibraryList | DesktopControl::SearchGlyphChoice { .. } => row.help,
                             };
-                            Some(Row {
+                            Ok(Row {
                                 id: row.id,
                                 label: row.label,
                                 help,
@@ -479,25 +498,30 @@ pub fn desktop(platform: DesktopPlatform, language: Language) -> Result<Declarat
                                 capability: row.capability,
                             })
                         })
-                        .collect();
-                    (!rows.is_empty()).then_some(Group {
+                        .collect::<Result<_, _>>()?;
+                    Ok(Group {
                         id: group.id,
                         title: group.title,
                         rows,
                     })
                 })
-                .collect();
-            (!groups.is_empty()).then_some(Page {
+                .collect::<Result<_, _>>()?;
+            Ok(Page {
                 id: page.id,
                 title: page.title,
                 groups,
             })
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     with_words(pages, platform, language, |control| match control {
-        DesktopControl::SearchGlyphChoice { options, .. } => options,
-        DesktopControl::ShortcutStatus | DesktopControl::LibraryList => &[],
+        DesktopControl::SearchGlyphChoice { options, .. } => option_words(options),
+        DesktopControl::ShortcutStatus => SHORTCUT_STATUS_WORDS.to_vec(),
+        DesktopControl::LibraryList => Vec::new(),
     })
+}
+
+fn option_words(options: &[OptionLabel]) -> Vec<&'static str> {
+    options.iter().map(|option| option.label).collect()
 }
 
 #[derive(Clone, Copy)]
@@ -515,7 +539,7 @@ impl From<DesktopPlatform> for Platform {
     }
 }
 
-pub fn macos(language: Language) -> Result<Declaration, &'static str> {
+pub fn macos(language: Language) -> Result<Declaration, DeclarationError> {
     for_platform(Platform::MacOS, language)
 }
 
@@ -531,10 +555,12 @@ fn platform_pages(platform: Platform) -> Vec<Page> {
     pages
 }
 
-fn for_platform(platform: Platform, language: Language) -> Result<Declaration, &'static str> {
+fn for_platform(platform: Platform, language: Language) -> Result<Declaration, DeclarationError> {
     with_words(platform_pages(platform), platform, language, |control| match control {
-        Control::Choice { options, .. } => options,
-        Control::Switch { .. } | Control::ShortcutRecorder | Control::LibraryList | Control::PermissionStatus => &[],
+        Control::Choice { options, .. } => option_words(options),
+        Control::Switch { .. } | Control::ShortcutRecorder | Control::LibraryList | Control::PermissionStatus => {
+            Vec::new()
+        }
     })
 }
 
@@ -542,10 +568,10 @@ fn with_words<C>(
     pages: Vec<Page<C>>,
     platform: Platform,
     language: Language,
-    options: impl Fn(&C) -> &'static [OptionLabel],
-) -> Result<Declaration<C>, &'static str> {
+    control_words: impl Fn(&C) -> Vec<&'static str>,
+) -> Result<Declaration<C>, DeclarationError> {
     let mut words = BTreeMap::new();
-    let mut add = |id| -> Result<(), &'static str> {
+    let mut add = |id| -> Result<(), DeclarationError> {
         words.insert(id, platform.text(language, id)?);
         Ok(())
     };
@@ -561,8 +587,8 @@ fn with_words<C>(
                 for &id in row.search_words {
                     add(id)?;
                 }
-                for option in options(&row.control) {
-                    add(option.label)?;
+                for id in control_words(&row.control) {
+                    add(id)?;
                 }
             }
         }
@@ -617,6 +643,38 @@ mod tests {
                 .collect();
             assert_eq!(supported, renderable);
         }
+    }
+
+    #[test]
+    fn the_shortcut_refusal_is_a_desktop_status_word_not_a_shared_search_word() {
+        let mac = macos(Language::English).unwrap();
+        assert!(!mac.words.contains_key("shortcuts-refusal-unavailable"));
+        let windows = desktop(DesktopPlatform::Windows, Language::English).unwrap();
+        let linux = desktop(DesktopPlatform::Linux, Language::English).unwrap();
+        for declaration in [&windows, &linux] {
+            let shortcut = declaration
+                .pages
+                .iter()
+                .flat_map(|page| &page.groups)
+                .flat_map(|group| &group.rows)
+                .find(|row| row.id == RowId::Shortcut)
+                .unwrap();
+            assert!(!shortcut.search_words.contains(&"shortcuts-refusal-unavailable"));
+        }
+        assert!(windows.words["shortcuts-refusal-unavailable"].contains("Start menu"));
+        assert!(linux.words["shortcuts-refusal-unavailable"].contains("application launcher"));
+    }
+
+    #[test]
+    fn a_supported_row_without_a_desktop_control_is_an_error() {
+        let binding = Binding::Preference {
+            key: Preference::LargerText,
+        };
+        let control = Control::Switch { default: false };
+        assert_eq!(
+            control.desktop(RowId::LargerText, &binding).err(),
+            Some(DeclarationError::NoDesktopControl(RowId::LargerText))
+        );
     }
 
     #[test]

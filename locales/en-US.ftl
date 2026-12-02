@@ -547,7 +547,11 @@ shortcuts-refusal-needs-modifier = Include Control, Alt or Command. Shift alone 
 shortcuts-refusal-app-shortcut = That shortcut is used for app commands. Add another modifier.
 shortcuts-refusal-alt-gr = Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.
 shortcuts-refusal-in-use = Another app or the system may be using that shortcut. Try another.
-shortcuts-refusal-unavailable = Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] Another app may be using this shortcut. Open Ibis from the Start menu.
+       *[linux] Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.
+    }
 shortcuts-refusal-not-saved = The shortcut works now, but Ibis could not save it for next time. Try again.
 shortcuts-command-format = Change Format
 shortcuts-command-pin = Keep Window Open

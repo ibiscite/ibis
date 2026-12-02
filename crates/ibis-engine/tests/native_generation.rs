@@ -25,8 +25,8 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
                             declaration::desktop(DesktopPlatform::Linux, language).map(|value| serde_json::json!(value))
                         }
                     }
-                    .unwrap_or_else(|id| {
-                        panic!("missing settings word {id} for {} on {}", language.tag(), platform.id())
+                    .unwrap_or_else(|error| {
+                        panic!("{error} for {} on {}", language.tag(), platform.id())
                     });
                     (language.tag(), settings)
                 })

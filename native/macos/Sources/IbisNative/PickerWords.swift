@@ -197,7 +197,6 @@ enum PickerWord {
     case settingsStartupWords
     case shortcutsActionTextSize
     case shortcutsDescription
-    case shortcutsRefusalUnavailable
     case shortcutsUseDefault
 }
 
@@ -409,7 +408,6 @@ enum PickerWords {
             .settingsStartupWords: "بدء التشغيل تشغيل إعادة تشغيل تسجيل الدخول",
             .shortcutsActionTextSize: "تكبير النص أو تصغيره",
             .shortcutsDescription: "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
-            .shortcutsRefusalUnavailable: "الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.",
             .shortcutsUseDefault: "استخدام الافتراضي",
         ],
         .de: [
@@ -608,7 +606,6 @@ enum PickerWords {
             .settingsStartupWords: "autostart start neustart anmelden anmeldung systemstart",
             .shortcutsActionTextSize: "Text vergrößern oder verkleinern",
             .shortcutsDescription: "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
-            .shortcutsRefusalUnavailable: "Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.",
             .shortcutsUseDefault: "Standard verwenden",
         ],
         .enUS: [
@@ -807,7 +804,6 @@ enum PickerWords {
             .settingsStartupWords: "startup launch restart login",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
-            .shortcutsRefusalUnavailable: "Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.",
             .shortcutsUseDefault: "Use Default",
         ],
     ]
