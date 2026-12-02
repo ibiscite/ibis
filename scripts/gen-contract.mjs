@@ -1,0 +1,99 @@
+// One reader for the engine's shell method schemas, shared by every native
+// emitter. The contract uses named records, string enums, internally tagged
+// request enums and scalar or array properties. Any other shape fails
+// generation rather than guessing its encoding.
+
+const identifier = /^[a-zA-Z_]\w*$/;
+
+/**
+ * The methods and named types of a contract, from each method's request and
+ * reply schemas. Types are sorted by name.
+ *
+ * Property types: `{ kind: "ref", name }`, `{ kind: "optional", inner }`,
+ * `{ kind: "array", inner }`, `{ kind: "string" }`, `{ kind: "boolean" }` and
+ * `{ kind: "integer", unsigned }`.
+ * Named types: `{ kind: "enum", values }`, `{ kind: "record", fields }`,
+ * `{ kind: "union", tag, variants }` and `{ kind: "alias", type }`, where a
+ * field is `{ wire, type, required }` and a variant is `{ wire, fields }`. A
+ * field the schema does not require is optional.
+ */
+export function contractShapes(methods) {
+  const definitions = new Map();
+  function define(name, schema) {
+    const previous = definitions.get(name);
+    if (previous && JSON.stringify(previous) !== JSON.stringify(schema)) {
+      throw new Error(`conflicting picker schemas for ${name}`);
+    }
+    definitions.set(name, schema);
+  }
+
+  function root(schema) {
+    const { $defs, $schema, title, ...body } = schema;
+    if (!identifier.test(title ?? "")) throw new Error(`picker schema needs a named root`);
+    for (const [name, definition] of Object.entries($defs ?? {})) define(name, definition);
+    define(title, body);
+    return title;
+  }
+
+  function property(schema) {
+    if (schema.$ref) {
+      const name = schema.$ref.split("/").at(-1);
+      if (!definitions.has(name)) throw new Error(`unknown picker schema ${name}`);
+      return { kind: "ref", name };
+    }
+    if (Array.isArray(schema.type) && schema.type.length === 2 && schema.type.includes("null")) {
+      return optional(property({ ...schema, type: schema.type.find((kind) => kind !== "null") }));
+    }
+    if (schema.anyOf?.length === 2 && schema.anyOf.some((part) => part.type === "null")) {
+      return optional(property(schema.anyOf.find((part) => part.type !== "null")));
+    }
+    switch (schema.type) {
+      case "string": return { kind: "string" };
+      case "boolean": return { kind: "boolean" };
+      case "integer": return { kind: "integer", unsigned: schema.minimum >= 0 };
+      case "array": return { kind: "array", inner: property(schema.items) };
+      default: throw new Error(`unsupported picker property ${JSON.stringify(schema)}`);
+    }
+  }
+
+  function fields({ properties, required = [] }, skip) {
+    return Object.entries(properties).filter(([wire]) => wire !== skip).map(([wire, value]) => {
+      const type = property(value);
+      return required.includes(wire) ? { wire, type, required: true } : { wire, type: optional(type), required: false };
+    });
+  }
+
+  function declaration(schema) {
+    const strings = (part) => part.type === "string" && (part.enum
+      ?? (typeof part.const === "string" ? [part.const] : undefined));
+    const values = strings(schema)
+      || (schema.oneOf?.every(strings) ? schema.oneOf.flatMap(strings) : undefined);
+    if (values) return { kind: "enum", values };
+    const tag = tagOf(schema);
+    if (tag) {
+      return { kind: "union", tag, variants: schema.oneOf.map((part) =>
+        ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
+    }
+    if (schema.type === "object" && schema.properties) return { kind: "record", fields: fields(schema) };
+    return { kind: "alias", type: property(schema) };
+  }
+
+  // An internally tagged enum (`#[serde(tag = "...")]`): every variant is an
+  // object whose tag property is one constant string.
+  function tagOf(schema) {
+    const parts = schema.oneOf;
+    if (!parts?.every((part) => part.type === "object" && part.properties)) return undefined;
+    const tags = Object.keys(parts[0].properties).filter((key) =>
+      parts.every((part) => typeof part.properties[key]?.const === "string"));
+    return tags.length === 1 ? tags[0] : undefined;
+  }
+
+  const calls = methods.map(({ method, params, result }) => ({ method, params: root(params), result: root(result) }));
+  const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    .map(([name, schema]) => ({ name, shape: declaration(schema) }));
+  return { methods: calls, types };
+}
+
+function optional(type) {
+  return type.kind === "optional" ? type : { kind: "optional", inner: type };
+}

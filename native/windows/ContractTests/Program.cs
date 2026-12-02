@@ -1,0 +1,174 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
+using IbisPicker;
+
+// Every golden shell turn in fixtures/shell-replies decodes through the
+// client's own reply decoder, and every value it holds survives decoding.
+var failures = new List<string>();
+var turns = Turns(Path.GetFullPath(Path.Combine(Here(), "../../../fixtures/shell-replies")));
+if (turns.Count == 0)
+    failures.Add("no shell reply fixtures");
+
+var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Info)>>
+{
+    [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
+    [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
+    [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
+    [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
+    [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
+    [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
+    [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+};
+foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
+    failures.Add($"{method}: the test decodes no generated method of this name");
+
+foreach (var turn in turns)
+{
+    if (!decoders.TryGetValue(turn.Method, out var decode))
+    {
+        failures.Add($"{turn.Name}: no generated reply type for {turn.Method}");
+        continue;
+    }
+    if (turn.Reply["error"] is JsonObject error)
+    {
+        int? code = Refusal(() => decode(turn));
+        if (code != (int?)error["code"])
+            failures.Add($"{turn.Name}: expected refusal {error["code"]}, received {code?.ToString() ?? "a reply"}");
+        continue;
+    }
+    try
+    {
+        var (value, info) = decode(turn);
+        string written = Canonical(JsonSerializer.SerializeToNode(value, info));
+        string expected = Canonical(turn.Reply["result"]);
+        if (written != expected)
+            failures.Add($"{turn.Name}: re-encoded reply differs\n  expected {expected}\n  written  {written}");
+    }
+    catch (Exception thrown) when (thrown is JsonException or IOException or InvalidOperationException)
+    {
+        failures.Add($"{turn.Name}: {thrown.GetType().Name}: {thrown.Message}");
+    }
+}
+foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => turn.Method != method)))
+    failures.Add($"{method}: no fixture replies to this method");
+
+try
+{
+    CheckInventedLibrary(turns.ToDictionary(turn => turn.Name), failures);
+}
+catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotFoundException or InvalidOperationException)
+{
+    failures.Add($"named values: {thrown.GetType().Name}: {thrown.Message}");
+}
+
+foreach (string failure in failures)
+    Console.Error.WriteLine(failure);
+Console.WriteLine(failures.Count == 0
+    ? $"Decoded and re-encoded {turns.Count} shell turns with the generated contract."
+    : $"{failures.Count} shell reply fixture checks failed.");
+return failures.Count == 0 ? 0 : 1;
+
+static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> failures)
+{
+    TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, string file, int turn = 0)
+    {
+        var found = turns[$"{file} turn {turn}"];
+        return PickerEngine.Reply(method, found.Id, found.Frame);
+    }
+    void Expect(bool holds, string what)
+    {
+        if (!holds)
+            failures.Add($"named values: {what}");
+    }
+
+    var settings = Reply(EngineMethods.SettingsChange, "settings-change.choose-file.json");
+    Expect(settings.Library?.File == "/invented/library.bib", "the chosen library file");
+    Expect(settings.Version == "0.0.0-fixture", "the engine version");
+    var opened = Reply(EngineMethods.PickerOpen, "picker-open.json");
+    Expect(opened.Library?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
+    var both = Reply(EngineMethods.PickerAct, "picker-act.type-more.json");
+    Expect(both.Citation.Length == 2, "two added references");
+    Expect(both.Citation.FirstOrDefault()?.Row.Title == "Invented Lantern", "the first added title");
+    Expect(both.Highlight is not null && both.Rows.Count(row => row.Id == both.Highlight) == 1,
+        "the highlight names exactly one row by value");
+    var delivered = Reply(EngineMethods.PickerDeliver, "picker-deliver.json");
+    Expect(delivered.Text == "[@lantern; @bridge]", "the delivered text");
+    Expect(!delivered.Paste, "the delivery copies");
+    var after = Reply(EngineMethods.PickerAct, "picker-deliver.json", turn: 1);
+    Expect(after.Citation.Length == 1, "one reference after delivery");
+    var practice = Reply(EngineMethods.PickerPractice, "picker-practice.complete.json");
+    Expect(practice.Completed == "(Vale, 2024) [Sample]", "the completed practice citation");
+    Expect(Refusal(() => Reply(EngineMethods.PickerPractice, "picker-practice.refused.json")) == -32602, "practice refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerAct, "picker-act.refused-in-practice.json")) == -32601, "practice gate refusal");
+    Expect(Refusal(() => Reply(EngineMethods.SettingsChange, "settings-change.refused.json")) == -32005, "settings refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerDeliver, "picker-deliver.refused.json")) == -32800, "delivery refusal");
+    Expect(Refusal(() => Reply(EngineMethods.PickerForms, "picker-forms.refused.json")) == -32800, "forms refusal");
+}
+
+static (object Value, JsonTypeInfo Info) Decode<TParams, TReply>(EngineMethod<TParams, TReply> method, Turn turn) =>
+    (PickerEngine.Reply(method, turn.Id, turn.Frame) ?? throw new InvalidOperationException("null reply"), method.Reply);
+
+static int? Refusal(Action call)
+{
+    try
+    {
+        call();
+        return null;
+    }
+    catch (PickerRequestException refused)
+    {
+        return refused.Code;
+    }
+}
+
+/// One request and the engine's reply, from a transcript of the frames in wire order.
+static List<Turn> Turns(string folder)
+{
+    var turns = new List<Turn>();
+    foreach (string path in Directory.GetFiles(folder, "*.json").Order(StringComparer.Ordinal))
+    {
+        string file = Path.GetFileName(path);
+        var frames = new Queue<JsonNode?>(JsonNode.Parse(File.ReadAllText(path))!["transcript"]!.AsArray());
+        int index = 0;
+        while (frames.TryDequeue(out var shell))
+        {
+            var request = shell!["shell"]!.AsObject();
+            var reply = frames.Dequeue()!["engine"]!.AsObject();
+            string method = (string)request["method"]!;
+            if (method == EngineMethods.PickerDeliver.Name && reply["result"] is not null)
+            {
+                // The shell acknowledges a grant once its write is done, as CopyAsync sends it.
+                if (frames.Dequeue()?["shell"]?.GetValueKind() != JsonValueKind.True)
+                    throw new InvalidDataException($"{file}: a grant without the shell's acknowledgement");
+            }
+            turns.Add(new Turn(file, index++, method, (long)request["id"]!, Encoding.UTF8.GetBytes(reply.ToJsonString()), reply));
+        }
+    }
+    return turns;
+}
+
+/// Sorted JSON without null members: the client leaves an absent optional out.
+static string Canonical(JsonNode? node)
+{
+    static JsonNode? Strip(JsonNode? node) => node switch
+    {
+        JsonObject value => new JsonObject(value.Where(member => member.Value is not null)
+            .OrderBy(member => member.Key, StringComparer.Ordinal)
+            .Select(member => KeyValuePair.Create(member.Key, Strip(member.Value)))),
+        JsonArray value => new JsonArray(value.Select(Strip).ToArray()),
+        _ => node?.DeepClone(),
+    };
+    return Strip(node)?.ToJsonString() ?? "null";
+}
+
+static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
+
+internal sealed record Turn(string File, int Index, string Method, long Id, byte[] Frame, JsonObject Reply)
+{
+    public string Name => $"{File} turn {Index}";
+}
