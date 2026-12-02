@@ -56,10 +56,12 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
+# The oldest macOS the app runs on (decision 0074).
+deployment=26.0
 # SwiftPM records the deployment target as the SDK version. Record the SDK the
 # app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
-link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker "$sdk_version")
+link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker "$deployment" -Xlinker "$sdk_version")
 swift_build=(--package-path "$package")
 swift_package=("${swift_build[@]}")
 scratch="$package/.build"
@@ -80,7 +82,7 @@ if [[ "$mode" == package ]]; then
   version=$(node scripts/update-feed.mjs version)
   commit=$(git rev-parse HEAD)
   export IBIS_VERSION="$version+${commit:0:7}"
-  export MACOSX_DEPLOYMENT_TARGET=26.0
+  export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"
@@ -102,7 +104,7 @@ if [[ "$mode" == package ]]; then
   fi
   app="$bundle/macos/$product.app"
   swift_package+=(--scratch-path "$scratch")
-  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx15.0")
+  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx$deployment")
   build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
   mkdir -p "$(dirname "$build_mark")"
   printf '\nIbis-Build: %s\n' "$IBIS_VERSION" > "$build_mark"
