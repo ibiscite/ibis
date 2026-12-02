@@ -141,6 +141,9 @@ While working, run one focused check for what you changed. Before pushing,
 run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation
 so a completed gate leaves fewer build artifacts. Set `CARGO_INCREMENTAL=1`
 when repeated builds in the same worktree justify the extra disk use.
+Development builds keep only line tables (file and line in backtraces) and no
+debug information for dependencies; `land.sh end` deletes the worktree with
+its `target`.
 Four small skills in [`.agents/skills/`](../.agents/skills/) (linked from
 `.claude/skills/` for Claude Code) find problems on demand: `verify`, `review`,
 `audit` and `diagnose`. Keep them few; a skill that a check or a structure can
@@ -153,8 +156,7 @@ are in [testing](testing.md#local-commands).
 
 - **Cloud sessions** (Linux containers) build and test the engine, CLI and
   desktop crate. Disk is a fixed allowance: keep one `target` per worktree,
-  build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-  CARGO_PROFILE_TEST_DEBUG=0`, and remove worktrees once pushed. GitHub is
+  build with `CARGO_INCREMENTAL=0`, and remove worktrees once pushed. GitHub is
   reached through `gh api`; Actions artifact downloads and downloaded binaries
   (such as Quarto) need a maintainer machine. To lint Windows code from Linux:
   `rustup target add x86_64-pc-windows-gnu`, install `gcc-mingw-w64-x86-64`,
