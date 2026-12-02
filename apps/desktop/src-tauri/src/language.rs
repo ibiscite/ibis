@@ -1,7 +1,7 @@
 //! The interface language: the first of the system's preferred languages Ibis
 //! speaks, else English. Citation language is the style's or locale's own and
 //! never follows it.
-use ibis_engine::catalogue::Language;
+use ibis_core::contract::Language;
 
 /// The language to speak.
 pub(crate) fn resolve() -> Language {

@@ -7,8 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
-use ibis_engine::catalogue::Language;
-use ibis_engine::settings::{self, Density, PickerPlacement};
+use ibis_core::contract::Language;
+use ibis_core::contract::settings::Density;
+use ibis_engine::settings::{self, PickerPlacement};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -350,7 +351,8 @@ impl SettingsFile {
     }
 }
 
-pub(crate) use settings::{Accent, Appearance};
+pub(crate) use ibis_core::contract::settings::Appearance;
+pub(crate) use settings::Accent;
 
 impl SettingsFile {
     /// Placement uses the last valid snapshot, without disk I/O while showing.

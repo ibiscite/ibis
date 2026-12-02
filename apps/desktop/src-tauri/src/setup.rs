@@ -7,11 +7,8 @@
 //! path to open and a choice from an older list is refused.
 
 use crate::library::{Source, start_open};
-use ibis_engine::{
-    Cancellation,
-    discovery::{self, ZoteroPresence},
-    health::InspectionPolicy,
-};
+use ibis_core::contract::settings::ZoteroPresence;
+use ibis_engine::{Cancellation, discovery, health::InspectionPolicy};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager, State};

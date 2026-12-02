@@ -2,11 +2,9 @@ use crate::engine::{OpenedLibrary, SettingsState, absolute_filename};
 use crate::word;
 use adw::prelude::*;
 use gtk::{gio, glib};
+use ibis_core::contract::settings::{OptionLabel, SearchGlyph};
 use ibis_engine::catalogue;
-use ibis_engine::settings::SearchGlyph;
-use ibis_engine::settings::declaration::{
-    self, Declaration, DesktopControl, DesktopPlatform, OptionLabel, PageId, Row,
-};
+use ibis_engine::settings::declaration::{self, Declaration, DesktopControl, DesktopPlatform, PageId, Row};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -404,7 +402,7 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn search_symbol_selects_only_recognised_saved_ids_and_saves_once() {
         adw::init().unwrap();
-        let declaration = declaration::desktop(DesktopPlatform::Linux, catalogue::Language::English).unwrap();
+        let declaration = declaration::desktop(DesktopPlatform::Linux, ibis_core::contract::Language::English).unwrap();
         let row = declaration
             .pages
             .iter()

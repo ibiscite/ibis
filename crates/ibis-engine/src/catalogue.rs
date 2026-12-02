@@ -8,7 +8,7 @@
 //! Ids come from the codes' wire names: `ErrorCode::SourceUnavailable` is
 //! `error-source-unavailable`.
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, Language};
 use serde::Serialize;
 use std::sync::OnceLock;
 
@@ -16,43 +16,10 @@ use std::sync::OnceLock;
 /// translation follows message for message.
 pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
 
-/// A language the catalogue is written in. The interface language only: a
-/// citation's language stays its style's or locale's own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, serde::Deserialize, schemars::JsonSchema)]
-pub enum Language {
-    #[default]
-    #[serde(rename = "en-US")]
-    English,
-}
-
-impl Language {
-    pub const ALL: [Self; 1] = [Self::English];
-
-    /// Its BCP 47 tag, as the catalogue file and the app's `lang` use it.
-    pub const fn tag(self) -> &'static str {
-        match self {
-            Self::English => "en-US",
-        }
-    }
-
-    /// Its catalogue, bundled into every build.
-    pub const fn source(self) -> &'static str {
-        match self {
-            Self::English => SOURCE,
-        }
-    }
-
-    /// The first of the system's preferred languages Ibis speaks, else English.
-    pub fn negotiate<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Self {
-        preferred
-            .into_iter()
-            .find_map(|tag| {
-                let primary = tag.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
-                Self::ALL
-                    .into_iter()
-                    .find(|language| language.tag().split('-').next() == Some(primary.as_str()))
-            })
-            .unwrap_or_default()
+/// A language's catalogue, bundled into every build.
+pub const fn source(language: Language) -> &'static str {
+    match language {
+        Language::English => SOURCE,
     }
 }
 
@@ -122,7 +89,7 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
         .position(|each| *each == language)
         .unwrap_or_default();
     BUNDLES[index].get_or_init(|| {
-        let resource = FluentResource::try_new(language.source().to_owned()).unwrap_or_else(|(resource, _)| resource);
+        let resource = FluentResource::try_new(source(language).to_owned()).unwrap_or_else(|(resource, _)| resource);
         let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
         let mut bundle = FluentBundle::new_concurrent(vec![tag]);
         // Terminals, agents, native menus and accessible names read plain
@@ -444,7 +411,7 @@ mod tests {
     fn every_language_parses_and_says_every_engine_code() {
         for language in Language::ALL {
             assert!(
-                FluentResource::try_new(language.source().to_owned()).is_ok(),
+                FluentResource::try_new(source(language).to_owned()).is_ok(),
                 "{} parses",
                 language.tag()
             );

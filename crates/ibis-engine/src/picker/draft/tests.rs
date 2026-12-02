@@ -33,7 +33,7 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
         ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         loaded.map(Into::into),
     );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
@@ -72,7 +72,7 @@ fn warm_reopen_retains_the_search_and_details_until_the_boundary() {
         ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         resume,
     );
     assert_eq!(reopened.resumed.as_deref(), Some("Where you left off, 2 minutes ago"));
@@ -120,7 +120,7 @@ fn a_reference_the_library_no_longer_has_is_left_out() {
         ready_library(),
         scope("apa"),
         Vec::new(),
-        crate::catalogue::Language::English,
+        ibis_core::contract::Language::English,
         Some(draft.into()),
     );
     assert_eq!(state.citation.len(), 1);

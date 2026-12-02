@@ -1,6 +1,7 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
+use ibis_core::contract::Language;
 use ibis_engine::settings::declaration::{DesktopPlatform, Platform};
-use ibis_engine::{PickerMethod, catalogue::Language, picker, settings::declaration};
+use ibis_engine::{PickerMethod, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[test]

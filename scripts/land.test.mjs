@@ -362,6 +362,7 @@ test("only guarded paths require review of the published head", posix, (t) => {
     "crates/ibis-cli/src/daemon/windows.rs",
     "crates/ibis-core/src/destination/mod.rs",
     "crates/ibis-core/src/destination/table.rs",
+    "crates/ibis-core/src/contract/picker.rs",
     "crates/ibis-engine/src/delivered.rs",
     "crates/ibis-engine/src/delivered/tests.rs",
     "crates/ibis-engine/src/grants/tests.rs",
