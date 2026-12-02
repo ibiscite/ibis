@@ -433,7 +433,9 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.canBecomeKey)
         XCTAssertFalse(panel.canBecomeMain)
         XCTAssertEqual(NSWorkspace.shared.menuBarOwningApplication?.processIdentifier, owner)
-        try await eventually { panel.isVisible && panel.searchField?.hasFocus == true }
+        try await panel.waitForFocus("search takes the keyboard when the panel opens") {
+            panel.isVisible && panel.searchField?.hasFocus == true
+        }
         store.type("invented")
         try await eventually { store.settled && store.canRun(.deliver) && store.rows.count == 16 }
         let search = try XCTUnwrap(panel.searchField)
