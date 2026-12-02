@@ -38,7 +38,8 @@ internal static class EngineMethods
     internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change"];
 }
 
-[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+// Computed members that shells add in partial records never reach the wire.
+[JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(PasteChoice))]
 [JsonSerializable(typeof(PickerCapturePolicyRequest))]
