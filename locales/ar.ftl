@@ -498,7 +498,11 @@ general-paste-description = وإلا فسينسخ Ibis وتضغط أنت { gener
 general-paste-allowed = مسموح في الخصوصية والأمن › { $list }
 general-paste-allowed-note = يضغط Ibis ⌘V مرة واحدة، وفقط في التطبيق الذي فتحته منه.
 general-paste-guide-title = اسمح لـ Ibis باللصق نيابةً عنك
-general-paste-guide-why = ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.
+general-paste-guide-why =
+    { $platform ->
+        [macos] ليلصق بأمان، يحتاج Ibis إلى إذن تسهيلات الاستخدام ليتحقق من النافذة التي تتلقى الكتابة، وإلى إذن بضغط ⌘V. ولا يقرأ أبدًا ما تكتبه.
+       *[other] للصق مباشرة، يتحقق Ibis من النافذة التي تتلقى الكتابة ويضغط Ctrl+V. ولا يقرأ أبدًا ما تكتبه.
+    }
 general-paste-step-open = انقر على «فتح إعدادات النظام».
 general-paste-step-allow = في الخصوصية والأمن › { $list }، فعّل { $name }.
 general-paste-step-return = عُد إلى مستندك وافتح Ibis مجددًا. اضغط Enter للمحاولة مرة أخرى.
@@ -533,7 +537,11 @@ shortcuts-refusal-needs-modifier = أضف Control أو Alt أو Command. لا ي
 shortcuts-refusal-app-shortcut = هذا الاختصار مخصص لأوامر التطبيق. أضف مفتاح تعديل آخر.
 shortcuts-refusal-alt-gr = يُستخدم Ctrl+Alt مع مفتاح كتابة بديلًا عن AltGr في Windows. جرّب اختصارًا آخر.
 shortcuts-refusal-in-use = قد يكون هذا الاختصار مستخدمًا من تطبيق آخر أو من النظام. جرّب غيره.
-shortcuts-refusal-unavailable = الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] قد يكون تطبيق آخر يستخدم هذا الاختصار. افتح Ibis من قائمة ابدأ.
+       *[linux] الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.
+    }
 shortcuts-refusal-not-saved = الاختصار يعمل الآن، لكن تعذّر على Ibis حفظه للمرة القادمة. حاول مرة أخرى.
 shortcuts-command-format = تغيير التنسيق
 shortcuts-command-pin = إبقاء النافذة مفتوحة
@@ -677,7 +685,11 @@ look-window-large = كبير
 look-window-custom = مخصص
 look-window-custom-note = اسحب أحد أطراف النافذة لتحديد الحجم الذي تريده. يتذكره Ibis على كل شاشة.
 look-text-size = حجم النص
-look-text-size-description = حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.
+look-text-size-description =
+    { $platform ->
+        [macos] حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.
+       *[other] حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في النظام.
+    }
 look-default-text = افتراضي
 look-larger-text = أكبر
 look-sample-title = الحديقة الهادئة

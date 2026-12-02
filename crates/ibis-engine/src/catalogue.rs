@@ -165,6 +165,33 @@ pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&
     format_in(language, id, attribute, &values)
 }
 
+/// Whether `id`, what every audience is told to do and the app's Settings
+/// wording format in every language with only `args`: a variable or selector
+/// the caller does not supply is a failure, as the app's interface treats it.
+/// Forms a caller picks by adding their own arguments (`.named`, `.cli-form`)
+/// are left out.
+pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    Language::ALL.into_iter().all(|language| {
+        let bundle = bundle_in(language);
+        bundle.get_message(id).is_some_and(|message| {
+            let audiences = [Audience::Cli, Audience::Agent, Audience::App]
+                .map(Audience::attribute)
+                .into_iter()
+                .chain(["settings"])
+                .filter_map(|name| message.get_attribute(name).map(|attribute| attribute.value()));
+            message.value().into_iter().chain(audiences).all(|pattern| {
+                let mut errors = Vec::new();
+                bundle.format_pattern(pattern, Some(&values), &mut errors);
+                errors.is_empty()
+            })
+        })
+    })
+}
+
 /// A count is numeric so Fluent applies the language's plural categories.
 pub(crate) fn count_in(language: Language, id: &str, count: usize) -> Option<String> {
     let mut values = FluentArgs::new();

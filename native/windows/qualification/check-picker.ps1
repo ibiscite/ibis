@@ -1,5 +1,5 @@
 ﻿# Read only the given Ibis window and report the sample picker fields.
-param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner)
+param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner, [switch]$Settings)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {
@@ -8,16 +8,28 @@ try {
     $descendants = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $root = $a::FromHandle([IntPtr]$Handle)
+    function Find-Named($name) {
+        $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
+        $root.FindFirst($descendants, $condition)
+    }
+
+    if ($Settings) {
+        $shortcut = Find-Named 'Open Ibis'
+        $library = Find-Named 'Choose Library…'
+        $glyph = Find-Named 'Search field symbol'
+        @{ settings = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings' -and
+            $shortcut -and $library -and $glyph -and
+            $library.Current.ControlType.ProgrammaticName -ceq 'ControlType.Button' -and
+            $glyph.Current.ControlType.ProgrammaticName -ceq 'ControlType.ComboBox' } |
+            ConvertTo-Json -Compress
+        exit
+    }
+
     $evidence = [ordered]@{
         window = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
             -not $root.Current.IsOffscreen
         search = $false; focus = 'other'; query = 'other'
         results = $false; titles = @(); selected = @(); preview = 'unavailable'
-    }
-
-    function Find-Named($name) {
-        $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
-        $root.FindFirst($descendants, $condition)
     }
 
     $focused = $a::FocusedElement
