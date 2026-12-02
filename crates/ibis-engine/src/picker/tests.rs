@@ -264,7 +264,7 @@ fn sections_count_the_untruncated_search_and_fill_recent_sections() {
             "Vale",
         ]
     );
-    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::German);
+    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::English);
     assert_eq!(recents.count_label, None);
     assert_eq!(recents.sections[0].kind, PickerSectionKind::CitedHere);
     assert_eq!(recents.sections[0].rows[0].id, selected.id);
@@ -311,11 +311,6 @@ fn picker_projects_journal_and_web_details_from_a_ris_library() {
     assert_eq!(accessed.date_text.as_deref(), Some("read 2025-03-04"));
     assert_eq!(accessed.bylines[0], "Tavi Fen · tides.example.org");
     assert_eq!(accessed.full_byline, "Tavi Fen · read 2025-03-04 · tides.example.org");
-    let german = find(&engine, "tide report", &[], Language::German);
-    assert_eq!(
-        german.sections[0].rows[0].date_text.as_deref(),
-        Some("gelesen am 2025-03-04")
-    );
 
     let missing = inspect("untimed notice");
     assert!(missing.date_text.is_none());
@@ -394,7 +389,6 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
     );
-    assert_eq!(reasons("peregrinations", Language::German), ["Treffer im Abstract"]);
     assert_eq!(reasons("lantrns", Language::English), ["Spelling match"]);
     assert_eq!(
         reasons("pernoctation unobtainium", Language::English),
@@ -456,23 +450,6 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
             .collect::<String>(),
         preview.text
     );
-    let german = {
-        let mut picker = PickerSession::default();
-        picker.open(
-            &engine,
-            ready_library(),
-            scope("apa"),
-            Vec::new(),
-            Language::German,
-            None,
-        );
-        act(
-            &mut picker,
-            &engine,
-            json!({"intent":"type","query":"vale Seite12; fen Kapitel3"}),
-        )
-    };
-    assert!(german.citation.iter().all(|entry| entry.details.locator.is_some()));
     // A signal is read only before more words; a plain title search is left alone.
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"see vale"}));
     assert_eq!(state.citation[0].details.prefix.as_deref(), Some("see"));
@@ -613,6 +590,59 @@ fn a_trailing_semicolon_cites_only_what_was_typed() {
     let state = act(&mut picker, &engine, json!({"intent":"add"}));
     let added: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
     assert_eq!(added, [vale], "Tab adds what was typed, not the recent row beside it");
+}
+
+/// An early Return may deliver only a citation the person could expect.
+#[test]
+fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"book",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"fen", "citation-key":"fen2024", "title":"Imaginary bridges", "type":"book",
+            "author":[{"family":"Fen"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let decided = |state: &PickerState| {
+        assert_eq!(state.citation.len(), 1, "the highlighted row is cited");
+        state.citation_decided
+    };
+    for (query, expected, case) in [
+        ("lanterns", true, "a best match"),
+        ("imaginary", false, "a tie"),
+        ("lanterms", false, "a typo match"),
+        ("lanterns zzqxv", false, "a closest match"),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(decided(&state), expected, "{case}");
+    }
+
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+    let second = state.sections[0].rows[1].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_eq!(state.highlight.as_ref(), Some(&second));
+    assert!(decided(&state), "the person moved the highlight");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary "}));
+    assert!(decided(&state), "a chosen row stays chosen while it is listed");
+    let first = state.sections[0].rows[0].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":first}));
+    assert!(decided(&state), "the person picked the first row");
+
+    let bridges = state.sections[0]
+        .rows
+        .iter()
+        .find(|row| row.title.as_deref() == Some("Imaginary bridges"));
+    let bridges = bridges.unwrap().id.clone();
+    act(&mut picker, &engine, json!({"intent":"highlight","item":bridges}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
+    assert_ne!(state.highlight.as_ref(), Some(&bridges), "the chosen row dropped out");
+    assert!(!decided(&state), "and the row in its place was not chosen");
+
+    let mut picker = with_recent(&engine, vec![bridges.clone()]);
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(state.highlight.as_ref(), Some(&bridges), "a recent row is highlighted");
+    assert!(state.citation.iter().all(|entry| entry.added));
+    assert!(decided(&state), "an added citation cites no guessed row");
 }
 
 #[test]
@@ -869,7 +899,7 @@ fn picker_words_reject_transport_diagnostics() {
         )
         .is_none()
     );
-    for language in [Language::English, Language::German, Language::Arabic] {
+    for language in Language::ALL {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
     }
 }

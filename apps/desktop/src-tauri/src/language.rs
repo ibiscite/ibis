@@ -1,14 +1,11 @@
-//! The interface language: the person's choice in Settings, else the first of
-//! the system's preferred languages Ibis speaks, else English. Citation
-//! language is the style's or locale's own and never follows it.
+//! The interface language: the first of the system's preferred languages Ibis
+//! speaks, else English. Citation language is the style's or locale's own and
+//! never follows it.
 use ibis_core::contract::Language;
 
-/// The language to speak, from the saved choice (`None` follows the system).
-pub(crate) fn resolve(choice: Option<Language>) -> Language {
-    choice.unwrap_or_else(|| {
-        let preferred = system_languages();
-        Language::negotiate(preferred.iter().map(String::as_str))
-    })
+/// The language to speak.
+pub(crate) fn resolve() -> Language {
+    Language::negotiate(system_languages().iter().map(String::as_str))
 }
 
 /// The system's preferred languages, most preferred first.
@@ -47,15 +44,4 @@ fn system_languages() -> Vec<String> {
     );
     tags.retain(|tag| !tag.is_empty());
     tags
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_saved_choice_wins_over_the_system() {
-        assert_eq!(resolve(Some(Language::Arabic)), Language::Arabic);
-        assert_eq!(resolve(Some(Language::English)), Language::English);
-    }
 }

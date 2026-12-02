@@ -75,3 +75,10 @@ The maintainer decided:
    [#2427](https://github.com/ibiscite/ibis/issues/2427); the row features
    (#2417, #2423) also wait for its step 9. The WinUI, GTK and relay steps
    (5, 6 and 8) no longer block the Mac.
+7. **English only until the string freeze.** Until M2's string freeze, Ibis
+   ships in English only: every wording change otherwise had to be made three
+   times. The rule against literal interface text, Fluent and mixed-direction
+   text in citations stay. German and Arabic return after the freeze (#1368):
+   restoring them adds back `locales/de.ftl` and `locales/ar.ftl`, their
+   `catalogue::Language` entries, and the Tauri app's Language row, preference
+   and translation tests, as removed in #2439.

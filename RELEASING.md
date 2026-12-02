@@ -77,16 +77,19 @@ release app token, starting
 Once a day (02:07 UTC) Preview builds the nightly from main's head if its push
 CI passed and the nightly lacks it, then verifies the packages and that CI again
 before replacing downloads; otherwise the preceding nightly stays.
-Main CI confirms the full platform matrix. Daily/manual CI adds installed nightly journeys, WebKit,
-release-mode/MSRV checks and bounded fuzzing; failures update one issue. Run
-`ci.yml` with `workflow_dispatch` on main for qualification before a stable release.
+Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
+checks and bounded fuzzing of the source; Nightly qualification (`nightly.yml`) installs the
+published Nightly and runs the installed journeys. Each failure updates its own issue
+([testing](docs/testing.md#where-checks-run)). Run both with `workflow_dispatch` on main
+before a stable release.
 On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
 15 or later. It bundles the matching `ibis` command and engine. Open the disk
 image and drag Ibis Nightly to Applications. Sparkle checks and downloads
-updates automatically. **Restart to Update** in the menu bar applies a staged
-update when no citation is in progress. If updating fails, quit Ibis Nightly,
+updates automatically. A staged update applies by itself once Ibis is idle:
+the picker hidden, no citation in progress and no Ibis window open. **Restart to
+Update** in the menu bar applies it at once when no citation is in progress. If updating fails, quit Ibis Nightly,
 drag it from a fresh disk image to Applications and choose **Replace**.
 
 The native app uses architecture-specific signed appcasts on the rolling
