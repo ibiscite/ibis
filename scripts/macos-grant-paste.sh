@@ -4,7 +4,7 @@
 # answer that prompt on a runner, and LaunchServices makes the bundle its own
 # permission owner, so the runner's own grants do not reach it. The grant is
 # bound to the bundle's designated code requirement, so only that signed app
-# gets it. Prints the permission stores' layout and what they now hold.
+# gets it.
 #   bash scripts/macos-grant-paste.sh "/path/Ibis Nightly.app"
 set -euo pipefail
 bundle=${1:?usage: macos-grant-paste.sh APP}
@@ -22,16 +22,11 @@ user_store="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 system_store="/Library/Application Support/com.apple.TCC/TCC.db"
 granted=0
 for store in "$system_store" "$user_store"; do
-  echo "::group::$store"
-  sudo sqlite3 "$store" '.schema access' || true
-  sudo sqlite3 "$store" "SELECT service, client, client_type, auth_value, auth_reason, auth_version, csreq IS NOT NULL FROM access WHERE service IN ('kTCCServiceAccessibility', 'kTCCServicePostEvent');" || true
   for service in kTCCServiceAccessibility kTCCServicePostEvent; do
     sudo sqlite3 "$store" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) VALUES ('$service', '$identifier', 0, 2, 4, 1, X'$csreq', 0, $now);"
   done
   rows=$(sudo sqlite3 "$store" "SELECT count(*) FROM access WHERE client = '$identifier' AND auth_value = 2 AND service IN ('kTCCServiceAccessibility', 'kTCCServicePostEvent');")
-  echo "$identifier: $rows grants"
   granted=$((granted + rows))
-  echo "::endgroup::"
 done
 [ "$granted" -ge 2 ] || { echo "::error::The permission store did not keep the paste grant for $identifier."; exit 1; }
 # The permission daemons reread their stores when launchd starts them again.
