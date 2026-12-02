@@ -4,11 +4,11 @@
 //! connection closing.
 use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
+use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsRequest};
 use ibis_core::contract::picker::{
     PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
     PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
 };
-use ibis_core::contract::diagnostics::{DiagnosticsRequest, AnsweringEngine};
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest};
 use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
@@ -540,7 +540,7 @@ pub(crate) fn serve(
             Ok(value) => rpc::success(&id, value),
             Err(error) => {
                 if !noted {
-                    host.problems.note(request.method.as_str(), error.clone());
+                    host.problems.note(request.method.as_str(), error);
                 }
                 rpc::failure(Some(&id), error)
             }

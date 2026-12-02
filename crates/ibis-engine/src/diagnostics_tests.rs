@@ -74,11 +74,22 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     // A refresh that failed after the first read, as a watched file can.
     libraries[0].refresh_error = Some(ErrorCode::SourceUnavailable);
     libraries[0].refresh_reason = Some(ErrorReason::MissingFile);
-    assert!(libraries[0].warnings.iter().any(|warning| warning.key.is_some() || warning.entry.is_some()));
+    assert!(
+        libraries[0]
+            .warnings
+            .iter()
+            .any(|warning| warning.key.is_some() || warning.entry.is_some())
+    );
 
     let problems = Problems::default();
     problems.note("picker/forms", EngineError::new(ErrorCode::NotFound));
-    problems.note("settings/change", EngineError { reason: Some(ErrorReason::ZoteroNotFound), ..EngineError::new(ErrorCode::SourceUnavailable) });
+    problems.note(
+        "settings/change",
+        EngineError {
+            reason: Some(ErrorReason::ZoteroNotFound),
+            ..EngineError::new(ErrorCode::SourceUnavailable)
+        },
+    );
     let settings = folder.path().join("Wombat-settings.json");
     std::fs::write(&settings, b"{Zephyrine invalid").unwrap();
     let report = report(Facts {
@@ -92,7 +103,11 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     let json = serde_json::to_string(&report).unwrap();
     let folder_text = folder.path().to_string_lossy();
     for text in [&json, &report.text] {
-        for secret in SECRETS.iter().copied().chain([folder_text.as_ref(), "/Users/", "\\Users\\"]) {
+        for secret in SECRETS
+            .iter()
+            .copied()
+            .chain([folder_text.as_ref(), "/Users/", "\\Users\\"])
+        {
             assert!(
                 !text.to_lowercase().contains(&secret.to_lowercase()),
                 "{secret:?} reached the report:\n{text}"
@@ -129,7 +144,11 @@ fn the_text_is_rendered_from_the_typed_report_alone() {
         shell: None,
     });
     assert_eq!(render(&report), report.text);
-    assert!(report.text.contains("libraries: none open\nrecent problems: none\n"), "{}", report.text);
+    assert!(
+        report.text.contains("libraries: none open\nrecent problems: none\n"),
+        "{}",
+        report.text
+    );
     assert!(!report.text.contains("deliveries"), "{}", report.text);
     let read: DiagnosticsReport = serde_json::from_str(&serde_json::to_string(&report).unwrap()).unwrap();
     assert_eq!(read, report);

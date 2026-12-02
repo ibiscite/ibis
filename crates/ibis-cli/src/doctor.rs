@@ -313,7 +313,9 @@ fn report(
     cancel: &Cancellation,
 ) -> Result<DispatchResult, Failure> {
     let (_, mut libraries) = engine.health()?;
-    let chosen = app.and_then(|app| app.as_ref().ok()).map_or(&[][..], |chosen| &chosen.files[..]);
+    let chosen = app
+        .and_then(|app| app.as_ref().ok())
+        .map_or(&[][..], |chosen| &chosen.files[..]);
     libraries.extend(
         files
             .iter()

@@ -3,7 +3,14 @@
 // rather than guessing its ABI.
 const camel = (name) => name.replace(/[-_]([a-zA-Z])/g, (_, letter) => letter.toUpperCase());
 const identifier = /^[a-zA-Z_]\w*$/;
-const keywords = new Set(["case", "default", "enum", "let", "protocol", "repeat", "self", "struct", "subscript", "switch", "typealias", "var"]);
+// Swift's reserved words, which a wire name such as `private` must escape.
+const keywords = new Set([
+  "Any", "Self", "as", "associatedtype", "break", "case", "catch", "class", "continue", "default", "defer", "deinit",
+  "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "for", "func", "guard", "if", "import",
+  "in", "init", "inout", "internal", "is", "let", "nil", "operator", "private", "protocol", "public",
+  "repeat", "rethrows", "return", "self", "static", "struct", "subscript", "super", "switch", "throw", "throws",
+  "true", "try", "typealias", "var", "where", "while",
+]);
 export function fieldName(wire) {
   const name = camel(wire);
   if (!identifier.test(name)) throw new Error(`invalid Swift name ${wire}`);

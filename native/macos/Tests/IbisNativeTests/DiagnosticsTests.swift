@@ -38,9 +38,9 @@ final class DiagnosticsTests: XCTestCase {
     func testTheShellSendsOnlyItsFactsAndAReportWithoutAnEngineStillHasThem() throws {
         var log = Diagnostics.DeliveryLog()
         log.record(app: "com.example.writer", version: "14.2", result: IbisSecureInput)
-        let facts = ShellFacts(system: .macos, appVersion: "0.0.1", appBuild: "7", osVersion: "26.1",
-                               lastConnectionError: nil, pastePermission: true, secureInput: false,
-                               shortcutRegistered: true, updates: nil, deliveries: nil)
+        let facts = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil, lastConnectionError: nil,
+                               osVersion: "26.1", pastePermission: true, secureInput: false,
+                               shortcutRegistered: true, system: .macos, updates: nil)
             .with(connectionError: "noEngine", deliveries: log.entries)
         let request = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DiagnosticsRequest(shell: facts)))
         let shell = try XCTUnwrap((request as? [String: Any])?["shell"] as? [String: Any])

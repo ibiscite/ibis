@@ -314,12 +314,7 @@ fn shell_lines(text: &mut String, shell: &ShellFacts) {
         text.push_str("deliveries (newest first):\n");
         for delivery in shell.deliveries.iter().take(MAX_DELIVERIES) {
             let version = delivery.app_version.as_ref().map_or("unknown", Token::as_str);
-            let _ = writeln!(
-                text,
-                "  {} {version}: {}",
-                delivery.app,
-                code_name(delivery.outcome)
-            );
+            let _ = writeln!(text, "  {} {version}: {}", delivery.app, code_name(delivery.outcome));
         }
     }
 }

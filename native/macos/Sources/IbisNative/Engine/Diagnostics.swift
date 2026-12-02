@@ -77,16 +77,16 @@ enum Diagnostics {
     @MainActor
     static func facts(shortcutRegistered: Bool, updates: UpdateFacts?) -> ShellFacts {
         let info = Bundle.main.infoDictionary
-        return ShellFacts(system: .macos,
+        return ShellFacts(appBuild: info?["CFBundleVersion"] as? String ?? "unknown",
                           appVersion: info?["CFBundleShortVersionString"] as? String ?? "unknown",
-                          appBuild: info?["CFBundleVersion"] as? String ?? "unknown",
-                          osVersion: osVersion,
+                          deliveries: nil,
                           lastConnectionError: nil,
+                          osVersion: osVersion,
                           pastePermission: PermissionHelper.shared.isGranted,
                           secureInput: PermissionHelper.shared.secureInputEnabled,
                           shortcutRegistered: shortcutRegistered,
-                          updates: updates,
-                          deliveries: nil)
+                          system: .macos,
+                          updates: updates)
     }
 
     @MainActor
@@ -98,9 +98,8 @@ enum Diagnostics {
 
 extension ShellFacts {
     func with(connectionError: String?, deliveries: [DeliveryFact]) -> ShellFacts {
-        ShellFacts(system: system, appVersion: appVersion, appBuild: appBuild, osVersion: osVersion,
-                   lastConnectionError: connectionError, pastePermission: pastePermission,
-                   secureInput: secureInput, shortcutRegistered: shortcutRegistered,
-                   updates: updates, deliveries: deliveries)
+        ShellFacts(appBuild: appBuild, appVersion: appVersion, deliveries: deliveries,
+                   lastConnectionError: connectionError, osVersion: osVersion, pastePermission: pastePermission,
+                   secureInput: secureInput, shortcutRegistered: shortcutRegistered, system: system, updates: updates)
     }
 }

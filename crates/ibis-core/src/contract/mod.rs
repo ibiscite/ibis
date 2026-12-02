@@ -8,10 +8,10 @@ pub use document::{
 };
 mod csl;
 pub use csl::{CompactName, Csl, CslRef};
+pub mod diagnostics;
 pub mod envelope;
 mod language;
 pub mod model;
-pub mod diagnostics;
 pub mod picker;
 pub mod settings;
 pub use language::Language;

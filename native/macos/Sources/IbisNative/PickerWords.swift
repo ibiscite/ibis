@@ -35,11 +35,13 @@ enum PickerWord {
     case copiedClipboardChanged
     case copiedWithReason
     case copyCitation
+    case copyDiagnostics
     case copyFailed
     case copyMode
     case dark
     case density
     case details
+    case diagnosticsCopied
     case disconnected
     case dismissNotice
     case editPage
@@ -52,6 +54,7 @@ enum PickerWord {
     case formatHeld
     case formatLibraryUsual
     case formatRememberFor
+    case helpMenu
     case invalidFrame
     case keepOrder
     case largerText
@@ -246,11 +249,13 @@ enum PickerWords {
             .copiedClipboardChanged: "تم النسخ. تغيّرت الحافظة منذ ذلك الحين. انسخ الاستشهاد مجددًا.",
             .copiedWithReason: "نُسخ الاستشهاد. {IBIS_VALUE} اضغط ⌘V للصق.",
             .copyCitation: "نسخ الاستشهاد",
+            .copyDiagnostics: "نسخ التشخيص",
             .copyFailed: "تغيّرت الحافظة أو تعذّرت الكتابة فيها.",
             .copyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .dark: "داكن",
             .density: "الصفوف",
             .details: "تفاصيل الاستشهاد",
+            .diagnosticsCopied: "تم نسخ التشخيص. لا يتضمن عناوين أو مفاتيح أو مسارات ملفات.",
             .disconnected: "توقّف محرك Ibis. حاول مجددًا.",
             .dismissNotice: "تجاهل الإشعار",
             .editPage: "تعديل الصفحة أو الموضع",
@@ -263,6 +268,7 @@ enum PickerWords {
             .formatHeld: "يسري {IBIS_VALUE} على هذه المرة فقط.",
             .formatLibraryUsual: "استخدم {IBIS_VALUE} مجددًا",
             .formatRememberFor: "تذكّر التنسيق لـ {IBIS_VALUE}",
+            .helpMenu: "مساعدة",
             .invalidFrame: "أرسل محرك Ibis ردًا غير صالح.",
             .keepOrder: "الإبقاء على ترتيبي",
             .largerText: "نص أكبر",
@@ -444,11 +450,13 @@ enum PickerWords {
             .copiedClipboardChanged: "Kopiert. Die Zwischenablage hat sich inzwischen geändert. Kopieren Sie die Zitation erneut.",
             .copiedWithReason: "Kopiert. {IBIS_VALUE} Drücke ⌘V zum Einfügen.",
             .copyCitation: "Zitat kopieren",
+            .copyDiagnostics: "Diagnose kopieren",
             .copyFailed: "Die Zwischenablage hat sich geändert oder konnte nicht beschrieben werden.",
             .copyMode: "Ibis kopiert Zitate. Drücken Sie ⌘V zum Einfügen.",
             .dark: "Dunkel",
             .density: "Zeilen",
             .details: "Zitationsdetails",
+            .diagnosticsCopied: "Diagnose kopiert. Sie enthält keine Titel, Schlüssel oder Dateipfade.",
             .disconnected: "Die Ibis-Engine wurde beendet. Versuchen Sie es erneut.",
             .dismissNotice: "Hinweis schließen",
             .editPage: "Seite oder Fundstelle bearbeiten",
@@ -461,6 +469,7 @@ enum PickerWords {
             .formatHeld: "{IBIS_VALUE} gilt nur für dieses Mal.",
             .formatLibraryUsual: "Wieder {IBIS_VALUE} verwenden",
             .formatRememberFor: "Für {IBIS_VALUE} merken",
+            .helpMenu: "Hilfe",
             .invalidFrame: "Die Ibis-Engine hat eine ungültige Antwort gesendet.",
             .keepOrder: "Meine Reihenfolge beibehalten",
             .largerText: "Größerer Text",
@@ -642,11 +651,13 @@ enum PickerWords {
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
+            .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .dark: "Dark",
             .density: "Rows",
             .details: "Citation details",
+            .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
             .editPage: "Edit Page or Locator",
@@ -659,6 +670,7 @@ enum PickerWords {
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
+            .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerText: "Larger text",

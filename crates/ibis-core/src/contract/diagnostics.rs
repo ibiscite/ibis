@@ -308,10 +308,21 @@ mod tests {
 
     #[test]
     fn a_token_keeps_identifiers_and_redacts_anything_else() {
-        for kept in ["com.example.writer", "0.9.0-nightly.20261202", "SUSparkleErrorDomain", "26.1"] {
+        for kept in [
+            "com.example.writer",
+            "0.9.0-nightly.20261202",
+            "SUSparkleErrorDomain",
+            "26.1",
+        ] {
             assert_eq!(Token::new(kept).as_str(), kept);
         }
-        for refused in ["", "/Users/someone/library.bib", "Invented Title", "a\nb", &"x".repeat(65)] {
+        for refused in [
+            "",
+            "/Users/someone/library.bib",
+            "Invented Title",
+            "a\nb",
+            &"x".repeat(65),
+        ] {
             assert_eq!(Token::new(refused).as_str(), Token::REDACTED, "{refused:?}");
         }
         let read: Token = serde_json::from_str(r#""C:\\Users\\someone""#).unwrap();

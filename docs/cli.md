@@ -357,6 +357,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `--config PATH` | Check a chosen Ibis settings file without repairing it or loading its libraries |
+| `--report` | Print the offline diagnostics report the apps copy, with no titles, keys or paths |
 
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 

@@ -2,7 +2,7 @@
 //! schemas and decode into the engine's own types. `ibis`'s daemon tests
 //! capture them (`shell_replies_match_their_fixtures`).
 #![cfg(test)]
-use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest, AnsweringEngine};
+use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
@@ -176,8 +176,18 @@ fn reply_fixtures_decode_to_the_invented_library() {
 
     let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report.json")).unwrap();
     assert_eq!(report.engine, AnsweringEngine::Private);
-    assert!(report.text.contains("engine: 0.0.0-fixture contract 1 invented-platform"), "{}", report.text);
-    assert!(report.text.ends_with("  com.example.notes unknown: secure-input\n"), "{}", report.text);
+    assert!(
+        report
+            .text
+            .contains("engine: 0.0.0-fixture contract 1 invented-platform"),
+        "{}",
+        report.text
+    );
+    assert!(
+        report.text.ends_with("  com.example.notes unknown: secure-input\n"),
+        "{}",
+        report.text
+    );
     let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file.json")).unwrap();
     let library = settings.library.unwrap();
     assert_eq!(
@@ -338,6 +348,7 @@ impl Validator<'_> {
                         Some("uint" | "uint64") => 0..=i128::from(u64::MAX),
                         Some("uint16") => 0..=i128::from(u16::MAX),
                         Some("int32") => i128::from(i32::MIN)..=i128::from(i32::MAX),
+                        Some("int64") => i128::from(i64::MIN)..=i128::from(i64::MAX),
                         _ => return Err(format!("{at}: unsupported format {rule}")),
                     };
                     if !range.contains(&number) {
@@ -345,13 +356,23 @@ impl Validator<'_> {
                     }
                 }
                 "pattern" => {
-                    // The one pattern in the method schemas; another needs its own check here.
-                    if rule != "^[A-Za-z0-9_-]{1,64}$" {
-                        return Err(format!("{at}: unsupported pattern {rule}"));
-                    }
+                    // The patterns in the method schemas; another needs its own check here.
                     let Some(text) = value.as_str() else { continue };
-                    let fits = (1..=64).contains(&text.len())
-                        && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                    let word = |part: &str, extra: &str| {
+                        (1..=64).contains(&part.len())
+                            && part.chars().all(|c| c.is_ascii_alphanumeric() || extra.contains(c))
+                    };
+                    let fits = match rule.as_str() {
+                        Some("^[A-Za-z0-9_-]{1,64}$") => word(text, "_-"),
+                        Some("^[A-Za-z0-9._+-]{1,64}$") => word(text, "._+-"),
+                        Some("^[a-z-]+(/[a-z-]+)?$") => {
+                            text.split('/').count() <= 2
+                                && text.split('/').all(|part| {
+                                    !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                                })
+                        }
+                        _ => return Err(format!("{at}: unsupported pattern {rule}")),
+                    };
                     if !fits {
                         return Err(format!("{at}: {text:?} does not match {rule}"));
                     }

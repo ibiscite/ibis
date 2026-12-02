@@ -880,10 +880,10 @@ fn shell_replies_match_their_fixtures() {
     // First, so the report is the same on every run: no library is open yet,
     // and nothing has been refused.
     let shell = json!({
-        "system":"macos","app_version":"0.0.1-invented","app_build":"1","os_version":"26.1",
+        "system":"macos","app_version":"0.0.1-invented","app_build":"1.1-invented","os_version":"26.1",
         "last_connection_error":"no-engine","paste_permission":true,"secure_input":false,"shortcut_registered":true,
         "updates":{"staged":false,"last_grant_check":{
-            "from_build":"1","to_build":"2","before":true,"after":true,"at_ms":1_764_000_000_000_u64
+            "from_build":"1.0-invented","to_build":"1.1-invented","before":true,"after":true,"at_ms":1_764_000_000_000_u64
         }},
         "deliveries":[
             {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
