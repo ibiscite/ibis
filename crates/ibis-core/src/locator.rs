@@ -233,16 +233,17 @@ pub fn read_field(term: LocatorTerm, text: &str) -> Result<Locator, FieldError> 
 /// Split a trailing locator off `query`, or `None` when there is none or
 /// nothing would be left to search for.
 pub fn parse_trailing(query: &str) -> Option<TrailingLocator> {
-    trailing(query, None)
+    trailing(query, None, 0)
 }
 
 /// Explicit citation input accepts joined abbreviations and the interface's
-/// locator names as well as the ordinary locator grammar.
-pub(crate) fn parse_typed(query: &str, labels: &[(String, LocatorTerm)]) -> Option<TrailingLocator> {
-    trailing(query, Some(labels))
+/// locator names as well as the ordinary locator grammar. The locator starts
+/// at byte `from` or later.
+pub(crate) fn parse_typed(query: &str, labels: &[(String, LocatorTerm)], from: usize) -> Option<TrailingLocator> {
+    trailing(query, Some(labels), from)
 }
 
-fn trailing(query: &str, typed_labels: Option<&[(String, LocatorTerm)]>) -> Option<TrailingLocator> {
+fn trailing(query: &str, typed_labels: Option<&[(String, LocatorTerm)]>, from: usize) -> Option<TrailingLocator> {
     let q = query.trim_end();
     let floor = q.len().saturating_sub(MAX_LOCATOR_LEN);
     let mut previous = None;
@@ -250,7 +251,7 @@ fn trailing(query: &str, typed_labels: Option<&[(String, LocatorTerm)]>) -> Opti
         let starts_word =
             !c.is_whitespace() && c != ',' && matches!(previous, Some(p) if p == ',' || char::is_whitespace(p));
         previous = Some(c);
-        if i < floor || !starts_word {
+        if i < floor.max(from) || !starts_word {
             continue;
         }
         let search = q[..i].trim_end();
