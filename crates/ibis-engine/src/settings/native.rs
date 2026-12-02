@@ -379,9 +379,9 @@ mod tests {
     #[test]
     fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
         use crate::catalogue::Language;
-        use crate::settings::declaration::{Binding, Control, Platform, Preference, for_platform};
+        use crate::settings::declaration::{Binding, Control, Preference, macos};
 
-        let declaration = for_platform(Platform::MacOS, Language::English).unwrap();
+        let declaration = macos(Language::English).unwrap();
         let mut rows = declaration
             .pages
             .iter()

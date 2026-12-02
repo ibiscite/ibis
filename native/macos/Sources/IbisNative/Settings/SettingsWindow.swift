@@ -101,9 +101,13 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         select(.general)
     }
 
-    func showPaste() {
-        if let row = SettingsSearchRow.indexed.first(where: { $0.id == .paste }) { reveal(row) }
+    /// Open the pane holding `row` and move keyboard focus to it.
+    func show(row: SettingsRowId) {
+        if let found = SettingsSearchRow.indexed.first(where: { $0.id == row }) { reveal(found) }
+        showWindow(nil)
     }
+
+    var focusedRow: SettingsRowId? { preferences.focused }
 
     func show(_ pane: SettingsPane) {
         select(pane)
@@ -266,6 +270,8 @@ final class NativePreferences: ObservableObject {
     @Published var revealed: SettingsRowId?
     /// The row a search led to, tinted for a moment.
     @Published var flashed: SettingsRowId?
+    /// The row holding keyboard focus, as SwiftUI last reported it.
+    var focused: SettingsRowId?
     private var libraryRevision = 0
     private let engine: EngineClient
     private let libraries: LibrarySources
@@ -301,27 +307,6 @@ final class NativePreferences: ObservableObject {
         }
         send(resettingText: largerText != nil, confirming: matches) { [engine] in
             try await engine.applySettings(patch, confirming: matches)
-        }
-    }
-
-    func choice(for binding: SettingsBinding, in saved: SettingsResult) -> String? {
-        switch binding {
-        case .preference(.searchGlyph): saved.searchGlyph
-        case .preference(.appearance): saved.appearance.rawValue
-        case .preference(.density): saved.density.rawValue
-        default: nil
-        }
-    }
-
-    func change(_ binding: SettingsBinding, to id: String) {
-        switch binding {
-        case .preference(.searchGlyph):
-            if let glyph = SearchGlyph(rawValue: id) { change(searchGlyph: glyph) }
-        case .preference(.appearance):
-            if let appearance = Appearance(rawValue: id) { change(appearance: appearance) }
-        case .preference(.density):
-            if let density = Density(rawValue: id) { change(density: density) }
-        default: break
         }
     }
 
@@ -516,6 +501,7 @@ private struct NativeSettingsForm: View {
                     spoken = target
                     preferences.revealed = nil
                 }
+                .onChange(of: focused, initial: true) { preferences.focused = focused }
                 .task(id: preferences.flashed) {
                     guard preferences.flashed != nil else { return }
                     try? await Task.sleep(for: .seconds(2))
@@ -554,14 +540,7 @@ private struct NativeSettingsForm: View {
                 if !rows.isEmpty {
                     Section {
                         ForEach(rows, id: \.id) { row in
-                            destination(row.id) {
-                                if row.binding == .native(key: .loginItem) {
-                                    loginRow(row)
-                                } else if let saved {
-                                    setting(row, saved: saved)
-                                        .disabled(preferences.busy || shortcuts.saving || libraries.isReplacing)
-                                }
-                            }
+                            destination(row.id) { setting(row, saved: saved) }
                         }
                     } header: {
                         if let title = group.title {
@@ -583,31 +562,51 @@ private struct NativeSettingsForm: View {
         .formStyle(.grouped)
     }
 
-    @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult) -> some View {
-        switch row.control {
-        case .choice:
-            if let value = preferences.choice(for: row.binding, in: saved) {
-                control(row.id) { SettingsChoice(row: row, value: value, change: preferences.change) }
-            }
-        case .switch:
-            switch row.binding {
-            case .preference(.paste):
-                preferenceSwitch(row, state: Binding(
-                    get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
-                ))
-            case .preference(.largerText):
-                preferenceSwitch(row, state: Binding(
-                    get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
-                ))
-            default: EmptyView()
-            }
-        case .shortcutRecorder:
-            shortcutRow(row)
-        case .libraryList:
-            libraryRow(row)
-        case .permissionStatus:
-            permissionRow(row, saved: saved)
+    /// Every declared binding has one arm here, so a new setting cannot build until the Mac draws it.
+    @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult?) -> some View {
+        let locked = preferences.busy || shortcuts.saving || libraries.isReplacing
+        switch row.binding {
+        case .native(.loginItem):
+            loginRow(row)
+        case .native(.openingShortcut):
+            if saved != nil { shortcutRow(row).disabled(locked) }
+        case .native(.pasteAccess):
+            if let saved { permissionRow(row, saved: saved).disabled(locked) }
+        case .action(.chooseLibrary):
+            if saved != nil { libraryRow(row).disabled(locked) }
+        case .preference(let preference):
+            if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
         }
+    }
+
+    @ViewBuilder private func preferenceRow(_ row: SettingsRow, _ preference: SettingsPreference,
+                                            saved: SettingsResult) -> some View {
+        switch preference {
+        case .appearance:
+            choice(row, value: saved.appearance.rawValue) {
+                if let appearance = Appearance(rawValue: $0) { preferences.change(appearance: appearance) }
+            }
+        case .density:
+            choice(row, value: saved.density.rawValue) {
+                if let density = Density(rawValue: $0) { preferences.change(density: density) }
+            }
+        case .searchGlyph:
+            choice(row, value: saved.searchGlyph) {
+                if let glyph = SearchGlyph(rawValue: $0) { preferences.change(searchGlyph: glyph) }
+            }
+        case .paste:
+            preferenceSwitch(row, state: Binding(
+                get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
+            ))
+        case .largerText:
+            preferenceSwitch(row, state: Binding(
+                get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
+            ))
+        }
+    }
+
+    private func choice(_ row: SettingsRow, value: String, change: @escaping (String) -> Void) -> some View {
+        control(row.id) { SettingsChoice(row: row, value: value, change: change) }
     }
 
     private func preferenceSwitch(_ row: SettingsRow, state: Binding<Bool>) -> some View {

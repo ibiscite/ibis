@@ -508,7 +508,11 @@ general-paste-description = Otherwise Ibis copies and you press { general-paste-
 general-paste-allowed = Allowed in Privacy & Security › { $list }
 general-paste-allowed-note = Ibis presses ⌘V once, only in the app you opened it from.
 general-paste-guide-title = Allow Ibis to paste for you
-general-paste-guide-why = To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.
+general-paste-guide-why =
+    { $platform ->
+        [macos] To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.
+       *[other] To paste directly, Ibis checks which window has the keyboard and presses Ctrl+V. It never reads what you type.
+    }
 general-paste-step-open = Click Open System Settings.
 general-paste-step-allow = In Privacy & Security › { $list }, turn on { $name }.
 general-paste-step-return = Return to your document and open Ibis again. Press Enter to try again.
@@ -543,7 +547,11 @@ shortcuts-refusal-needs-modifier = Include Control, Alt or Command. Shift alone 
 shortcuts-refusal-app-shortcut = That shortcut is used for app commands. Add another modifier.
 shortcuts-refusal-alt-gr = Ctrl+Alt with a typing key is used for AltGr on Windows. Try another shortcut.
 shortcuts-refusal-in-use = Another app or the system may be using that shortcut. Try another.
-shortcuts-refusal-unavailable = Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] Another app may be using this shortcut. Open Ibis from the Start menu.
+       *[linux] Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.
+    }
 shortcuts-refusal-not-saved = The shortcut works now, but Ibis could not save it for next time. Try again.
 shortcuts-command-format = Change Format
 shortcuts-command-pin = Keep Window Open
@@ -684,7 +692,11 @@ look-window-large = Large
 look-window-custom = Custom
 look-window-custom-note = Drag an edge of the picker to set your own size. Ibis remembers it on each display.
 look-text-size = Text size
-look-text-size-description = The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
+look-text-size-description =
+    { $platform ->
+        [macos] The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
+       *[other] The size of the words in Ibis and in Settings, apart from the system’s own text size.
+    }
 look-default-text = Default
 look-larger-text = Larger
 look-sample-title = The quiet garden
