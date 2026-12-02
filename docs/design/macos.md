@@ -114,7 +114,9 @@ order; this page stays the design they follow.
   finds every option.
 - **Your clipboard comes back:** after a paste Ibis restores what you had
   copied, marks the citation as transient so clipboard managers skip it, and
-  leaves the clipboard alone if you copied something in between.
+  leaves the clipboard alone if you copied something in between. Where macOS
+  would ask before Ibis reads the clipboard, the citation stays
+  ([delivery](delivery.md)).
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
 - **Selected words start the search:** in a Mac app that can receive Paste,

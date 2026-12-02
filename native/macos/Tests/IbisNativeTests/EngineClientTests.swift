@@ -29,6 +29,19 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(copied, preview.text)
     }
 
+    func testAPasteWithoutItsEngineStillSettlesTheClipboardItReplaced() {
+        var calls: [(receipt: UInt32, withoutPeer: Bool)] = []
+        let result = EngineClient.paste(42, on: ClosedLink()) { receipt, peer, peerOpen in
+            calls.append((receipt, peer == nil && peerOpen == nil))
+            return IbisCopied
+        }
+        XCTAssertEqual(result, IbisCopied)
+        XCTAssertEqual(calls.map(\.receipt), [42], "Native must hear of the receipt to keep the citation or give the clipboard back.")
+        XCTAssertEqual(calls.map(\.withoutPeer), [true], "No key is posted without a live engine.")
+        // Native refuses a paste with no engine and keeps the citation copied.
+        XCTAssertEqual(EngineClient.paste(42, on: ClosedLink()), IbisCopied)
+    }
+
     @MainActor
     func testPracticeCompletesWithoutSavingAndReturnsToLibraryOpening() async throws {
         let fixture = try Fixture()
@@ -666,4 +679,11 @@ extension EngineClientTests {
 /// A new delivery id, as the picker makes one for each Return.
 private func freshDelivery() -> DeliveryId {
     UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+}
+
+private final class ClosedLink: EngineLink {
+    func send(_ body: Data) throws { throw DaemonError.changed }
+    func receive() throws -> Data { throw DaemonError.changed }
+    var peerIsOpen: Bool { false }
+    func withDeliveryFence<T>(_ body: () throws -> T) throws -> T { try body() }
 }

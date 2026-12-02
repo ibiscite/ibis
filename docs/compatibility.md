@@ -2,7 +2,9 @@
 
 On macOS and Windows, Enter attempts to paste into the previous app. If the
 target or permission cannot be verified, Ibis copies and says why. Linux
-copies; paste it yourself. Clipboard managers may retain copied text.
+copies; paste it yourself. Clipboard managers may retain copied text. On the
+Mac, a paste gives back what you had copied and clipboard managers skip the
+citation, where macOS lets Ibis read the clipboard without asking.
 
 ## Interface languages
 
