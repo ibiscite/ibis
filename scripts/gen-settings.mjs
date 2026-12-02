@@ -59,10 +59,14 @@ function declaration(name, type, windows) {
       return windows ? `internal sealed record ${name}(${csharpFields(type.fields)});`
         : `struct ${name}: Hashable, Sendable {\n${type.fields.map((field) => `    let ${swiftField(field)}`).join("\n")}\n}`;
     case "union": {
+      const handlers = type.variants.map(({ tag }) => `System.Action<${pascal(tag)}> on${pascal(tag)}`).join(", ");
       const cases = type.variants.map(({ tag, fields }) => windows
-        ? `    internal sealed record ${pascal(tag)}${fields.length ? `(${csharpFields(fields)})` : ""} : ${name};`
+        ? `    internal sealed record ${pascal(tag)}${fields.length ? `(${csharpFields(fields)})` : ""} : ${name} {
+        internal override void Match(${handlers}) => on${pascal(tag)}(this);
+    }`
         : `    case ${swift(tag)}${fields.length ? `(${fields.map(swiftField).join(", ")})` : ""}`);
-      return [windows ? `internal abstract record ${name} {` : `enum ${name}: Hashable, Sendable {`, ...cases, "}"].join("\n");
+      return [windows ? `internal abstract record ${name} {` : `enum ${name}: Hashable, Sendable {`,
+        ...(windows ? [`    internal abstract void Match(${handlers});`] : []), ...cases, "}"].join("\n");
     }
     default: throw new Error(`expected a named settings type, received ${type.kind}`);
   }
@@ -117,16 +121,14 @@ function literal(type, value, models, windows, name, depth = 2) {
   throw new Error(`invalid settings ${name ?? type.kind}: ${quoted(value)}`);
 }
 
-function accessors(pages, windows) {
-  const array = windows ? "Pages" : "pages";
-  const access = windows ? (name, type, path) => `    internal static readonly ${type} ${pascal(name)} = ${path};`
-    : (name, _type, path) => `    static let ${swift(name)} = ${path}`;
+function swiftAccessors(pages) {
+  const access = (name, path) => `    static let ${swift(name)} = ${path}`;
   return pages.flatMap((page, pageIndex) => {
-    const pagePath = `${array}[${pageIndex}]`;
+    const pagePath = `pages[${pageIndex}]`;
     return [
-      access(`${page.id}-page`, "SettingsPage", pagePath),
+      access(`${page.id}-page`, pagePath),
       ...page.groups.flatMap((group, groupIndex) => group.rows.map((row, rowIndex) =>
-        access(row.id, "SettingsRow", `${pagePath}${windows ? ".Groups" : ".groups"}[${groupIndex}]${windows ? ".Rows" : ".rows"}[${rowIndex}]`))),
+        access(row.id, `${pagePath}.groups[${groupIndex}].rows[${rowIndex}]`))),
     ];
   });
 }
@@ -141,7 +143,7 @@ export function nativeSettings(schema, pages, words, windows = false) {
   if (!windows) {
     const keys = Object.keys(words["en-US"] ?? {});
     return [header, "", ...types, "", "enum SettingsDeclaration {", "    static let pages: [SettingsPage] = [",
-      ...values.map((value) => `        ${value},`), "    ]", ...accessors(pages, false), "",
+      ...values.map((value) => `        ${value},`), "    ]", ...swiftAccessors(pages), "",
       "    static func text(_ id: String) -> String {",
       "        words[id].map { PickerWords.text($0) } ?? id",
       "    }",
@@ -157,6 +159,6 @@ export function nativeSettings(schema, pages, words, windows = false) {
   ].join("\n"));
   return [header, "#nullable enable", "", "namespace IbisPicker;", "", ...types, "", "internal static partial class SettingsDeclaration {",
     "    internal static readonly SettingsPage[] Pages = [", ...values.map((value) => `        ${value},`),
-    "    ];", ...accessors(pages, true), "", "    private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {",
+    "    ];", "", "    private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {",
     ...languages, "    };", "}", ""].join("\n");
 }

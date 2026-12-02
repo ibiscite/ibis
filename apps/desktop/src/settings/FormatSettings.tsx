@@ -5,7 +5,7 @@ import { problemText, useInterfaceMessages } from "../i18n";
 import { Button } from "../ui/Button";
 import { Group, Row, Section } from "../ui/Layout";
 import type { SettingsApi } from "./api";
-import { rowDetails } from "./rows";
+import { rowDetails } from "./declaration";
 import { Status } from "../ui/Status";
 import { listening } from "../nativeEvents";
 

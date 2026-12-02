@@ -7,8 +7,11 @@ import { bindings, derived, type } from "./gen.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
+  writeFileSync(join(folder, "tauri-settings.json"), '{"pages":[],"rows":[]}');
   writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish."}}');
-  writeFileSync(join(folder, "settings-schema.json"), '{"title":"SettingsPage","type":"object","properties":{}}');
+  for (const schema of ["settings-schema.json", "settings-desktop-schema.json"]) {
+    writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
+  }
   writeFileSync(join(folder, "settings-declarations.json"), JSON.stringify({
     macos: { "en-US": { pages: [], words: macWords } },
     windows: { "en-US": { pages: [], words: windowsWords } },
@@ -39,6 +42,7 @@ test("a Settings control variant is emitted for both native languages", () => {
   const pages = [{ id: "general", groups: [{ rows: [row] }] }];
   assert.match(nativeSettings(schema, pages, {}), /case `switch`\(`default`: Bool\)/);
   assert.match(nativeSettings(schema, pages, {}, true), /new SettingsControl.Switch\(true\)/);
+  assert.match(nativeSettings(schema, pages, {}, true), /Match\(System\.Action<Choice> onChoice, System\.Action<Switch> onSwitch\)/);
   row.control.default = "true";
   assert.throws(() => nativeSettings(schema, pages, {}), /invalid settings boolean/);
 });
