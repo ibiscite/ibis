@@ -47,6 +47,9 @@ export function contractShapes(methods) {
     if (schema.anyOf?.length === 2 && schema.anyOf.some((part) => part.type === "null")) {
       return optional(property(schema.anyOf.find((part) => part.type !== "null")));
     }
+    if (schema.enum !== undefined || schema.const !== undefined) {
+      throw new Error(`unsupported picker property ${JSON.stringify(schema)}`);
+    }
     switch (schema.type) {
       case "string": return { kind: "string" };
       case "boolean": return { kind: "boolean" };

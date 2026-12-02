@@ -669,6 +669,21 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
 }
 
 #[test]
+fn removing_the_highlight_clears_the_choice_kept_for_resume() {
+    let (_dir, engine) = two_books();
+    let (vale, _) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone()]);
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":vale}));
+    assert_eq!(state.highlight.as_ref(), Some(&vale));
+    assert_eq!(picker.take_resume(true).unwrap().chosen.as_ref(), Some(&vale));
+
+    act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
+    let resume = picker.take_resume(true).unwrap();
+    assert!(resume.highlight.is_none());
+    assert!(resume.chosen.is_none());
+}
+
+#[test]
 fn tab_adds_a_second_reference_from_the_recent_list() {
     let (_dir, engine) = two_books();
     let (vale, fen) = ids(&engine);
