@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { RELEASE_APP, RELEASE_FILES, checkPullRequest, gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
+import { checkPullRequest, gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
 
 const rules = parseRules(readFileSync(new URL("../.github/review-paths", import.meta.url), "utf8"));
 
@@ -244,7 +244,7 @@ const marker = (sha) => `Independent review: no P1 or P2 at ${sha}`;
 const comment = (body, login = "diyanko") => ({ user: { login }, body });
 
 /** Main checked out with a pull request's commits fetched beside it, as the Review gate sees them. */
-function pullRequest(t, { list = "guarded*\nversion.txt\n", prList = list ?? "guarded*\nversion.txt\n", change = { "guarded.txt": "two\n" } } = {}) {
+function pullRequest(t, { list = "guarded*\n", prList = list ?? "guarded*\n" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-review-pr-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const raw = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
@@ -257,12 +257,11 @@ function pullRequest(t, { list = "guarded*\nversion.txt\n", prList = list ?? "gu
   if (list !== null) write(".github/review-paths", list);
   write("guarded.txt", "one\n");
   write("free.txt", "one\n");
-  write("version.txt", "0.1.0\n");
   const base = commit("base");
   raw("checkout", "-q", "-b", "pr");
   write(".github/review-paths", prList);
-  for (const [path, text] of Object.entries(change)) write(path, text);
-  const head = commit("pull request change");
+  write("guarded.txt", "two\n");
+  const head = commit("guarded change");
   raw("checkout", "-q", "main");
   const check = (pages, env = {}) => checkPullRequest({
     cwd: dir, env: { HEAD_SHA: head, BASE_SHA: base, ...env }, comments: () => JSON.stringify(pages),
@@ -298,20 +297,4 @@ test("the gate refuses a head it has not fetched, and runs without checking it o
   assert.throws(() => pr.check([], { HEAD_SHA: "f".repeat(40) }), /is not fetched/);
   assert.throws(() => pr.check([], { BASE_SHA: "" }), /set HEAD_SHA and BASE_SHA/);
   assert.equal(pr.raw("rev-parse", "HEAD"), pr.base);
-});
-
-test("the release app's release files need no review; its other guarded changes do", (t) => {
-  const release = pullRequest(t, { change: { "version.txt": "0.2.0\n" } });
-  assert.equal(release.check([], { AUTHOR: RELEASE_APP }).needed, false);
-  assert.deepEqual(release.check([], { AUTHOR: "someone-else" }).paths, ["version.txt"]);
-  const mixed = pullRequest(t, { change: { "version.txt": "0.2.0\n", "guarded.txt": "two\n" } });
-  assert.deepEqual(mixed.check([], { AUTHOR: RELEASE_APP }).paths, ["guarded.txt"]);
-});
-
-test("the release files are the ones release-please writes", () => {
-  const config = JSON.parse(readFileSync(new URL("../release-please-config.json", import.meta.url), "utf8"));
-  const { "release-type": type, packages: { ".": root } } = config;
-  assert.equal(type, "simple", "simple releases write version.txt and CHANGELOG.md");
-  const written = [".release-please-manifest.json", "CHANGELOG.md", "version.txt", ...root["extra-files"].map((file) => file.path ?? file)];
-  assert.deepEqual([...RELEASE_FILES].sort(), [...new Set(written)].sort());
 });

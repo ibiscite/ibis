@@ -84,9 +84,10 @@ Approved by the maintainer on 2026-12-02. The required check **Review gate**
 `scripts/review-check.mjs` and of `.github/review-paths` decides, and a pull
 request cannot change or drop its own gate. It reads the pull request's
 commits only as data and runs nothing from them. A path either main's or the
-pull request's list guards needs review. Pull requests the release app opens
-need no review for the files release-please writes; any other guarded change
-in them does. In a merge queue the check passes for the group, because every
+pull request's list guards needs review. Release pull requests get no
+exemption: one that touches guarded files needs a review like any other, as
+under `land.sh`, because a later push to the release branch could change them.
+In a merge queue the check passes for the group, because every
 pull request in it passed the gate at its head before it joined. Once the gate
 is on `main`, **Review gate** becomes a required check in the Protect main
 ruleset; the pull request that adds it lands with a marker at its exact head.

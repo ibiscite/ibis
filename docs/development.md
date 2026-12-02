@@ -194,8 +194,8 @@ are in [testing](testing.md#local-commands).
   or P2 at <sha>` for the head, or for an earlier commit whose guarded changes
   against the merge base are the same, so merging `main` or editing other
   files keeps a review. Posting or editing out the comment reruns the check.
-  The release app's pull requests need no review for the files release-please
-  writes. In a merge queue the check passes for the group, because each pull
+  Release pull requests that touch guarded files need the same review as any
+  other pull request. In a merge queue the check passes for the group, because each pull
   request in it already passed the gate at its head.
 - Worktrees in `.worktrees/` sit inside the primary checkout, so tools that
   look upward also read its files. Cargo merges the primary's
