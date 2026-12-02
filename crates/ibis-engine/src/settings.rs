@@ -1051,12 +1051,13 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     if !recovering && path.exists() {
-        AtomicFile::new(&backup, &read_regular_bytes(path)?)?.replace()?;
+        let copy = AtomicFile::new(&backup, &read_regular_bytes(path)?)?;
+        owner::writing(|| copy.replace())?;
     }
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
-    replacement.replace()?;
+    owner::writing(|| replacement.replace())?;
     owner::committed(expected.clone(), format!("{json}\n").into_bytes());
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! The on-demand engine is a separate process and shares its method contract with stdio.
 #![cfg(test)]
 
+mod private_home;
 mod readiness;
 
 use ibis::daemon::{Connection, Endpoint};
@@ -19,7 +20,7 @@ struct Home(tempfile::TempDir);
 
 impl Home {
     fn new() -> Self {
-        Self(tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap())
+        Self(private_home::private_home(Path::new(env!("CARGO_TARGET_TMPDIR"))))
     }
 
     fn command(&self) -> Command {

@@ -6,10 +6,11 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Loaded, Settings, SettingsError};
 use crate::settings;
@@ -81,6 +82,7 @@ struct Commit {
     bytes: Vec<u8>,
 }
 thread_local! { static COMMITTED: RefCell<Option<Vec<Commit>>> = const { RefCell::new(None) }; }
+thread_local! { static WRITING: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) }; }
 pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
     COMMITTED.with(|slot| {
         if let Some(written) = slot.borrow_mut().as_mut() {
@@ -88,16 +90,39 @@ pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
         }
     });
 }
-fn tracking<T>(work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
-    struct Restore(Option<Vec<Commit>>);
+/// A durable write in this turn. Turns waiting behind it keep waiting while it
+/// runs, however slow the disk is: the write is progress, not a stall.
+pub(super) fn writing<T>(write: impl FnOnce() -> T) -> T {
+    struct Done(Option<Arc<AtomicU64>>);
+    impl Drop for Done {
+        fn drop(&mut self) {
+            if let Some(writes) = &self.0 {
+                writes.fetch_add(1, Ordering::Release);
+            }
+        }
+    }
+    let done = Done(WRITING.with(|slot| slot.borrow().clone()));
+    if let Some(writes) = &done.0 {
+        writes.fetch_add(1, Ordering::Release);
+    }
+    write()
+}
+fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
+    struct Restore(Option<Vec<Commit>>, Option<Arc<AtomicU64>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             COMMITTED.with(|slot| {
                 slot.replace(self.0.take());
             });
+            WRITING.with(|slot| {
+                slot.replace(self.1.take());
+            });
         }
     }
-    let restore = Restore(COMMITTED.with(|slot| slot.replace(Some(Vec::new()))));
+    let restore = Restore(
+        COMMITTED.with(|slot| slot.replace(Some(Vec::new()))),
+        WRITING.with(|slot| slot.replace(Some(Arc::clone(writes)))),
+    );
     let result = work();
     let written = COMMITTED.with(|slot| slot.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default());
     drop(restore);
@@ -110,6 +135,8 @@ pub struct Owner {
     jobs: Arc<Mutex<Queue>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     watch: Arc<Mutex<WatchState>>,
+    /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
+    writes: Arc<AtomicU64>,
 }
 
 /// Dropping this guard or closing its owner stops native watching.
@@ -247,6 +274,7 @@ impl Owner {
             })),
             worker: Mutex::new(worker),
             watch,
+            writes: Arc::default(),
         }
     }
 
@@ -350,10 +378,11 @@ impl Owner {
         U: Send + 'static,
     {
         let (reply, outcome) = mpsc::channel();
+        let writes = Arc::clone(&self.writes);
         let receipt = enqueue(
             &self.jobs,
             Box::new(move |path, receipt| {
-                let (result, written) = tracking(|| settings::transaction(path, change));
+                let (result, written) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
                     written,
                     publish: Some(Box::new(move || {
@@ -405,7 +434,10 @@ impl Owner {
 
     /// Run `work` in its own turn. One that has not started within
     /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
-    /// its work never runs, so nothing it would have written lands later.
+    /// its work never runs, so nothing it would have written lands later. A
+    /// turn still waits while a turn before it is writing to a slow disk or
+    /// finished a write since the last check, up to [`WAIT_LIMIT`] in all, so
+    /// a write that never returns cannot hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -427,13 +459,23 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
-        if let Err(waited) = turn.recv_timeout(TURN_LIMIT) {
-            return work(Err(match waited {
-                mpsc::RecvTimeoutError::Timeout => busy(),
-                mpsc::RecvTimeoutError::Disconnected => closed(),
-            }));
+        let queued_at = Instant::now();
+        let mut seen = self.writes.load(Ordering::Acquire);
+        loop {
+            let left = WAIT_LIMIT.saturating_sub(queued_at.elapsed());
+            match turn.recv_timeout(TURN_LIMIT.min(left)) {
+                Ok(()) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let writes = self.writes.load(Ordering::Acquire);
+                    if queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == seen) {
+                        return work(Err(busy()));
+                    }
+                    seen = writes;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return work(Err(closed())),
+            }
         }
-        let (result, written) = tracking(|| work(Ok(&self.path)));
+        let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
         let _ = finished.send(written);
         let _ = completion.recv();
         result
@@ -462,9 +504,17 @@ impl Drop for Owner {
 fn closed() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::other("settings are closing"))
 }
-/// How long a turn may wait for the ones before it. Settings work takes
-/// milliseconds; this only ends a wait that would otherwise never end.
+/// How long a turn may wait for the ones before it while none is writing.
+/// Settings reads take milliseconds; this only ends a wait that would
+/// otherwise never end. A flush to a busy disk can take many seconds.
 const TURN_LIMIT: Duration = Duration::from_secs(3);
+/// How long a turn may wait in all, even behind a write that keeps running,
+/// as one to a network folder that stopped answering does.
+const WAIT_LIMIT: Duration = if cfg!(test) {
+    Duration::from_secs(6)
+} else {
+    Duration::from_secs(30)
+};
 fn busy() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -517,6 +567,27 @@ mod tests {
 
     const CHANNEL_LIMIT: Duration = Duration::from_secs(5);
 
+    /// Hold a turn in a durable write for `delay`, as a flush to a busy disk
+    /// does, without a real save: that would hold every owner's writer lock.
+    fn hold_write(owner: &Arc<Owner>, delay: Duration) -> std::thread::JoinHandle<Option<()>> {
+        let (started, starting) = mpsc::channel();
+        let holder = std::thread::spawn({
+            let owner = Arc::clone(owner);
+            move || {
+                owner.read_with(|_| {
+                    writing(|| {
+                        let _ = started.send(());
+                        std::thread::sleep(delay);
+                    });
+                })
+            }
+        });
+        starting
+            .recv_timeout(CHANNEL_LIMIT)
+            .unwrap_or_else(|error| panic!("the write never started: {error}"));
+        holder
+    }
+
     fn owner() -> (tempfile::TempDir, Owner) {
         let directory = tempfile::tempdir().unwrap_or_else(|error| panic!("temporary folder: {error}"));
         let owner = Owner::open(directory.path().join("settings.json"));
@@ -542,6 +613,43 @@ mod tests {
         let replacement = path.with_extension("replacement");
         std::fs::write(&replacement, bytes).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(replacement, path).unwrap_or_else(|error| panic!("{error}"));
+    }
+
+    #[test]
+    fn a_choice_behind_a_slow_save_waits_for_it_and_lands() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        // A save marks its durable writes, so turns behind it can see them.
+        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        let writes = owner.writes.load(Ordering::Acquire);
+        assert!(writes > 0 && writes.is_multiple_of(2), "{writes}");
+
+        // A choice made behind a write that outlasts the turn limit waits, then lands.
+        let holder = hold_write(&owner, TURN_LIMIT + Duration::from_secs(1));
+        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        assert!(
+            holder.join().is_ok_and(|held| held.is_some()),
+            "the write's turn failed"
+        );
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
+    }
+
+    #[test]
+    fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        // A write that outlasts every limit, as on a stuck network folder.
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
+        let waited = Instant::now();
+        let refused = density(&owner, settings::Density::Compact);
+        let waited = waited.elapsed();
+        assert!(refused.is_err(), "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(holder.join().is_ok());
+        // The refused choice never lands later.
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
     }
 
     #[test]
