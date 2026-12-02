@@ -1,5 +1,5 @@
-//! The golden shell replies in `fixtures/shell-replies` match the current
-//! method schemas and decode into the engine's own types. `ibis`'s daemon tests
+//! The golden shell turns in `fixtures/shell-replies` match the current method
+//! schemas and decode into the engine's own types. `ibis`'s daemon tests
 //! capture them (`shell_replies_match_their_fixtures`).
 #![cfg(test)]
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
@@ -12,13 +12,22 @@ use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-struct Fixture {
-    name: String,
+/// One request and the engine's reply to it, within a transcript.
+struct Turn {
+    at: String,
     method: String,
     params: Value,
     reply: Value,
 }
 
+struct Fixture {
+    name: String,
+    turns: Vec<Turn>,
+}
+
+/// Each file is a transcript: shell frames and engine frames in the order they
+/// cross the wire. Every request is answered by the next frame, with its id;
+/// a granted delivery is held until the shell acknowledges it with a boolean.
 fn fixtures() -> Vec<Fixture> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shell-replies");
     let mut fixtures: Vec<_> = std::fs::read_dir(folder)
@@ -27,16 +36,32 @@ fn fixtures() -> Vec<Fixture> {
             let path = entry.unwrap().path();
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             let fixture: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            let request = &fixture["request"];
-            assert_eq!(request["jsonrpc"], "2.0", "{name}");
-            assert_eq!(fixture["reply"]["jsonrpc"], "2.0", "{name}");
-            assert_eq!(request["id"], fixture["reply"]["id"], "{name}");
-            Fixture {
-                method: request["method"].as_str().unwrap().to_owned(),
-                params: request["params"].clone(),
-                reply: fixture["reply"].clone(),
-                name,
+            let mut frames = fixture["transcript"].as_array().unwrap().iter().enumerate();
+            let mut turns = Vec::new();
+            while let Some((index, frame)) = frames.next() {
+                let at = format!("{name} frame {index}");
+                let request = &frame["shell"];
+                assert_eq!(request["jsonrpc"], "2.0", "{at} is a shell request");
+                let reply = &frames.next().unwrap_or_else(|| panic!("{at} has no reply")).1["engine"];
+                assert_eq!(reply["jsonrpc"], "2.0", "{at}");
+                assert_eq!(request["id"], reply["id"], "{at}");
+                let method = request["method"].as_str().unwrap().to_owned();
+                if method == "picker/deliver" && reply.get("result").is_some() {
+                    let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
+                    assert!(
+                        acknowledgement.is_some_and(Value::is_boolean),
+                        "{at}: a grant is acknowledged"
+                    );
+                }
+                turns.push(Turn {
+                    at,
+                    method,
+                    params: request["params"].clone(),
+                    reply: reply.clone(),
+                });
             }
+            assert!(!turns.is_empty(), "{name} is empty");
+            Fixture { name, turns }
         })
         .collect();
     fixtures.sort_by(|a, b| a.name.cmp(&b.name));
@@ -59,67 +84,94 @@ fn schemas() -> BTreeMap<String, (Value, Value)> {
 
 #[test]
 fn every_shell_method_has_a_reply_fixture() {
-    let replied: BTreeSet<_> = fixtures()
-        .into_iter()
-        .filter(|fixture| fixture.reply.get("result").is_some())
-        .map(|fixture| fixture.method)
+    let fixtures = fixtures();
+    let turns = || fixtures.iter().flat_map(|fixture| &fixture.turns);
+    let replied: BTreeSet<_> = turns()
+        .filter(|turn| turn.reply.get("result").is_some())
+        .map(|turn| turn.method.as_str())
         .collect();
-    for method in schemas().into_keys() {
+    for method in schemas().keys() {
         assert!(
-            replied.contains(&method),
+            replied.contains(method.as_str()),
             "{method} has no reply fixture; capture one in crates/ibis-cli/tests/daemon.rs"
         );
     }
+    // A refusal in each family: the picker session, its practice and settings.
+    for family in ["picker/deliver", "picker/practice", "settings/"] {
+        assert!(
+            turns().any(|turn| turn.method.starts_with(family) && turn.reply.get("error").is_some()),
+            "{family} has no refusal fixture"
+        );
+    }
+    assert!(
+        fixtures
+            .iter()
+            .any(|fixture| fixture.name == "picker-deliver.json" && fixture.turns.len() > 1)
+    );
 }
 
 #[test]
 fn reply_fixtures_match_the_schemas_and_decode_into_engine_types() {
     let schemas = schemas();
-    let fixtures = fixtures();
-    assert!(fixtures.iter().any(|fixture| fixture.reply.get("error").is_some()));
-    for fixture in &fixtures {
-        let name = &fixture.name;
+    for fixture in fixtures() {
+        let first = &fixture.turns[0].method;
         assert!(
-            name.starts_with(&format!("{}.", fixture.method.replace('/', "-"))),
-            "{name} is named after {}",
-            fixture.method
+            fixture.name.starts_with(&format!("{}.", first.replace('/', "-"))),
+            "{} is named after {first}",
+            fixture.name
         );
-        let (params, result) = &schemas[&fixture.method];
-        check(params, &fixture.params, &format!("{name} params"));
-        if let Some(error) = fixture.reply.get("error") {
-            let decoded: EngineError = serde_json::from_value(error["data"].clone()).unwrap();
-            assert_eq!(decoded.code, ErrorCode::BadInput, "{name}");
-            assert_eq!(error["code"], -32602, "{name}");
-            continue;
+        for turn in &fixture.turns {
+            let at = &turn.at;
+            let (params, result) = &schemas[&turn.method];
+            check(params, &turn.params, &format!("{at} params"));
+            if let Some(error) = turn.reply.get("error") {
+                // Refusals carry the engine's typed error, with the JSON-RPC code for its kind.
+                let decoded: EngineError = serde_json::from_value(error["data"].clone()).unwrap();
+                let code = match decoded.code {
+                    ErrorCode::Usage => -32601,
+                    ErrorCode::BadInput => -32602,
+                    ErrorCode::NotFound => -32004,
+                    ErrorCode::SourceUnavailable => -32005,
+                    ErrorCode::ResourceLimit => -32000,
+                    ErrorCode::NewerFormat => -32006,
+                    ErrorCode::Internal => -32603,
+                    ErrorCode::Cancelled => -32800,
+                };
+                assert_eq!(error["code"], code, "{at}");
+                continue;
+            }
+            let reply = &turn.reply["result"];
+            check(result, reply, &format!("{at} result"));
+            let method = PickerMethod::parse(&turn.method).unwrap();
+            let decoded = match method {
+                PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
+                PickerMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
+                PickerMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
+                PickerMethod::Act => decode::<PickerIntent, PickerState>(turn),
+                PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
+                PickerMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
+                PickerMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                PickerMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
+                PickerMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+            };
+            // Every field survives decoding: the engine type writes the same bytes back.
+            assert_eq!(
+                String::from_utf8(encode(&decoded, MAX_RESPONSE_BYTES).unwrap()).unwrap(),
+                String::from_utf8(encode(reply, MAX_RESPONSE_BYTES).unwrap()).unwrap(),
+                "{at}"
+            );
         }
-        let reply = &fixture.reply["result"];
-        check(result, reply, &format!("{name} result"));
-        let method = PickerMethod::parse(&fixture.method).unwrap();
-        let decoded = match method {
-            PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(fixture),
-            PickerMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(fixture),
-            PickerMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(fixture),
-            PickerMethod::Act => decode::<PickerIntent, PickerState>(fixture),
-            PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(fixture),
-            PickerMethod::Forms => decode::<PickerFormsRequest, FormDetails>(fixture),
-            PickerMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(fixture),
-            PickerMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(fixture),
-            PickerMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(fixture),
-        };
-        // Every field survives decoding: the engine type writes the same bytes back.
-        assert_eq!(
-            String::from_utf8(encode(&decoded, MAX_RESPONSE_BYTES).unwrap()).unwrap(),
-            String::from_utf8(encode(reply, MAX_RESPONSE_BYTES).unwrap()).unwrap(),
-            "{name}"
-        );
     }
 }
 
 #[test]
 fn reply_fixtures_decode_to_the_invented_library() {
     let fixtures = fixtures();
-    let reply = |name: &str| fixtures.iter().find(|fixture| fixture.name == name).unwrap().reply["result"].clone();
+    let turn =
+        |name: &str, index: usize| &fixtures.iter().find(|fixture| fixture.name == name).unwrap().turns[index].reply;
+    let reply = |name: &str| turn(name, 0)["result"].clone();
     let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
+    let refusal = |name: &str| serde_json::from_value::<EngineError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
     let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file.json")).unwrap();
     let library = settings.library.unwrap();
@@ -141,18 +193,31 @@ fn reply_fixtures_decode_to_the_invented_library() {
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver.json")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
     assert!(!delivered.paste);
+    // After the acknowledgement the citation is spent: the next search starts a new one.
+    let after: PickerState = serde_json::from_value(turn("picker-deliver.json", 1)["result"].clone()).unwrap();
+    assert_eq!(after.citation.len(), 1);
     let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete.json")).unwrap();
     assert_eq!(practice.completed.as_deref(), Some("(Vale, 2024) [Sample]"));
+
+    assert_eq!(
+        refusal("settings-change.refused.json").code,
+        ErrorCode::SourceUnavailable
+    );
+    assert_eq!(refusal("picker-practice.refused.json").code, ErrorCode::BadInput);
+    assert_eq!(refusal("picker-act.refused-in-practice.json").code, ErrorCode::Usage);
+    // A changed library and an unknown ticket reach the shell as a cancelled turn today.
+    assert_eq!(refusal("picker-deliver.refused.json").code, ErrorCode::Cancelled);
+    assert_eq!(refusal("picker-forms.refused.json").code, ErrorCode::Cancelled);
 }
 
 /// Decode a turn's parameters and reply into the engine's types, and write the reply back.
-fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(fixture: &Fixture) -> Value {
-    if let Err(error) = serde_json::from_value::<P>(fixture.params.clone()) {
-        panic!("{} params: {error}", fixture.name);
+fn decode<P: DeserializeOwned, R: DeserializeOwned + Serialize>(turn: &Turn) -> Value {
+    if let Err(error) = serde_json::from_value::<P>(turn.params.clone()) {
+        panic!("{} params: {error}", turn.at);
     }
-    match serde_json::from_value::<R>(fixture.reply["result"].clone()) {
+    match serde_json::from_value::<R>(turn.reply["result"].clone()) {
         Ok(reply) => serde_json::to_value(reply).unwrap(),
-        Err(error) => panic!("{} result: {error}", fixture.name),
+        Err(error) => panic!("{} result: {error}", turn.at),
     }
 }
 

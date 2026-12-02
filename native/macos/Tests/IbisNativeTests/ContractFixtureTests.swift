@@ -2,17 +2,21 @@ import Foundation
 import XCTest
 @testable import IbisNative
 
-/// Every golden shell reply in `fixtures/shell-replies` decodes through the
+/// Every golden shell turn in `fixtures/shell-replies` decodes through the
 /// client's own reply decoder, and every value it holds survives decoding.
 final class ContractFixtureTests: XCTestCase {
     private struct UnknownMethod: Error {}
 
+    /// One request and the engine's reply, from a transcript of the frames in wire order.
     private struct Turn {
-        let name: String
+        let file: String
+        let index: Int
         let method: String
         let id: UInt64
         let frame: Data
         let reply: [String: Any]
+
+        var name: String { "\(file) turn \(index)" }
     }
 
     private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -23,15 +27,24 @@ final class ContractFixtureTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        return try files.map { file in
+        return try files.flatMap { file in
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
-            let request = try XCTUnwrap(fixture["request"] as? [String: Any])
-            let reply = try XCTUnwrap(fixture["reply"] as? [String: Any])
-            return Turn(name: file.lastPathComponent,
-                        method: try XCTUnwrap(request["method"] as? String),
-                        id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,
-                        frame: try JSONSerialization.data(withJSONObject: reply),
-                        reply: reply)
+            var frames = try XCTUnwrap(fixture["transcript"] as? [[String: Any]])[...]
+            var turns: [Turn] = []
+            while let shell = frames.popFirst() {
+                let request = try XCTUnwrap(shell["shell"] as? [String: Any], file.lastPathComponent)
+                let reply = try XCTUnwrap(frames.popFirst()?["engine"] as? [String: Any], file.lastPathComponent)
+                let method = try XCTUnwrap(request["method"] as? String)
+                if method == PickerDeliverMethod.name, reply["result"] != nil {
+                    // The shell acknowledges a grant once its write is done, as `deliver` sends it.
+                    let acknowledgement = try XCTUnwrap(frames.popFirst()?["shell"])
+                    XCTAssertEqual(acknowledgement as? Bool, true, file.lastPathComponent)
+                }
+                turns.append(Turn(file: file.lastPathComponent, index: turns.count, method: method,
+                                  id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,
+                                  frame: try JSONSerialization.data(withJSONObject: reply), reply: reply))
+            }
+            return turns
         }
     }
 
@@ -79,9 +92,17 @@ final class ContractFixtureTests: XCTestCase {
 
     func testShellReplyFixturesDecodeToTheInventedLibrary() throws {
         let turns = Dictionary(uniqueKeysWithValues: try turns().map { ($0.name, $0) })
-        func reply<M: PickerRPC>(_ method: M.Type, _ name: String) throws -> M.Reply {
-            let turn = try XCTUnwrap(turns[name], name)
+        func reply<M: PickerRPC>(_ method: M.Type, _ file: String, turn index: Int = 0) throws -> M.Reply {
+            let turn = try XCTUnwrap(turns["\(file) turn \(index)"], file)
             return try EngineClient.reply(method, id: turn.id, from: turn.frame)
+        }
+        func refusal<M: PickerRPC>(_ method: M.Type, _ file: String) -> Int? {
+            do {
+                _ = try reply(method, file)
+                return nil
+            } catch {
+                return (error as? EngineClient.Rejected)?.code
+            }
         }
         let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
         XCTAssertEqual(settings.library?.file, "/invented/library.bib")
@@ -94,11 +115,15 @@ final class ContractFixtureTests: XCTestCase {
         let delivered = try reply(PickerDeliverMethod.self, "picker-deliver.json")
         XCTAssertEqual(delivered.text, "[@lantern; @bridge]")
         XCTAssertFalse(delivered.paste)
+        let after = try reply(PickerActMethod.self, "picker-deliver.json", turn: 1)
+        XCTAssertEqual(after.citation.count, 1)
         let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")
         XCTAssertEqual(practice.completed, "(Vale, 2024) [Sample]")
-        XCTAssertThrowsError(try reply(PickerPracticeMethod.self, "picker-practice.refused.json")) { error in
-            XCTAssertEqual((error as? EngineClient.Rejected)?.code, -32602)
-        }
+        XCTAssertEqual(refusal(PickerPracticeMethod.self, "picker-practice.refused.json"), -32602)
+        XCTAssertEqual(refusal(PickerActMethod.self, "picker-act.refused-in-practice.json"), -32601)
+        XCTAssertEqual(refusal(SettingsChangeMethod.self, "settings-change.refused.json"), -32005)
+        XCTAssertEqual(refusal(PickerDeliverMethod.self, "picker-deliver.refused.json"), -32800)
+        XCTAssertEqual(refusal(PickerFormsMethod.self, "picker-forms.refused.json"), -32800)
     }
 
     /// Sorted JSON without null members: Swift leaves an absent optional out.
