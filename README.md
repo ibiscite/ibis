@@ -32,10 +32,11 @@ or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS
 Updates download in the background, with no switch. A downloaded update
 installs by itself and restarts Ibis Nightly while you are not using it, or
 at once when you close the picker and choose **Restart to Update** in the
-menu bar. If macOS turned
-off paste permission during the update, Ibis opens Accessibility after the
-restart; turn Ibis Nightly on again
-([installation help](docs/compatibility.md#installation-blocks)).
+menu bar. If macOS turns off paste permission during an update, Ibis opens
+Accessibility after the restart, but only when the build it updated from had
+recorded the permission as on. If pasting stops after an update, open System
+Settings › Privacy & Security › Accessibility and turn Ibis Nightly on, or add
+it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
 
 ### Numbered release and other systems
 
