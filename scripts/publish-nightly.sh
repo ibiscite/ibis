@@ -24,14 +24,14 @@ cat > notes.md <<EOF
 
 Verify a download: compare \`shasum -a 256 <file>\` (macOS, Linux) or \`Get-FileHash <file>\` (Windows) with the \`SHA256SUMS-*.txt\` files below, and check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`; add \`--predicate-type https://cyclonedx.org/bom\` for the SBOM attached as \`*.cdx.json\`.
 EOF
-# GitHub refuses the workflow token a tag at a commit unless a branch holds
-# all of that commit's workflow files; anything else needs the workflows
-# permission, which this token never has. It happens when main changes a
+# GitHub was seen to refuse the workflow token a tag at a commit unless a
+# branch holds all of that commit's workflow files (otherwise it needs the
+# workflows permission, which this token never has). It happens when main changes a
 # workflow while the nightly builds. Ask before uploading, so a refusal
 # leaves the previous nightly whole (#2475).
 preflight="tags/nightly-preflight-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
 if ! gh api --method POST "repos/$REPO/git/refs" -f ref="refs/$preflight" -f sha="$SHA" > /dev/null; then
-  echo "::error::GitHub refused a tag at ${SHA:0:12}: main changed a workflow file after it, and the workflow token may only tag workflow files a branch holds. The previous nightly is unchanged; the next nightly builds main's head."
+  echo "::error::GitHub refused a tag at ${SHA:0:12}. This is seen when main changed a workflow file after that commit (#2475). The previous nightly is unchanged; the next nightly builds main's head."
   exit 1
 fi
 gh api --method DELETE "repos/$REPO/git/refs/$preflight" > /dev/null
