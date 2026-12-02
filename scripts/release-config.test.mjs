@@ -178,7 +178,7 @@ function fixture(t, initial = {}) {
   // As the workflow runs them: executed from the checkout.
   const run = (job, env = {}) => spawnSync(`scripts/${scripts[job]}`, [], {
     cwd: dir, encoding: "utf8", timeout: 15_000,
-    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), ...env },
+    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), NIGHTLY_TAURI: "true", ...env },
   });
   return { dir, state, run };
 }
@@ -456,6 +456,37 @@ test("nightly publishes a signed-version bridge once and keeps its feed and arch
   assert.equal(assets["latest.json"], legacy);
   for (const name of names) assert.equal(assets[name], "invented bridge package");
   assert.equal(JSON.parse(assets["tauri-nightly.json"]).version, "0.2.5-nightly.20261101000000");
+});
+
+test("a paused Windows and Linux Nightly keeps its files and feed and replaces only the Mac", { skip }, (t) => {
+  const kept = {
+    "tauri-nightly.json": '{"version":"0.2.2-nightly.20261020000000"}',
+    "Ibis-Windows-setup.exe": "earlier package", "ibis-Windows.zip": "earlier package",
+    "Ibis-Windows.cdx.json": "{}", "ibis-Windows-cli.cdx.json": "{}",
+    "Ibis-Linux.AppImage": "earlier package", "Ibis-Linux.deb": "earlier package", "ibis-Linux.tar.gz": "earlier package",
+    "Ibis-Linux.cdx.json": "{}", "ibis-Linux-cli.cdx.json": "{}",
+    "SHA256SUMS-x86_64-pc-windows-msvc.txt": "sums", "SHA256SUMS-x86_64-unknown-linux-gnu.txt": "sums",
+    "latest.json": '{"version":"0.2.2-nightly.20261020000000"}',
+  };
+  const stale = "Ibis-macOS-Intel-20261020000000-earlier.app.tar.gz";
+  const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: { ...kept, [stale]: "earlier package" } } } });
+  // The Tauri feed is signed only while the Tauri apps are built.
+  rmSync(join(f.dir, "feed/tauri-nightly.json"));
+  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "false" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { calls, releases } = f.state();
+  for (const [name, bytes] of Object.entries(kept)) assert.equal(releases.nightly.assets[name], bytes, name);
+  assert.equal(releases.nightly.assets[stale], undefined, "the Mac's earlier versioned archive still rotates out");
+  assert.ok(releases.nightly.assets["appcast-arm64.xml"] && releases.nightly.assets["Ibis-synthetic.zip"]);
+  assert.ok(!calls.some((args) => args.includes("feed/tauri-nightly.json")));
+  assert.match(releases.nightly.body, /Windows and Linux Nightly builds are paused until the native Mac beta ships/);
+});
+
+test("nightly publication refuses to guess whether Windows and Linux are paused", { skip }, (t) => {
+  const f = fixture(t, { currentSha: "b".repeat(40) });
+  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "" });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.state().calls.length, 0);
 });
 
 test("nightly read failures and malformed ref responses stop before any publication mutation", { skip }, (t) => {

@@ -256,6 +256,9 @@ qualification result** and each journey's evidence. Its tools come from the
 workflow's own commit, so a tooling fix applies before the next Nightly. On a
 hosted Mac it grants paste permission to the staged bundle only
 (`scripts/macos-grant-paste.sh`), since nobody can answer the prompt there.
+Ubuntu and Windows are qualified only when that Nightly's run published them
+(`NIGHTLY_TAURI` in `preview.yml` at the Nightly's commit); while the Windows
+and Linux Nightly is paused, the result requires the Mac alone.
 The macOS installed job launches the verified nightly with 10,000 generated
 BibTeX references and samples it after four minutes hidden. It sums physical
 footprint across the app and its WebKit helpers and reports interrupt wake-ups (`ri_interrupt_wkups`) per
