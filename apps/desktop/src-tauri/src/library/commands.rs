@@ -11,7 +11,8 @@ use super::Source;
 use super::search::{SearchQuery, SearchReply, SearchRequests};
 use super::{choose_library_file, current_status, reload_library_file, start_open, use_zotero_library};
 use crate::project::ProjectBibliography;
-use ibis_engine::discovery::{self, ZoteroPresence};
+use ibis_core::contract::settings::ZoteroPresence;
+use ibis_engine::discovery;
 use ibis_engine::{Cancellation, ZoteroGroup, health::InspectionPolicy};
 
 /// Choose a library with the system file dialog. The interface never passes

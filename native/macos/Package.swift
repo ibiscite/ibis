@@ -10,7 +10,7 @@ let rustLibrary = ProcessInfo.processInfo.environment["IBIS_NATIVE_RUST_ARCHIVE"
 
 let package = Package(
     name: "IbisNative",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v26)],
     targets: [
         .systemLibrary(name: "CIbisNative"),
         .executableTarget(

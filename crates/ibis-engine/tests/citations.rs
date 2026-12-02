@@ -97,7 +97,7 @@ fn changed_record_refuses_commit_even_when_the_text_is_identical() {
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             library,
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(objects).unwrap(),
         ))
@@ -272,7 +272,7 @@ fn delivery_refuses_a_key_that_became_ambiguous_after_commit() {
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             library,
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(vec![first, other]).unwrap(),
         ))
@@ -337,7 +337,7 @@ fn citation_and_bibliography_delivery_allow_metadata_updates_and_refuse_changed_
             engine
                 .publish_library(&ibis_sources::LoadedLibrary::new(
                     record.id.library.clone(),
-                    ibis_engine::LibraryKind::Snapshot,
+                    ibis_core::contract::LibraryKind::Snapshot,
                     ibis_engine::SourceCapability::SNAPSHOT,
                     Snapshot::new(vec![LibraryObject::Record(record)]).unwrap(),
                 ))

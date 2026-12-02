@@ -45,7 +45,7 @@ if [[ "$mode" == shots ]]; then
   if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
 fi
 export CARGO_TARGET_DIR="$root/target"
-# The app needs the macOS 26 SDK (Swift 6.2) even though it runs on macOS 15.
+# The app needs the macOS 26 SDK (Swift 6.2) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
 if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[2-9]|[7-9])'; then
   newest=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1 || true)
@@ -56,10 +56,12 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
-# SwiftPM records the deployment target as the SDK version, which makes macOS
-# draw the pre-26 look. Record the SDK the app is really built with.
+# The oldest macOS the app runs on (decision 0074).
+deployment=26.0
+# SwiftPM records the deployment target as the SDK version. Record the SDK the
+# app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
-link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
+link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker "$deployment" -Xlinker "$sdk_version")
 swift_build=(--package-path "$package")
 swift_package=("${swift_build[@]}")
 scratch="$package/.build"
@@ -80,7 +82,7 @@ if [[ "$mode" == package ]]; then
   version=$(node scripts/update-feed.mjs version)
   commit=$(git rev-parse HEAD)
   export IBIS_VERSION="$version+${commit:0:7}"
-  export MACOSX_DEPLOYMENT_TARGET=15.0
+  export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"
@@ -102,14 +104,13 @@ if [[ "$mode" == package ]]; then
   fi
   app="$bundle/macos/$product.app"
   swift_package+=(--scratch-path "$scratch")
-  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx15.0")
+  swift_build=("${swift_package[@]}" --configuration release --triple "$arch-apple-macosx$deployment")
   build_mark="$CARGO_TARGET_DIR/native-macos/$target/build"
   mkdir -p "$(dirname "$build_mark")"
   printf '\nIbis-Build: %s\n' "$IBIS_VERSION" > "$build_mark"
   link_sdk+=(-Xlinker -sectcreate -Xlinker __TEXT -Xlinker __ibis_build -Xlinker "$build_mark")
 fi
 export IBIS_NATIVE_RUST_ARCHIVE="$rust_bin/libibis_native_ffi.a"
-export CARGO_PROFILE_DEV_DEBUG="${CARGO_PROFILE_DEV_DEBUG:-0}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 
 # The optional arrays are empty for the repo build (including Bash 3.2).

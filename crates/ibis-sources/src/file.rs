@@ -297,7 +297,7 @@ impl FileLoads {
             let loaded = parse(path, &observation, previous.map(|entry| &entry.2.snapshot), &scope)?;
             // Folder listings and attachment availability can change without
             // changing the source file's bytes.
-            if loaded.kind == crate::LibraryKind::Folder
+            if loaded.kind == ibis_core::contract::LibraryKind::Folder
                 || loaded
                     .snapshot
                     .objects()
@@ -492,9 +492,12 @@ fn parse_with_budget(
         snapshot.reuse_unchanged(previous);
     }
     let (kind, capabilities) = if folder {
-        (crate::LibraryKind::Folder, crate::SourceCapability::FOLDER)
+        (
+            ibis_core::contract::LibraryKind::Folder,
+            crate::SourceCapability::FOLDER,
+        )
     } else {
-        (crate::LibraryKind::File, format.capabilities(asked))
+        (ibis_core::contract::LibraryKind::File, format.capabilities(asked))
     };
     Ok(LoadedLibrary {
         library,
@@ -519,7 +522,10 @@ fn parse_format(
     let library = if crate::folder::is_folder_library(&source) {
         crate::folder::library_id(&source)
     } else {
-        crate::identity::library_id(crate::LibraryKind::File, &[source.as_os_str().as_encoded_bytes()])
+        crate::identity::library_id(
+            ibis_core::contract::LibraryKind::File,
+            &[source.as_os_str().as_encoded_bytes()],
+        )
     };
     let text = text.trim_start_matches('\u{feff}');
     let format = Format::of(&source, text)?;
@@ -546,7 +552,7 @@ pub fn load_text(
     let objects = parsed.records.into_iter().map(LibraryObject::Record).collect();
     Ok(LoadedLibrary {
         library,
-        kind: crate::LibraryKind::Snapshot,
+        kind: ibis_core::contract::LibraryKind::Snapshot,
         capabilities: match format {
             Format::Bibtex | Format::CslJson => &[
                 crate::SourceCapability::BibliographicRecords,

@@ -1,5 +1,5 @@
 //! Swift renders these short, catalogue-owned labels before the daemon opens.
-use crate::catalogue::Language;
+use ibis_core::contract::Language;
 use std::collections::BTreeMap;
 
 pub(super) const COPIED: &str = "picker-native-copied";
@@ -25,7 +25,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("settingsSourceUnchecked", "picker-native-settings-source-unchecked"),
         ("loginItemRemove", "picker-native-login-item-remove"),
         ("noLibrarySelected", "library-none-chosen"),
-        ("pasteNeedsAccess", "general-paste-guide-why"),
         ("pasteTryAgain", "general-paste-step-return"),
         ("copyMode", "picker-native-paste-copy-mode"),
         ("openSystemSettings", "general-paste-open"),
@@ -168,6 +167,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("token", "picker-native-token", "citation", VALUE),
         ("settingsNoResults", "settings-no-results", "query", VALUE),
         ("loginItem", "general-login-label", "platform", "macos"),
+        ("pasteNeedsAccess", "general-paste-guide-why", "platform", "macos"),
         ("formatRememberFor", "picker-native-remember-format", "app", VALUE),
         ("formatHeld", "picker-format-held", "format", VALUE),
         ("formatLibraryUsual", "picker-native-use-usual", "format", VALUE),

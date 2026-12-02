@@ -1,5 +1,5 @@
 ﻿# Read only the given Ibis window and report the sample picker fields.
-param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner)
+param([Parameter(Mandatory)][long]$Handle, [Parameter(Mandatory)][int]$Owner, [switch]$Settings)
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {
@@ -8,16 +8,28 @@ try {
     $descendants = [System.Windows.Automation.TreeScope]::Descendants
     $any = [System.Windows.Automation.Condition]::TrueCondition
     $root = $a::FromHandle([IntPtr]$Handle)
-    $evidence = [ordered]@{
-        window = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
-            -not $root.Current.IsOffscreen
-        search = $false; focus = 'other'; query = 'other'
-        results = $false; titles = @(); selected = @(); preview = 'unavailable'
-    }
-
     function Find-Named($name) {
         $condition = [System.Windows.Automation.PropertyCondition]::new($a::NameProperty, $name)
         $root.FindFirst($descendants, $condition)
+    }
+
+    if ($Settings) {
+        $shortcut = Find-Named 'Open Ibis'
+        $library = Find-Named 'Choose Library…'
+        $glyph = Find-Named 'Search field symbol'
+        @{ settings = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings' -and
+            $shortcut -and $library -and $glyph -and
+            $library.Current.ControlType.ProgrammaticName -ceq 'ControlType.Button' -and
+            $glyph.Current.ControlType.ProgrammaticName -ceq 'ControlType.ComboBox' } |
+            ConvertTo-Json -Compress
+        exit
+    }
+
+    $evidence = [ordered]@{
+        window = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
+            -not $root.Current.IsOffscreen
+        search = $false; focus = 'outside'; query = 'other'
+        results = $false; titles = @(); selected = @(); preview = 'unavailable'
     }
 
     $focused = $a::FocusedElement
@@ -26,10 +38,28 @@ try {
     if ($search -and $search.Current.ControlType.ProgrammaticName -ceq 'ControlType.Edit' -and
         -not $search.Current.IsOffscreen -and $search.Current.IsEnabled) {
         $evidence.search = $true
-        if ($ownsFocus -and $search.Current.HasKeyboardFocus) { $evidence.focus = 'search' }
         $pattern = $null
         if ($search.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$pattern)) {
             if ($pattern.Current.Value -cin @('', 'vale')) { $evidence.query = $pattern.Current.Value }
+        }
+    }
+
+    # The picker's own control that holds the keyboard, by AutomationId (x:Name).
+    # Any other owned control reports only its AutomationId and control type.
+    if ($ownsFocus) {
+        $evidence.focus = 'other'
+        $known = @('Search', 'OpenSettingsButton', 'Results', 'FormatChooser', 'CopyCitation')
+        $ancestor = $focused
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
+            if ($ancestor.Current.AutomationId -cin $known) {
+                $evidence.focus = $ancestor.Current.AutomationId
+                break
+            }
+            $ancestor = $walker.GetParent($ancestor)
+        }
+        if ($evidence.focus -ceq 'other') {
+            $evidence.other = "$($focused.Current.AutomationId) $($focused.Current.ControlType.ProgrammaticName)"
         }
     }
 
@@ -37,17 +67,6 @@ try {
     $list = Find-Named 'Search results'
     if ($list -and -not $list.Current.IsOffscreen) {
         $evidence.results = $true
-        if ($ownsFocus) {
-            $ancestor = $focused
-            $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
-            for ($depth = 0; $ancestor -and $depth -lt 20; $depth++) {
-                if ([System.Windows.Automation.Automation]::Compare($ancestor, $list)) {
-                    $evidence.focus = 'results'
-                    break
-                }
-                $ancestor = $walker.GetParent($ancestor)
-            }
-        }
         foreach ($item in $list.FindAll($descendants, $any)) {
             $name = $item.Current.Name
             if ($name -cin $labels -and -not $item.Current.IsOffscreen) { $evidence.titles += $name }

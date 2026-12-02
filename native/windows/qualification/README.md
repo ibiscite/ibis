@@ -17,11 +17,16 @@ python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe"
 The check creates a temporary profile, verifies that the library matches
 the repository fixture, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
-search focus, `vale`, the two selections and APA previews, and Tab from
-search into results and Shift+Tab back. The check records whether the window
-was already foreground when first observed. It can foreground the window
-before typing. Exit status 2 means the check could not start in the given
-environment.
+search focus, `vale`, the two selections and APA previews. Tab must then
+move from search to the Settings button, the highlighted result, Format and
+Copy Citation, and back to search; Shift+Tab walks the same order back. The
+check finds each control by its UI Automation id, so a control added to the
+order fails with its name rather than a timeout. It also opens Settings with
+Ctrl+, and checks the opening shortcut, library action, and search field
+symbol. The check records whether the window was already foreground when
+first observed and may ask Windows to bring it forward, but it sends a key
+only while the picker or its Settings window is in front. Exit status 2 means
+the check could not start, or refused to type, in the given environment.
 
 | Evidence | System and source | Covered |
 | --- | --- | --- |
@@ -40,13 +45,14 @@ when interpreting what the desktop shows and what NVDA reads.
 
 | Acceptance | Status | Evidence to record |
 | --- | --- | --- |
-| Windows 10 x64 | Open | The desktop journey below, including foreground on direct launch. |
+| Windows 10 x64 | Partly proven | By hand at `81606e32` on Windows 10 22H2, build 19045: the shortcut summons the picker; dismissing it returns to the previous app; choosing a BibTeX library, then reopening it; keeping the previous library on cancel; a moved library with Find…; warnings, and reload when the library changes; search by title, creator, year and key; preview; per-citation format; key citations for Pandoc and Typst; saying it will copy and why; full keyboard use, delivery included; the search field symbol persisting. `check-picker.py` passed on the same desktop with the picker built from `fa7957fa` ([#2449](https://github.com/ibiscite/ibis/pull/2449)). Not yet proven: CSL-JSON, RIS and CSV libraries, a refused file, identifier and romanised Hangul search, the explanation of a lossy citation on the desktop, and launch from the Start menu. |
 | Windows 11 x64 | Open | The desktop journey below, including foreground on direct launch. |
 | NVDA | Open | Speech for the search, results, preview, and Copy citation control and status on the systems tested. |
 
 1. Launch the staged picker directly in a signed-in test session. The picker
-   should come forward with search ready to type. Use Tab and Shift+Tab to
-   check the visible focus order. Type `vale`. Down and Up should change the
+   should come forward with search ready to type. Tab should move from search
+   to the Settings button, the highlighted result, Format and Copy Citation,
+   then back to search, and Shift+Tab should walk back. Type `vale`. Down and Up should change the
    selected row and preview between `(Reed & Vale, 2025)` for *Maps of islands
    that drift* and `(Vale, 2024)` for *Lantern gardens and the rhythm of
    imaginary cities*. Repeat at the desktop's larger display scale.

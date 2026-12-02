@@ -247,7 +247,6 @@ if [ -n "$red" ] && ! [[ "$title" =~ $repair ]]; then
 fi
 root=$(git rev-parse --show-toplevel)
 export CARGO_TARGET_DIR="$root/target"
-export CARGO_PROFILE_DEV_DEBUG=0
 export CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-0}
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
 # Empty values override wrappers set in Cargo's config too.
@@ -337,7 +336,7 @@ requires_review() {
     # The authenticated local transport, native permissions, and citation delivery.
     crates/ibis-cli/src/daemon.rs|crates/ibis-cli/src/daemon/*|crates/ibis-cli/src/toggle.rs|\
     crates/ibis-os/src/toggle.rs|native/macos/*/DaemonSocket.swift|native/macos/*/OpeningToggle.swift|\
-    crates/ibis-core/src/destination/*|crates/ibis-core/src/contract/citation.rs|\
+    crates/ibis-core/src/destination/*|crates/ibis-core/src/contract/citation.rs|crates/ibis-core/src/contract/picker.rs|\
     crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/delivered/*|\
     crates/ibis-engine/src/grants.rs|crates/ibis-engine/src/grants/*|\
     crates/ibis-engine/src/citations.rs|crates/ibis-engine/src/service/sources.rs|\

@@ -8,7 +8,7 @@
 //! Ids come from the codes' wire names: `ErrorCode::SourceUnavailable` is
 //! `error-source-unavailable`.
 use fluent_bundle::{FluentArgs, FluentResource, FluentValue, concurrent::FluentBundle};
-use ibis_core::contract::{EngineError, ErrorCode};
+use ibis_core::contract::{EngineError, ErrorCode, Language};
 use serde::Serialize;
 use std::sync::OnceLock;
 
@@ -16,51 +16,12 @@ use std::sync::OnceLock;
 /// translation follows message for message.
 pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
 
-/// A language the catalogue is written in. The interface language only: a
-/// citation's language stays its style's or locale's own.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, serde::Deserialize, schemars::JsonSchema)]
-pub enum Language {
-    #[default]
-    #[serde(rename = "en-US")]
-    English,
-    #[serde(rename = "de")]
-    German,
-    #[serde(rename = "ar")]
-    Arabic,
-}
-
-impl Language {
-    pub const ALL: [Self; 3] = [Self::English, Self::German, Self::Arabic];
-
-    /// Its BCP 47 tag, as the catalogue file and the app's `lang` use it.
-    pub const fn tag(self) -> &'static str {
-        match self {
-            Self::English => "en-US",
-            Self::German => "de",
-            Self::Arabic => "ar",
-        }
-    }
-
-    /// Its catalogue, bundled into every build.
-    pub const fn source(self) -> &'static str {
-        match self {
-            Self::English => SOURCE,
-            Self::German => include_str!("../../../locales/de.ftl"),
-            Self::Arabic => include_str!("../../../locales/ar.ftl"),
-        }
-    }
-
-    /// The first of the system's preferred languages Ibis speaks, else English.
-    pub fn negotiate<'a>(preferred: impl IntoIterator<Item = &'a str>) -> Self {
-        preferred
-            .into_iter()
-            .find_map(|tag| {
-                let primary = tag.split(['-', '_', '.', '@']).next()?.to_ascii_lowercase();
-                Self::ALL
-                    .into_iter()
-                    .find(|language| language.tag().split('-').next() == Some(primary.as_str()))
-            })
-            .unwrap_or_default()
+/// A language's catalogue, bundled into every build.
+pub const fn source(language: Language) -> &'static str {
+    match language {
+        Language::English => SOURCE,
+        Language::German => include_str!("../../../locales/de.ftl"),
+        Language::Arabic => include_str!("../../../locales/ar.ftl"),
     }
 }
 
@@ -129,7 +90,7 @@ fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
         .position(|each| *each == language)
         .unwrap_or_default();
     BUNDLES[index].get_or_init(|| {
-        let resource = FluentResource::try_new(language.source().to_owned()).unwrap_or_else(|(resource, _)| resource);
+        let resource = FluentResource::try_new(source(language).to_owned()).unwrap_or_else(|(resource, _)| resource);
         let tag: unic_langid::LanguageIdentifier = language.tag().parse().unwrap_or_default();
         let mut bundle = FluentBundle::new_concurrent(vec![tag]);
         // Terminals, agents, native menus and accessible names read plain
@@ -163,6 +124,33 @@ pub fn text_in(language: Language, id: &str, attribute: Option<&str>, args: &[(&
         values.set(*name, FluentValue::from(*value));
     }
     format_in(language, id, attribute, &values)
+}
+
+/// Whether `id`, what every audience is told to do and the app's Settings
+/// wording format in every language with only `args`: a variable or selector
+/// the caller does not supply is a failure, as the app's interface treats it.
+/// Forms a caller picks by adding their own arguments (`.named`, `.cli-form`)
+/// are left out.
+pub fn formats_with(id: &str, args: &[(&str, &str)]) -> bool {
+    let mut values = FluentArgs::new();
+    for (name, value) in args {
+        values.set(*name, FluentValue::from(*value));
+    }
+    Language::ALL.into_iter().all(|language| {
+        let bundle = bundle_in(language);
+        bundle.get_message(id).is_some_and(|message| {
+            let audiences = [Audience::Cli, Audience::Agent, Audience::App]
+                .map(Audience::attribute)
+                .into_iter()
+                .chain(["settings"])
+                .filter_map(|name| message.get_attribute(name).map(|attribute| attribute.value()));
+            message.value().into_iter().chain(audiences).all(|pattern| {
+                let mut errors = Vec::new();
+                bundle.format_pattern(pattern, Some(&values), &mut errors);
+                errors.is_empty()
+            })
+        })
+    })
 }
 
 /// A count is numeric so Fluent applies the language's plural categories.
@@ -424,7 +412,7 @@ mod tests {
     fn every_language_parses_and_says_every_engine_code() {
         for language in Language::ALL {
             assert!(
-                FluentResource::try_new(language.source().to_owned()).is_ok(),
+                FluentResource::try_new(source(language).to_owned()).is_ok(),
                 "{} parses",
                 language.tag()
             );
