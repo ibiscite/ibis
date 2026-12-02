@@ -100,7 +100,7 @@ impl PickerOpenRequest {
     }
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
     pub library: Option<PickerLibrary>,
     pub status: Vec<PickerStatus>,
@@ -119,7 +119,7 @@ pub struct PickerOpenResult {
     pub state: PickerState,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerLibrary {
     pub name: String,
     pub kind: LibraryKind,
@@ -127,7 +127,7 @@ pub struct PickerLibrary {
     pub file: Option<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerLibraryCondition {
     Ready,
@@ -135,7 +135,7 @@ pub enum PickerLibraryCondition {
     Unreadable,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerFormat {
     pub id: String,
     pub name: String,
@@ -160,13 +160,13 @@ pub fn open_library(
     }
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerForm {
     pub form: CitationForm,
     pub name: String,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerLocator {
     pub term: LocatorTerm,
     pub name: String,
@@ -351,7 +351,7 @@ pub(crate) struct PickerSearchResult {
     pub segments: Vec<PickerSegment>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerSectionKind {
     Best,
@@ -361,7 +361,7 @@ pub enum PickerSectionKind {
     Pasted,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSection {
     pub kind: PickerSectionKind,
     pub rows: Vec<PickerRow>,
@@ -385,7 +385,7 @@ impl PickerOpening {
     }
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerStatus {
     pub kind: PickerStatusKind,
     pub cause: PickerProblemKind,
@@ -416,7 +416,7 @@ impl PickerStatus {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerProblemKind {
     NoLibrary,
@@ -453,14 +453,14 @@ impl PickerProblemKind {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerStatusKind {
     Library,
     Citation,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerFix {
     ChooseLibrary,
@@ -501,7 +501,7 @@ pub(crate) struct PickerSegment {
     pub unresolved: bool,
 }
 
-#[derive(Clone, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRow {
     pub id: ItemRef,
     #[schemars(with = "String")]
@@ -525,7 +525,7 @@ pub struct PickerRow {
     pub match_reasons: Vec<String>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerRowKind {
     Article,
@@ -932,7 +932,7 @@ pub(crate) fn search(
     })
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPreviewResult {
     pub ticket: String,
     pub content_hash: String,
@@ -943,7 +943,7 @@ pub struct PickerPreviewResult {
     pub problem: Option<PickerStatus>,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerWarning {
     pub item: Option<usize>,
     pub text: String,
@@ -1069,7 +1069,7 @@ pub struct PickerDeliverRequest {
     pub delivery: crate::delivered::DeliveryId,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerDeliverResult {
     pub text: String,
     pub html: Option<String>,
