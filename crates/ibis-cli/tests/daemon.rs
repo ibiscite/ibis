@@ -877,6 +877,23 @@ fn shell_replies_match_their_fixtures() {
         })
     };
 
+    // First, so the report is the same on every run: no library is open yet,
+    // and nothing has been refused.
+    let shell = json!({
+        "system":"macos","app_version":"0.0.1-invented","app_build":"1","os_version":"26.1",
+        "last_connection_error":"no-engine","paste_permission":true,"secure_input":false,"shortcut_registered":true,
+        "updates":{"staged":false,"last_grant_check":{
+            "from_build":"1","to_build":"2","before":true,"after":true,"at_ms":1_764_000_000_000_u64
+        }},
+        "deliveries":[
+            {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
+            {"app":"com.example.notes","outcome":"secure-input"}
+        ]
+    });
+    transcripts.push((
+        "diagnostics-report",
+        shell_turn(engine, "diagnostics/report", json!({"shell":shell})),
+    ));
     transcripts.push((
         "settings-read",
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
@@ -968,6 +985,9 @@ fn shell_replies_match_their_fixtures() {
         (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
         (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
         (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+        // The diagnostics report names the build and the system it runs on.
+        (ibis_core::VERSION.to_owned(), FIXED_VERSION),
+        (ibis_engine::diagnostics::platform(), "invented-platform"),
     ];
     let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
     for frame in transcripts.iter().flat_map(|(_, frames)| frames) {

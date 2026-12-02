@@ -8,13 +8,14 @@ use ibis_core::contract::picker::{
     PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
     PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
 };
+use ibis_core::contract::diagnostics::{DiagnosticsRequest, AnsweringEngine};
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest};
 use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
 use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::{Cancellation, Engine, PickerMethod, protocol, settings};
+use ibis_engine::{Cancellation, Engine, PickerMethod, diagnostics, protocol, settings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read};
@@ -382,6 +383,8 @@ pub(crate) fn serve(
             continue;
         }
         let params = request.params;
+        // A refusal is kept for diagnostics once, before an arm flattens it.
+        let mut noted = false;
         let result = match request.method {
             PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
                 .and_then(|request| encode(picker::capture_policy(&request, &picker.settings)?)),
@@ -439,8 +442,26 @@ pub(crate) fn serve(
             }),
             PickerMethod::Forms => decode(params).and_then(|params| {
                 encode(
-                    picker::forms(&picker.engine, params, Cancellation::default()).map_err(|_| ErrorCode::Cancelled)?,
+                    picker::forms(&picker.engine, params, Cancellation::default()).map_err(|error| {
+                        host.problems.note(request.method.as_str(), error.problem());
+                        noted = true;
+                        ErrorCode::Cancelled
+                    })?,
                 )
+            }),
+            PickerMethod::Diagnostics => decode::<DiagnosticsRequest>(params).and_then(|request| {
+                let cancel = Cancellation::default();
+                let (_, libraries) = picker.engine.health()?;
+                encode(diagnostics::report(diagnostics::Facts {
+                    engine: match &access {
+                        Access::Full(Some(_)) => AnsweringEngine::Daemon,
+                        _ => AnsweringEngine::Private,
+                    },
+                    libraries: &libraries,
+                    checks: diagnostics::checks(Some(picker.settings.clone()), &cancel),
+                    problems: host.problems.latest(),
+                    shell: request.shell,
+                }))
             }),
             PickerMethod::Deliver => {
                 let _turn = match &access {
@@ -504,7 +525,11 @@ pub(crate) fn serve(
                             }
                             continue;
                         }
-                        Err(_) => Err(ErrorCode::Cancelled.into()),
+                        Err(error) => {
+                            host.problems.note(request.method.as_str(), error.problem());
+                            noted = true;
+                            Err(ErrorCode::Cancelled.into())
+                        }
                     }
                 } else {
                     Err(ErrorCode::BadInput.into())
@@ -513,7 +538,12 @@ pub(crate) fn serve(
         };
         wire.send(&match result {
             Ok(value) => rpc::success(&id, value),
-            Err(error) => rpc::failure(Some(&id), error),
+            Err(error) => {
+                if !noted {
+                    host.problems.note(request.method.as_str(), error.clone());
+                }
+                rpc::failure(Some(&id), error)
+            }
         })?;
     }
     Ok(())

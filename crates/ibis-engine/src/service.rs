@@ -94,6 +94,10 @@ pub struct LibraryInfo {
     #[serde(skip)]
     #[schemars(skip)]
     pub cut_short: bool,
+    /// How Zotero was read, set when the read was published; diagnostics only.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub zotero_read: Option<ibis_core::contract::diagnostics::ZoteroRead>,
 }
 impl LibraryInfo {
     fn clean(id: LibraryId, kind: LibraryKind, capabilities: &[SourceCapability], revision: Fingerprint) -> Self {
@@ -113,6 +117,7 @@ impl LibraryInfo {
             duplicate_keys: Default::default(),
             damaged_keys: Default::default(),
             cut_short: false,
+            zotero_read: None,
         }
     }
 }

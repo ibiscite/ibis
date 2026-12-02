@@ -232,6 +232,9 @@ picker-native-settings-picker = Picker
 picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
+picker-native-help-menu = Help
+picker-native-copy-diagnostics = Copy Diagnostics
+picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
 app-window-notice = Ibis notice
 app-open-link-title = Open Link

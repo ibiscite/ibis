@@ -693,6 +693,12 @@ fn command() -> Command {
                         .value_name("PATH")
                         .value_parser(clap::value_parser!(PathBuf))
                         .help("Check a chosen Ibis settings file without repairing it or loading its libraries"),
+                )
+                .arg(
+                    Arg::new("report")
+                        .long("report")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the offline diagnostics report the apps copy, with no titles, keys or paths"),
                 ),
         )
         .subcommand(agents::command())

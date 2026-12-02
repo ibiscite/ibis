@@ -2,6 +2,7 @@
 //! schemas and decode into the engine's own types. `ibis`'s daemon tests
 //! capture them (`shell_replies_match_their_fixtures`).
 #![cfg(test)]
+use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest, AnsweringEngine};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
@@ -152,6 +153,7 @@ fn reply_fixtures_match_the_schemas_and_decode_into_engine_types() {
                 PickerMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
                 PickerMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 PickerMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                PickerMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(
@@ -172,6 +174,10 @@ fn reply_fixtures_decode_to_the_invented_library() {
     let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
     let refusal = |name: &str| serde_json::from_value::<EngineError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
+    let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report.json")).unwrap();
+    assert_eq!(report.engine, AnsweringEngine::Private);
+    assert!(report.text.contains("engine: 0.0.0-fixture contract 1 invented-platform"), "{}", report.text);
+    assert!(report.text.ends_with("  com.example.notes unknown: secure-input\n"), "{}", report.text);
     let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file.json")).unwrap();
     let library = settings.library.unwrap();
     assert_eq!(

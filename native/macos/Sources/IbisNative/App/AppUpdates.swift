@@ -18,6 +18,11 @@ final class AppUpdates {
     var canTerminate: Bool { updater?.canTerminate != false }
     var restartItem: NSMenuItem? { updater?.restartItem }
     var releaseNotes: NSAttributedString? { updater?.releaseNotes }
+    /// The updater's state for Copy Diagnostics.
+    var diagnostics: UpdateFacts? {
+        guard let updater else { return nil }
+        return UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: updater.restartItem != nil)
+    }
 
     func start() { updater?.start() }
     #else
@@ -25,6 +30,7 @@ final class AppUpdates {
     var canTerminate: Bool { true }
     var restartItem: NSMenuItem? { nil }
     var releaseNotes: NSAttributedString? { nil }
+    var diagnostics: UpdateFacts? { nil }
 
     func start() {}
     #endif

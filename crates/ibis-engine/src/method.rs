@@ -375,6 +375,7 @@ macro_rules! picker_rows {
     };
 }
 
+use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 picker_rows! {
@@ -387,6 +388,7 @@ picker_rows! {
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
     SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
+    Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;
 }
 
 #[cfg(test)]

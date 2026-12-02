@@ -11,6 +11,7 @@ extension SettingsPatch {
 
 private protocol ReconnectableRPC: PickerRPC {}
 extension SettingsReadMethod: ReconnectableRPC {}
+extension DiagnosticsReportMethod: ReconnectableRPC {}
 extension PickerCapturePolicyMethod: ReconnectableRPC {}
 extension PickerOpenMethod: ReconnectableRPC {}
 extension PickerFormsMethod: ReconnectableRPC {}
@@ -37,6 +38,9 @@ final class EngineClient: @unchecked Sendable {
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
     private var nextID: UInt64 = 0
+    /// For Copy Diagnostics: why the last connection failed, and the latest deliveries.
+    private var lastConnectionError: String?
+    private var deliveries = Diagnostics.DeliveryLog()
 
     init(binary: URL, configuration: URL? = nil) {
         self.binary = binary
@@ -134,6 +138,21 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
 
+    /// The engine's diagnostics report with this app's facts, as plain text.
+    /// When no engine answers, the app's facts alone, so there is always a report.
+    func diagnostics(_ facts: ShellFacts) async -> String {
+        let text = try? await onQueue {
+            do {
+                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: self.deliveries.entries)
+                return try self.read(DiagnosticsReportMethod.self, DiagnosticsRequest(shell: shell)).text
+            } catch {
+                let reason = (error as? Rejected).map { "rejected.\($0.code)" } ?? Diagnostics.connectionCode(error)
+                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: self.deliveries.entries))
+            }
+        }
+        return text ?? Diagnostics.unreachable(facts)
+    }
+
     func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
@@ -185,8 +204,9 @@ final class EngineClient: @unchecked Sendable {
     ) async throws -> IbisDelivery? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            let app = self.lastOpening?.app
             do {
-                return try socket.withDeliveryFence {
+                let delivered = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
                     let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
@@ -198,9 +218,13 @@ final class EngineClient: @unchecked Sendable {
                     }
                     return result
                 }
+                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: delivered)
+                return delivered
             } catch is Rejected {
+                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: nil)
                 throw DaemonError.changed
             } catch {
+                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: nil)
                 self.socket = nil
                 throw error
             }
@@ -240,6 +264,7 @@ final class EngineClient: @unchecked Sendable {
             throw error
         } catch {
             socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
             // An incompatible engine or unauthenticated peer must be fixed before retry.
             if let reason = error as? DaemonError, reason == .wrongPeer || reason == .newerEngine {
                 throw reason
@@ -250,6 +275,7 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             } catch {
                 socket = nil
+                lastConnectionError = Diagnostics.connectionCode(error)
                 throw error
             }
         }

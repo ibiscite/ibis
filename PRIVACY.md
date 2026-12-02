@@ -127,6 +127,20 @@ Ibis writes no diagnostic log file. `IBIS_MAC_PASTE_DIAGNOSTICS=1` enables fixed
 paste stages, numeric errors/timings and ownership booleans, without text,
 paths or native object descriptions. OS reporting follows system settings.
 
+**Copy Diagnostics** (Help menu in the Mac app; `ibis doctor --report` on the
+command line) copies one plain-text report for you to paste into a bug report.
+It is made on this computer and sent nowhere. It holds the Ibis build and
+system versions, which engine answered, settings and library-id checks, each
+open library by kind with its status, reference count, warning and error codes,
+how Zotero was read, the latest refusals by method and code, the last
+connection error code, whether paste permission, secure input and the
+shortcut are on, the updater's state, last failure code and whether the paste
+permission survived the last update, and the app's last 20 deliveries as the
+destination's bundle id and version and how each ended. It never holds titles,
+keys, citations, document text, file names or paths: every field is a fixed
+code, a number or a short identifier, and anything else is replaced by
+`redacted`. The delivery list lives in memory and is gone when Ibis quits.
+
 ## Network and diagnostics
 
 **Telemetry:** none, ever. Ibis never sends your libraries, search queries, selected references,

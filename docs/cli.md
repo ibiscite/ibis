@@ -140,6 +140,11 @@ and plain summaries; `--json` keeps the engine's full results and
 library and the local time of the retained read, for example:
 `ibis: note: Zotero could not be refreshed; showing results from 2:14 PM`.
 Entry warnings stay in `libraries` and the diagnostic counts in `doctor`.
+`ibis doctor --report` prints the offline diagnostics report the apps copy
+with Help › Copy Diagnostics: the build, the checks, each open library by kind,
+status and counts, and the latest refusals by code. It holds no titles, keys,
+paths or document text, so it can be pasted into a bug report as it is;
+`--json` gives the same report typed.
 Terminal `libraries` groups actionable warnings under aligned library names,
 shows the entry key (or title) and any known field, and lists the first 10
 per library followed by `and N more; see --json`. Warning JSON adds an

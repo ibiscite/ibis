@@ -9,9 +9,10 @@ use super::{Defaults, Failure, OutputMode, source_values};
 use crate::app_libraries::{self, AppLibraries};
 use crate::human::cli;
 use clap::ArgMatches;
+use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::*;
 use ibis_engine::settings;
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, health};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, diagnostics, health};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -45,6 +46,9 @@ pub(super) fn run(
         })
     });
     let cancel = Cancellation::default();
+    if args.get_flag("report") {
+        return report(engine, &files, app.as_ref(), args.get_one::<PathBuf>("config"), &cancel);
+    }
     let ids_last = health::inspect_identity(&cancel)?;
     let mut config = args.get_one::<PathBuf>("config").map_or_else(
         || check("not-checked", "config-not-requested"),
@@ -293,35 +297,42 @@ fn check(status: &str, reason: &str) -> Value {
 }
 
 fn config_report(loaded: Option<settings::Loaded>) -> Value {
-    let Some(loaded) = loaded else {
-        let mut result = check("failed", "config-timeout");
-        result["from_backup"] = json!(false);
-        return result;
-    };
-    let reason = match loaded.problem.as_ref() {
-        Some(problem) => config_problem(problem),
-        None if loaded.primary_read == settings::PrimaryRead::Missing => "config-missing",
-        None => "config-ok",
-    };
+    let reason = diagnostics::settings_reason(loaded.as_ref());
     let mut result = check(if reason == "config-ok" { "ok" } else { "failed" }, reason);
-    result["from_backup"] = json!(loaded.from_backup);
+    result["from_backup"] = json!(loaded.is_some_and(|loaded| loaded.from_backup));
     result
 }
 
-fn config_problem(problem: &settings::SettingsError) -> &'static str {
-    match problem {
-        settings::SettingsError::Changed => "config-changed",
-        settings::SettingsError::Busy => "config-busy",
-        settings::SettingsError::Invalid(_) | settings::SettingsError::InvalidZoteroLibraryEntry { .. } => {
-            "config-invalid"
-        }
-        settings::SettingsError::NewerVersion(_) => "config-newer-format",
-        settings::SettingsError::Backup(problem) => config_problem(problem),
-        settings::SettingsError::Unreadable(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            "config-not-found"
-        }
-        settings::SettingsError::Unreadable(_) => "config-unreadable",
-    }
+/// The one offline report every app copies, for this command's engine: no
+/// titles, keys, paths or document text, so it can go into a bug report.
+fn report(
+    engine: &Engine,
+    files: &[PathBuf],
+    app: Option<&Result<AppLibraries, Failure>>,
+    config: Option<&PathBuf>,
+    cancel: &Cancellation,
+) -> Result<DispatchResult, Failure> {
+    let (_, mut libraries) = engine.health()?;
+    let chosen = app.and_then(|app| app.as_ref().ok()).map_or(&[][..], |chosen| &chosen.files[..]);
+    libraries.extend(
+        files
+            .iter()
+            .chain(chosen)
+            .filter_map(|path| health::inspect_file(health::InspectionPolicy::ReadOnly, path, cancel).ok()),
+    );
+    let report = diagnostics::report(diagnostics::Facts {
+        engine: AnsweringEngine::InProcess,
+        libraries: &libraries,
+        checks: diagnostics::checks(config.cloned(), cancel),
+        problems: Vec::new(),
+        shell: None,
+    });
+    Ok(DispatchResult {
+        data: serde_json::to_value(&report).map_err(|_| EngineError::new(ErrorCode::Internal))?,
+        text: Some(report.text.trim_end().to_owned()),
+        exit_code: ExitCode::Ok,
+        source_findings: false,
+    })
 }
 
 /// The app's chosen libraries: files checked offline, Zotero named but not
