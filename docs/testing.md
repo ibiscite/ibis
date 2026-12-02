@@ -180,8 +180,9 @@ build also runs when its FFI, bundled CLI, or shared inputs change. The local
 gate runs the same Mac build and tests on macOS. A newer push to a PR
 cancels its superseded build. Label edits leave build checks in place.
 Add `ci:full` before the next push to request the full suite.
-**Pull request conventions** checks the title and the Tauri freeze on PR edits
-for every author. Handoff edits update the In flight list while the build
+**Pull request conventions** checks the title, the Tauri freeze and the
+[independent review](development.md#landing-pitfalls) of guarded paths on PR
+edits for every author, and reruns when the review comment is posted. Handoff edits update the In flight list while the build
 continues. After retargeting a PR onto `main`, push a commit to run builds
 for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks

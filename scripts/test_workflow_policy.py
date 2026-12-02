@@ -128,16 +128,41 @@ class CiResultTest(unittest.TestCase):
         workflow = yaml.safe_load(text)
         events = workflow.get("on", workflow.get(True))
         self.assertEqual(set(events["pull_request"]["types"]), {"opened", "edited", "synchronize", "reopened"})
-        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(workflow["permissions"], {"contents": "read", "issues": "read", "pull-requests": "read"})
         job = workflow["jobs"]["conventions"]
         self.assertEqual(job["name"], "Pull request conventions")
         self.assertNotIn("if", job)
         checkout = next(step for step in job["steps"] if "actions/checkout@" in step.get("uses", ""))
-        self.assertEqual(checkout["with"]["fetch-depth"], 2)
+        self.assertEqual(checkout["with"]["fetch-depth"], 0)
+        self.assertEqual(checkout["with"]["filter"], "blob:none")
         self.assertFalse(checkout["with"]["persist-credentials"])
         lint = next(step for step in job["steps"] if "pr-lint.mjs" in step.get("run", ""))
         self.assertEqual(lint["run"], "node scripts/pr-lint.mjs --base HEAD^1")
         self.assertNotIn("if", lint)
+        review = next(step for step in job["steps"] if "review-check.mjs" in step.get("run", ""))
+        self.assertEqual(review["run"], "node scripts/review-check.mjs")
+        self.assertNotIn("if", review)
+        self.assertEqual(review["env"]["HEAD_SHA"], "${{ github.event.pull_request.head.sha }}")
+        self.assertEqual(review["env"]["BASE_SHA"], "${{ github.event.pull_request.base.sha }}")
+
+    def test_a_review_marker_reruns_the_conventions_check_without_pull_request_code(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/review-rerun.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(events), {"issue_comment"})
+        self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})
+        self.assertEqual(workflow["permissions"], {"actions": "write", "pull-requests": "read"})
+        job = workflow["jobs"]["rerun"]
+        self.assertIn("github.event.comment.user.login == 'diyanko'", job["if"])
+        self.assertIn("github.event.issue.pull_request", job["if"])
+        for step in job["steps"]:
+            self.assertNotIn("uses", step)
+            self.assertNotIn("github.event.comment.body", step.get("run", ""))
+        self.assertIn("gh run rerun", job["steps"][-1]["run"])
+        self.assertIn("--workflow conventions.yml --event pull_request", job["steps"][-1]["run"])
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            events = yaml.safe_load(path.read_text(encoding="utf-8"))
+            events = events.get("on", events.get(True))
+            self.assertNotIn("pull_request_target", events if isinstance(events, (dict, list)) else [events], path.name)
         self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
 
     def test_the_plan_selects_jobs_and_ci_result_checks_each_selection(self):
