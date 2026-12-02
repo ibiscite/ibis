@@ -401,8 +401,8 @@ pub(crate) struct PickerPreferences {
     pub(crate) recent_citations: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) small_surprises: Option<bool>,
-    /// The language Ibis speaks until it next opens: the choice it opened
-    /// with, or the system's. Windows read it before they draw.
+    /// The language Ibis speaks until it next opens, resolved from the
+    /// system's preferred languages. Windows read it before they draw.
     pub(crate) speaking: Language,
 }
 

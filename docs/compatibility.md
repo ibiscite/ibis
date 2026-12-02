@@ -7,8 +7,9 @@ Mac they skip a pasted citation, which stays on the clipboard.
 
 ## Interface languages
 
-Ibis speaks English only until the interface wording is frozen for the first
-release; German and Arabic return then
+The Nightly and the next release speak English only until the interface
+wording is frozen for the first numbered release; German and Arabic, which
+0.3.13 still has, return then
 ([0073](decisions/0073-milestones-and-zotero-documents.md)). Citations keep their
 style’s language, and text in any script or direction displays as written.
 
