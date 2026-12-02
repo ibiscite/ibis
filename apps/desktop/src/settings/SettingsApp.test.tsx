@@ -213,6 +213,19 @@ test.each(["general", "shortcuts"])("%s has no axe violations while idle, record
   expect((await axe.run(container)).violations.map((v) => v.id)).toEqual([]);
 });
 
+test.each([
+  ["windows", /Start menu/],
+  ["linux", /application launcher/],
+] as const)("an unavailable shortcut on %s says where to open Ibis instead", async (platform, words) => {
+  const { api } = fakeApi({ granted: true });
+  vi.spyOn(api, "setShortcut").mockRejectedValueOnce(shortcutFailure("unavailable", { platform }));
+  render(<SettingsApp api={api} initialPage="shortcuts" />);
+  const recorder = await screen.findByRole("button", { name: /^Open Ibis:/ });
+  fireEvent.click(recorder);
+  fireEvent.keyDown(recorder, { key: "k", code: "KeyK", altKey: true, shiftKey: true });
+  expect((await screen.findByRole("alert")).textContent).toMatch(words);
+});
+
 test("search finds theme by one Appearance name, then reveals and briefly tints the setting", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const { api } = fakeApi({ granted: true });
@@ -461,8 +474,8 @@ test.each(["general", "citations"] as const)("a settings file that does not pars
   expect(api.openSettingsFile).toHaveBeenCalledOnce();
 });
 
-function shortcutFailure(code: string) {
-  return { code, message: { id: `shortcuts-refusal-${code}`, args: {} },
+function shortcutFailure(code: string, args: Record<string, string> = { platform: "macos" }) {
+  return { code, message: { id: `shortcuts-refusal-${code}`, args },
     recovery: { action: code === "unavailable" ? "open-ibis" : code === "not-saved" ? "retry" : "choose-shortcut" }, focus: "recovery-action" };
 }
 
