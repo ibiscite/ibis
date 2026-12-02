@@ -52,7 +52,7 @@ xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py ta
 ```
 
 The X11 check covers search, selection, copy, and changing one citation from
-APA to Pandoc with English and German interface labels. For the Wayland shortcut,
+APA to Pandoc. For the Wayland shortcut,
 use an active Wayland desktop session, allow the shortcut, and activate it with
 another native Wayland app focused. Type in Search immediately and compare the
 copied citation with the adjacent CLI's output from the same invented library.

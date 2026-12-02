@@ -6,19 +6,14 @@ import { parse } from "@fluent/syntax";
 import { createContext, type ReactNode, useContext } from "react";
 import { I18nProvider } from "react-aria-components";
 import english from "../../../../locales/en-US.ftl?raw";
-import german from "../../../../locales/de.ftl?raw";
-import arabic from "../../../../locales/ar.ftl?raw";
 import { PICKER_IDS, PICKER_VARIABLES } from "./picker";
 import { SETTINGS_IDS } from "./settings";
 import { setKeyWords } from "../keys";
 
 /** The interface languages, by the tag Rust's `catalogue::Language` writes.
- * Never inferred from the citation language: a style keeps its own. Digits
- * stay Latin in Arabic, as in citations, keys and page numbers. */
+ * Never inferred from the citation language: a style keeps its own. */
 export const LANGUAGES = {
   "en-US": { source: english, intl: "en-US", direction: "ltr" },
-  de: { source: german, intl: "de", direction: "ltr" },
-  ar: { source: arabic, intl: "ar-u-nu-latn", direction: "rtl" },
 } as const satisfies Record<Language, unknown>;
 export type InterfaceLanguage = keyof typeof LANGUAGES;
 const IDS = [
