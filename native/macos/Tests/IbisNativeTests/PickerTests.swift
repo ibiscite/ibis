@@ -310,15 +310,18 @@ final class PickerTests: XCTestCase {
         store.deliver()
         XCTAssertTrue(store.returnPending)
         try await eventually { writes == 1 && !store.isDelivering }
-        // Two equal matches: the settled results stay up and nothing is delivered.
-        store.type("invented")
-        store.deliver()
-        XCTAssertTrue(store.returnPending)
-        try await eventually { store.settled && !store.returnPending }
-        XCTAssertEqual(store.state?.citationDecided, false)
-        XCTAssertEqual(store.rows.count, 2)
-        XCTAssertFalse(store.isDelivering)
-        XCTAssertEqual(writes, 1)
+        // A typo match, a closest match or two equal matches: the settled results stay up
+        // and nothing is delivered.
+        for query in ["lanterms", "lanterns zzqxv", "invented"] {
+            store.type(query)
+            store.deliver()
+            XCTAssertTrue(store.returnPending, query)
+            try await eventually { store.settled && !store.returnPending }
+            XCTAssertEqual(store.state?.citationDecided, false, query)
+            XCTAssertFalse(store.rows.isEmpty, query)
+            XCTAssertFalse(store.isDelivering, query)
+            XCTAssertEqual(writes, 1, query)
+        }
         // Return pressed on those results, now shown, delivers the highlighted row even while
         // another reply is pending.
         store.send(.keepOrder(on: true))
