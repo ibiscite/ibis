@@ -164,7 +164,6 @@ pub fn names_a_library(path: &Path) -> bool {
     })
 }
 
-
 fn retry_io<T>(mut operation: impl FnMut() -> std::io::Result<T>, mut pause: impl FnMut()) -> std::io::Result<T> {
     let mut remaining = 2;
     loop {
@@ -1007,7 +1006,9 @@ fn read_open_file(file: std::fs::File, advance: &dyn Fn()) -> Result<String, Sou
     if metadata.len() > MAX_LIBRARY_BYTES {
         return Err(SourceError::TooLarge);
     }
-    io::read_if_downloaded(io::needs_download(&metadata), || read_text(file, metadata.len(), advance))
+    io::read_if_downloaded(io::needs_download(&metadata), || {
+        read_text(file, metadata.len(), advance)
+    })
 }
 
 #[cfg(test)]

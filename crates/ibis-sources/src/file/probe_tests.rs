@@ -1,6 +1,6 @@
 use super::*;
-use std::time::Instant;
 use ibis_core::contract::{Availability, ItemRef, LibraryId, LibraryObject, Snapshot};
+use std::time::Instant;
 
 fn references() -> (Vec<LibraryObject>, Vec<(usize, String)>) {
     let mut objects = Vec::new();

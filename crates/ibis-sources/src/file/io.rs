@@ -37,7 +37,11 @@ impl<'a> Scope<'a> {
     #[cfg(test)]
     pub(super) fn frozen() -> Scope<'static> {
         let now = std::time::Instant::now();
-        Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, Arc::new(move || now)))
+        Scope(ibis_os::file_io::Scope::with_clock(
+            &|| false,
+            DEADLINE,
+            Arc::new(move || now),
+        ))
     }
 
     fn check_cancelled(&self) -> Result<(), SourceError> {
@@ -391,7 +395,10 @@ mod tests {
         let time = Arc::new(Mutex::new(Instant::now()));
         let read = time.clone();
         let now: ibis_os::file_io::Clock = Arc::new(move || *read.lock().unwrap_or_else(|e| e.into_inner()));
-        (time, Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, now)))
+        (
+            time,
+            Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, now)),
+        )
     }
 
     /// Each step of the read costs `per_step` on the fake clock.
@@ -402,7 +409,10 @@ mod tests {
     }
     impl std::io::Read for Slow {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            let size = buffer.len().min(64 * 1024).min(usize::try_from(self.left).unwrap_or(usize::MAX));
+            let size = buffer
+                .len()
+                .min(64 * 1024)
+                .min(usize::try_from(self.left).unwrap_or(usize::MAX));
             buffer[..size].fill(b' ');
             let delivered = MAX_LIBRARY_BYTES - self.left;
             self.left -= size as u64;
