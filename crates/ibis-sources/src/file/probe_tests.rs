@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Instant;
 use ibis_core::contract::{Availability, ItemRef, LibraryId, LibraryObject, Snapshot};
 
 fn references() -> (Vec<LibraryObject>, Vec<(usize, String)>) {
@@ -23,10 +24,12 @@ fn references() -> (Vec<LibraryObject>, Vec<(usize, String)>) {
 fn five_hundred_blocked_attachments_share_the_sources_remaining_deadline() {
     let (mut objects, references) = references();
     let time = Arc::new(Mutex::new(Instant::now()));
-    let mut scope = Scope::new(&|| false);
-    scope.0.until = *time.lock().unwrap_or_else(|e| panic!("{e}")) + Duration::from_millis(300);
     let clock = time.clone();
-    scope.0.now = Arc::new(move || *clock.lock().unwrap_or_else(|e| panic!("{e}")));
+    let scope = Scope(ibis_os::file_io::Scope::with_clock(
+        &|| false,
+        Duration::from_millis(300),
+        Arc::new(move || *clock.lock().unwrap_or_else(|e| panic!("{e}"))),
+    ));
     // Earlier source I/O consumes the same deadline as the attachment batch.
     let clock = time.clone();
     scope
@@ -36,7 +39,7 @@ fn five_hundred_blocked_attachments_share_the_sources_remaining_deadline() {
         })
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(scope.remaining(), Ok(Duration::from_millis(100)));
-    let until = scope.0.until;
+    let until = *time.lock().unwrap_or_else(|e| panic!("{e}")) + Duration::from_millis(100);
     let (probed, probes) = mpsc::channel();
     let (release, blocked) = mpsc::channel::<()>();
     let mut first = true;

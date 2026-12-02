@@ -37,7 +37,7 @@ impl<'a> Scope<'a> {
     #[cfg(test)]
     pub(super) fn frozen() -> Scope<'static> {
         let now = std::time::Instant::now();
-        Self(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, Arc::new(move || now)))
+        Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, Arc::new(move || now)))
     }
 
     fn check_cancelled(&self) -> Result<(), SourceError> {
