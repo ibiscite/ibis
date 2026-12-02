@@ -12,19 +12,16 @@ The seeded synthetic library and shortcut must remain in its settings.
 - Windows: the setup executable, pressed through UI Automation; the updater
   runs the new setup executable, which starts the app again. The isolated test
   forces renderer accessibility; normal screen-reader startup is not qualified.
-- macOS: the .app from its update archive, pressed through native AX; the
-  updater replaces the .app and reopens it through LaunchServices.
+- Native macOS uses the separate mac-update-e2e workflow and Sparkle.
 
     xvfb-run -a dbus-run-session -- /usr/bin/python3 scripts/update-e2e.py \\
         --previous previous/Ibis-Linux.AppImage --expected dist/Ibis-Linux.AppImage --output out
     python scripts/update-e2e.py --previous previous/Ibis-Windows-setup.exe \\
         --expected dist/Ibis-Windows-setup.exe --version 0.1.1-nightly.20261019223000 --output out
-    python3 scripts/update-e2e.py --previous previous/Ibis-macOS-Apple-silicon.app.tar.gz \\
-        --expected dist/Ibis-macOS-Apple-silicon.app.tar.gz --output out
     python3 scripts/update-e2e.py --self-test
 
-Windows and macOS change the signed-in account's own settings folder and
-installed apps, so run it only on a disposable account such as a CI runner. It
+The Windows test changes the signed-in account's settings and installed apps.
+Run it on a disposable account such as a CI runner. It
 refuses to start when Ibis Nightly settings already exist there.
 
 Qualification detail:
@@ -36,8 +33,7 @@ choices. Ambiguous ownership, uncertain input or failed checks terminate the
 run without another activation. `--self-test` exercises the harness contract.
 
 Linux targets the verified X11 window and observes GTK focus through
-`update-gtk-probe.c`; macOS verifies sheet/button Accessibility identities;
-Windows verifies UI Automation ownership and invokes Install or sends one
+`update-gtk-probe.c`. Windows verifies UI Automation ownership and invokes Install or sends one
 bounded TaskDialog action. Models cannot prove an installed update.
 See [signing](code-signing.md#qualification-before-claiming-permission-survival)
 for the separate paste-permission check.
@@ -50,7 +46,6 @@ import importlib
 import json
 import os
 import platform
-import plistlib
 import queue
 import re
 import shutil
@@ -76,7 +71,7 @@ IDENTIFIER = "com.ibiscite.ibis.nightly"
 SHORTCUT = "Control+Alt+Y"
 # Ibis keeps one opening shortcut per system (#1561) and names this one by the
 # key core's `System::HERE` serializes to; any other Unix desktop is Linux.
-SHORTCUT_SYSTEMS = {"Darwin": "macos", "Windows": "windows"}
+SHORTCUT_SYSTEMS = {"Windows": "windows"}
 BUTTON = "Install and Restart"
 # The app's first check comes 30 seconds after start; the download is ~100 MB.
 OFFER_TIMEOUT = 180
@@ -109,7 +104,7 @@ function Get-OwnedWindows($ids, $scope) {
       if ($root.Current.ProcessId -ne [int]$id) { Stop-UpdateScope $scope 'picker-owner' }
       $scope.root_windows++
       $owned.Add($root)
-      # Owned modal windows need not be desktop children. As on macOS, inspect
+      # Owned modal windows need not be desktop children. Inspect
       # each owned window's native dialog/window descendants, never other apps.
       $windowType = [System.Windows.Automation.PropertyCondition]::new(
         $A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)
@@ -448,27 +443,10 @@ while ($null -ne ($ibisLine = [Console]::In.ReadLine())) {
 }
 """
 
-MACOS_NATIVE = Path(__file__).with_name("update-macos.js").read_text(encoding="utf-8")
-MACOS_PICKER = MACOS_NATIVE + r"""
-function run(pids) {
-  const result = macosUpdate(pids, false);
-  return JSON.stringify({pid: result.pid, focus: result.focus, probe: result.probe});
-}
-"""
-MACOS_LOOK = MACOS_NATIVE + r"""
-function run(argv) {
-  const [press, ...pids] = argv;
-  const result = macosUpdate(pids, press !== '');
-  return JSON.stringify({pressed: result.pressed, seen: result.seen,
-    probe: Object.assign(result.probe, {pid: result.pid, focus: result.focus})});
-}
-"""
-
-
 class PickerObservationFailure(AssertionError):
     def __init__(self, probe):
         self.probe = probe
-        self.retryable = probe["stage"] not in ("scope", "unique", "picker-owner", "picker-bounds", "picker-unique", "picker-search-unique", "offer-recheck", "ax-press") and probe.get("windows", 0) <= 20
+        self.retryable = probe["stage"] not in ("picker-owner", "picker-bounds", "picker-unique", "picker-search-unique") and probe.get("windows", 0) <= 20
         super().__init__(f"native picker observation unavailable ({probe['stage']}, code {probe.get('code')})")
 
 
@@ -478,20 +456,14 @@ def picker_result(stdout, pids):
         raise AssertionError("picker helper returned an unexpected answer")
     if "probe" in result:
         probe = result["probe"]
-        stages = {"scope", "frameworks", "cg-copy", "cg-bridge", "cg-decode", "cg-windows", "cg-window-title", "unique", "ax-system", "ax-owner", "offer-recheck", "ax-press",
-                  "ax-owner-read", "ax-app", "ax-title-decode", "complete"}
-        stages.update(("picker-census", "picker-hidden", "picker-windows", "picker-owner", "picker-bounds", "picker-unique", "picker-search", "picker-search-unique", "picker-foreground"))
-        stages.update(f"ax-{kind}-{step}" for kind in ("focused", "window", "title") for step in ("copy", "read", "bridge"))
-        stages.update(f"ax-{kind}-{step}" for kind in ("windows", "sheets", "role", "parent", "value", "children", "enabled") for step in ("copy", "read", "bridge"))
+        stages = {"picker-census", "picker-hidden", "picker-windows", "picker-owner", "picker-bounds",
+                  "picker-unique", "picker-search", "picker-search-unique", "picker-foreground", "complete"}
         base = {"stage", "code", "failed", "trusted", "windows", "pickers", "offers"}
-        macos = {"unnamed", "sheets", "action_matches", "attempted"}
-        if (not isinstance(probe, dict) or set(probe) not in (base, base | macos)
+        if (not isinstance(probe, dict) or set(probe) != base
                 or type(probe["stage"]) is not str or probe["stage"] not in stages or type(probe["failed"]) is not bool
                 or (probe["code"] is not None and (type(probe["code"]) is not int or not -2147483648 <= probe["code"] <= 2147483647))
                 or (probe["trusted"] is not None and type(probe["trusted"]) is not bool)
-                or any(type(probe[key]) is not int or not 0 <= probe[key] <= 21 for key in ("windows", "pickers", "offers"))
-                or (macos.issubset(probe) and (type(probe["attempted"]) is not bool
-                    or any(type(probe[key]) is not int or not 0 <= probe[key] <= 21 for key in ("unnamed", "sheets", "action_matches"))))):
+                or any(type(probe[key]) is not int or not 0 <= probe[key] <= 21 for key in ("windows", "pickers", "offers"))):
             raise AssertionError("picker helper returned an unexpected probe")
         if probe["failed"]:
             raise PickerObservationFailure(probe)
@@ -522,7 +494,7 @@ def seed_settings(config, library):
 
 
 def claim_settings(config, library):
-    """This harness uses Windows/macOS's account settings folder and must
+    """This harness uses Windows' account settings folder and must
     never overwrite someone's real settings."""
     try:
         owned = SettingsDirectory(config / IDENTIFIER / "settings.json")
@@ -630,29 +602,6 @@ def linux_process_roles(pids, proc=Path("/proc")):
         except OSError:
             roles["unavailable"] += 1
     return roles
-
-
-def processes_under(ps_output, prefix):
-    """macOS: processes whose command starts with an executable inside the bundle."""
-    found = set()
-    for line in ps_output.splitlines():
-        pid, _, command = line.strip().partition(" ")
-        if pid.isdigit() and command.lstrip().startswith(prefix):
-            found.add(int(pid))
-    return found
-
-
-def bundle_executable(bundle):
-    with open(bundle / "Contents/Info.plist", "rb") as file:
-        info = plistlib.load(file)
-    return bundle / "Contents/MacOS" / info["CFBundleExecutable"], info.get("CFBundleShortVersionString")
-
-
-def only_app(folder):
-    found = [entry for entry in folder.iterdir() if entry.suffix == ".app"]
-    if len(found) != 1:
-        raise AssertionError(f"expected one .app in the update archive, found {len(found)}")
-    return found[0]
 
 
 def new_entries(before, after):
@@ -1011,100 +960,6 @@ class Linux:
         self.wm = None
 
 
-class MacOS:
-    """The .app from the update archive in a private Applications folder; the
-    updater replaces the bundle there and reopens it with LaunchServices."""
-
-    def __init__(self, folder, args, library):
-        # Resolved, because LaunchServices reopens /private/var/..., not /var/...
-        folder = folder.resolve()
-        self.config = None
-        self.owned_settings = claim_settings(Path.home() / "Library/Application Support", library)
-        self.settings = self.owned_settings.settings
-        applications, expected = folder / "Applications", folder / "expected"
-        for target, archive in ((applications, args.previous), (expected, args.expected)):
-            target.mkdir()
-            subprocess.run(["tar", "-xzf", str(archive.resolve()), "-C", str(target)], check=True, timeout=300)
-        self.bundle = only_app(applications)
-        executable, self.previous_version = bundle_executable(self.bundle)
-        new_executable, self.expected_version = bundle_executable(only_app(expected))
-        self.expected = digest(new_executable)
-        if digest(executable) == self.expected:
-            raise AssertionError("the previous and the new app are identical")
-        self.command = [str(executable)]
-
-    def instances(self):
-        ps = subprocess.run(["ps", "-axww", "-o", "pid=,args="], capture_output=True, text=True, check=True, timeout=10)
-        return processes_under(ps.stdout, f"{self.bundle}/Contents/MacOS/")
-
-    def installed(self):
-        try:
-            return bundle_executable(self.bundle)
-        except (OSError, KeyError, plistlib.InvalidFileException):
-            return None, None  # Mid-replacement.
-
-    def updated(self):
-        executable, version = self.installed()
-        return (executable is not None and version == self.expected_version and executable.exists()
-                and digest(executable) == self.expected)
-
-    def facts(self):
-        return {"previous_version": self.previous_version, "expected_version": self.expected_version,
-                "installed_version": self.installed()[1], "executable_matches_new_package": self.updated()}
-
-    def picker_ready(self, pids, *, timeout=10):
-        self.picker_probe = {"stage": "macos-helper", "code": None}
-        try:
-            result = subprocess.run(["osascript", "-l", "JavaScript", "-e", MACOS_PICKER, *map(str, pids)],
-                                    capture_output=True, timeout=timeout)
-            stdout = helper_stdout(result, "macOS CG/AX picker")
-            ready = picker_result(stdout, pids)
-            self.picker_probe = json.loads(stdout).get("probe")
-            return ready
-        except PickerObservationFailure as error:
-            self.picker_probe = error.probe
-            raise
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            self.picker_probe = helper_failure("macos", error)
-            raise PickerObservationFailure(self.picker_probe) from None
-
-    def look(self, pids, press=None, *, timeout=60):
-        if press not in (None, BUTTON):
-            raise AssertionError("unexpected macOS update action")
-        probe = None
-        try:
-            result = subprocess.run(["osascript", "-l", "JavaScript", "-e", MACOS_LOOK, press or "", *map(str, pids)],
-                                    capture_output=True, timeout=timeout)
-            answer = look_result(helper_stdout(result, "macOS AX action"))
-            pressed, _, probe = answer
-            if not isinstance(probe, dict) or not {"pid", "focus"}.issubset(probe):
-                raise ValueError("missing macOS native facts")
-            observation = {"pid": probe["pid"], "focus": probe["focus"],
-                           "probe": {key: value for key, value in probe.items() if key not in ("pid", "focus")}}
-            ready = picker_result(json.dumps(observation), pids)
-            if (type(probe.get("attempted")) is not bool or probe["attempted"] != pressed or probe["stage"] != "complete" or probe["code"] is not None
-                    or (pressed and (not press or ready is None or ready[1] != "offer"
-                                     or probe["trusted"] is not True or probe["windows"] < 1
-                                     or probe["pickers"] != 1 or probe["offers"] != 1 or probe["action_matches"] != 1))):
-                raise ValueError("invalid macOS native action facts")
-            return answer
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, AssertionError) as error:
-            if isinstance(error, PickerObservationFailure):
-                probe = error.probe
-            else:
-                probe = helper_failure("macos", error)
-            raise MacOSActivationFailure(probe) from None
-
-    def close(self):
-        self.owned_settings.close()
-
-
-class MacOSActivationFailure(AssertionError):
-    def __init__(self, probe):
-        self.probe = probe
-        super().__init__("macOS update activation failed or its outcome is unknown")
-
-
 class WindowsActivationFailure(AssertionError):
     def __init__(self, probe):
         super().__init__("Windows update activation failed or its outcome is unknown")
@@ -1391,7 +1246,7 @@ def registry_value(key, name):
         return winreg.QueryValueEx(entry, name)[0]
 
 
-SYSTEMS = {"Linux": Linux, "Darwin": MacOS, "Windows": Windows}
+SYSTEMS = {"Linux": Linux, "Windows": Windows}
 
 
 def run(args):
@@ -1399,8 +1254,6 @@ def run(args):
               "harness_sha256": digest(Path(__file__))}
     if report["system"] == "Windows":
         report["observer_mode"] = "forced-renderer-accessibility"
-    if report["system"] == "Darwin":
-        report["macos_provider_sha256"] = digest(Path(__file__).with_name("update-macos.js"))
     if report["system"] == "Linux":
         report["linux_control_provider_sha256"] = digest(Path(__file__).with_name("update-gtk-probe.c"))
     started = []
@@ -1544,7 +1397,7 @@ def run(args):
                 report["error"] = str(error) if isinstance(error, AssertionError) else f"{type(error).__name__}: update qualification failed"
                 if isinstance(error, PickerObservationFailure):
                     report["last_picker_probe"] = error.probe
-                if isinstance(error, (WindowsActivationFailure, LinuxActivationFailure, MacOSActivationFailure)) and error.probe:
+                if isinstance(error, (WindowsActivationFailure, LinuxActivationFailure)) and error.probe:
                     seen["probe"] = error.probe
                 if seen["helper"]:
                     report["last_helper_problem"] = seen["helper"]
@@ -1605,34 +1458,6 @@ def contract_runs(script, arguments):
 
 
 class Tests(unittest.TestCase):
-    def macos_probe(self, *, attempted=False, **changes):
-        return dict({"stage": "complete", "code": None, "failed": False, "trusted": True,
-                     "windows": 2, "pickers": 1, "offers": 1, "unnamed": 1, "sheets": 1,
-                     "action_matches": 1, "attempted": attempted, "pid": 42, "focus": "offer"}, **changes)
-
-    def test_macos_success_requires_complete_owned_native_facts(self):
-        for change in ({"pid": 99}, {"focus": "picker"}, {"attempted": False}, {"offers": 0}, {"offers": 2},
-                       {"action_matches": 0}, {"failed": True}, {"pickers": 0}, {"windows": True}, {"windows": 0},
-                       {"trusted": False}, {"stage": "ax-press"}, {"code": 1}, {"private": "synthetic-private-sentinel"}):
-            with self.subTest(change=change), patch("subprocess.run") as helper:
-                payload = {"pressed": True, "seen": [], "probe": self.macos_probe(**dict({"attempted": True}, **change))}
-                helper.return_value = subprocess.CompletedProcess([], 0, stdout=json.dumps(payload).encode(), stderr=b"")
-                with self.assertRaises(MacOSActivationFailure) as failure:
-                    MacOS.__new__(MacOS).look({42}, BUTTON)
-                self.assertNotIn("synthetic-private-sentinel", json.dumps(failure.exception.probe))
-                helper.assert_called_once()
-
-    def test_macos_refused_or_uncertain_press_preserves_fixed_attempt_facts(self):
-        for stage in ("ax-press", "offer-recheck"):
-            probe = self.macos_probe(attempted=stage == "ax-press", failed=True, stage=stage, pid=None, focus=None, code=-25204)
-            payload = json.dumps({"pressed": False, "seen": [], "probe": probe}).encode()
-            with self.subTest(stage=stage), patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout=payload, stderr=b"")) as helper:
-                with self.assertRaises(MacOSActivationFailure) as failure:
-                    MacOS.__new__(MacOS).look({42}, BUTTON)
-                self.assertEqual(failure.exception.probe["attempted"], stage == "ax-press")
-                self.assertEqual(failure.exception.probe["stage"], stage)
-                helper.assert_called_once()
-
     def linux_native_offer(self, scenario):
         native = Linux.__new__(Linux)
         clock = {"now": 0.0}
@@ -1859,12 +1684,6 @@ class Tests(unittest.TestCase):
         manager.kill.assert_called_once_with()
         self.assertEqual(manager.wait.call_count, 2)
 
-    @unittest.skipUnless(shutil.which("node"), "Node is required for the macOS provider contract")
-    def test_macos_native_provider_contract(self):
-        result = subprocess.run([shutil.which("node"), "--test", str(Path(__file__).with_name("update-macos.test.mjs"))],
-                                capture_output=True, timeout=60)
-        self.assertEqual(result.returncode, 0, (result.stdout + result.stderr).decode("utf-8", errors="replace"))
-
     def test_linux_picker_accepts_an_immediate_owned_offer_without_accepting_foreign_or_duplicate_modals(self):
         for scenario in ("offer", "foreign", "duplicate"):
             def observe(command, **_kwargs):
@@ -1894,22 +1713,6 @@ class Tests(unittest.TestCase):
         for focus in (None, True, "unknown"):
             with self.subTest(focus=focus), self.assertRaises(AssertionError):
                 picker_result(json.dumps({"pid": 42, "focus": focus}), {42})
-
-    def test_macos_picker_launch_failure_and_bad_output_are_named_without_native_text(self):
-        mac = MacOS.__new__(MacOS)
-        for outcome in (FileNotFoundError("synthetic-private-sentinel"),
-                        subprocess.TimeoutExpired("synthetic-private-sentinel", 10),
-                        subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"synthetic-private-sentinel"),
-                        subprocess.CompletedProcess([], 0, stdout=b"synthetic-private-sentinel", stderr=b"")):
-            with self.subTest(outcome=type(outcome).__name__), patch("subprocess.run") as helper:
-                if isinstance(outcome, Exception):
-                    helper.side_effect = outcome
-                else:
-                    helper.return_value = outcome
-                with self.assertRaisesRegex(AssertionError, "macos-helper") as failure:
-                    mac.picker_ready({42})
-                self.assertNotIn("synthetic-private-sentinel", str(failure.exception))
-                self.assertEqual(helper.call_count, 1)
 
     def test_linux_picker_requires_unique_owned_visible_main_and_native_input_focus(self):
         for scenario in ("success", "absent", "foreign", "duplicate", "wrong-title", "unfocused", "unknown", "closed", "replaced"):
@@ -2030,11 +1833,11 @@ class Tests(unittest.TestCase):
                     phase = "initial" if not state["reopened"] else "offer" if state["picker_proved"] else "reopen"
                     observations[phase] = observations.get(phase, 0) + 1
                     if scenario in ("transient-" + phase, "persistent-" + phase) and (scenario.startswith("persistent-") or observations[phase] == 1):
-                        raise PickerObservationFailure({"stage": "cg-window-title", "code": None})
+                        raise PickerObservationFailure({"stage": "picker-census", "code": None})
                     if scenario == "lost-owner-after-observation" and phase == "offer":
                         install.instances.return_value = set()
                         install.instances.side_effect = None
-                        raise PickerObservationFailure({"stage": "cg-window-title", "code": None})
+                        raise PickerObservationFailure({"stage": "picker-census", "code": None})
                     if scenario == "hidden-by-offer" or (scenario == "late-hidden" and state["offer"]):
                         return None
                     if scenario == "late-offer" and state["offer"]:
@@ -2062,8 +1865,6 @@ class Tests(unittest.TestCase):
                         self.assertTrue(state["reopened"], "update polled before its picker was reopened")
                         if scenario == "activation":
                             raise WindowsActivationFailure({"attempted": True})
-                        if scenario == "macos-activation":
-                            raise MacOSActivationFailure({"attempted": True})
                         if scenario == "linux-activation":
                             raise LinuxActivationFailure({"attempted": True}, "x11-key")
                         if scenario == "helper":
@@ -2099,7 +1900,7 @@ class Tests(unittest.TestCase):
         return result, report, events
 
     def test_transient_observations_retry_without_repeating_reopen_or_activation(self):
-        for system in ("Darwin", "Windows", "Linux"):
+        for system in ("Windows", "Linux"):
             for phase in ("initial", "reopen", "offer"):
                 with self.subTest(system=system, phase=phase):
                     result, report, events = self.update_consumer("transient-" + phase, system)
@@ -2114,7 +1915,7 @@ class Tests(unittest.TestCase):
                 result, report, events = self.update_consumer("persistent-" + phase)
                 self.assertEqual(result, 1, report)
                 self.assertIn("native picker observation unavailable", report["error"])
-                self.assertEqual(report["last_picker_probe"], {"stage": "cg-window-title", "code": None})
+                self.assertEqual(report["last_picker_probe"], {"stage": "picker-census", "code": None})
                 self.assertFalse(any(event == "press" for event, _ in events))
                 self.assertEqual(sum(event == "launch" for event, _ in events), 1 if phase == "initial" else 2)
                 self.assertGreater(sum(sample["samples"] for sample in report["picker_observations"]), 1)
@@ -2174,7 +1975,7 @@ class Tests(unittest.TestCase):
                 self.assertNotIn("synthetic-private-sentinel", json.dumps(report))
 
     def test_update_never_retries_an_uncertain_activation_after_reopen(self):
-        for scenario in ("activation", "macos-activation", "linux-activation", "helper"):
+        for scenario in ("activation", "linux-activation", "helper"):
             with self.subTest(scenario=scenario):
                 result, report, events = self.update_consumer(scenario)
                 self.assertEqual(result, 1, report)
@@ -2198,10 +1999,10 @@ class Tests(unittest.TestCase):
         def failed():
             attempts.append(clock["now"])
             clock["now"] += .6
-            raise PickerObservationFailure({"stage": "cg-window-title", "code": None})
+            raise PickerObservationFailure({"stage": "picker-census", "code": None})
         with patch("time.monotonic", side_effect=lambda: clock["now"]), \
                 patch("time.sleep", side_effect=lambda step: clock.update(now=clock["now"] + step)):
-            with self.assertRaisesRegex(PickerObservationFailure, "cg-window-title"):
+            with self.assertRaisesRegex(PickerObservationFailure, "picker-census"):
                 wait_for(failed, 3, "synthetic deadline", step=.25, retry_observation=True)
             self.assertLessEqual(clock["now"], 3.6)
             self.assertEqual(len(attempts), 4)
@@ -2213,13 +2014,13 @@ class Tests(unittest.TestCase):
                 wait_for(late, 3, "synthetic deadline", retry_observation=True)
 
     def test_observation_retry_never_retries_ambiguous_windows_or_uses_old_failure_after_valid_absence(self):
-        for stage in ("unique", "picker-unique", "picker-search-unique"):
+        for stage in ("picker-unique", "picker-search-unique"):
             predicate = MagicMock(side_effect=PickerObservationFailure({"stage": stage, "code": None}))
             with self.subTest(stage=stage), self.assertRaises(PickerObservationFailure):
                 wait_for(predicate, 1, "synthetic deadline", retry_observation=True)
             predicate.assert_called_once_with()
         clock = {"now": 0}
-        predicate = MagicMock(side_effect=[PickerObservationFailure({"stage": "cg-window-title", "code": None}), None])
+        predicate = MagicMock(side_effect=[PickerObservationFailure({"stage": "picker-census", "code": None}), None])
         with patch("time.monotonic", side_effect=lambda: clock["now"]), \
                 patch("time.sleep", side_effect=lambda step: clock.update(now=clock["now"] + step)):
             with self.assertRaisesRegex(AssertionError, "synthetic absence"):
@@ -2828,8 +2629,8 @@ function Contract-Result($pressed,$how) {
             library.write_text("@misc{synthetic}\n", encoding="utf-8")
             settings = seed_settings(root, library)
             saved = json.loads(settings.read_text(encoding="utf-8"))
-            for system, here in (("Darwin", "macos"), ("Windows", "windows"), ("Linux", "linux"), ("FreeBSD", "linux")):
-                others = [name for name in ("macos", "windows", "linux") if name != here]
+            for system, here in (("Windows", "windows"), ("Linux", "linux"), ("FreeBSD", "linux")):
+                others = [name for name in ("windows", "linux") if name != here]
                 kept = ("Control+Alt+Y", {here: "Control+Alt+Y"})
                 lost = (None, "", "Control+Alt+X", ["Control+Alt+Y"], {}, {here: None}, {here: "Control+Alt+X"},
                         {here: ["Control+Alt+Y"]}, {others[0]: "Control+Alt+Y"},
@@ -2961,18 +2762,6 @@ function Contract-Result($pressed,$how) {
                 self.assertTrue((folder / name).is_symlink())
                 self.assertFalse(target.exists())
 
-    def test_macos_update_needs_the_new_version_as_well_as_the_new_executable(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            bundle = Path(temporary) / "Ibis Nightly.app"
-            (bundle / "Contents/MacOS").mkdir(parents=True)
-            (bundle / "Contents/MacOS/ibis-desktop").write_bytes(b"new")
-            mac = MacOS.__new__(MacOS)
-            mac.bundle, mac.expected, mac.expected_version = bundle, digest(bundle / "Contents/MacOS/ibis-desktop"), "new-version"
-            for version, updated in (("old-version", False), ("new-version", True)):
-                with open(bundle / "Contents/Info.plist", "wb") as file:
-                    plistlib.dump({"CFBundleExecutable": "ibis-desktop", "CFBundleShortVersionString": version}, file)
-                self.assertEqual(mac.updated(), updated)
-
     def test_windows_observer_has_precise_isolated_arguments_without_inherited_disables(self):
         key = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"
         for inherited_args in (None, "--disable-renderer-accessibility --no-sandbox", "synthetic-private-sentinel" * 10000):
@@ -3029,26 +2818,6 @@ function Contract-Result($pressed,$how) {
             facts = linux_process_roles({42, 43, 44, 45, 46}, proc)
             self.assertEqual(facts, {"app": 1, "webkit_web": 1, "webkit_network": 1, "other": 1, "unavailable": 1})
             self.assertNotIn("synthetic-private-sentinel", json.dumps(facts))
-
-    def test_macos_processes_match_only_executables_inside_the_bundle(self):
-        ps = ("  101 /private/var/t/Applications/Ibis Nightly.app/Contents/MacOS/ibis-desktop -psn_0\n"
-              "  102 /private/var/t/Applications/Ibis Nightly.app.bak/Contents/MacOS/ibis-desktop\n"
-              "  103 /usr/bin/open -n /private/var/t/Applications/Ibis Nightly.app\n"
-              "  104 /private/var/t/Applications/Ibis Nightly.app/Contents/MacOS/renamed\n")
-        prefix = "/private/var/t/Applications/Ibis Nightly.app/Contents/MacOS/"
-        self.assertEqual(processes_under(ps, prefix), {101, 104})
-
-    def test_macos_bundle_executable_comes_from_info_plist(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            bundle = Path(temporary) / "Ibis Nightly.app"
-            (bundle / "Contents").mkdir(parents=True)
-            with open(bundle / "Contents/Info.plist", "wb") as file:
-                plistlib.dump({"CFBundleExecutable": "ibis-desktop", "CFBundleShortVersionString": "0.1.1-nightly.1"}, file)
-            self.assertEqual(bundle_executable(bundle), (bundle / "Contents/MacOS/ibis-desktop", "0.1.1-nightly.1"))
-            self.assertEqual(only_app(Path(temporary)), bundle)
-            (Path(temporary) / "Other.app").mkdir()
-            with self.assertRaises(AssertionError):
-                only_app(Path(temporary))
 
     def test_windows_install_is_found_from_the_new_uninstall_entry(self):
         self.assertEqual(new_entries(["Ibis", "Other"], ["Other", "Ibis", "Ibis Nightly"]), ["Ibis Nightly"])
@@ -3212,43 +2981,6 @@ for line in sys.stdin.buffer:
         with self.assertRaises(subprocess.TimeoutExpired):
             session.run("Start-Sleep -Seconds 30", 1, {})
         self.assertNotEqual(session.run("$PID", 60, {}), first[0])
-
-    def test_macos_helpers_preserve_utf8_when_the_default_encoding_is_cp1252(self):
-        expected = "Synthetic 合成 한국어 \u0081"
-        probe = self.macos_probe(attempted=False, pid=None, focus=None)
-        payload = json.dumps({"pressed": False, "seen": [expected], "probe": probe}, ensure_ascii=False).encode("utf-8")
-        run_child = subprocess.run
-        command = [sys.executable, "-c", f"import sys; sys.stdout.buffer.write(bytes.fromhex('{payload.hex()}'))"]
-        with patch("locale.getencoding", return_value="cp1252"), \
-                patch("subprocess.run", side_effect=lambda _command, **kwargs: run_child(command, **kwargs)):
-            self.assertEqual(MacOS.__new__(MacOS).look([123]), (False, [expected], probe))
-
-    def test_macos_helpers_decode_binary_pipes_in_the_caller(self):
-        probe = self.macos_probe(attempted=False, pid=None, focus=None)
-        payload = json.dumps({"pressed": False, "seen": ["Synthetic 合成"], "probe": probe}, ensure_ascii=False).encode("utf-8")
-        def binary_result(command, **kwargs):
-            # Windows decodes text pipes on reader threads, where errors
-            # can be lost. Only bytes may cross that thread boundary.
-            self.assertTrue(kwargs["capture_output"])
-            self.assertFalse(kwargs.get("text", False))
-            self.assertIsNone(kwargs.get("encoding"))
-            self.assertIsNone(kwargs.get("errors"))
-            return subprocess.CompletedProcess(command, 0, stdout=payload, stderr=b"")
-        with patch("subprocess.run", side_effect=binary_result):
-            self.assertEqual(MacOS.__new__(MacOS).look([123]), (False, ["Synthetic 合成"], probe))
-
-    def test_macos_helper_failure_keeps_only_fixed_facts(self):
-        failed = subprocess.CompletedProcess([], 1, stdout=b"", stderr="Synthetic 合成".encode("utf-8"))
-        with patch("subprocess.run", return_value=failed):
-            with self.assertRaises(MacOSActivationFailure) as failure:
-                MacOS.__new__(MacOS).look({123}, BUTTON)
-            self.assertEqual(failure.exception.probe, {"stage": "macos-helper-exit", "code": 1})
-        run_child = subprocess.run
-        command = [sys.executable, "-c", "import sys; sys.stdout.buffer.write(b'\\xff')"]
-        with patch("subprocess.run", side_effect=lambda _command, **kwargs: run_child(command, **kwargs)):
-            with self.assertRaises(MacOSActivationFailure) as failure:
-                MacOS.__new__(MacOS).look({123}, BUTTON)
-            self.assertEqual(failure.exception.probe, {"stage": "macos-helper-decode", "code": None})
 
 def main():
     if sys.argv[1:] == ["--self-test"]:
