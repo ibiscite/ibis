@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{Loaded, Settings, SettingsError};
 use crate::settings;
@@ -438,8 +438,8 @@ impl Owner {
     /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
     /// its work never runs, so nothing it would have written lands later. A
     /// turn still waits while a turn before it is writing to a slow disk or
-    /// finished a write since the last check. A write that never returns
-    /// holds later turns, as the disk would hold their own writes.
+    /// finished a write since the last check, up to [`WAIT_LIMIT`] in all, so
+    /// a write that never returns cannot hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -461,13 +461,15 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
+        let queued_at = Instant::now();
         let mut seen = self.writes.load(Ordering::Acquire);
         loop {
-            match turn.recv_timeout(TURN_LIMIT) {
+            let left = WAIT_LIMIT.saturating_sub(queued_at.elapsed());
+            match turn.recv_timeout(TURN_LIMIT.min(left)) {
                 Ok(()) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let writes = self.writes.load(Ordering::Acquire);
-                    if writes.is_multiple_of(2) && writes == seen {
+                    if queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == seen) {
                         return work(Err(busy()));
                     }
                     seen = writes;
@@ -508,6 +510,13 @@ fn closed() -> SettingsError {
 /// Settings reads take milliseconds; this only ends a wait that would
 /// otherwise never end. A flush to a busy disk can take many seconds.
 const TURN_LIMIT: Duration = Duration::from_secs(3);
+/// How long a turn may wait in all, even behind a write that keeps running,
+/// as one to a network folder that stopped answering does.
+const WAIT_LIMIT: Duration = if cfg!(test) {
+    Duration::from_secs(6)
+} else {
+    Duration::from_secs(30)
+};
 fn busy() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -620,6 +629,35 @@ mod tests {
         assert!(slow.join().is_ok_and(|saved| saved), "the slow save failed");
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
+    }
+
+    #[test]
+    fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (_directory, owner) = owner();
+        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        let owner = Arc::new(owner);
+        // A save whose flush outlasts every limit, as on a stuck network folder.
+        let (started, starting) = mpsc::channel();
+        let stuck = std::thread::spawn({
+            let owner = Arc::clone(&owner);
+            move || {
+                SLOW_WRITE.set(Some((started, WAIT_LIMIT + Duration::from_secs(3))));
+                density(&owner, settings::Density::Comfortable).is_ok()
+            }
+        });
+        starting
+            .recv_timeout(CHANNEL_LIMIT)
+            .unwrap_or_else(|error| panic!("the save never started: {error}"));
+
+        let waited = Instant::now();
+        let refused = density(&owner, settings::Density::Compact);
+        let waited = waited.elapsed();
+        assert!(refused.is_err(), "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(
+            stuck.join().is_ok_and(|saved| saved),
+            "the stuck save failed once it returned"
+        );
     }
 
     #[test]
