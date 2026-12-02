@@ -111,7 +111,7 @@ function main() {
     console.log(`The review at ${result.by} covers the guarded changes: ${result.paths.join(", ")}`);
   } else {
     console.error(`Guarded paths changed: ${result.paths.join(", ")}`);
-    console.error(`A session that did not write them reviews ${HEAD_SHA}, and ${REVIEWER} comments "Independent review: no P1 or P2 at ${HEAD_SHA}". The comment reruns this check.`);
+    console.error(`A session that did not write them reviews ${HEAD_SHA} and posts "Independent review: no P1 or P2 at ${HEAD_SHA}" from the ${REVIEWER} account; the comment reruns this check.`);
     process.exitCode = 1;
   }
 }
