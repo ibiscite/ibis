@@ -8,10 +8,13 @@ identifier=com.ibiscite.ibis.native
 keychain="$work/signing.keychain-db"
 server=
 trusted=
+cleanup_command() {
+  python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=10, check=True)' "$@" || true
+}
 cleanup() {
   if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; fi
-  if [[ -n "$trusted" ]]; then sudo security remove-trusted-cert -d "$work/ca.pem" || true; fi
-  security delete-keychain "$keychain" 2>/dev/null || true
+  if [[ -n "$trusted" ]]; then cleanup_command sudo security remove-trusted-cert -d "$work/ca.pem"; fi
+  if [[ -f "$keychain" ]]; then cleanup_command security delete-keychain "$keychain"; fi
   rm -rf "$work"
 }
 trap cleanup EXIT
@@ -53,8 +56,9 @@ password=$(uuidgen)
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=Ibis Update Test Signing' \
   -addext 'extendedKeyUsage=codeSigning' -addext 'keyUsage=digitalSignature' \
   -keyout "$work/sign.key" -out "$work/sign.pem"
+# Keychain's PKCS#12 importer requires the legacy envelope for this temporary identity.
 openssl pkcs12 -export -inkey "$work/sign.key" -in "$work/sign.pem" \
-  -keypbe AES-256-CBC -certpbe AES-256-CBC -macalg sha256 -passout "pass:$password" -out "$work/sign.p12"
+  -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 -passout "pass:$password" -out "$work/sign.p12"
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -lut 3600 "$keychain"
 security unlock-keychain -p "$password" "$keychain"
