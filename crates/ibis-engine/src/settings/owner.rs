@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -161,11 +161,71 @@ fn watch_edits(mut receive: impl FnMut(Option<Duration>) -> bool, mut changed: i
     }
 }
 
+/// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
+struct Turn {
+    start: Receiver<()>,
+    writes: Arc<AtomicU64>,
+    queued_at: Instant,
+    seen: u64,
+}
+impl Turn {
+    /// Call right after queueing: the limits count from here.
+    fn queued(start: Receiver<()>, writes: &Arc<AtomicU64>) -> Self {
+        Turn {
+            start,
+            writes: Arc::clone(writes),
+            queued_at: Instant::now(),
+            seen: writes.load(Ordering::Acquire),
+        }
+    }
+    /// Wait until the turn starts. One that has not started within
+    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails. It
+    /// still waits while a turn before it is writing to a slow disk or finished
+    /// a write since the last check, up to [`WAIT_LIMIT`] from queueing in all.
+    fn started(mut self) -> Result<(), SettingsError> {
+        loop {
+            let left = WAIT_LIMIT.saturating_sub(self.queued_at.elapsed());
+            match self.start.recv_timeout(TURN_LIMIT.min(left)) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let writes = self.writes.load(Ordering::Acquire);
+                    if self.queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == self.seen) {
+                        return Err(busy());
+                    }
+                    self.seen = writes;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(closed()),
+            }
+        }
+    }
+}
+
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const ABANDONED: u8 = 2;
+
 #[must_use = "a change's outcome says whether it was saved"]
-pub struct Pending<T>(Receiver<T>);
+pub struct Pending<T> {
+    outcome: Receiver<T>,
+    turn: Turn,
+    claim: Arc<AtomicU8>,
+}
 impl<T> Pending<T> {
+    /// The change's outcome, or `None` when settings are closing or its turn
+    /// did not start within the limits every settings turn has. A change refused
+    /// that way never runs, so nothing it would have written lands later. Once
+    /// its turn has started, the change runs to the end and this waits for it.
+    /// A change nobody waits for is still saved when its turn comes.
     pub fn wait(self) -> Option<T> {
-        self.0.recv().ok()
+        if self.turn.started().is_err()
+            && self
+                .claim
+                .compare_exchange(QUEUED, ABANDONED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            return None;
+        }
+        self.outcome.recv().ok()
     }
 }
 
@@ -378,10 +438,21 @@ impl Owner {
         U: Send + 'static,
     {
         let (reply, outcome) = mpsc::channel();
+        let (start, turn) = mpsc::channel::<()>();
+        let claim = Arc::new(AtomicU8::new(QUEUED));
+        let claimed = Arc::clone(&claim);
         let writes = Arc::clone(&self.writes);
         let receipt = enqueue(
             &self.jobs,
             Box::new(move |path, receipt| {
+                // A waiter that gave up first owns the outcome: run nothing.
+                if claimed
+                    .compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return Completion::default();
+                }
+                let _ = start.send(());
                 let (result, written) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
                     written,
@@ -394,7 +465,8 @@ impl Owner {
                 }
             }),
         );
-        (receipt, Pending(outcome))
+        let turn = Turn::queued(turn, &self.writes);
+        (receipt, Pending { outcome, turn, claim })
     }
     pub fn change<T, E: From<SettingsError>>(
         &self,
@@ -432,12 +504,10 @@ impl Owner {
         })
     }
 
-    /// Run `work` in its own turn. One that has not started within
-    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
-    /// its work never runs, so nothing it would have written lands later. A
-    /// turn still waits while a turn before it is writing to a slow disk or
-    /// finished a write since the last check, up to [`WAIT_LIMIT`] in all, so
-    /// a write that never returns cannot hold later turns forever.
+    /// Run `work` in its own turn. One that does not start within the limits
+    /// of [`Turn::started`] fails instead: its work never runs, so nothing it
+    /// would have written lands later, and a write that never returns cannot
+    /// hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -459,21 +529,8 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
-        let queued_at = Instant::now();
-        let mut seen = self.writes.load(Ordering::Acquire);
-        loop {
-            let left = WAIT_LIMIT.saturating_sub(queued_at.elapsed());
-            match turn.recv_timeout(TURN_LIMIT.min(left)) {
-                Ok(()) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let writes = self.writes.load(Ordering::Acquire);
-                    if queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == seen) {
-                        return work(Err(busy()));
-                    }
-                    seen = writes;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => return work(Err(closed())),
-            }
+        if let Err(error) = Turn::queued(turn, &self.writes).started() {
+            return work(Err(error));
         }
         let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
         let _ = finished.send(written);
@@ -513,8 +570,9 @@ const TURN_LIMIT: Duration = Duration::from_secs(3);
 const WAIT_LIMIT: Duration = if cfg!(test) {
     Duration::from_secs(6)
 } else {
-    Duration::from_secs(30)
+    RELEASE_WAIT_LIMIT
 };
+const RELEASE_WAIT_LIMIT: Duration = Duration::from_secs(30);
 fn busy() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -650,6 +708,32 @@ mod tests {
         // The refused choice never lands later.
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_submitted_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
+        let waited = Instant::now();
+        let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
+            s.portable.density = Some(Density::Compact);
+            Ok(())
+        });
+        let refused = pending.wait().is_none();
+        let waited = waited.elapsed();
+        assert!(refused, "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(holder.join().is_ok());
+        // Once the queue has passed the refused choice, it has still not landed.
+        assert_eq!(owner.read().settings.portable.density, None);
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_release_wait_ends_after_thirty_seconds() {
+        assert_eq!(RELEASE_WAIT_LIMIT, Duration::from_secs(30));
     }
 
     #[test]
