@@ -98,6 +98,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private func followStore() {
         let grid = PickerGrid(s: store.scale)
         fitHeight()
+        store.reconcileKeyboardFocus()
         guard shown else { return }
         peek.appearance = appearance
         peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,

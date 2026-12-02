@@ -5,9 +5,9 @@
     Title="Ibis Settings">
     <ScrollViewer x:Name="Layout" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
                   HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" IsTabStop="True">
-        <StackPanel Padding="24,20,24,24" Spacing="24" MaxWidth="680">
-            <StackPanel Spacing="8">
-                <TextBlock Text="Library" Style="{StaticResource SubtitleTextBlockStyle}"
+        <StackPanel x:Name="Panes" Padding="24,20,24,24" Spacing="24" MaxWidth="680">
+            <StackPanel x:Name="LibraryPane" Spacing="8">
+                <TextBlock x:Name="LibraryHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Name="LibrarySourceLabel" Text="Current library"
                            Style="{StaticResource BodyStrongTextBlockStyle}" />
@@ -16,18 +16,22 @@
                            AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
                 <Button x:Name="LibraryAction" Click="LibraryActionClicked" IsEnabled="False" />
             </StackPanel>
-            <StackPanel Spacing="8">
-                <TextBlock Text="Appearance" Style="{StaticResource SubtitleTextBlockStyle}"
+            <StackPanel x:Name="AppearancePane" Spacing="8">
+                <TextBlock x:Name="AppearanceHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" />
                 <ComboBox x:Name="Glyph" IsEnabled="False" SelectionChanged="GlyphChanged" />
                 <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
                            TextWrapping="Wrap" Visibility="Collapsed" />
             </StackPanel>
-            <StackPanel x:Name="VersionRow" Spacing="8" Visibility="Collapsed">
-                <TextBlock Text="General" Style="{StaticResource SubtitleTextBlockStyle}"
+            <StackPanel x:Name="GeneralPane" Spacing="8">
+                <TextBlock x:Name="GeneralHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" />
-                <TextBlock Text="Engine version" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="Version" />
+                <TextBlock x:Name="ShortcutLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock x:Name="Shortcut" TextWrapping="Wrap" />
+                <StackPanel x:Name="VersionRow" Spacing="8" Visibility="Collapsed">
+                    <TextBlock Text="Engine version" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                    <TextBlock x:Name="Version" />
+                </StackPanel>
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

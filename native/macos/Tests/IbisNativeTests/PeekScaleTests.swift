@@ -61,7 +61,9 @@ final class PeekScaleTests: XCTestCase {
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }
-        try await eventually { panel.isKeyWindow && panel.searchField?.hasFocus == true && store.settled }
+        try await panel.waitForFocus("search takes the keyboard when the panel opens") {
+            panel.isKeyWindow && panel.searchField?.hasFocus == true && store.settled
+        }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
 

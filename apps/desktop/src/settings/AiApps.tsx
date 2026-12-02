@@ -3,6 +3,7 @@ import type { AgentApp, Problem } from "../bindings";
 import { type MessageId, useInterfaceMessages } from "../i18n";
 import { Button } from "../ui/Button";
 import { Group, Note, Row, Section } from "../ui/Layout";
+import { rowDetails } from "./declaration";
 import { useSettingsRequests } from "./useSettingsRequests";
 
 type Api = {
@@ -57,7 +58,7 @@ export function AiApps({ api, highlighted, refresh = 0 }: { api: Api; highlighte
       if (pendingRead.current) { pendingRead.current = false; read(); }
     });
   };
-  return <Section id="agent-apps" title={text("ai-apps-group")}>
+  return <Section id="agent-apps" title={rowDetails("agent-apps", text).label}>
     <Group>
       {!apps && <Row label={text("ai-apps-checking")} pending={!failed} />}
       {apps?.map((app) => {

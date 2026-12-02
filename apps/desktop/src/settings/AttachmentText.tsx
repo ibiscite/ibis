@@ -5,6 +5,7 @@ import { listening } from "../nativeEvents";
 import { Group, Row, Section } from "../ui/Layout";
 import { Switch } from "../ui/Switch";
 import type { SettingsApi } from "./api";
+import { rowDetails } from "./declaration";
 import { useSettingsRequests } from "./useSettingsRequests";
 
 export type AttachmentTextApi = Required<Pick<SettingsApi, "attachmentTextLibraries" | "setAttachmentText" | "attachmentTextOutsideLibrary" | "setAttachmentTextOutsideLibrary">>
@@ -58,14 +59,15 @@ export function AttachmentText({ api, highlighted = false }: { api: AttachmentTe
     });
   };
 
-  return <Section title={text("attachment-text-title")} description={<span id="attachment-text-help">{text("attachment-text-description")}</span>}>
+  const { label, description } = rowDetails("attachment-text", text);
+  return <Section title={text("attachment-text-title")} description={<span id="attachment-text-help">{description}</span>}>
     <Group>
-      {libraries === null ? <Row id="attachment-text" label={text("attachment-text-label")} pending={!failed}
+      {libraries === null ? <Row id="attachment-text" label={label} pending={!failed}
         description={text("attachment-text-loading")} problem={failed ? text("settings-read-failed") : undefined} />
         : libraries.length === 0 ? <Row id="attachment-text" label={text("attachment-text-empty")} highlighted={highlighted} />
           : libraries.map((library, index) => {
             const id = index === 0 ? "attachment-text" : `attachment-text-${index}`;
-            return <Row key={library.id} id={id} label={text("attachment-text-label")} description={library.name}
+            return <Row key={library.id} id={id} label={label} description={library.name}
               highlighted={highlighted} problem={problems.has(library.id) ? text("settings-choice-failed") : undefined}>
               <Switch aria-labelledby={`${id} ${id}-description`} aria-describedby="attachment-text-help"
                 isSelected={library.on} onChange={(on) => change(library.id, on)} />
