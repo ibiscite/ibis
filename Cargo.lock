@@ -2143,7 +2143,7 @@ dependencies = [
 
 [[package]]
 name = "ibis"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "clap",
  "console",
@@ -2169,7 +2169,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-core"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "memchr",
  "proptest",
@@ -2185,7 +2185,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-csl"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "ibis-core",
  "icu_casemap",
@@ -2202,7 +2202,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-desktop"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "auto-launch",
  "block2",
@@ -2247,7 +2247,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-desktop-macros"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -2256,7 +2256,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-engine"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "fluent-bundle",
  "ibis-core",
@@ -2283,7 +2283,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-fuzz"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "ibis-core",
  "ibis-os",
@@ -2295,7 +2295,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-native"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "block2",
  "ibis-core",
@@ -2317,7 +2317,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-native-ffi"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "dispatch2",
  "ibis-core",
@@ -2331,7 +2331,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-os"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "nix",
  "schemars 1.2.3",
@@ -2343,7 +2343,7 @@ dependencies = [
 
 [[package]]
 name = "ibis-sources"
-version = "0.3.13"
+version = "0.4.0"
 dependencies = [
  "biblatex",
  "flate2",
