@@ -222,8 +222,11 @@ final class SettingsSearchTests: XCTestCase {
         let initial = try await engine.applySettings(.patch(largerText: false))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var saved: SettingsResult?
+        var spoken: [String] = []
         let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                            keyboardNavigation: { false }) { reply, _ in saved = reply }
+                                            keyboardNavigation: { false }, announce: { spoken.append($0) }) { reply, _ in
+            saved = reply
+        }
         let window = try XCTUnwrap(settings.window)
         settings.showWindow(nil)
         defer { window.orderOut(nil) }
@@ -237,6 +240,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
         XCTAssertEqual(window.title, SettingsPane.appearance.title)
         XCTAssertNil(settings.pendingFocus)
+        XCTAssertEqual(spoken, ["\(SettingsDeclaration.text(SettingsDeclaration.density.label)), \(SettingsPane.appearance.title)"])
 
         // Space must not reach a switch further down the page.
         try pressSpace(in: window)

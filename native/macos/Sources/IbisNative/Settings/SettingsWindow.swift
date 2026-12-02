@@ -14,11 +14,14 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     private var searchAnnouncement: Task<Void, Never>?
 
     private let openLibrary: (NSWindow, URL?) -> Void
+    /// Speaks to VoiceOver; tests read what would be said.
+    private let announce: ((String) -> Void)?
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
+         announce: ((String) -> Void)? = nil,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          applied: @escaping (SettingsResult, Bool) -> Void) {
         let libraries = libraries ?? LibrarySources()
@@ -26,6 +29,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         self.loginItem = loginItem
         self.libraries = libraries
         self.openLibrary = chooseLibrary
+        self.announce = announce
         let preferences = NativePreferences(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
                                             keyboardNavigation: keyboardNavigation) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
@@ -164,6 +168,16 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         let focus = preferences.reveal(row)
         clearSearch(endInteraction: focus != .unchanged)
         window?.title = row.pane.title
+        // The keyboard stays in search, so say where the search led.
+        if focus == .unchanged { speak("\(row.title), \(row.pane.title)", from: searchField) }
+    }
+
+    private func speak(_ message: String, from element: Any) {
+        if let announce { return announce(message) }
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: element, notification: .announcementRequested, userInfo: [
+            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+        ])
     }
 
     private func beginSearch() {
@@ -236,9 +250,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         guard window?.isKeyWindow == true, window?.firstResponder === searchField.currentEditor() else { return }
         let message = preferences.search.highlighted.map { "\($0.title), \($0.pane.title)" }
             ?? PickerWords.text(.settingsNoResults, preferences.search.query)
-        NSAccessibility.post(element: searchField, notification: .announcementRequested, userInfo: [
-            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
-        ])
+        speak(message, from: searchField)
     }
 }
 
@@ -261,6 +273,7 @@ private final class SettingsHostWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        personActed?()
         if shortcuts.recordKey(event) { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.charactersIgnoringModifiers?.lowercased() == "f",
@@ -292,7 +305,10 @@ final class NativePreferences: ObservableObject {
     /// The row a search led to, tinted for a moment.
     @Published var flashed: SettingsRowId?
     /// The row waiting for keyboard focus, kept until focus lands there or the person moves on.
-    @Published private(set) var focusRequest: SettingsRowId?
+    @Published private(set) var focusRequest: SettingsRowId? {
+        didSet { if focusRequest != oldValue { expireFocusRequest() } }
+    }
+    private var focusRequestExpiry: Task<Void, Never>?
     /// Counts the window becoming key, when a pending request is tried again.
     @Published var keyWindowRevision = 0
     /// The row holding keyboard focus, as SwiftUI last reported it.
@@ -337,6 +353,17 @@ final class NativePreferences: ObservableObject {
     func focusChanged(to row: SettingsRowId?) {
         focused = row
         if row != nil, row == focusRequest { focusRequest = nil }
+    }
+
+    /// A request ends after a while, so a control that is disabled or cannot hold focus never takes it later.
+    private func expireFocusRequest() {
+        focusRequestExpiry?.cancel()
+        guard let row = focusRequest else { return }
+        focusRequestExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, self.focusRequest == row else { return }
+            self.focusRequest = nil
+        }
     }
 
     /// The person clicked or pressed a key, so a pending request must not take focus later.
@@ -558,7 +585,8 @@ private struct NativeSettingsForm: View {
                     scroll.scrollTo(target, anchor: .center)
                     preferences.flashed = target
                     preferences.revealed = nil
-                    if target == .library { libraryButton.requestPendingFocus() }
+                    // VoiceOver moves to every revealed row, including a choice the keyboard cannot reach.
+                    if target == .library { libraryButton.requestPendingFocus() } else { spoken = target }
                 }
                 .onChange(of: focused, initial: true) { preferences.focusChanged(to: focused) }
                 .task(id: preferences.flashed) {
@@ -689,10 +717,7 @@ private struct NativeSettingsForm: View {
     private func control(_ row: SettingsRowId, @ViewBuilder content: () -> some View) -> some View {
         content().focused($focused, equals: row)
             .accessibilityFocused($spoken, equals: row)
-            .settingsFocusRequest(row, preferences: preferences) { row in
-                focused = row
-                spoken = row
-            }
+            .settingsFocusRequest(row, preferences: preferences) { focused = $0 }
             .accessibilityIdentifier("ibis.settings.\(row.rawValue)")
     }
 

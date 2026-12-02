@@ -59,10 +59,9 @@ private struct SettingsFocusRequest: ViewModifier {
         content.task(id: Attempt(ready: enabled && preferences.focusRequest == row,
                                  keyWindow: preferences.keyWindowRevision)) {
             guard enabled, preferences.focusRequest == row else { return }
-            // SwiftUI can drop a focus write without saying so; write again each frame until it is reported,
-            // and give up after a while so a control that cannot hold focus never takes it later.
-            let deadline = ContinuousClock.now + .seconds(3)
-            while ContinuousClock.now < deadline {
+            // SwiftUI can drop a focus write without saying so; write again each frame until it is reported
+            // or the request ends.
+            while !Task.isCancelled, preferences.focusRequest == row {
                 await Task.yield()
                 guard !Task.isCancelled, preferences.focusRequest == row else { return }
                 if preferences.focused == row {
@@ -72,7 +71,6 @@ private struct SettingsFocusRequest: ViewModifier {
                 focus(row)
                 try? await Task.sleep(for: .milliseconds(16))
             }
-            if !Task.isCancelled { preferences.dropFocusRequest() }
         }
     }
 }
