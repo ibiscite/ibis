@@ -66,3 +66,4 @@ still find them. Read only the file your task needs.
 - [0071 Native consolidation: updates, Settings, first run and pace](decisions/0071-native-consolidation.md)
 - [0072 Standards first, and reliability first](decisions/0072-standards-and-reliability-first.md)
 - [0073 Milestones, Zotero's document format, a merge queue and duplicate rows](decisions/0073-milestones-and-zotero-documents.md)
+- [0074 A narrow support window, the latest systems first](decisions/0074-latest-os-first.md)

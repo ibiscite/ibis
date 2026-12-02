@@ -16,7 +16,7 @@ version=$(node scripts/update-feed.mjs version)
 cat > notes.md <<EOF
 **Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. For the steadier version, use the [newest numbered preview release](https://github.com/$REPO/releases/latest).
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 15 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available). Ibis Nightly installs beside the stable Ibis and uses its own settings.
+**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available). Ibis Nightly installs beside the stable Ibis and uses its own settings.
 
 **Command line:** \`ibis-<system>.tar.gz\` (\`ibis-Windows.zip\` on Windows) holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
 

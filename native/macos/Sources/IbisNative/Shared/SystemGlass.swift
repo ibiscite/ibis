@@ -43,7 +43,7 @@ final class SystemGlass: NSView {
         } else {
             layer?.backgroundColor = NSColor.clear.cgColor
             let view: NSView
-            if #available(macOS 26, *), !readable {
+            if !readable {
                 let liquid = NSGlassEffectView()
                 liquid.style = .regular
                 liquid.cornerRadius = corner
@@ -51,7 +51,7 @@ final class SystemGlass: NSView {
                 view = liquid
             } else {
                 let material = NSVisualEffectView()
-                material.material = readable ? .popover : .hudWindow
+                material.material = .popover
                 material.blendingMode = .behindWindow
                 material.state = .active
                 material.addSubview(content)
@@ -79,14 +79,8 @@ final class SystemGlass: NSView {
 }
 
 extension View {
-    /// The same glass in SwiftUI: Liquid Glass on macOS 26, the regular material before.
-    @ViewBuilder
+    /// The same Liquid Glass in SwiftUI.
     func systemGlass(corner: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-        if #available(macOS 26, *) {
-            glassEffect(.regular, in: shape)
-        } else {
-            background(.regularMaterial, in: shape)
-        }
+        glassEffect(.regular, in: RoundedRectangle(cornerRadius: corner, style: .continuous))
     }
 }

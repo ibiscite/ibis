@@ -27,7 +27,7 @@ jobs:
   release-please:
     name: Release Please
     if: vars.RELEASE_PLEASE == 'enabled'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     # Everything is done with the app's token (Contents, Pull requests and
     # Issues: read and write on this repository only). Its credentials live in

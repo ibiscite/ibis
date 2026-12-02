@@ -40,6 +40,7 @@ mod document;
 mod project;
 mod reading;
 mod share;
+mod shorthand;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
@@ -583,49 +584,15 @@ impl Engine {
         // Exact lists win before reading what is typed around the search
         // (`see vale 417`) or closest-match search.
         let interpret = request.interpret_locator && pasted.is_none();
-        let read = interpret
-            .then(|| ibis_core::shorthand::read_with_labels(&request.query, locator_labels))
-            .flatten();
-        let media = (interpret && read.as_ref().is_none_or(|read| read.locator.is_none()))
-            .then(|| ibis_core::shorthand::read_media(&request.query))
-            .flatten();
-        // The words win when, as typed, they match the library whole: a title's
-        // number never silently becomes a page, nor its opening "See" a signal.
-        let asked_for_page = read
-            .as_ref()
-            .and_then(|read| read.locator.as_ref())
-            .is_some_and(|locator| {
-                request
-                    .query
-                    .trim_end()
-                    .strip_suffix(locator.typed.as_str())
-                    .is_some_and(|before| before.trim_end().ends_with(','))
-            });
-        let literal_match = (read.is_some() || media.is_some())
-            && !asked_for_page
-            && state
-                .index
-                .search(&request.query, 1, request.libraries.as_deref(), &|| {
-                    cancel.is_cancelled()
-                })
-                .ok_or_else(|| error(ErrorCode::Cancelled))?
-                .iter()
-                .any(|hit| !hit.partial && !hit.typo);
-        let kept_words = literal_match && read.is_some();
-        let mut shorthand = read.filter(|_| !literal_match);
-        let mut media_hits = None;
-        if let Some(media) = media.filter(|_| !literal_match) {
-            let (hits, total) = state
-                .index
-                .search_media(&media.search, request.limit, request.libraries.as_deref(), &|| {
-                    cancel.is_cancelled()
-                })
-                .ok_or_else(|| error(ErrorCode::Cancelled))?;
-            if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
-                shorthand = Some(media);
-                media_hits = Some((hits, total));
-            }
-        }
+        let shorthand::Reading {
+            shorthand,
+            media_hits,
+            kept_words,
+        } = if interpret {
+            shorthand::read(&state, request, locator_labels, cancel)?
+        } else {
+            shorthand::Reading::default()
+        };
         let query = shorthand
             .as_ref()
             .map_or(request.query.as_str(), |read| read.search.as_str());

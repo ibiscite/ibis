@@ -326,8 +326,9 @@ is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/is
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** Native releases for the supported macOS versions, Windows 10 and 11, and
-  Linux reach feature parity across the required workflows and follow current
+- **Systems:** Native releases for macOS, Windows and Linux, on the supported
+  versions ([0074](docs/decisions/0074-latest-os-first.md): macOS 26 and 27,
+  Windows 10 22H2 and the latest Windows 11, and Ubuntu 26.04 LTS), reach feature parity across the required workflows and follow current
   platform design guidance using system controls and conventions
   ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux
   supports automatic paste on X11 and on GNOME and KDE Wayland. ARM64 builds
