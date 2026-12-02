@@ -208,3 +208,7 @@ extension PickerStore {
         try await eventually(details: "Picker dismissal did not finish.", { finished }, file: file, line: line)
     }
 }
+
+extension PreferenceValue {
+    static func choice<Choice: RawRepresentable<String>>(_ choice: Choice) -> Self { .string(choice.rawValue) }
+}

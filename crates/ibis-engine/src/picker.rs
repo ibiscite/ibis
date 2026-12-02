@@ -181,7 +181,7 @@ pub fn open_result(
     );
     let status = problem.into_iter().collect();
     PickerOpenResult {
-        library,
+        libraries: library.into_iter().collect(),
         status,
         format_scope,
         state,

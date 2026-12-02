@@ -109,7 +109,8 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let initial = try await engine.applySettings(.patch(largerText: false, paste: false))
+        _ = try await engine.setPreference(.largerText, .boolean(false))
+        let initial = try await engine.setPreference(.paste, .boolean(false))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var systemStatus: SMAppService.Status = .notRegistered
         let login = LoginItem(readStatus: { systemStatus }, register: { systemStatus = .enabled },
@@ -143,10 +144,10 @@ final class SettingsSearchTests: XCTestCase {
 
         try await searchAndFocus(SettingsDeclaration.pasteAccess)
         try await searchAndActivate(SettingsDeclaration.paste)
-        try await eventually { saved?.paste == true }
+        try await eventually { saved?.preferences.paste == true }
         try await searchAndFocus(SettingsDeclaration.pasteAccess)
         try await searchAndActivate(SettingsDeclaration.largerText)
-        try await eventually { saved?.largerText == true }
+        try await eventually { saved?.preferences.largerText == true }
         try await searchAndActivate(SettingsDeclaration.loginItem)
         try await eventually { systemStatus == .enabled }
     }
@@ -172,7 +173,7 @@ final class SettingsSearchTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         // With paste on, Paste access is its status when access is granted and a button when it is not.
-        _ = try await engine.applySettings(.patch(paste: true))
+        _ = try await engine.setPreference(.paste, .boolean(true))
         for granted in [true, false] {
             let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
             let login = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
@@ -219,7 +220,7 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let initial = try await engine.applySettings(.patch(largerText: false))
+        let initial = try await engine.setPreference(.largerText, .boolean(false))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var saved: SettingsResult?
         var spoken: [String] = []
@@ -311,7 +312,7 @@ final class SettingsSearchTests: XCTestCase {
         try pressSpace(in: window)
         XCTAssertEqual(requested, 3)
         let readback = try await engine.readSettings()
-        XCTAssertEqual(readback.library, saved.library)
+        XCTAssertEqual(readback.libraries, saved.libraries)
     }
 
     @MainActor

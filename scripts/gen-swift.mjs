@@ -1,6 +1,6 @@
 // The picker contract uses named structs, string enums, internally tagged
-// request enums and scalar/array properties. Fail on any other schema shape
-// rather than guessing its ABI.
+// request enums, unions of distinct scalars and scalar/array properties. Fail
+// on any other schema shape rather than guessing its ABI.
 const camel = (name) => name.replace(/[-_]([a-zA-Z])/g, (_, letter) => letter.toUpperCase());
 const identifier = /^[a-zA-Z_]\w*$/;
 const keywords = new Set(["case", "default", "enum", "let", "protocol", "repeat", "self", "struct", "subscript", "switch", "typealias", "var"]);
@@ -8,6 +8,14 @@ export function fieldName(wire) {
   const name = camel(wire);
   if (!identifier.test(name)) throw new Error(`invalid Swift name ${wire}`);
   return keywords.has(name) ? `\`${name}\`` : name;
+}
+
+const scalars = { boolean: "Bool", string: "String", integer: "Int64" };
+
+/** Every type the contract declares, so another generated file can leave it out. */
+export function contractTypeNames(methods) {
+  return new Set(methods.flatMap(({ params, result }) =>
+    [params, result].flatMap((schema) => [schema.title, ...Object.keys(schema.$defs ?? {})])));
 }
 
 export function swiftBindings(methods) {
@@ -60,6 +68,7 @@ export function swiftBindings(methods) {
     }
     const tag = tagOf(schema);
     if (tag) return taggedUnion(name, schema, tag);
+    if (scalarUnion(schema)) return scalarCases(name, schema.anyOf.map((part) => part.type));
     if (schema.type === "object" && schema.properties) {
       const required = new Set(schema.required ?? []);
       const fields = Object.entries(schema.properties).map(([wire, value]) => {
@@ -77,6 +86,35 @@ export function swiftBindings(methods) {
       return [`struct ${name}: Codable, Hashable, Sendable {`, ...fields.map(({ line }) => line), ...codingKeys, "}"].join("\n");
     }
     return `typealias ${name} = ${type(schema)}`;
+  }
+
+  // An untagged enum of distinct scalars (`#[serde(untagged)]`), such as a
+  // Settings value that is a switch's state or a choice's id.
+  function scalarUnion(schema) {
+    const kinds = schema.anyOf?.map((part) => Object.keys(part).length === 1 && scalars[part.type] ? part.type : null);
+    return kinds?.length > 1 && kinds.every(Boolean) && new Set(kinds).size === kinds.length;
+  }
+
+  function scalarCases(name, kinds) {
+    return [
+      `enum ${name}: Codable, Hashable, Sendable {`,
+      ...kinds.map((kind) => `    case ${kind}(${scalars[kind]})`),
+      "",
+      "    init(from decoder: Decoder) throws {",
+      "        let container = try decoder.singleValueContainer()",
+      ...kinds.slice(0, -1).map((kind) =>
+        `        if let value = try? container.decode(${scalars[kind]}.self) { self = .${kind}(value); return }`),
+      `        self = .${kinds.at(-1)}(try container.decode(${scalars[kinds.at(-1)]}.self))`,
+      "    }",
+      "",
+      "    func encode(to encoder: Encoder) throws {",
+      "        var container = encoder.singleValueContainer()",
+      "        switch self {",
+      ...kinds.map((kind) => `        case let .${kind}(value): try container.encode(value)`),
+      "        }",
+      "    }",
+      "}",
+    ].join("\n");
   }
 
   // An internally tagged enum (`#[serde(tag = "...")]`): every variant is an

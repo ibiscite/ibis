@@ -13,7 +13,7 @@ final class StatusItemMenuTests: XCTestCase {
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let working = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
-        let saved = try await engine.applySettings(.patch(shortcut: ShortcutSetting(binding: working.savedValue)))
+        let saved = try await engine.setShortcut(working.savedValue)
         shortcuts.restore(saved.shortcut)
         guard shortcuts.active == working else { throw XCTSkip("The fixture shortcut is already in use.") }
 
@@ -55,7 +55,7 @@ final class StatusItemMenuTests: XCTestCase {
         let other = HotKey {}
         let conflicting = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
         guard other.register(conflicting) else { throw XCTSkip("The fixture conflict shortcut is already in use.") }
-        let blocked = try await engine.applySettings(.patch(shortcut: ShortcutSetting(binding: conflicting.savedValue)))
+        let blocked = try await engine.setShortcut(conflicting.savedValue)
         shortcuts.restore(blocked.shortcut)
         openMenu()
         XCTAssertEqual(shortcuts.active, working)
@@ -81,25 +81,25 @@ final class StatusItemMenuTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.applySettings(.patch(paste: false))
+        _ = try await engine.setPreference(.paste, .boolean(false))
         let startup = try await engine.readSettings()
-        XCTAssertNil(startup.library)
-        XCTAssertFalse(startup.paste)
+        XCTAssertTrue(startup.libraries.isEmpty)
+        XCTAssertFalse(startup.preferences.paste)
 
-        _ = try await engine.applySettings(.patch(paste: true))
+        _ = try await engine.setPreference(.paste, .boolean(true))
         let chosen = try await engine.chooseLibrary(fixture.library)
         let opened = try await engine.open(fixture.opening)
 
         var fromChoice = StatusItemMenu.State()
         fromChoice.choseLibrary(chosen)
         fromChoice.seed(from: startup)
-        XCTAssertEqual(fromChoice.library(selection: nil).summary, try XCTUnwrap(chosen.library).name)
+        XCTAssertEqual(fromChoice.library(selection: nil).summary, try XCTUnwrap(chosen.libraries.first).name)
         XCTAssertTrue(fromChoice.pasteEnabled)
 
         var fromPicker = StatusItemMenu.State()
         fromPicker.opened(opened)
         fromPicker.seed(from: startup)
-        XCTAssertEqual(fromPicker.library(selection: nil).summary, try XCTUnwrap(opened.library).name)
+        XCTAssertEqual(fromPicker.library(selection: nil).summary, try XCTUnwrap(opened.libraries.first).name)
         XCTAssertTrue(fromPicker.pasteEnabled)
 
         var fromSettings = StatusItemMenu.State()
@@ -117,7 +117,7 @@ final class StatusItemMenuTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let empty = try await engine.readSettings()
-        XCTAssertNil(empty.library)
+        XCTAssertTrue(empty.libraries.isEmpty)
 
         var state = StatusItemMenu.State()
         state.seed(from: empty)
@@ -180,7 +180,7 @@ final class StatusItemMenuTests: XCTestCase {
         activeSelection = selection
         pasteGranted = true
         openMenu()
-        let sourceName = try XCTUnwrap(opened.library?.name)
+        let sourceName = try XCTUnwrap(opened.libraries.first?.name)
         XCTAssertNotNil(menu.item(withTitle: sourceName))
         XCTAssertEqual(statusItem.button?.accessibilityTitle(), "\(PickerWords.text(.app)), \(sourceName)")
         XCTAssertNil(command(.allowPaste))
@@ -205,7 +205,7 @@ final class StatusItemMenuTests: XCTestCase {
             XCTFail("The engine accepted a missing replacement.")
         } catch {
             let retained = try await engine.readSettings()
-            XCTAssertEqual(retained.library?.file, fixture.library.path)
+            XCTAssertEqual(retained.libraries.first?.file, fixture.library.path)
             openMenu()
             XCTAssertNotNil(command(.openLibrary(selection)))
             XCTAssertNotNil(menu.item(withTitle: sourceName))
@@ -214,7 +214,7 @@ final class StatusItemMenuTests: XCTestCase {
         let moved = fixture.root.appendingPathComponent("Moved.csljson")
         try FileManager.default.moveItem(at: fixture.library, to: moved)
         let missing = try await engine.readSettings()
-        XCTAssertTrue(try XCTUnwrap(missing.library).missing)
+        XCTAssertTrue(try XCTUnwrap(missing.libraries.first).missing)
         state = StatusItemMenu.State()
         state.seed(from: missing)
         openMenu()
@@ -242,7 +242,7 @@ final class StatusItemMenuTests: XCTestCase {
             app: nil, file: invalid.path, identity: nil, language: PickerWords.language,
             reload: nil, resume: nil, site: nil
         ))
-        XCTAssertEqual(refused.library?.condition, .unreadable)
+        XCTAssertEqual(refused.libraries.first?.condition, .unreadable)
         state.opened(refused)
         openMenu()
         let problem = try XCTUnwrap(refused.status.first { $0.kind == .library })
@@ -255,7 +255,7 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertNil(command(.openLibrary(selection)))
 
         activeShortcut = nil
-        state.appliedSettings(try await engine.applySettings(.patch(paste: false)))
+        state.appliedSettings(try await engine.setPreference(.paste, .boolean(false)))
         pasteGranted = false
         openMenu()
         XCTAssertEqual(menu.items.first?.keyEquivalent, "")

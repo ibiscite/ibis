@@ -600,7 +600,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let formats: [PickerFormat]
     let forms: [PickerForm]
     let largerText: Bool
-    let library: PickerLibrary?
+    let libraries: [PickerLibrary]
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
@@ -616,7 +616,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case formats = "formats"
         case forms = "forms"
         case largerText = "larger_text"
-        case library = "library"
+        case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
@@ -884,6 +884,25 @@ struct PickerWarning: Codable, Hashable, Sendable {
     let text: String
 }
 
+enum PreferenceValue: Codable, Hashable, Sendable {
+    case boolean(Bool)
+    case string(String)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Bool.self) { self = .boolean(value); return }
+        self = .string(try container.decode(String.self))
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case let .boolean(value): try container.encode(value)
+        case let .string(value): try container.encode(value)
+        }
+    }
+}
+
 enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
     case available = "available"
     case unreadable = "unreadable"
@@ -904,23 +923,30 @@ enum SearchGlyph: String, Codable, Hashable, Sendable {
 }
 
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
-    case apply(patch: SettingsPatch)
+    case set(key: SettingsPreference, value: PreferenceValue)
+    case setShortcut(binding: String?)
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
-        case patch = "patch"
+        case key = "key"
+        case value = "value"
+        case binding = "binding"
         case file = "file"
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
-        case let .apply(patch):
-            try container.encode("apply", forKey: .operation)
-            try container.encode(patch, forKey: .patch)
+        case let .set(key, value):
+            try container.encode("set", forKey: .operation)
+            try container.encode(key, forKey: .key)
+            try container.encode(value, forKey: .value)
+        case let .setShortcut(binding):
+            try container.encode("set-shortcut", forKey: .operation)
+            try container.encodeIfPresent(binding, forKey: .binding)
         case let .chooseFile(file):
             try container.encode("choose-file", forKey: .operation)
             try container.encode(file, forKey: .file)
@@ -938,13 +964,20 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let name: String
 }
 
-struct SettingsPatch: Codable, Hashable, Sendable {
-    let appearance: Appearance?
-    let density: Density?
-    let largerText: Bool?
-    let paste: Bool?
-    let searchGlyph: SearchGlyph?
-    let shortcut: ShortcutSetting?
+enum SettingsPreference: String, Codable, Hashable, Sendable {
+    case searchGlyph = "search_glyph"
+    case appearance = "appearance"
+    case density = "density"
+    case largerText = "larger_text"
+    case paste = "paste"
+}
+
+struct SettingsPreferences: Codable, Hashable, Sendable {
+    let appearance: Appearance
+    let density: Density
+    let largerText: Bool
+    let paste: Bool
+    let searchGlyph: SearchGlyph
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -952,7 +985,6 @@ struct SettingsPatch: Codable, Hashable, Sendable {
         case largerText = "larger_text"
         case paste = "paste"
         case searchGlyph = "search_glyph"
-        case shortcut = "shortcut"
     }
 }
 
@@ -976,37 +1008,23 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
-    let appearance: Appearance
-    let density: Density
-    let largerText: Bool
-    let library: SettingsLibrary?
+    let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
-    let paste: Bool
-    let pickerSearchGlyph: SearchGlyph
+    let preferences: SettingsPreferences
     let previousNightlyZotero: PreviousNightlyZotero?
-    let searchGlyph: String
     let shortcut: String?
     let version: String
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
-        case appearance = "appearance"
-        case density = "density"
-        case largerText = "larger_text"
-        case library = "library"
+        case libraries = "libraries"
         case libraryExtensions = "library_extensions"
-        case paste = "paste"
-        case pickerSearchGlyph = "picker_search_glyph"
+        case preferences = "preferences"
         case previousNightlyZotero = "previous_nightly_zotero"
-        case searchGlyph = "search_glyph"
         case shortcut = "shortcut"
         case version = "version"
         case zoteroPresence = "zotero_presence"
     }
-}
-
-struct ShortcutSetting: Codable, Hashable, Sendable {
-    let binding: String?
 }
 
 enum ZoteroPresence: String, Codable, Hashable, Sendable {

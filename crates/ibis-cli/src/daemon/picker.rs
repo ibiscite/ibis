@@ -271,9 +271,9 @@ impl Picker<'_> {
             },
         );
         let ready = result
-            .library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
+            .libraries
+            .iter()
+            .any(|library| library.condition == PickerLibraryCondition::Ready);
         // A ready opening writes what it holds, so a restored citation is as
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));

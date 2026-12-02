@@ -211,7 +211,7 @@ public sealed partial class SettingsWindow : Window
         libraryExtensions = state.LibraryExtensions;
         Version.Text = state.Version;
         VersionRow.Visibility = string.IsNullOrWhiteSpace(state.Version) ? Visibility.Collapsed : Visibility.Visible;
-        savedGlyph = Glyph.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is string id && id == state.SearchGlyph);
+        savedGlyph = Glyph.Items.OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is string id && id == state.Preferences.SearchGlyph);
         ShowSelection("", editable: true);
     }
 

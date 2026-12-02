@@ -9,11 +9,15 @@ namespace IbisPicker;
 
 // These projections consume the existing picker method table. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerFormat[] Formats,
-    string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State);
+internal sealed record PickerOpen(PickerLibrary[] Libraries, PickerFormat[] Formats,
+    string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State)
+{
+    // One library today; the list leaves room for libraries searched together.
+    public PickerLibrary? Library => Libraries.Length > 0 ? Libraries[0] : null;
+}
 internal sealed record PickerLibrary(string Condition, string Name);
-internal sealed record PickerSettings(string SearchGlyph, string PickerSearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
-internal sealed record SettingsPatch(string SearchGlyph);
+internal sealed record PickerSettings(SettingsPreferences Preferences, string? Version, string[] LibraryExtensions, JsonElement[] Libraries);
+internal sealed record SettingsPreferences(string SearchGlyph);
 internal sealed record PickerNotice(string Kind, string Text);
 internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
 internal enum PickerNoticeSurface { CopyOnlyStatus }
@@ -102,8 +106,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);
 
-    public Task<PickerSettings> ApplySettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings/change", new { operation = "apply", patch }, cancellation);
+    // A Settings row sends its binding key and the value it shows.
+    public Task<PickerSettings> SetPreferenceAsync(string key, object value, CancellationToken cancellation) =>
+        CallAsync<PickerSettings>("settings/change", new { operation = "set", key, value }, cancellation);
 
     public Task<PickerSettings> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
         CallAsync<PickerSettings>("settings/change", new { operation = "choose-file", file }, cancellation);

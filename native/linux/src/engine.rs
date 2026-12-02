@@ -1,7 +1,9 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::PickerNoticeSurface;
-use ibis_core::contract::settings::{SearchGlyph, SettingsChangeRequest, SettingsPatch, SettingsReadRequest};
+use ibis_core::contract::settings::{
+    Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
+};
 use ibis_engine::{PickerMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -79,9 +81,8 @@ pub enum Reply {
 
 #[derive(Deserialize)]
 pub struct SettingsState {
-    pub search_glyph: String,
-    pub picker_search_glyph: SearchGlyph,
-    pub library: Option<SavedLibrary>,
+    pub preferences: Preferences,
+    pub libraries: Vec<SavedLibrary>,
     pub library_extensions: Vec<String>,
 }
 
@@ -98,7 +99,7 @@ pub struct Opened {
     pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
     paste_enabled: bool,
-    pub library: Option<OpenedLibrary>,
+    pub libraries: Vec<OpenedLibrary>,
     pub state: State,
 }
 
@@ -202,11 +203,9 @@ impl Stream {
                 .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
             Turn::SetSearchGlyph(glyph) => self
-                .change_settings(SettingsChangeRequest::Apply {
-                    patch: SettingsPatch {
-                        search_glyph: Some(glyph),
-                        ..SettingsPatch::default()
-                    },
+                .change_settings(SettingsChangeRequest::Set {
+                    key: Preference::SearchGlyph,
+                    value: glyph.value(),
                 })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {

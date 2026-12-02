@@ -892,8 +892,8 @@ fn shell_replies_match_their_fixtures() {
         "settings-change.refused",
         shell_turn(engine, "settings/change", missing),
     ));
-    let patch = json!({"operation":"apply","patch":{"appearance":"dark","density":"compact","paste":false}});
-    transcripts.push(("settings-change", shell_turn(engine, "settings/change", patch)));
+    let dark = json!({"operation":"set","key":"appearance","value":"dark"});
+    transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
     let app = json!({"app":"com.example.writer"});
     transcripts.push((
         "picker-capture-policy",
@@ -1094,7 +1094,7 @@ fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
         ("settings/read", json!({"operation":"read"}), "usage"),
         (
             "settings/change",
-            json!({"operation":"apply","patch":{"appearance":"dark"}}),
+            json!({"operation":"set","key":"appearance","value":"dark"}),
             "usage",
         ),
     ];
@@ -1114,18 +1114,17 @@ fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
 fn native_settings_read_back_a_change_whose_reply_was_lost() {
     let home = Home::new();
     let mut engine = PrivateEngine::start(&home);
-    let patch = json!({"operation":"apply","patch":{"appearance":"dark","paste":false}});
+    let paste = json!({"operation":"set","key":"paste","value":false});
     write_frame(
         &mut engine.input,
-        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":patch}),
+        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":paste}),
     )
     .unwrap();
     engine.close(); // Let the engine finish without receiving its reply.
 
     let mut reconnected = PrivateEngine::start(&home);
     let saved = reconnected.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(saved["appearance"], "dark");
-    assert_eq!(saved["paste"], false);
+    assert_eq!(saved["preferences"]["paste"], false);
     reconnected.close();
 }
 
@@ -1269,14 +1268,20 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(saved_files(), before);
 
         let ordinary = engine.call("picker/open", open());
-        assert_eq!(ordinary["library"].is_object(), saved_library);
+        assert_eq!(
+            ordinary["libraries"].as_array().map(Vec::len),
+            Some(usize::from(saved_library))
+        );
         let closed = engine.reply("picker/practice", json!({"action":"type","query":"lantern"}));
         assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
         engine.close();
 
         let mut reopened = PrivateEngine::start(&home);
         let opened = reopened.call("picker/open", open());
-        assert_eq!(opened["library"].is_object(), saved_library);
+        assert_eq!(
+            opened["libraries"].as_array().map(Vec::len),
+            Some(usize::from(saved_library))
+        );
         if saved_library {
             let ordinary = reopened.call("picker/act", search());
             let preview = &ordinary["preview"];

@@ -105,10 +105,10 @@ final class ContractFixtureTests: XCTestCase {
             }
         }
         let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
-        XCTAssertEqual(settings.library?.file, "/invented/library.bib")
+        XCTAssertEqual(settings.libraries.first?.file, "/invented/library.bib")
         XCTAssertEqual(settings.version, "0.0.0-fixture")
         let opened = try reply(PickerOpenMethod.self, "picker-open.json")
-        XCTAssertEqual(opened.library?.condition, .ready)
+        XCTAssertEqual(opened.libraries.first?.condition, .ready)
         let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
         XCTAssertEqual(both.citation.count, 2)
         XCTAssertEqual(both.citation.first?.row.title, "Invented Lantern")

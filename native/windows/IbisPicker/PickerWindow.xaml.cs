@@ -163,7 +163,7 @@ public sealed partial class PickerWindow : Window
 
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
-            string? sample = confirmed.Library is null ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
+            string? sample = confirmed.Libraries.Length == 0 ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
             opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language);
             if (closing.IsCancellationRequested)
                 return;
@@ -310,7 +310,7 @@ public sealed partial class PickerWindow : Window
 
         initialFocusPending = false;
         var window = new SettingsWindow(
-            glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(glyph), closing.Token))),
+            glyph => Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync("search_glyph", glyph, closing.Token))),
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
@@ -352,7 +352,7 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
-            ShowSearchGlyph(state.PickerSearchGlyph);
+            ShowSearchGlyph(state.Preferences.SearchGlyph);
             if (chooser is null)
                 settingsWindow?.Show(state);
             else
