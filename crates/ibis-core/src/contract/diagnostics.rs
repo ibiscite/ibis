@@ -6,6 +6,10 @@ use super::{ErrorCode, ErrorReason, LibraryKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
+#[path = "diagnostics_text.rs"]
+mod text;
+pub use text::{code_name, render, render_unreachable, render_unreachable_json};
+
 /// A short identifier from a fixed alphabet: a version, a build, an app's
 /// bundle id, an error domain or code. Anything else, such as a path or a
 /// sentence, is replaced by [`Token::REDACTED`] when it is made or read.
@@ -242,6 +246,8 @@ pub struct DiagnosticCheck {
 #[serde(rename_all = "kebab-case")]
 pub enum CheckName {
     Settings,
+    /// Whether the libraries to check could be found, such as the app's settings naming them.
+    Libraries,
     LibraryIds,
 }
 
@@ -267,7 +273,12 @@ pub struct SourceDiagnostic {
     pub warnings: Vec<WarningCount>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refresh_error: Option<ProblemCode>,
-    pub updated_at_ms: u64,
+    /// When it was last read; absent when it was never read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at_ms: Option<u64>,
+    /// Why it was not read, such as `library-missing`; then the counts are zero.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<Token>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

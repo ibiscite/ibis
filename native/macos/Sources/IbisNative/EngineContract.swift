@@ -92,6 +92,7 @@ struct BuildIdentity: Codable, Hashable, Sendable {
 enum CheckName: String, Codable, Hashable, Sendable {
     case settings = "settings"
     case libraryIds = "library-ids"
+    case libraries = "libraries"
 }
 
 enum CheckStatus: String, Codable, Hashable, Sendable {
@@ -1189,7 +1190,8 @@ struct SourceDiagnostic: Codable, Hashable, Sendable {
     let references: UInt64
     let refreshError: ProblemCode?
     let status: CheckStatus
-    let updatedAtMs: UInt64
+    let unread: DiagnosticToken?
+    let updatedAtMs: UInt64?
     let warnings: [WarningCount]
     let zoteroRead: ZoteroRead?
 
@@ -1198,6 +1200,7 @@ struct SourceDiagnostic: Codable, Hashable, Sendable {
         case references = "references"
         case refreshError = "refresh_error"
         case status = "status"
+        case unread = "unread"
         case updatedAtMs = "updated_at_ms"
         case warnings = "warnings"
         case zoteroRead = "zotero_read"

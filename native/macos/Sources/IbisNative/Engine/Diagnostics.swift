@@ -60,21 +60,16 @@ enum Diagnostics {
         return "\(error.domain).\(error.code)"
     }
 
-    /// When no engine answers, the facts the app holds, in the report's own lines.
+    /// When no engine answers, the facts the app holds, rendered by the
+    /// engine's own report lines, linked into this app.
     static func unreachable(_ facts: ShellFacts) -> String {
-        func flag(_ value: Bool?, _ yes: String, _ no: String) -> String {
-            value.map { $0 ? yes : no } ?? "unknown"
+        let fallback = "Ibis diagnostics\nengine: unreachable\n"
+        guard let json = try? JSONEncoder().encode(facts) else { return fallback }
+        var bytes = [UInt8](repeating: 0, count: 64 * 1024)
+        let length = withUtf8(String(decoding: json, as: UTF8.self)) { facts in
+            ibis_native_diagnostics_unreachable(facts, &bytes, bytes.count)
         }
-        return [
-            "Ibis diagnostics",
-            "engine: unreachable",
-            "app: macos \(facts.appVersion) build \(facts.appBuild), system \(facts.osVersion)",
-            "last connection error: \(facts.lastConnectionError ?? "none")",
-            "paste permission: \(flag(facts.pastePermission, "granted", "not granted"))",
-            "secure input: \(flag(facts.secureInput, "on", "off"))",
-            "shortcut: \(flag(facts.shortcutRegistered, "registered", "not registered"))",
-            "",
-        ].joined(separator: "\n")
+        return length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : fallback
     }
 
     static var osVersion: String {

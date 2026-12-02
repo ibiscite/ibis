@@ -698,7 +698,7 @@ fn command() -> Command {
                     Arg::new("report")
                         .long("report")
                         .action(ArgAction::SetTrue)
-                        .help("Print the offline diagnostics report the apps copy, with no titles, keys or paths"),
+                        .help("Print the offline diagnostics report the Mac app copies, with no titles, keys or paths"),
                 ),
         )
         .subcommand(agents::command())

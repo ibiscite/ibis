@@ -457,7 +457,7 @@ pub(crate) fn serve(
                         Access::Full(Some(_)) => AnsweringEngine::Daemon,
                         _ => AnsweringEngine::Private,
                     },
-                    libraries: &libraries,
+                    sources: libraries.iter().map(diagnostics::source).collect(),
                     // Opening any library saves the key the same way; inspecting it
                     // instead would fix an unsaved key for this whole process.
                     checks: diagnostics::checks(

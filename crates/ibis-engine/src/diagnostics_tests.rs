@@ -1,6 +1,6 @@
 use super::*;
 use crate::Engine;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind, utc_minute};
 
 /// Every string here is invented and distinctive, so finding any of them in
 /// a report means library text, a key or a path got through.
@@ -95,7 +95,7 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     std::fs::write(&settings, b"{Zephyrine invalid").unwrap();
     let report = report(Facts {
         engine: AnsweringEngine::Daemon,
-        libraries: &libraries,
+        sources: libraries.iter().map(source).collect(),
         checks: checks(Some(settings), Ok(false), &Cancellation::default()),
         problems: problems.latest(),
         shell: Some(shell(&folder.path().join("Zephyrine.pdf").to_string_lossy())),
@@ -140,7 +140,7 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
 fn the_text_is_rendered_from_the_typed_report_alone() {
     let report = report(Facts {
         engine: AnsweringEngine::InProcess,
-        libraries: &[],
+        sources: Vec::new(),
         checks: Vec::new(),
         problems: Vec::new(),
         shell: None,
@@ -168,4 +168,56 @@ fn the_ring_keeps_the_latest_problems_newest_first() {
     assert_eq!(latest[0].method.as_str(), "picker/open");
     assert_eq!(utc_minute(0), "1970-01-01T00:00Z");
     assert_eq!(utc_minute(31_536_000_000 + 61_000), "1971-01-01T00:01Z");
+}
+
+#[test]
+fn every_identifier_a_shell_sends_is_redacted_when_it_is_not_one() {
+    // All nine identifier fields of the shell's facts, as a shell would send
+    // them, each holding a path or library text instead of a code.
+    let hostile = "/Users/Wombat/Zephyrine Marmalade.bib";
+    let shell: ShellFacts = serde_json::from_value(serde_json::json!({
+        "system": "macos",
+        "app_version": hostile,
+        "app_build": "Quokka build",
+        "os_version": "C:\\Users\\Wombat",
+        "last_connection_error": hostile,
+        "updates": {
+            "staged": false,
+            "last_failure": {"domain": hostile, "code": 7, "at_ms": 0},
+            "last_grant_check": {"from_build": hostile, "to_build": "zzqkey 2", "after": true, "at_ms": 0}
+        },
+        "deliveries": [{"app": hostile, "app_version": "Marmalade 1", "outcome": "pasted"}]
+    }))
+    .unwrap();
+    let report = report(Facts {
+        engine: AnsweringEngine::Private,
+        sources: vec![unread_source(LibraryKind::File, CheckStatus::Failed, hostile)],
+        checks: Vec::new(),
+        problems: Vec::new(),
+        shell: Some(shell.clone()),
+    });
+    let json = serde_json::to_string(&report).unwrap();
+    for text in [&json, &report.text, &render_unreachable(&shell)] {
+        for secret in SECRETS.iter().copied().chain(["/Users/", "\\Users\\"]) {
+            assert!(
+                !text.to_lowercase().contains(&secret.to_lowercase()),
+                "{secret:?} reached the report:\n{text}"
+            );
+        }
+    }
+    assert_eq!(json.matches("\"redacted\"").count(), 10, "{json}");
+    assert!(
+        report.text.contains("library 1: file, failed redacted\n"),
+        "{}",
+        report.text
+    );
+    let unreachable = render_unreachable(&shell);
+    assert!(
+        unreachable.starts_with("Ibis diagnostics\nengine: unreachable\napp: macos redacted build redacted"),
+        "{unreachable}"
+    );
+    assert!(
+        unreachable.contains("last update failure: redacted 7 at 1970-01-01T00:00Z\n"),
+        "{unreachable}"
+    );
 }

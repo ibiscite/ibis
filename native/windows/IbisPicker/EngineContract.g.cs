@@ -150,7 +150,7 @@ public sealed partial record BuildIdentity(
     [property: JsonPropertyName("version"), JsonRequired] string Version);
 
 [JsonConverter(typeof(CheckNameConverter))]
-public enum CheckName { Settings, LibraryIds }
+public enum CheckName { Settings, LibraryIds, Libraries }
 
 internal sealed class CheckNameConverter : JsonConverter<CheckName>
 {
@@ -158,6 +158,7 @@ internal sealed class CheckNameConverter : JsonConverter<CheckName>
     {
         "settings" => CheckName.Settings,
         "library-ids" => CheckName.LibraryIds,
+        "libraries" => CheckName.Libraries,
         _ => null,
     };
 
@@ -165,6 +166,7 @@ internal sealed class CheckNameConverter : JsonConverter<CheckName>
     {
         CheckName.Settings => "settings",
         CheckName.LibraryIds => "library-ids",
+        CheckName.Libraries => "libraries",
         _ => throw new JsonException($"Unknown CheckName {value}"),
     };
 
@@ -1714,9 +1716,10 @@ public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("kind"), JsonRequired] LibraryKind Kind,
     [property: JsonPropertyName("references"), JsonRequired] ulong References,
     [property: JsonPropertyName("status"), JsonRequired] CheckStatus Status,
-    [property: JsonPropertyName("updated_at_ms"), JsonRequired] ulong UpdatedAtMs,
     [property: JsonPropertyName("warnings"), JsonRequired] WarningCount[] Warnings,
     [property: JsonPropertyName("refresh_error")] ProblemCode? RefreshError = null,
+    [property: JsonPropertyName("unread")] string? Unread = null,
+    [property: JsonPropertyName("updated_at_ms")] ulong? UpdatedAtMs = null,
     [property: JsonPropertyName("zotero_read")] ZoteroRead? ZoteroRead = null);
 
 public sealed partial record UpdateFacts(

@@ -130,14 +130,16 @@ paths or native object descriptions. OS reporting follows system settings.
 **Copy Diagnostics** (Help menu in the Mac app; `ibis doctor --report` on the
 command line) copies one plain-text report for you to paste into a bug report.
 It is made on this computer and sent nowhere. It holds the Ibis build and
-system versions, which engine answered, settings and library-id checks, each
-open library by kind with its status, reference count, warning and error codes,
-how Zotero was read, the latest refusals by method and code, the last
+system versions, which engine answered, the settings, libraries and library-id
+checks as codes, each library by kind with its status, reference count, last
+read time, warning and error codes and how Zotero was read, or the code for
+why it could not be read, the latest refusals by method and code, the last
 connection error code, whether paste permission, secure input and the
 shortcut are on, whether an update is staged, the updater's last failure as its
-error domain and number, whether the paste permission survived the last update,
-and the app's last 20 deliveries as the
-destination's bundle id and version and how each ended. It never holds titles,
+error domain, number and time, whether the paste permission survived the last
+update with the builds before and after it and when it was checked, and the
+app's last 20 deliveries as the destination's bundle id and version and how
+each ended. It never holds titles,
 keys, citations, document text, file names or paths: every field is a fixed
 code, a number or a short identifier, and anything else is replaced by
 `redacted`. The delivery list lives in memory and is gone when Ibis quits.

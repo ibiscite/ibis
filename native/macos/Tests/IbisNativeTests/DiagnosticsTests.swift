@@ -56,6 +56,8 @@ final class DiagnosticsTests: XCTestCase {
                                          "paste_permission", "secure_input", "shortcut_registered", "deliveries"])
         XCTAssertEqual(shell["deliveries"] as? [[String: String]],
                        [["app": "com.example.writer", "app_version": "14.2", "outcome": "secure-input"]])
+        // The engine's own lines, linked into the app, with the updater facts
+        // and every value that is not an identifier redacted.
         XCTAssertEqual(Diagnostics.unreachable(facts), """
         Ibis diagnostics
         engine: unreachable
@@ -64,8 +66,19 @@ final class DiagnosticsTests: XCTestCase {
         paste permission: granted
         secure input: off
         shortcut: registered
+        updates: not available in this build
+        deliveries (newest first):
+          com.example.writer 14.2: secure-input
 
         """)
+        let hostile = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil,
+                                 lastConnectionError: "/Users/someone/Library/ibis.sock", osVersion: "26.1",
+                                 pastePermission: nil, secureInput: nil, shortcutRegistered: nil, system: .macos,
+                                 updates: UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: true))
+        let text = Diagnostics.unreachable(hostile)
+        XCTAssertTrue(text.contains("last connection error: redacted\n"), text)
+        XCTAssertTrue(text.contains("updates: staged\n"), text)
+        XCTAssertFalse(text.contains("/Users/"), text)
     }
 
     @MainActor

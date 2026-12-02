@@ -366,3 +366,64 @@ fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file()
         assert!(!stdout.contains("All good"), "{stdout}");
     }
 }
+
+#[test]
+fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
+    let home = Home::new("doctor-report-unread");
+    home.settings(STABLE, "{not json");
+    let missing = home.root.join("Quokka-missing.bib");
+    let folder = home.root.join("Wombat-folder.bib");
+    std::fs::create_dir_all(&folder).unwrap();
+    let config = home.root.join("Zephyrine-settings.json");
+    std::fs::write(&config, "{Marmalade").unwrap();
+    let mut args = vec![
+        "doctor".to_owned(),
+        "--report".to_owned(),
+        "--app-libraries".to_owned(),
+        "--config".to_owned(),
+        config.to_string_lossy().into_owned(),
+        "--zotero-group".to_owned(),
+        "7".to_owned(),
+    ];
+    for file in [&missing, &folder] {
+        args.extend(["--file".to_owned(), file.to_string_lossy().into_owned()]);
+    }
+    // A file this account cannot read, where permissions say so.
+    #[cfg(unix)]
+    let locked = {
+        use std::os::unix::fs::PermissionsExt;
+        let locked = home.root.join("Marmalade-locked.bib");
+        std::fs::write(&locked, BIB).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        args.extend(["--file".to_owned(), locked.to_string_lossy().into_owned()]);
+        std::fs::read(&locked).is_err().then_some(locked)
+    };
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (status, text, stderr) = home.run(&args);
+    assert_eq!(status, 1, "{text}{stderr}");
+    for line in [
+        "settings: failed config-invalid\n",
+        "libraries: failed bad-input\n",
+        "library 1: file, failed library-missing\n",
+        "library 2: file, failed library-not-regular\n",
+        ": zotero, not-checked zotero-not-checked\n",
+    ] {
+        assert!(text.contains(line), "{line:?} is missing:\n{text}");
+    }
+    #[cfg(unix)]
+    if locked.is_some() {
+        assert!(text.contains("library 3: file, failed library-unavailable\n"), "{text}");
+    }
+    let mut json_args = args.clone();
+    json_args.push("--json");
+    let (status, json, _) = home.run(&json_args);
+    assert_eq!(status, 1, "{json}");
+    let report: Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["data"]["sources"][0]["unread"], "library-missing", "{json}");
+    let root = home.root.to_string_lossy();
+    for output in [&text, &json] {
+        for secret in ["Quokka", "Wombat", "Zephyrine", "Marmalade", root.as_ref()] {
+            assert!(!output.contains(secret), "{secret:?} reached the report:\n{output}");
+        }
+    }
+}

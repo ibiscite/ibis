@@ -18,6 +18,32 @@ pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
     PICKER_DRAFT_RETENTION_SECONDS
 }
 
+/// The diagnostics report when no engine answers, rendered from the shell's
+/// facts as JSON in the same lines as an engine's report. Its length, or 0
+/// when the facts do not read or the report does not fit.
+// SAFETY: This symbol is unique. The caller keeps `facts` readable and `out`
+// writable for `capacity` bytes for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *mut u8, capacity: usize) -> usize {
+    if out.is_null() {
+        return 0;
+    }
+    // SAFETY: The buffer is borrowed for this call only.
+    let Ok(Some(facts)) = (unsafe { facts.borrow() }) else {
+        return 0;
+    };
+    let Some(text) = ibis_core::contract::diagnostics::render_unreachable_json(facts) else {
+        return 0;
+    };
+    if text.len() > capacity {
+        return 0;
+    }
+    // SAFETY: `out` is non-null and valid for `capacity` bytes, checked above
+    // to hold all of `text`; the two allocations cannot overlap.
+    unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
+    text.len()
+}
+
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
 fn write_token() -> Result<u32, String> {
     NEXT.with(|sequence| sequence.get().checked_add(1).map(|next| sequence.replace(next)))

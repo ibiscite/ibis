@@ -27,6 +27,9 @@ typedef enum {
 } IbisDelivery;
 
 uint64_t ibis_native_picker_draft_retention_seconds(void);
+// The diagnostics report when no engine answers, from ShellFacts as JSON,
+// copied into out as UTF-8. Returns its length, or 0 when unread or too long.
+size_t ibis_native_diagnostics_unreachable(IbisUtf8 facts, uint8_t *out, size_t capacity);
 
 // Main thread. Capture the external target before making the panel key.
 int32_t ibis_native_command_key(uint16_t preferred, uint8_t lower_ascii);

@@ -142,12 +142,13 @@ final class EngineClient: @unchecked Sendable {
     /// When no engine answers, the app's facts alone, so there is always a report.
     func diagnostics(_ facts: ShellFacts) async -> String {
         let text = try? await onQueue {
+            let deliveries = self.deliveries.withVersions()
             do {
-                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: self.deliveries.withVersions())
+                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: deliveries)
                 return try self.read(DiagnosticsReportMethod.self, DiagnosticsRequest(shell: shell)).text
             } catch {
                 let reason = (error as? Rejected).map { "rejected.\($0.code)" } ?? Diagnostics.connectionCode(error)
-                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: []))
+                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: deliveries))
             }
         }
         return text ?? Diagnostics.unreachable(facts)

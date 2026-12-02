@@ -3032,7 +3032,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Print the offline diagnostics report the apps copy, with no titles, keys or paths",
+            "help": "Print the offline diagnostics report the Mac app copies, with no titles, keys or paths",
             "hidden": false,
             "ignoreCase": false,
             "index": null,
