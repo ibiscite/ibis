@@ -313,7 +313,7 @@ requires_review() {
     scripts/smoke-native.py|scripts/hands-on-macos.sh|scripts/macos-journey.swift|scripts/macos-nightly-budget.swift|\
     scripts/native_evidence.*|scripts/native_test_settings.py|scripts/stays-up.py|scripts/style-sweep.mjs|\
     scripts/syntax-tools.mjs|scripts/test-msix.ps1|scripts/third-party-notices.py|scripts/licences/*|\
-    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/update-macos.js|\
+    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/mac-update-e2e.*|\
     scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
 
     # Dependency and build inputs used by CI and release builds.

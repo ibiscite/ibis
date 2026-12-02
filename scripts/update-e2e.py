@@ -446,7 +446,7 @@ while ($null -ne ($ibisLine = [Console]::In.ReadLine())) {
 class PickerObservationFailure(AssertionError):
     def __init__(self, probe):
         self.probe = probe
-        self.retryable = probe["stage"] not in ("picker-owner", "picker-bounds", "picker-unique", "picker-search-unique") and probe.get("windows", 0) <= 20
+        self.retryable = probe["stage"] not in ("scope", "picker-owner", "picker-bounds", "picker-unique", "picker-search-unique") and probe.get("windows", 0) <= 20
         super().__init__(f"native picker observation unavailable ({probe['stage']}, code {probe.get('code')})")
 
 
@@ -456,7 +456,7 @@ def picker_result(stdout, pids):
         raise AssertionError("picker helper returned an unexpected answer")
     if "probe" in result:
         probe = result["probe"]
-        stages = {"picker-census", "picker-hidden", "picker-windows", "picker-owner", "picker-bounds",
+        stages = {"scope", "picker-census", "picker-hidden", "picker-windows", "picker-owner", "picker-bounds",
                   "picker-unique", "picker-search", "picker-search-unique", "picker-foreground", "complete"}
         base = {"stage", "code", "failed", "trusted", "windows", "pickers", "offers"}
         if (not isinstance(probe, dict) or set(probe) != base

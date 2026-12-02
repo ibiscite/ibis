@@ -1,19 +1,28 @@
 #!/usr/bin/env bash
-# The disposable runner supplies a GUI login, a fresh preferences domain and sudo.
+# Native Mac installed-update qualification. Builds two native Nightlies (1001
+# and 1002) signed with a disposable identity and Sparkle key, installs 1001,
+# serves the signed appcast and archive over loopback HTTPS, and requires
+# Sparkle to replace the idle app and relaunch 1002 with no updater failure.
+#
+# Runs only on a GitHub-hosted macOS runner: it trusts a temporary root for
+# localhost TLS and writes the real com.ibiscite.ibis.native defaults, and the
+# runner is discarded afterwards. The root's private key is deleted as soon as
+# the localhost certificate is signed, and the trust is not removed.
 set -euo pipefail
-[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == macOS ]]
+if [[ "${RUNNER_ENVIRONMENT:-}" != github-hosted || "${RUNNER_OS:-}" != macOS ]]; then
+  echo "mac-update-e2e.sh runs only on a GitHub-hosted macOS runner (got '${RUNNER_ENVIRONMENT:-}' '${RUNNER_OS:-}')" >&2
+  exit 1
+fi
 umask 077
 work=$(mktemp -d)
 identifier=com.ibiscite.ibis.native
 keychain="$work/signing.keychain-db"
 server=
-trusted=
 cleanup_command() {
   python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=10, check=True)' "$@" || true
 }
 cleanup() {
   if [[ -n "$server" ]]; then kill "$server" 2>/dev/null || true; fi
-  if [[ -n "$trusted" ]]; then cleanup_command sudo security remove-trusted-cert -d "$work/ca.pem"; fi
   if [[ -f "$keychain" ]]; then cleanup_command security delete-keychain "$keychain"; fi
   rm -rf "$work"
 }
@@ -39,8 +48,9 @@ openssl req -new -newkey rsa:2048 -nodes -subj '/CN=localhost' \
 printf 'subjectAltName=DNS:localhost\nextendedKeyUsage=serverAuth\n' > "$work/tls.ext"
 openssl x509 -req -in "$work/tls.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" \
   -CAcreateserial -days 2 -sha256 -extfile "$work/tls.ext" -out "$work/tls.pem"
-sudo security add-trusted-cert -d -r trustRoot -p ssl -k /Library/Keychains/System.keychain "$work/ca.pem"
-trusted=1
+rm -f "$work/ca.key" "$work/ca.srl"
+sudo security add-trusted-cert -d -r trustRoot -p ssl -s localhost -k /Library/Keychains/System.keychain "$work/ca.pem"
+python3 -c 'import subprocess, sys; subprocess.run(sys.argv[1:], timeout=10)' security dump-trust-settings -d || true
 python3 scripts/mac-update-e2e.py serve "$work" &
 server=$!
 for ((i=0; i<100; i++)); do

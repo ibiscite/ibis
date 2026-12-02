@@ -157,7 +157,9 @@ by any other key (`scripts/update-feed.test.mjs`), and release packages carry
 build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../RELEASING.md), which also covers the keys). The
 daily installed-update qualification (`scripts/update-e2e.py`) updates one
-nightly to the next.
+nightly to the next, and `scripts/mac-update-e2e.sh` has Sparkle update an
+installed native Mac build to the next over loopback HTTPS on a discarded
+GitHub-hosted runner.
 
 ## Extensions
 
