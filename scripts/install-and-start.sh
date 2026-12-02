@@ -63,7 +63,7 @@ linux() {
   show display /usr/bin/python3 "$stays_up" "$app"
   sudo apt-get remove -y "$package"
   test ! -e "$app"
-  # The AppImage needs FUSE 2, which Ubuntu 24.04 lacks by default;
+  # The AppImage needs FUSE 2, which Ubuntu 24.04 and later lack by default;
   # extract-and-run starts the same bundled files without it.
   chmod +x dist/Ibis-Linux.AppImage
   APPIMAGE_EXTRACT_AND_RUN=1 show display /usr/bin/python3 "$stays_up" "$PWD/dist/Ibis-Linux.AppImage"
