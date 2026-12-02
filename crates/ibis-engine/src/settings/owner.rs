@@ -467,7 +467,7 @@ impl Owner {
                 Ok(()) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let writes = self.writes.load(Ordering::Acquire);
-                    if writes % 2 == 0 && writes == seen {
+                    if writes.is_multiple_of(2) && writes == seen {
                         return work(Err(busy()));
                     }
                     seen = writes;
