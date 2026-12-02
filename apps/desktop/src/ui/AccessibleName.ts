@@ -3,4 +3,3 @@
 export type AccessibleName =
   | { "aria-label": string }
   | { "aria-labelledby": string };
-export type ButtonName = AccessibleName | { label: string } | { children: string };
