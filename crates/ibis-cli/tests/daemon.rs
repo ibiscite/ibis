@@ -842,7 +842,7 @@ const FIXED_HOME: &str = "/invented/home";
 const FIXED_VERSION: &str = "0.0.0-fixture";
 
 /// Every shell turn a native app sends, captured from a private engine on an
-/// invented library. Run with `IBIS_UPDATE_FIXTURES=1` to rewrite them after a
+/// invented library. Run with `IBIS_BLESS=1` to rewrite them after a
 /// reviewed contract change; review the fixture diff as a behaviour change.
 #[test]
 fn shell_replies_match_their_fixtures() {
@@ -987,7 +987,7 @@ fn shell_replies_match_their_fixtures() {
         }
     }
 
-    let update = std::env::var_os("IBIS_UPDATE_FIXTURES").is_some();
+    let update = std::env::var_os("IBIS_BLESS").is_some();
     let folder = Path::new(SHELL_REPLIES);
     let mut expected = std::collections::BTreeSet::new();
     let mut changed = Vec::new();
@@ -1007,7 +1007,7 @@ fn shell_replies_match_their_fixtures() {
     }
     assert!(
         changed.is_empty(),
-        "shell replies changed; review them, then rerun with IBIS_UPDATE_FIXTURES=1\n{}",
+        "shell replies changed; review them, then rerun with IBIS_BLESS=1\n{}",
         changed.join("\n")
     );
     for entry in std::fs::read_dir(folder).unwrap() {
