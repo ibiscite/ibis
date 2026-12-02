@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { csharpBindings } from "./gen-csharp.mjs";
+import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings, swiftWords } from "./gen-swift.mjs";
 import { readLedger, renderLedger } from "./native-parity.mjs";
@@ -65,29 +66,29 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const pickerSchema = JSON.parse(made("picker-schema.json"));
   const native = {
-    "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(pickerSchema),
-    "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
-    "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settingsPages.macos, macWords),
-    "native/windows/IbisPicker/EngineContract.g.cs": csharpBindings(pickerSchema),
-    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
+    [OUTPUTS.pickerWords]: swiftWords(pickerWords),
+    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
+    [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
   };
   if (target === "native") return native;
 
-  const cli = section(read("docs/cli.md"), BEGIN, END, made("cli-options.md"));
+  const cli = section(read(OUTPUTS.cli), BEGIN, END, made("cli-options.md"));
   const surface = made("cli-surface.json");
   const errors = JSON.parse(surface).errors.map(({ code, exit }) => `| ${exit} | \`${code}\` |\n`).join("");
   const files = {
-    "fixtures/engine-contract.schema.json": made("engine-contract.schema.json"),
-    "fixtures/mcp-tools.json": made("mcp-tools.json"),
-    "fixtures/cli-schema.json": made("cli-schema.json"),
-    "fixtures/cli-surface.json": surface,
+    [OUTPUTS.engineSchema]: made("engine-contract.schema.json"),
+    [OUTPUTS.mcpTools]: made("mcp-tools.json"),
+    [OUTPUTS.cliSchema]: made("cli-schema.json"),
+    [OUTPUTS.cliSurface]: surface,
     ...native,
-    "docs/cli.md": section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
+    [OUTPUTS.cli]: section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
   };
   if (target === "all") {
     const desktop = JSON.parse(made("desktop-contract.json"));
     desktop.constants.TAURI_SETTINGS = JSON.parse(made("tauri-settings.json"));
-    files["apps/desktop/src/bindings.ts"] = bindings(desktop);
+    files[OUTPUTS.bindings] = bindings(desktop);
   }
   return files;
 }
@@ -235,7 +236,7 @@ function run(check, target) {
       });
     }
     const files = target === "docs" ? {} : derived(folder, undefined, target);
-    if (target !== "native") files["docs/native-parity.md"] = renderLedger(readLedger());
+    if (target !== "native") files[PARITY_PAGE] = renderLedger(readLedger());
     const stale = [];
     for (const [path, text] of Object.entries(files)) {
       let current = null;

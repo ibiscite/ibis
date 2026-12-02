@@ -293,95 +293,11 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-requires_review() {
-  case "$1" in
-    # Repository automation and the tools that control CI, landing, or releases.
-    # Add new helpers here when a guarded script starts depending on them.
-    .github/*|\
-    release-please-config.json|.release-please-manifest.json|version.txt|\
-    scripts/ci-*|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/test_workflow_policy.py|\
-    scripts/land.sh|scripts/land.test.mjs|scripts/pr-lint.mjs|scripts/inflight.mjs|\
-    scripts/build-cli.sh|scripts/build-msix.ps1|scripts/build-web.sh|scripts/build-windows-packages.sh|\
-    scripts/capture-picker.sh|scripts/capture-picker.ps1|scripts/check-offline.py|scripts/check-offline.ps1|\
-    scripts/check-offline.tests.ps1|scripts/collect-packages.sh|scripts/contract-compat.mjs|\
-    scripts/install-and-start.sh|scripts/keep-previous-nightly.sh|scripts/macos-sign*.sh|\
-    scripts/native-macos.sh|scripts/native-macos-dmg.sh|\
-    scripts/native-macos-dmg/FinderLayout.dsstore|scripts/native-macos-dmg/Background.tiff|\
-    scripts/native-macos-watchdog.py|scripts/nix-pnpm-hash.mjs|\
-    scripts/publication-guard.mjs|scripts/publish-*.sh|scripts/release-*.mjs|scripts/real-zotero.sh|\
-    scripts/sbom.py|scripts/sign-*.sh|scripts/sign-sparkle-nightly.mjs|scripts/sparkle.sh|\
-    scripts/smoke-native.py|scripts/hands-on-macos.sh|scripts/macos-journey.swift|scripts/macos-nightly-budget.swift|\
-    scripts/native_evidence.*|scripts/native_test_settings.py|scripts/stays-up.py|scripts/style-sweep.mjs|\
-    scripts/syntax-tools.mjs|scripts/test-msix.ps1|scripts/third-party-notices.py|scripts/licences/*|\
-    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/mac-update-e2e.*|\
-    scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
-
-    # Dependency and build inputs used by CI and release builds.
-    .cargo/config.toml|deny.toml|rust-toolchain.toml|Cargo.toml|*/Cargo.toml|\
-    Cargo.lock|*/Cargo.lock|apps/desktop/package.json|apps/desktop/pnpm-lock.yaml|\
-    flake.nix|nix/*|apps/desktop/src-tauri/build.rs) return 0;;
-
-    # Signing, publication, bundle permissions, and update configuration.
-    native/windows/package/README.md|native/linux/deb/README.md) return 1;;
-    native/windows/package/*|native/linux/deb/*|native/windows/IbisPicker/*.csproj|\
-    native/windows/IbisPicker/app.manifest|native/linux/*.desktop|apps/desktop/src-tauri/*.desktop|\
-    apps/desktop/src-tauri/capabilities/*|apps/desktop/src-tauri/permissions/*|\
-    apps/desktop/src-tauri/packaging/*|apps/desktop/src-tauri/tauri.*|\
-    apps/desktop/src-tauri/Info.plist|apps/desktop/src-tauri/*.entitlements|\
-    native/macos/Package.swift|native/macos/Package.resolved|native/macos/*.entitlements|\
-    native/macos/Info.plist|native/macos/*/Info.plist|native/macos/NightlyUpdate.plist|\
-    native/macos/*/NightlyUpdater.swift|native/macos/*/AppUpdates.swift|native/macos/*/UpdateRelaunch.swift|\
-    apps/desktop/src-tauri/src/updater.rs|apps/desktop/src-tauri/src/updater/*) return 0;;
-
-    # The authenticated local transport, native permissions, and citation delivery.
-    crates/ibis-cli/src/daemon.rs|crates/ibis-cli/src/daemon/*|crates/ibis-cli/src/toggle.rs|\
-    crates/ibis-os/src/toggle.rs|native/macos/*/DaemonSocket.swift|native/macos/*/OpeningToggle.swift|\
-    crates/ibis-core/src/destination/*|crates/ibis-core/src/contract/citation.rs|crates/ibis-core/src/contract/picker.rs|\
-    crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/delivered/*|\
-    crates/ibis-engine/src/grants.rs|crates/ibis-engine/src/grants/*|\
-    crates/ibis-engine/src/citations.rs|crates/ibis-engine/src/service/sources.rs|\
-    crates/ibis-engine/src/app_context/project.rs|\
-    crates/ibis-engine/src/settings.rs|crates/ibis-engine/src/settings/native.rs|\
-    crates/ibis-native/src/paste.rs|crates/ibis-native/src/paste/*|\
-    crates/ibis-native/src/site.rs|crates/ibis-native/src/site/*|crates/ibis-native/src/shortcut_portal.rs|\
-    crates/ibis-native-ffi/src/*|native/macos/Sources/CIbisNative/*|\
-    native/macos/*/PermissionHelper.swift|native/macos/*/AccessibilityWindow.swift|native/macos/*/LoginItem.swift|\
-    apps/desktop/src-tauri/src/paste/*|apps/desktop/src-tauri/src/delivery.rs|\
-    apps/desktop/src-tauri/src/copy.rs|apps/desktop/src-tauri/src/copy/*|\
-    apps/desktop/src-tauri/src/destination.rs|apps/desktop/src-tauri/src/destination/*|\
-    apps/desktop/src-tauri/src/notice.rs|apps/desktop/src-tauri/src/app_context.rs|\
-    apps/desktop/src-tauri/src/project.rs|\
-    apps/desktop/src-tauri/src/editor_endpoint.rs|apps/desktop/src-tauri/src/instance.rs|\
-    apps/desktop/src-tauri/src/picker/layout.rs|apps/desktop/src-tauri/src/picker/x11_focus.rs|\
-    apps/desktop/src-tauri/src/login_item.rs|apps/desktop/src-tauri/src/login_item/*|\
-    apps/desktop/src-tauri/src/placement/macos.rs|apps/desktop/src-tauri/src/placement/linux.rs|\
-    apps/desktop/src-tauri/src/placement/windows.rs|\
-    apps/desktop/src-tauri/src/preferences.rs|apps/desktop/src-tauri/src/settings_window.rs|\
-    apps/desktop/src/features/picker/session.ts|apps/desktop/src/features/picker/sessionController.ts|\
-    apps/desktop/src/features/picker/destination.ts|apps/desktop/src/features/picker/usePickerDelights.ts|\
-    apps/desktop/src-tauri/src/main.rs|native/linux/src/shortcut.rs) return 0;;
-
-    # Keep mixed files guarded until their delivery and permission code moves out.
-    crates/ibis-engine/src/picker.rs|\
-    native/macos/*/IbisApplication.swift|native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift|\
-    native/macos/*/EngineClient.swift|native/macos/*/SettingsWindow.swift|\
-    native/linux/src/main.rs|native/linux/src/engine.rs|\
-    native/windows/IbisPicker/PickerEngine.cs|native/windows/IbisPicker/PickerWindow.xaml.cs) return 0;;
-    *) return 1;;
-  esac
-}
-changed=$(mktemp)
-trap 'rm -f -- "$body" "$changed"' EXIT
-git diff --no-renames --name-only -z "origin/main...$sha" > "$changed"
-while IFS= read -r -d '' path; do
-  requires_review "$path" || continue
-  marker="Independent review: no P1 or P2 at $sha"
-  if ! gh pr view "$number" --repo "$repo" --json comments \
-    --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fx "$marker" >/dev/null; then
-    echo "Guarded paths changed. A session that did not write this reviews $sha and comments \"$marker\" on the PR; then rerun."
-    exit 1
-  fi
-  break
-done < "$changed"
+# .github/review-paths lists the guarded paths; the required Review gate check
+# refuses the merge until a review covers them.
+guarded=$(git diff --no-renames --name-only -z "origin/main...$sha" | node scripts/review-check.mjs --guarded)
 gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
 printf 'Auto-merge requested for %s; it merges once the required checks pass.\n' "$number"
+if [ -n "$guarded" ]; then
+  printf 'Guarded paths changed. A session that did not write them reviews %s and comments "Independent review: no P1 or P2 at %s" on the PR; the Review gate check then passes.\n' "$sha" "$sha"
+fi

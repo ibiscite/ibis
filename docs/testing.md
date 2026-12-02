@@ -157,7 +157,7 @@ After passing, it pushes the checked head, preserves existing PR text or creates
 a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
 ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
 carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges once **CI result** and **Pull request conventions** pass.
+GitHub merges once **CI result**, **Pull request conventions** and **Review gate** pass.
 Keep the worktree until the PR merges, then run
 `land.sh end NAME` or `land.sh end --merged`.
 
@@ -182,7 +182,8 @@ gate runs the same Mac build and tests on macOS. A newer push to a PR
 cancels its superseded build. Label edits leave build checks in place.
 Add `ci:full` before the next push to request the full suite.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
-for every author. Handoff edits update the In flight list while the build
+for every author. **Review gate** runs main's code to require an
+[independent review](development.md#landing-pitfalls) of guarded paths. Handoff edits update the In flight list while the build
 continues. After retargeting a PR onto `main`, push a commit to run builds
 for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks

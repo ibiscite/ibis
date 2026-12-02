@@ -27,15 +27,3 @@ test("a first suggested paste names the format and offers Change only for that n
   show({ payload: { delivered: { outcome: "pasted", app: "Word" }, text: "(García, 2021)", language: "en-US" } });
   expect(document.querySelector(".copied-notice button")).toBeNull();
 });
-
-test("the notice speaks the language its message carries, and mirrors for Arabic", async () => {
-  document.body.innerHTML = '<div id="notice"></div>';
-  native.copiedNotice.mockResolvedValueOnce({ delivered: { outcome: "copied", reason: "paste-unavailable" }, text: "(Aster, 2026)", more: 2, language: "ar" } as never);
-  vi.resetModules();
-  const { setInterfaceLanguage } = await import("./i18n");
-  await import("./notice");
-  try {
-    await vi.waitFor(() => expect(document.documentElement).toMatchObject({ lang: "ar", dir: "rtl" }));
-    expect(document.querySelector(".copy-receipt-more")?.textContent).toBe("+⁨2⁩ أخرى");
-  } finally { setInterfaceLanguage("en-US"); }
-});

@@ -57,8 +57,8 @@ The maintainer decided:
    independent review stays valid while the pull request's own changes to
    guarded paths, measured against the merge base, are unchanged, so merging
    `main` or editing other files needs no new review. `.claude/`, `.agents/`
-   and `AGENTS.md` become guarded paths. `scripts/land.sh` changes in a later
-   pull request; until then a review covers the exact head.
+   and `AGENTS.md` become guarded paths. The carry-over across pushes was
+   withdrawn the same day, as amended below.
 2. **GitHub milestones are named M0 to M5**, with 1.0 kept for the stable
    release. Version numbers are chosen at release time.
 3. **The tracking issue drops its generated In flight section.** The list of
@@ -75,3 +75,40 @@ The maintainer decided:
    [#2427](https://github.com/ibiscite/ibis/issues/2427); the row features
    (#2417, #2423) also wait for its step 9. The WinUI, GTK and relay steps
    (5, 6 and 8) no longer block the Mac.
+7. **English only until the string freeze.** Until M2's string freeze, Ibis
+   ships in English only: every wording change otherwise had to be made three
+   times. The rule against literal interface text, Fluent and mixed-direction
+   text in citations stay. German and Arabic return after the freeze (#1368):
+   restoring them adds back `locales/de.ftl` and `locales/ar.ftl`, their
+   `catalogue::Language` entries, and the Tauri app's Language row, preference
+   and translation tests, as removed in #2439.
+
+## Amended 2026-12-02: the review gate runs from main
+
+Approved by the maintainer on 2026-12-02. The required check **Review gate**
+(`.github/workflows/review-gate.yml`) enforces the review of guarded paths.
+A review covers only the exact head it names: an outside review showed that
+comparing guarded changes across commits can approve code nobody reviewed,
+because a patch ID ignores where a hunk applies. Any later push, a merge of
+`main` included, needs a new review, so authors merge `main` once, right
+before review. The gate runs on
+`pull_request_target`, so main's copy of the workflow, of
+`scripts/review-check.mjs` and of `.github/review-paths` decides, and a pull
+request cannot change or drop its own gate. It reads the pull request's
+commits only as data and runs nothing from them. A path either main's or the
+pull request's list guards needs review. Release pull requests get no
+exemption: one that touches guarded files needs a review like any other, as
+under `land.sh`, because a later push to the release branch could change them.
+In a merge queue the check passes for the group, because every
+pull request in it passed the gate at its head before it joined. Once the gate
+is on `main`, **Review gate** becomes a required check in the Protect main
+ruleset; the pull request that adds it lands with a marker at its exact head.
+
+Known gaps, for later steps:
+
+- A pull request's own workflow could add a job also named "Review gate",
+  which the ruleset would accept as the check. The robust fix is the gate
+  reporting through its own GitHub App, with the key held in an environment
+  only `main` can use.
+- Plan the checks loads Vite from `apps/desktop` to find canvas inputs, and so
+  runs the desktop's unguarded Vite configuration.

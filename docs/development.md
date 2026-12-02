@@ -81,7 +81,7 @@ order.
 
 | Files | Rule |
 | --- | --- |
-| Generated: `fixtures/engine-contract.schema.json`, `fixtures/cli-schema.json`, `fixtures/cli-surface.json`, `fixtures/mcp-tools.json`, `EngineContract.swift`, `PickerWords.swift`, `EngineContract.g.cs`, `SettingsContract.g.cs`, `apps/desktop/src/bindings.ts`, the generated sections of `docs/cli.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
+| Generated: every path in `OUTPUTS` in `scripts/generated-paths.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
 | `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
 | `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
 | `docs/decisions.md` and `docs/decisions/` | A new decision takes the next free number when it merges; the later of two pull requests renumbers. |
@@ -182,10 +182,21 @@ are in [testing](testing.md#local-commands).
   hides the merge commit.
 - A pull request with a merge conflict gets no CI run. Merge `origin/main` and
   push again.
-- The independent review guard in `scripts/land.sh` covers paste and delivery,
-  permissions and automation, the updater, the engine's local socket and pipe
-  security boundary, and repository automation, supply-chain inputs, release
-  signing and publishing, and release, CI and landing scripts.
+- Changes to guarded paths need an independent review. `.github/review-paths`
+  lists them: paste and delivery, permissions and automation, the updater, the
+  engine's local socket and pipe security boundary, repository automation,
+  agent instructions, supply-chain inputs, release signing and publishing, and
+  every file in `scripts/` except `gen.mjs` and the generators it calls, whose
+  output CI regenerates and compares. The required **Review gate** check
+  (`.github/workflows/review-gate.yml`) runs main's copy of the workflow and of
+  `scripts/review-check.mjs`, reading the pull request's commits only as data.
+  It fails until the maintainer's account comments `Independent review: no P1
+  or P2 at <sha>` naming the exact head. Any later push, a merge of `main`
+  included, needs a new comment, so merge `main` once, right before review.
+  Posting or editing out the comment reruns the check. Release pull requests
+  that touch guarded files need the same review as any other pull request. In
+  a merge queue the check passes for the group, because each pull request in
+  it already passed the gate at its head.
 - Worktrees in `.worktrees/` sit inside the primary checkout, so tools that
   look upward also read its files. Cargo merges the primary's
   `.cargo/config.toml` into the worktree's (a key a branch removes still
