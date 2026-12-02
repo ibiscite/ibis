@@ -5,16 +5,25 @@ import CIbisNative
 /// these are the facts only the app knows, all codes, flags and identifiers.
 enum Diagnostics {
     /// The latest deliveries of this run, newest first: the app's bundle id and
-    /// version and how the delivery ended, never the citation. Memory only.
+    /// how the delivery ended, never the citation. Memory only. App versions
+    /// are looked up when a report is made, never while delivering.
     struct DeliveryLog {
         /// The engine keeps as many (`MAX_DELIVERIES`); more would be cut there.
         static let limit = 20
         private(set) var entries: [DeliveryFact] = []
 
-        mutating func record(app: String?, version: String?, result: IbisDelivery?) {
-            entries.insert(DeliveryFact(app: app ?? "none", appVersion: version, outcome: Diagnostics.outcome(result)),
-                           at: 0)
+        mutating func record(app: String?, result: IbisDelivery?) {
+            entries.insert(DeliveryFact(app: app ?? "none", appVersion: nil, outcome: Diagnostics.outcome(result)), at: 0)
             entries = Array(entries.prefix(Self.limit))
+        }
+
+        func withVersions(_ version: (String) -> String? = Diagnostics.version(of:)) -> [DeliveryFact] {
+            var versions: [String: String?] = [:]
+            return entries.map { entry in
+                let found = versions[entry.app] ?? version(entry.app)
+                versions[entry.app] = found
+                return DeliveryFact(app: entry.app, appVersion: found, outcome: entry.outcome)
+            }
         }
     }
 
@@ -38,8 +47,8 @@ enum Diagnostics {
     }
 
     /// The installed version of the app with this bundle id, if it says.
-    static func version(of bundle: String?) -> String? {
-        guard let bundle, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
+    static func version(of bundle: String) -> String? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else { return nil }
         return Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
     }
 

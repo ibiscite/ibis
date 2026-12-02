@@ -458,7 +458,13 @@ pub(crate) fn serve(
                         _ => AnsweringEngine::Private,
                     },
                     libraries: &libraries,
-                    checks: diagnostics::checks(Some(picker.settings.clone()), &cancel),
+                    // Opening any library saves the key the same way; inspecting it
+                    // instead would fix an unsaved key for this whole process.
+                    checks: diagnostics::checks(
+                        Some(picker.settings.clone()),
+                        Ok(ibis_engine::identity::ids_last()),
+                        &cancel,
+                    ),
                     problems: host.problems.latest(),
                     shell: request.shell,
                 }))

@@ -143,11 +143,11 @@ final class EngineClient: @unchecked Sendable {
     func diagnostics(_ facts: ShellFacts) async -> String {
         let text = try? await onQueue {
             do {
-                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: self.deliveries.entries)
+                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: self.deliveries.withVersions())
                 return try self.read(DiagnosticsReportMethod.self, DiagnosticsRequest(shell: shell)).text
             } catch {
                 let reason = (error as? Rejected).map { "rejected.\($0.code)" } ?? Diagnostics.connectionCode(error)
-                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: self.deliveries.entries))
+                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: []))
             }
         }
         return text ?? Diagnostics.unreachable(facts)
@@ -218,13 +218,13 @@ final class EngineClient: @unchecked Sendable {
                     }
                     return result
                 }
-                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: delivered)
+                self.deliveries.record(app: app, result: delivered)
                 return delivered
             } catch is Rejected {
-                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: nil)
+                self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed
             } catch {
-                self.deliveries.record(app: app, version: Diagnostics.version(of: app), result: nil)
+                self.deliveries.record(app: app, result: nil)
                 self.socket = nil
                 throw error
             }

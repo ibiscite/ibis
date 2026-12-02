@@ -877,23 +877,6 @@ fn shell_replies_match_their_fixtures() {
         })
     };
 
-    // First, so the report is the same on every run: no library is open yet,
-    // and nothing has been refused.
-    let shell = json!({
-        "system":"macos","app_version":"0.0.1-invented","app_build":"1.1-invented","os_version":"26.1",
-        "last_connection_error":"no-engine","paste_permission":true,"secure_input":false,"shortcut_registered":true,
-        "updates":{"staged":false,"last_grant_check":{
-            "from_build":"1.0-invented","to_build":"1.1-invented","before":true,"after":true,"at_ms":1_764_000_000_000_u64
-        }},
-        "deliveries":[
-            {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
-            {"app":"com.example.notes","outcome":"secure-input"}
-        ]
-    });
-    transcripts.push((
-        "diagnostics-report",
-        shell_turn(engine, "diagnostics/report", json!({"shell":shell})),
-    ));
     transcripts.push((
         "settings-read",
         shell_turn(engine, "settings/read", json!({"operation":"read"})),
@@ -976,6 +959,27 @@ fn shell_replies_match_their_fixtures() {
     ));
     private.close();
 
+    // The report on an engine of its own, before any library or refusal, so
+    // it is the same on every run.
+    let report_home = Home::new();
+    let mut reporting = PrivateEngine::start(&report_home);
+    let shell = json!({
+        "system":"macos","app_version":"0.0.1-invented","app_build":"1.1-invented","os_version":"26.1",
+        "last_connection_error":"no-engine","paste_permission":true,"secure_input":false,"shortcut_registered":true,
+        "updates":{"staged":false,"last_grant_check":{
+            "from_build":"1.0-invented","to_build":"1.1-invented","before":true,"after":true,"at_ms":1_764_000_000_000_u64
+        }},
+        "deliveries":[
+            {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
+            {"app":"com.example.notes","outcome":"secure-input"}
+        ]
+    });
+    transcripts.push((
+        "diagnostics-report",
+        shell_turn(&mut reporting, "diagnostics/report", json!({"shell":shell})),
+    ));
+    reporting.close();
+
     // Values that change from run to run become fixed invented ones. Paths
     // are replaced wherever they appear, the library before the folder it
     // sits in. The version and the values a run derives (tickets, content
@@ -985,6 +989,7 @@ fn shell_replies_match_their_fixtures() {
         (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
         (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
         (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+        (report_home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
         // The diagnostics report names the build and the system it runs on.
         (ibis_core::VERSION.to_owned(), FIXED_VERSION),
         (ibis_engine::diagnostics::platform(), "invented-platform"),
@@ -1037,6 +1042,40 @@ fn shell_replies_match_their_fixtures() {
         } else {
             assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
         }
+    }
+}
+
+/// A refusal reaches the diagnostics report as its method and `Problem` code,
+/// before the turn flattens it, and the open library only by kind and counts.
+#[test]
+fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
+    let home = Home::new();
+    let library = home.0.path().join("Wombat Secret.bib");
+    let entry = "@book{zzqLantern,title={Zephyrine Lantern},author={Quokka, Ada},year={2026}}\n";
+    std::fs::write(&library, entry).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
+    assert!(chosen.get("result").is_some(), "{chosen}");
+    engine.reply("picker/open", json!({"app":"com.example.writer","language":"en-US"}));
+    let typed = engine.reply("picker/act", json!({"intent":"type","query":"lantern"}));
+    let hash = typed["result"]["preview"]["content_hash"].clone();
+    assert!(hash.is_string(), "{typed}");
+    let unknown = json!({"ticket":"unknown","content_hash":hash,"item":0});
+    let refused = engine.reply("picker/forms", unknown);
+    assert_eq!(refused["error"]["data"]["code"], "cancelled", "{refused}");
+    let report = engine.reply("diagnostics/report", json!({}));
+    engine.close();
+
+    let result = &report["result"];
+    assert_eq!(result["engine"], "private", "{report}");
+    assert_eq!(result["sources"].as_array().map(Vec::len), Some(1), "{report}");
+    assert_eq!(result["sources"][0]["references"], 1, "{report}");
+    assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
+    assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
+    let raw = report.to_string();
+    let folder = serde_json::to_string(&home.0.path()).unwrap();
+    for secret in ["zzq", "Zephyrine", "Quokka", "Wombat", folder.trim_matches('"')] {
+        assert!(!raw.contains(secret), "{secret:?} reached the report: {raw}");
     }
 }
 

@@ -6,13 +6,21 @@ final class DiagnosticsTests: XCTestCase {
     func testTheDeliveryLogKeepsTheLatestDeliveriesNewestFirst() {
         var log = Diagnostics.DeliveryLog()
         for index in 0..<25 {
-            log.record(app: "com.example.app\(index)", version: "1.\(index)", result: IbisPasted)
+            log.record(app: "com.example.app\(index % 3)", result: IbisPasted)
         }
-        log.record(app: nil, version: nil, result: nil)
+        log.record(app: nil, result: nil)
         XCTAssertEqual(log.entries.count, Diagnostics.DeliveryLog.limit)
         XCTAssertEqual(log.entries.first, DeliveryFact(app: "none", appVersion: nil, outcome: .failed))
-        XCTAssertEqual(log.entries[1].app, "com.example.app24")
-        XCTAssertEqual(log.entries.last?.app, "com.example.app6")
+        XCTAssertEqual(log.entries[1].app, "com.example.app0")
+        XCTAssertEqual(log.entries.last?.app, "com.example.app0")
+        var lookups: [String] = []
+        let versioned = log.withVersions { app in
+            lookups.append(app)
+            return app == "com.example.app1" ? "14.2" : nil
+        }
+        XCTAssertEqual(Set(lookups), ["none", "com.example.app0", "com.example.app1", "com.example.app2"])
+        XCTAssertEqual(lookups.count, 4, "each app is looked up once")
+        XCTAssertEqual(versioned[3], DeliveryFact(app: "com.example.app1", appVersion: "14.2", outcome: .pasted))
     }
 
     func testEveryNativeOutcomeHasItsOwnCode() {
@@ -37,11 +45,11 @@ final class DiagnosticsTests: XCTestCase {
 
     func testTheShellSendsOnlyItsFactsAndAReportWithoutAnEngineStillHasThem() throws {
         var log = Diagnostics.DeliveryLog()
-        log.record(app: "com.example.writer", version: "14.2", result: IbisSecureInput)
+        log.record(app: "com.example.writer", result: IbisSecureInput)
         let facts = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil, lastConnectionError: nil,
                                osVersion: "26.1", pastePermission: true, secureInput: false,
                                shortcutRegistered: true, system: .macos, updates: nil)
-            .with(connectionError: "noEngine", deliveries: log.entries)
+            .with(connectionError: "noEngine", deliveries: log.withVersions { _ in "14.2" })
         let request = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DiagnosticsRequest(shell: facts)))
         let shell = try XCTUnwrap((request as? [String: Any])?["shell"] as? [String: Any])
         XCTAssertEqual(Set(shell.keys), ["system", "app_version", "app_build", "os_version", "last_connection_error",

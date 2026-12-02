@@ -74,6 +74,7 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     // A refresh that failed after the first read, as a watched file can.
     libraries[0].refresh_error = Some(ErrorCode::SourceUnavailable);
     libraries[0].refresh_reason = Some(ErrorReason::MissingFile);
+    libraries[0].zotero_read = Some(ZoteroRead::Closed);
     assert!(
         libraries[0]
             .warnings
@@ -95,7 +96,7 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     let report = report(Facts {
         engine: AnsweringEngine::Daemon,
         libraries: &libraries,
-        checks: checks(Some(settings), &Cancellation::default()),
+        checks: checks(Some(settings), Ok(false), &Cancellation::default()),
         problems: problems.latest(),
         shell: Some(shell(&folder.path().join("Zephyrine.pdf").to_string_lossy())),
     });
@@ -119,7 +120,8 @@ fn a_report_of_an_invented_library_holds_no_titles_keys_or_paths() {
     for line in [
         "answered by daemon",
         "settings: failed config-invalid",
-        "library 1: file, findings, ",
+        "library 1: file (closed read), findings, ",
+        "library-ids: not-checked ids-this-run\n",
         "refresh failed source-unavailable (missing-file)",
         "duplicate-key 2",
         "  settings/change zotero-not-found\n  picker/forms not-found\n",

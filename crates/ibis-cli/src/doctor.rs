@@ -325,7 +325,7 @@ fn report(
     let report = diagnostics::report(diagnostics::Facts {
         engine: AnsweringEngine::InProcess,
         libraries: &libraries,
-        checks: diagnostics::checks(config.cloned(), cancel),
+        checks: diagnostics::checks(config.cloned(), health::inspect_identity(cancel), cancel),
         problems: Vec::new(),
         shell: None,
     });

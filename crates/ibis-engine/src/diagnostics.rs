@@ -44,14 +44,20 @@ pub struct Facts<'a> {
     pub shell: Option<ShellFacts>,
 }
 
-/// The checks a shell's report runs: its settings file, read without
-/// repairing it, and whether library ids last. Nothing is written or sent.
-pub fn checks(settings: Option<PathBuf>, cancel: &Cancellation) -> Vec<DiagnosticCheck> {
+/// The report's checks: a settings file, read without repairing it, and
+/// whether library ids last. A long-running engine passes
+/// `identity::ids_last()`; a one-shot command that must not create a key
+/// passes `health::inspect_identity`, which fixes this process's key.
+pub fn checks(
+    settings: Option<PathBuf>,
+    ids_last: Result<bool, ibis_core::contract::EngineError>,
+    cancel: &Cancellation,
+) -> Vec<DiagnosticCheck> {
     let settings = settings.map_or_else(
         || check(CheckName::Settings, CheckStatus::NotChecked, "config-not-requested"),
         |path| settings_check(health::inspect_config(path, cancel).as_ref()),
     );
-    let ids = match health::inspect_identity(cancel) {
+    let ids = match ids_last {
         Ok(true) => check(CheckName::LibraryIds, CheckStatus::Ok, "ids-last"),
         Ok(false) => check(CheckName::LibraryIds, CheckStatus::NotChecked, "ids-this-run"),
         Err(error) => check(CheckName::LibraryIds, CheckStatus::Failed, &code_name(error.code)),
