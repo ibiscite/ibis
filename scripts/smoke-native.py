@@ -5,10 +5,10 @@ Exit 1 means a failed assertion; exit 2 means the session lacks a required nativ
 capability. Only synthetic test text is recorded, never the accessibility tree or
 clipboard contents. See ../CONTRIBUTING.md before running on a personal desktop.
 
-Journeys (daily/manual CI and Preview run them on the installed nightly):
+Journeys (Nightly qualification and Preview run them on the installed nightly):
 
 `scripts/smoke-native.py` drives the real desktop app with invented data.
-Daily/manual CI runs installed nightly journeys; Preview checks package
+Nightly qualification runs installed nightly journeys; Preview checks package
 install/start and offline observation.
 Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-tested-and-targeted).
 
@@ -23,7 +23,7 @@ Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-t
   citation exactly once, verified through Accessibility. A safe copy gets
   one retry. A Terminal collector must receive no keys. Missing terminal
   Accessibility permission or an already open TextEdit makes it unavailable.
-  Daily/manual CI runs this journey on the installed nightly.
+  Nightly qualification runs this journey on the installed nightly.
 - **Windows journey:** `smoke-native.py --journey` uses Notepad and an inert
   console collector. It types the search, checks selection replacement once
   through `WM_GETTEXT`, and checks that the console gets no automatic input.
