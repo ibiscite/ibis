@@ -212,6 +212,7 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         duplicate_keys: loaded.duplicate_keys.clone(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,
+        zotero_read: None,
     }
 }
 impl Engine {
@@ -968,6 +969,14 @@ impl Engine {
                     .map(|(loaded, library)| {
                         let mut info = info(loaded);
                         info.zotero = Some(library);
+                        info.zotero_read = target.mode().map(|mode| {
+                            use ibis_core::contract::diagnostics::ZoteroRead as Read;
+                            match mode {
+                                ZoteroMode::Live => Read::Live,
+                                ZoteroMode::Closed => Read::Closed,
+                                ZoteroMode::Cached { .. } => Read::Cached,
+                            }
+                        });
                         if let Some(ZoteroMode::Cached { read_at_ms }) = target.mode() {
                             let sharing = zotero_error(LiveError::NotAllowed.into());
                             info.refresh_error = Some(sharing.code);

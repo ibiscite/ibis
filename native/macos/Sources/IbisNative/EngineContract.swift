@@ -60,6 +60,18 @@ enum SettingsChangeMethod: PickerRPC {
     typealias Reply = SettingsResult
 }
 
+enum DiagnosticsReportMethod: PickerRPC {
+    static let name = "diagnostics/report"
+    typealias Parameters = DiagnosticsRequest
+    typealias Reply = DiagnosticsReport
+}
+
+enum AnsweringEngine: String, Codable, Hashable, Sendable {
+    case daemon = "daemon"
+    case `private` = "private"
+    case inProcess = "in-process"
+}
+
 enum AppPaste: String, Codable, Hashable, Sendable {
     case paste = "paste"
     case copyOnly = "copy-only"
@@ -71,6 +83,26 @@ enum Appearance: String, Codable, Hashable, Sendable {
     case dark = "dark"
 }
 
+struct BuildIdentity: Codable, Hashable, Sendable {
+    let contract: UInt64
+    let platform: DiagnosticToken
+    let version: DiagnosticToken
+}
+
+enum CheckName: String, Codable, Hashable, Sendable {
+    case settings = "settings"
+    case libraryIds = "library-ids"
+    case libraries = "libraries"
+    case sourceAdapters = "source-adapters"
+}
+
+enum CheckStatus: String, Codable, Hashable, Sendable {
+    case ok = "ok"
+    case findings = "findings"
+    case failed = "failed"
+    case notChecked = "not-checked"
+}
+
 enum CitationForm: String, Codable, Hashable, Sendable {
     case normal = "normal"
     case narrative = "narrative"
@@ -80,11 +112,64 @@ enum CitationForm: String, Codable, Hashable, Sendable {
     case bibliographyOnly = "bibliography-only"
 }
 
+struct DeliveryFact: Codable, Hashable, Sendable {
+    let app: DiagnosticToken
+    let appVersion: DiagnosticToken?
+    let outcome: DeliveryOutcome
+
+    enum CodingKeys: String, CodingKey {
+        case app = "app"
+        case appVersion = "app_version"
+        case outcome = "outcome"
+    }
+}
+
 typealias DeliveryId = String
+
+enum DeliveryOutcome: String, Codable, Hashable, Sendable {
+    case pasted = "pasted"
+    case copied = "copied"
+    case pasteOff = "paste-off"
+    case noTarget = "no-target"
+    case copyOnly = "copy-only"
+    case targetChanged = "target-changed"
+    case secureField = "secure-field"
+    case secureInput = "secure-input"
+    case pasteUnavailable = "paste-unavailable"
+    case noPermission = "no-permission"
+    case accessibilityRequired = "accessibility-required"
+    case selectionNotShown = "selection-not-shown"
+    case clipboardChanged = "clipboard-changed"
+    case failed = "failed"
+}
 
 enum Density: String, Codable, Hashable, Sendable {
     case compact = "compact"
     case comfortable = "comfortable"
+}
+
+struct DiagnosticCheck: Codable, Hashable, Sendable {
+    let check: CheckName
+    let code: DiagnosticToken
+    let status: CheckStatus
+}
+
+typealias DiagnosticMethod = String
+
+typealias DiagnosticToken = String
+
+struct DiagnosticsReport: Codable, Hashable, Sendable {
+    let build: BuildIdentity
+    let checks: [DiagnosticCheck]
+    let engine: AnsweringEngine
+    let problems: [ProblemNote]
+    let shell: ShellFacts?
+    let sources: [SourceDiagnostic]
+    let text: String
+}
+
+struct DiagnosticsRequest: Codable, Hashable, Sendable {
+    let shell: ShellFacts?
 }
 
 struct DisplayBlock: Codable, Hashable, Sendable {
@@ -127,6 +212,54 @@ struct DisplayRun: Codable, Hashable, Sendable {
 
 struct DisplayTree: Codable, Hashable, Sendable {
     let nodes: [DisplayNode]
+}
+
+enum ErrorCode: String, Codable, Hashable, Sendable {
+    case usage = "usage"
+    case badInput = "bad-input"
+    case notFound = "not-found"
+    case sourceUnavailable = "source-unavailable"
+    case resourceLimit = "resource-limit"
+    case newerFormat = "newer-format"
+    case `internal` = "internal"
+    case cancelled = "cancelled"
+}
+
+enum ErrorReason: String, Codable, Hashable, Sendable {
+    case strictCitation = "strict-citation"
+    case unknownStyle = "unknown-style"
+    case unknownOutput = "unknown-output"
+    case unknownLocale = "unknown-locale"
+    case duplicateKey = "duplicate-key"
+    case damagedEntry = "damaged-entry"
+    case ambiguousKey = "ambiguous-key"
+    case missingKey = "missing-key"
+    case missingFile = "missing-file"
+    case appMissing = "app-missing"
+    case notIbis = "not-ibis"
+    case noAnswer = "no-answer"
+    case settingsReadTimeout = "settings-read-timeout"
+    case zoteroSharingOff = "zotero-sharing-off"
+    case zoteroProfileNeeded = "zotero-profile-needed"
+    case zoteroNeedsOpening = "zotero-needs-opening"
+    case zoteroNotFound = "zotero-not-found"
+    case zoteroNoSpace = "zotero-no-space"
+    case csvTemplate = "csv-template"
+    case libraryCutShort = "library-cut-short"
+    case unknownFormat = "unknown-format"
+    case duplicateRecord = "duplicate-record"
+    case rejectedRecord = "rejected-record"
+    case noAttachmentText = "no-attachment-text"
+    case attachmentOutsideLibrary = "attachment-outside-library"
+    case noSuchPages = "no-such-pages"
+    case destinationExists = "destination-exists"
+    case destinationUnwritable = "destination-unwritable"
+    case sourceNotFound = "source-not-found"
+    case sourceManagerClosed = "source-manager-closed"
+    case sourceLibraryNeeded = "source-library-needed"
+    case sourceLibraryNotFound = "source-library-not-found"
+    case sourcePermission = "source-permission"
+    case sourceFailed = "source-failed"
 }
 
 struct FormDetails: Codable, Hashable, Sendable {
@@ -889,6 +1022,16 @@ enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
     case unreadable = "unreadable"
 }
 
+struct ProblemCode: Codable, Hashable, Sendable {
+    let code: ErrorCode
+    let reason: ErrorReason?
+}
+
+struct ProblemNote: Codable, Hashable, Sendable {
+    let code: DiagnosticToken
+    let method: DiagnosticMethod
+}
+
 typealias RecordId = String
 
 enum Script: String, Codable, Hashable, Sendable {
@@ -1005,8 +1148,107 @@ struct SettingsResult: Codable, Hashable, Sendable {
     }
 }
 
+struct ShellFacts: Codable, Hashable, Sendable {
+    let appBuild: DiagnosticToken
+    let appVersion: DiagnosticToken
+    let deliveries: [DeliveryFact]?
+    let lastConnectionError: DiagnosticToken?
+    let osVersion: DiagnosticToken
+    let pastePermission: Bool?
+    let secureInput: Bool?
+    let shortcutRegistered: Bool?
+    let system: ShellSystem
+    let updates: UpdateFacts?
+
+    enum CodingKeys: String, CodingKey {
+        case appBuild = "app_build"
+        case appVersion = "app_version"
+        case deliveries = "deliveries"
+        case lastConnectionError = "last_connection_error"
+        case osVersion = "os_version"
+        case pastePermission = "paste_permission"
+        case secureInput = "secure_input"
+        case shortcutRegistered = "shortcut_registered"
+        case system = "system"
+        case updates = "updates"
+    }
+}
+
+enum ShellSystem: String, Codable, Hashable, Sendable {
+    case macos = "macos"
+    case windows = "windows"
+    case linux = "linux"
+}
+
 struct ShortcutSetting: Codable, Hashable, Sendable {
     let binding: String?
+}
+
+struct SourceDiagnostic: Codable, Hashable, Sendable {
+    let kind: LibraryKind
+    let references: UInt64
+    let refreshError: ProblemCode?
+    let status: CheckStatus
+    let unread: DiagnosticToken?
+    let updatedAtMs: UInt64?
+    let warnings: [WarningCount]
+    let zoteroRead: ZoteroRead?
+
+    enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case references = "references"
+        case refreshError = "refresh_error"
+        case status = "status"
+        case unread = "unread"
+        case updatedAtMs = "updated_at_ms"
+        case warnings = "warnings"
+        case zoteroRead = "zotero_read"
+    }
+}
+
+struct UpdateFacts: Codable, Hashable, Sendable {
+    let lastFailure: UpdateFailure?
+    let lastGrantCheck: UpdateGrantCheck?
+    let staged: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case lastFailure = "last_failure"
+        case lastGrantCheck = "last_grant_check"
+        case staged = "staged"
+    }
+}
+
+struct UpdateFailure: Codable, Hashable, Sendable {
+    let atMs: UInt64
+    let code: Int64
+    let domain: DiagnosticToken
+
+    enum CodingKeys: String, CodingKey {
+        case atMs = "at_ms"
+        case code = "code"
+        case domain = "domain"
+    }
+}
+
+struct UpdateGrantCheck: Codable, Hashable, Sendable {
+    let after: Bool
+    let atMs: UInt64
+    let before: Bool?
+    let fromBuild: DiagnosticToken
+    let toBuild: DiagnosticToken
+
+    enum CodingKeys: String, CodingKey {
+        case after = "after"
+        case atMs = "at_ms"
+        case before = "before"
+        case fromBuild = "from_build"
+        case toBuild = "to_build"
+    }
+}
+
+struct WarningCount: Codable, Hashable, Sendable {
+    let code: DiagnosticToken
+    let count: UInt64
 }
 
 enum ZoteroPresence: String, Codable, Hashable, Sendable {
@@ -1014,5 +1256,11 @@ enum ZoteroPresence: String, Codable, Hashable, Sendable {
     case accessOff = "access_off"
     case absent = "absent"
     case closed = "closed"
+}
+
+enum ZoteroRead: String, Codable, Hashable, Sendable {
+    case live = "live"
+    case closed = "closed"
+    case cached = "cached"
 }
 
