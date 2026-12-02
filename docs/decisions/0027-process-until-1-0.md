@@ -7,6 +7,7 @@ engineering and merge authority over the maintainer's own work, with no
 compatibility code. Stable releases wait for the maintainer's one-click
 approval. Approved plans are recorded the same day in the repository, never
 only in a chat. The website demo stays functionally aligned with the released
-app. Related changes go in one pull request, and a separate review of the final
-head is needed only for the updater, release signing and publishing, CI
-permissions and security boundaries.
+app. Related changes go in one pull request. Which changes need an independent
+review of the final head is set by the
+[independent review boundary](../development.md#landing-pitfalls) that
+[`scripts/land.sh`](../../scripts/land.sh) enforces.

@@ -3,7 +3,9 @@
 Decided by the maintainer on 2026-11-14 and last changed on 2026-11-30.
 
 Hosted **CI result** and **Pull request conventions** are required on main,
-with no merge queue.
+with no merge queue. [0073](0073-milestones-and-zotero-documents.md) approves a
+merge queue for after the flaky Mac jobs are fixed; it is not on yet, and this
+procedure stands until it is.
 Development is local first (2026-11-28): work is built and proved on the
 machine in front of the agent, pushed in batches, and CI is never waited on.
 `scripts/check.sh` holds the commands of CI's checks; CI's jobs call it, and on

@@ -43,7 +43,7 @@ the anchor older links use.
 [0031](decisions/0031-what-ibis-remembers-per-app.md): `apps.json`, recent citations and app-ID evidence. Format and project rules are replaced by 0042.
 
 ## 0019 Updates
-[0019](decisions/0019-updates.md): Tauri's updater, checks on by default until 1.0, signed; offers never take Enter; release naming; one Windows package; native apps update quietly and restart when no citation is in progress.
+[0019](decisions/0019-updates.md): Tauri's updater, checks on by default until 1.0, signed; offers never take Enter; release naming; one Windows package; native apps update quietly and restart when no citation is in progress; for Nightly, [0071](decisions/0071-native-consolidation.md) replaces the update switch with quiet automatic updates.
 
 ## 0021 Interface foundation
 [0021](decisions/0021-interface-foundation.md): React Aria only inside `ui/`, hand-written tokens, Ibis's own icon set.
@@ -109,7 +109,7 @@ the anchor older links use.
 [0048](decisions/0048-nix-install.md): the CLI builds from source on Linux and macOS, the desktop on Linux; independent CI reports hash repairs for agents.
 
 ## 0049 Hosted CI gates merges, development is local first
-[0049](decisions/0049-local-gate.md): work is proved locally with `scripts/check.sh` (the commands CI's jobs call), pushed in batches and never waits on CI; hosted **CI result** and **Pull request conventions** gate merges, with no merge queue; a pull request runs the jobs its paths select, main runs everything, and while main is red only fixes and reverts land.
+[0049](decisions/0049-local-gate.md): work is proved locally with `scripts/check.sh` (the commands CI's jobs call), pushed in batches and never waits on CI; hosted **CI result** and **Pull request conventions** gate merges, with no merge queue; a pull request runs the jobs its paths select, main runs everything, and while main is red only fixes and reverts land. [0073](decisions/0073-milestones-and-zotero-documents.md) approves a merge queue; it is not on yet, and this procedure stands until it is.
 
 ## 0050 The menu bar menu
 [0050](decisions/0050-menu-bar-menu.md): one native menu on every system, with one-click library switching, Copy Again for the frontmost app, a spoken state and text drops; no custom card.
@@ -136,7 +136,7 @@ the anchor older links use.
 [0057](decisions/0057-one-method-table.md): each capability is one row in the engine's method table, which generates routing, schemas and the command line's, MCP's and the app's projections, never handlers.
 
 ## 0058 Interface language
-[0058](decisions/0058-interface-language.md): one catalogue per language with every English message, checked by tests; the app speaks the Settings choice or the system's language from the next opening, the command line and MCP stay English; citations keep their style's language; right to left by `dir` and logical properties, with isolated arguments for mixed-direction text.
+[0058](decisions/0058-interface-language.md): one catalogue per language with every English message, checked by tests; the app speaks the Settings choice or the system's language from the next opening, the command line and MCP stay English; citations keep their style's language; right to left by `dir` and logical properties, with isolated arguments for mixed-direction text; under [0071](decisions/0071-native-consolidation.md), a Nightly feature may land with English text and German and Arabic marked pending, while a numbered release still needs every translation.
 
 ## 0059 Works with nothing, better with more
 [0059](decisions/0059-works-with-nothing-better-with-more.md): every capability useful with only Ibis and files, better when Zotero or Better BibTeX is present, detected not asked; five nouns (Source, Selection, Anchor, Context, Output and Sink), five operations (find, locate, render, scan, propose); `needs`, `network` and `palette` on every method row; Ibis writes only a project's `.bib` (opt-in) and a folder's `.bib`.
@@ -151,7 +151,7 @@ the anchor older links use.
 [0062](decisions/0062-closed-parts-owned-space-fitted-layers.md): a part's sheet styles only its own classes and is reached only through its knobs; containers own the space and dividers between items, parts read roles and never steps, and density is a recipe per task on one `Row`; floating surfaces fit the region the frame publishes, with a minimum of whole rows, and one `reveal` keeps a target in view; the gate renders real window sizes in WebKit and checks ink, visible rows and three reference journeys, with the census as ratchets.
 
 ## 0063 Form follows the job
-[0063](decisions/0063-form-follows-function.md): a citation can be typed whole in the search field (locators and `;`, parsed by the engine for every front end, only on an explicit action: amended 2026-11-26); a format is chosen and remembered only in the picker, so Settings › Citations goes; an empty search shows what was cited since Ibis opened, replacing the sheet; every status and problem has one home, the list's heading line, with at most one fix.
+[0063](decisions/0063-form-follows-function.md): a citation can be typed whole in the search field (locators and `;`, parsed by the engine for every front end, only on an explicit action: amended 2026-11-26); a format is chosen in the picker, and Settings › Citations also shows, sets and forgets usual formats ([0071](decisions/0071-native-consolidation.md) amends point 2); an empty search shows what was cited since Ibis opened, replacing the sheet; every status and problem has one home, the list's heading line, with at most one fix.
 
 ## 0064 One citation, one status, generated surfaces
 [0064](decisions/0064-one-citation-one-status-generated-surfaces.md): no message crosses IPC as text, only `Problem`s worded from the catalogue; one status owner publishes every problem; the engine holds the citation being built as a Draft any front end continues; Tauri commands, CLI options, MCP tools, events, settings and native grants are generated from declared tables; contracts and settings may still change before 1.0.
