@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 /// One piece of feedback, as it should appear in the picker's notice line.
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerNotice {
     pub text: String,
     pub kind: PickerNoticeKind,
@@ -19,7 +19,7 @@ pub struct PickerNotice {
     pub opening: u64,
 }
 
-#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeKind {
     Problem,
@@ -30,7 +30,7 @@ pub enum PickerNoticeKind {
     Tip,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeAction {
     Fix,

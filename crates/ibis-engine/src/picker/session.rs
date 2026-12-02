@@ -43,7 +43,7 @@ impl PickerDetails {
 }
 
 /// One reference of the citation Return delivers.
-#[derive(Clone, PartialEq, Serialize, JsonSchema)]
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerEntry {
     pub row: PickerRow,
     pub details: PickerDetails,
@@ -116,7 +116,7 @@ pub enum PickerIntent {
     StartOver,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,

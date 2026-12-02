@@ -30,7 +30,7 @@ pub enum PickerNoticeSurface {
     CopyOnlyStatus,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
     pub empty: Option<PickerEmpty>,
@@ -46,7 +46,7 @@ pub struct PickerScreen {
     pub paste: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerActionId {
     RespondToNotice,
@@ -72,7 +72,7 @@ pub enum PickerActionId {
     Practice,
 }
 
-#[derive(Clone, Serialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAction {
     pub id: PickerActionId,
     pub label: String,
@@ -82,7 +82,7 @@ pub struct PickerAction {
     pub macos_key: Option<String>,
 }
 
-#[derive(Clone, Copy, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerEmptyKind {
     NewLibrary,
@@ -94,7 +94,7 @@ pub enum PickerEmptyKind {
     Unreadable,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEmpty {
     pub kind: PickerEmptyKind,
     pub title: String,
