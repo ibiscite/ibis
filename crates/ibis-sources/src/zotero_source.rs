@@ -13,10 +13,11 @@ pub use crate::zotero_local::live::{Library, LiveError};
 use crate::zotero_local::live::{Limits, LiveReader, LiveWarning};
 pub use crate::zotero_local::{DEFAULT_PORT, LocalZotero};
 use crate::{
-    LibraryKind, LoadedLibrary, SourceWarning, WarningCode,
+    LoadedLibrary, SourceWarning, WarningCode,
     zotero::{self, MappingError, MappingWarning, ZoteroCreator, ZoteroItem},
 };
 use ibis_core::contract::ItemRef;
+use ibis_core::contract::LibraryKind;
 use ibis_core::contract::{CitationKeySource, ErrorReason, LibraryId, LibraryObject, Snapshot};
 use serde_json::Value;
 use std::collections::BTreeMap;

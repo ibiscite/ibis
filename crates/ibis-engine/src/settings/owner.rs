@@ -511,6 +511,7 @@ fn rebind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::settings::Density;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -522,7 +523,7 @@ mod tests {
         (directory, owner)
     }
 
-    fn density(owner: &Owner, density: settings::Density) -> Result<(Settings, ()), SettingsError> {
+    fn density(owner: &Owner, density: Density) -> Result<(Settings, ()), SettingsError> {
         owner.change(move |s| {
             s.portable.density = Some(density);
             Ok(())
@@ -546,7 +547,7 @@ mod tests {
     #[test]
     fn a_choice_behind_a_stalled_read_fails_in_bounded_time_and_never_lands_later() {
         let (directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let owner = Arc::new(owner);
         // A read that stops responding holds its turn.
         let (release, released) = mpsc::channel::<()>();
@@ -569,7 +570,7 @@ mod tests {
         std::thread::spawn({
             let owner = Arc::clone(&owner);
             move || {
-                let _ = answer.send(density(&owner, settings::Density::Comfortable).is_err());
+                let _ = answer.send(density(&owner, Density::Comfortable).is_err());
             }
         });
         let refused = answered.recv_timeout(CHANNEL_LIMIT);
@@ -579,21 +580,18 @@ mod tests {
 
         // Released, the old turn lets later work run, and the refused choice
         // never lands over what is saved now.
-        assert_eq!(owner.read().settings.portable.density, Some(settings::Density::Compact));
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
         let saved = settings::load(&directory.path().join("settings.json"));
-        assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
-        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(
-            owner.read().settings.portable.density,
-            Some(settings::Density::Comfortable)
-        );
+        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
+        density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
     fn an_unreadable_edit_is_reported_and_the_file_is_never_written() {
         let (directory, owner) = owner();
         let path = directory.path().join("settings.json");
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let (sender, edits) = mpsc::channel();
         let _watching = owner
             .watch(move |_, loaded| {
@@ -607,12 +605,12 @@ mod tests {
         );
         replace(&path, b"{ invented half-typed");
         assert!(next(&edits).problem.is_some());
-        assert!(density(&owner, settings::Density::Comfortable).is_err());
+        assert!(density(&owner, Density::Comfortable).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ invented half-typed");
         // Fixing the file is reported too, and changes work again.
         let fixed = Settings {
             portable: crate::settings::Portable {
-                density: Some(settings::Density::Comfortable),
+                density: Some(Density::Comfortable),
                 ..Default::default()
             },
             ..Default::default()
@@ -620,19 +618,19 @@ mod tests {
         replace(&path, &serde_json::to_vec(&fixed).unwrap_or_default());
         let reported = next(&edits);
         assert!(reported.problem.is_none());
-        assert_eq!(reported.settings.portable.density, Some(settings::Density::Comfortable));
+        assert_eq!(reported.settings.portable.density, Some(Density::Comfortable));
         owner.close();
     }
 
     #[test]
     fn a_malformed_file_with_a_good_backup_is_reported_and_kept() {
         let (directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        density(&owner, Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
         let path = directory.path().join("settings.json");
         std::fs::write(&path, b"{ editing").unwrap_or_else(|error| panic!("{error}"));
         assert!(owner.read().from_backup);
-        assert!(density(&owner, settings::Density::Compact).is_err());
+        assert!(density(&owner, Density::Compact).is_err());
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ editing");
     }
 
@@ -672,7 +670,7 @@ mod tests {
         }
         assert!(views.contains(&Some(true)), "the outside edit: {views:?}");
         owner.close();
-        let _ = density(&owner, settings::Density::Compact);
+        let _ = density(&owner, Density::Compact);
         assert!(published.try_recv().is_err(), "a closed owner publishes nothing");
     }
 
@@ -680,7 +678,7 @@ mod tests {
     fn an_outside_edit_during_a_save_is_never_overwritten() {
         for outside in [br#"{"larger_text":true}"#.as_slice(), b"{ still editing"] {
             let (directory, owner) = owner();
-            density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+            density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
             let path = directory.path().join("settings.json");
             let saved: Result<(Settings, ()), SettingsError> = owner.change(|settings| {
                 std::fs::write(&path, outside).unwrap_or_else(|error| panic!("{error}"));
@@ -726,7 +724,7 @@ mod tests {
         replace(&second, br#"{"menu_bar":false}"#);
         assert_eq!(next(&edits).settings.portable.menu_bar, Some(false));
         owner.close();
-        assert!(density(&owner, settings::Density::Compact).is_err());
+        assert!(density(&owner, Density::Compact).is_err());
     }
 
     #[test]
@@ -737,7 +735,7 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error}"));
         let before = std::fs::read(&path).unwrap_or_default();
         assert!(matches!(
-            density(&owner, settings::Density::Comfortable),
+            density(&owner, Density::Comfortable),
             Err(SettingsError::NewerVersion(99))
         ));
         assert_eq!(
@@ -746,23 +744,20 @@ mod tests {
             "a newer file is left as it is"
         );
         std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
-        assert!(
-            density(&owner, settings::Density::Compact).is_ok(),
-            "the owner keeps working"
-        );
+        assert!(density(&owner, Density::Compact).is_ok(), "the owner keeps working");
     }
 
     #[test]
     fn the_view_answers_while_a_change_is_held_and_shows_each_save() {
         let (_directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(owner.view().settings.portable.density, Some(settings::Density::Compact));
+        density(&owner, Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Compact));
         let (started, running) = mpsc::channel();
         let (release, held) = mpsc::channel::<()>();
         let slow = owner.submit(move |s: &mut Settings| -> Result<(), SettingsError> {
             let _ = started.send(());
             let _ = held.recv_timeout(CHANNEL_LIMIT);
-            s.portable.density = Some(settings::Density::Comfortable);
+            s.portable.density = Some(Density::Comfortable);
             Ok(())
         });
         running
@@ -770,15 +765,12 @@ mod tests {
             .unwrap_or_else(|error| panic!("the slow change starts: {error}"));
         assert_eq!(
             owner.view().settings.portable.density,
-            Some(settings::Density::Compact),
+            Some(Density::Compact),
             "a held write never blocks the view"
         );
         let _ = release.send(());
         assert!(slow.wait().is_some_and(|saved| saved.is_ok()));
-        assert_eq!(
-            owner.view().settings.portable.density,
-            Some(settings::Density::Comfortable)
-        );
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
@@ -789,7 +781,7 @@ mod tests {
             earlier_held
                 .recv_timeout(CHANNEL_LIMIT)
                 .unwrap_or_else(|error| panic!("the test releases the earlier choice: {error}"));
-            s.portable.density = Some(settings::Density::Compact);
+            s.portable.density = Some(Density::Compact);
             Ok(())
         });
         std::thread::scope(|scope| {
@@ -808,7 +800,7 @@ mod tests {
                         turn_held
                             .recv_timeout(CHANNEL_LIMIT)
                             .unwrap_or_else(|error| panic!("the test releases the turn: {error}"));
-                        s.portable.density = Some(settings::Density::Comfortable);
+                        s.portable.density = Some(Density::Comfortable);
                         Ok::<_, SettingsError>(())
                     })
                     .unwrap_or_else(|error| panic!("{error}"));
@@ -826,25 +818,25 @@ mod tests {
                 .unwrap_or_else(|error| panic!("the turn is held: {error}"));
             assert_eq!(
                 turn.join().unwrap_or_else(|_| panic!("the turn panicked")),
-                (Some(settings::Density::Compact), Some(settings::Density::Comfortable))
+                (Some(Density::Compact), Some(Density::Comfortable))
             );
             assert_eq!(
                 later.wait().and_then(Result::ok).and_then(|(_, density)| density),
-                Some(settings::Density::Comfortable)
+                Some(Density::Comfortable)
             );
         });
         assert!(earlier.wait().is_some_and(|saved| saved.is_ok()));
         // A turn that panics releases the queue.
         let unwound = std::panic::catch_unwind(AssertUnwindSafe(|| owner.in_turn(|_| panic!("a broken change"))));
         assert!(unwound.is_err());
-        assert!(density(&owner, settings::Density::Compact).is_ok());
+        assert!(density(&owner, Density::Compact).is_ok());
     }
 
     #[test]
     fn closing_finishes_what_was_asked_and_refuses_the_rest() {
         let (directory, owner) = owner();
         let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
-            s.portable.density = Some(settings::Density::Compact);
+            s.portable.density = Some(Density::Compact);
             Ok(())
         });
         owner.close();
@@ -853,7 +845,7 @@ mod tests {
             "asked before closing, so saved"
         );
         assert!(
-            density(&owner, settings::Density::Comfortable).is_err(),
+            density(&owner, Density::Comfortable).is_err(),
             "asked after closing, so refused"
         );
         assert_eq!(
@@ -862,7 +854,7 @@ mod tests {
                 .settings
                 .portable
                 .density,
-            Some(settings::Density::Compact)
+            Some(Density::Compact)
         );
     }
 }

@@ -6,9 +6,10 @@ mod fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use ibis_core::contract::settings::Density;
 use ibis_core::destination::System;
 use ibis_engine::settings::backup::{self, BackupError, Note};
-use ibis_engine::settings::{self, Density, LibrarySetting, PickerWindow, Settings, SettingsError, ZoteroLibrary};
+use ibis_engine::settings::{self, LibrarySetting, PickerWindow, Settings, SettingsError, ZoteroLibrary};
 use serde_json::{Value, json};
 
 fn folder() -> tempfile::TempDir {

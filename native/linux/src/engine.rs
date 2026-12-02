@@ -1,8 +1,8 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_engine::picker::PickerNoticeSurface;
-use ibis_engine::settings::native::{SettingsChangeRequest, SettingsPatch, SettingsReadRequest};
-use ibis_engine::{PickerMethod, catalogue, protocol, settings::SearchGlyph};
+use ibis_core::contract::picker::PickerNoticeSurface;
+use ibis_core::contract::settings::{SearchGlyph, SettingsChangeRequest, SettingsPatch, SettingsReadRequest};
+use ibis_engine::{PickerMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -296,10 +296,9 @@ mod tests {
 
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
-        use ibis_engine::catalogue::Language;
-        use ibis_engine::picker::{
-            PickerIntent, PickerNoticeCopyReason, PickerPresentation, PickerSession, open_result,
-        };
+        use ibis_core::contract::Language;
+        use ibis_core::contract::picker::{PickerIntent, PickerNoticeCopyReason, PickerPresentation};
+        use ibis_engine::picker::{PickerSession, open_result};
         use ibis_engine::{Cancellation, Engine};
 
         let path =
