@@ -55,11 +55,11 @@ as a whole. This refines the shell part of
    generated for its language. [0065](0065-one-warm-engine-thin-shells.md)
    defines the performance baseline and the
    [Tauri maintenance and native cutover policy](0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
-5. **macOS 15 and later** (the maintainer, 2026-11-28, revising the same
-   day's choice of 26): one app for every supported Mac. It uses Liquid Glass
-   on macOS 26 and the standard materials before it, through availability
-   checks in the shared parts (`SystemGlass`); no API that exists only on 26
-   is used without a fallback. No Tauri build is kept for older Macs.
+5. **macOS 26 and later** (the maintainer, 2026-12-02, narrowing the
+   support window before the beta in [0074](0074-latest-os-first.md); it was
+   macOS 15 from 2026-11-28): one app for every supported Mac, on Liquid
+   Glass. An API newer than 26 goes through a shared part with an
+   availability check (`SystemGlass`). No Tauri build is kept for older Macs.
 6. **The app is called Ibis.** The native Mac Nightly uses the
    `com.ibiscite.ibis.native` bundle ID and a separate settings profile, so it
    can run alongside the numbered preview.

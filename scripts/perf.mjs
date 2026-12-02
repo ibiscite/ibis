@@ -35,7 +35,7 @@ export const budgets = {
     "100k": { rss_mib: 520 },
   },
   mac: null,
-  // GitHub's ubuntu-24.04 runners, the release checks' machine.
+  // GitHub's hosted Ubuntu runner, the release checks' machine (measured on 24.04).
   shared: {
     "10k": { open_ms: 650, first_search_ms: 6, summon_ms: 6, typing_p95_ms: 7, first_cite_ms: 30, format_p50_ms: 75, format_warmup_ms: 290, refresh_ms: 1200, rss_mib: 65, idle_cpu_percent: 1 },
     "100k": { open_ms: 6500, first_search_ms: 30, summon_ms: 7, typing_p95_ms: 25, first_cite_ms: 35, format_p50_ms: 80, format_warmup_ms: 290, refresh_ms: 6000, rss_mib: 520, idle_cpu_percent: 1 },

@@ -14,9 +14,14 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     private var searchAnnouncement: Task<Void, Never>?
 
     private let openLibrary: (NSWindow, URL?) -> Void
+    /// Speaks to VoiceOver; tests read what would be said.
+    private let announce: ((String) -> Void)?
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources? = nil,
+         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
+         announce: ((String) -> Void)? = nil,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          applied: @escaping (SettingsResult, Bool) -> Void) {
         let libraries = libraries ?? LibrarySources()
@@ -24,7 +29,9 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         self.loginItem = loginItem
         self.libraries = libraries
         self.openLibrary = chooseLibrary
-        let preferences = NativePreferences(engine: engine, libraries: libraries) { [weak shortcuts] saved, resetText in
+        self.announce = announce
+        let preferences = NativePreferences(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
+                                            keyboardNavigation: keyboardNavigation) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
             applied(saved, resetText)
         }
@@ -69,6 +76,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         libraryButton.setAccessibilityIdentifier("ibis.settings.library")
         libraryButton.focusIfRequested = { [weak self] in self?.focusRevealedLibraryAction() }
         window.find = { [weak self] in self?.beginSearch() }
+        window.personActed = { [weak preferences] in preferences?.dropFocusRequest() }
         select(.general)
     }
 
@@ -90,12 +98,14 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func windowDidBecomeKey(_ notification: Notification) {
         preferences.refreshPasteAccess()
         loginItem.refresh()
+        preferences.keyWindowRevision += 1
         libraryButton.requestPendingFocus()
     }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     func windowDidEndSheet(_ notification: Notification) {
         guard window?.isVisible == true, preferences.pane == .libraries else { return }
-        preferences.revealed = .library
+        preferences.requestLibraryFocus()
+        libraryButton.requestPendingFocus()
     }
     func windowWillClose(_ notification: Notification) {
         select(.general)
@@ -108,6 +118,8 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     }
 
     var focusedRow: SettingsRowId? { preferences.focused }
+    /// The row still waiting for keyboard focus after it was opened.
+    var pendingFocus: SettingsRowId? { preferences.focusRequest }
 
     func show(_ pane: SettingsPane) {
         select(pane)
@@ -131,10 +143,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
     func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
 
     private func focusRevealedLibraryAction() {
-        guard preferences.pane == .libraries, preferences.revealed == .library,
+        guard preferences.pane == .libraries, preferences.focusRequest == .library,
               let window, libraryButton.window === window, libraryButton.isEnabled else { return }
         window.makeFirstResponder(libraryButton)
-        if window.firstResponder === libraryButton { preferences.revealed = nil }
+        if window.firstResponder === libraryButton { preferences.libraryActionFocused() }
     }
 
     @objc private func requestLibraryChoice() {
@@ -142,12 +154,30 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         openLibrary(window, libraries.missingFile)
     }
 
-    private func select(_ pane: SettingsPane, revealing row: SettingsRowId? = nil) {
+    private func select(_ pane: SettingsPane) {
         shortcuts.cancelRecording()
         clearSearch(endInteraction: true)
+        preferences.reveal(nil)
         preferences.pane = pane
-        preferences.revealed = row
         window?.title = pane.title
+    }
+
+    /// A control that cannot hold focus leaves it with the search field that found it.
+    private func reveal(_ row: SettingsSearchRow) {
+        shortcuts.cancelRecording()
+        let focus = preferences.reveal(row)
+        clearSearch(endInteraction: focus != .unchanged)
+        window?.title = row.pane.title
+        // The keyboard stays in search, so say where the search led.
+        if focus == .unchanged { speak("\(row.title), \(row.pane.title)", from: searchField) }
+    }
+
+    private func speak(_ message: String, from element: Any) {
+        if let announce { return announce(message) }
+        guard NSWorkspace.shared.isVoiceOverEnabled else { return }
+        NSAccessibility.post(element: element, notification: .announcementRequested, userInfo: [
+            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
+        ])
     }
 
     private func beginSearch() {
@@ -171,7 +201,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
 
     @objc private func searchChanged(_ sender: NSSearchField) {
         guard sender.stringValue != preferences.search.query else { return }
-        if !sender.stringValue.isEmpty, preferences.revealed != nil { preferences.revealed = nil }
+        if !sender.stringValue.isEmpty {
+            preferences.revealed = nil
+            preferences.dropFocusRequest()
+        }
         preferences.search.update(sender.stringValue)
         searchAnnouncement?.cancel()
         if preferences.search.isSearching, NSWorkspace.shared.isVoiceOverEnabled {
@@ -217,18 +250,15 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         guard window?.isKeyWindow == true, window?.firstResponder === searchField.currentEditor() else { return }
         let message = preferences.search.highlighted.map { "\($0.title), \($0.pane.title)" }
             ?? PickerWords.text(.settingsNoResults, preferences.search.query)
-        NSAccessibility.post(element: searchField, notification: .announcementRequested, userInfo: [
-            .announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue
-        ])
+        speak(message, from: searchField)
     }
-
-    private func reveal(_ row: SettingsSearchRow) { select(row.pane, revealing: row.id) }
 }
 
 @MainActor
 private final class SettingsHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
     var find: (() -> Void)?
+    var personActed: (() -> Void)?
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
@@ -243,6 +273,7 @@ private final class SettingsHostWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        personActed?()
         if shortcuts.recordKey(event) { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.charactersIgnoringModifiers?.lowercased() == "f",
@@ -255,6 +286,8 @@ private final class SettingsHostWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
+        // A click or key is the person acting; a key that reveals a row asks again afterwards.
+        if [.leftMouseDown, .rightMouseDown, .keyDown].contains(event.type) { personActed?() }
         if !shortcuts.recordKey(event) { super.sendEvent(event) }
     }
 }
@@ -267,25 +300,83 @@ final class NativePreferences: ObservableObject {
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane = .general
     @Published var search = SettingsSearch()
+    /// The row a search led to, scrolled into view once its pane is drawn.
     @Published var revealed: SettingsRowId?
     /// The row a search led to, tinted for a moment.
     @Published var flashed: SettingsRowId?
+    /// The row waiting for keyboard focus, kept until focus lands there or the person moves on.
+    @Published private(set) var focusRequest: SettingsRowId? {
+        didSet { if focusRequest != oldValue { expireFocusRequest() } }
+    }
+    private var focusRequestExpiry: Task<Void, Never>?
+    /// Counts the window becoming key, when a pending request is tried again.
+    @Published var keyWindowRevision = 0
     /// The row holding keyboard focus, as SwiftUI last reported it.
-    var focused: SettingsRowId?
+    private(set) var focused: SettingsRowId?
     private var libraryRevision = 0
     private let engine: EngineClient
     private let libraries: LibrarySources
+    private let pasteAccess: () -> Bool
+    private let keyboardNavigation: () -> Bool
     private let applied: (SettingsResult, Bool) -> Void
 
-    init(engine: EngineClient, libraries: LibrarySources? = nil, applied: @escaping (SettingsResult, Bool) -> Void) {
+    init(engine: EngineClient, libraries: LibrarySources? = nil,
+         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
+         applied: @escaping (SettingsResult, Bool) -> Void) {
         self.engine = engine
         self.libraries = libraries ?? LibrarySources()
+        self.pasteAccess = pasteAccess
+        self.keyboardNavigation = keyboardNavigation
         self.applied = applied
     }
 
+    /// Opens `row`'s pane, highlights the row and asks for keyboard focus where `SettingsRow.focus` sends it.
+    @discardableResult
+    func reveal(_ row: SettingsSearchRow?) -> SettingsFocus {
+        revealed = row?.id
+        guard let row else {
+            focusRequest = nil
+            return .unchanged
+        }
+        pane = row.pane
+        let focus = row.row.focus(keyboardNavigation: keyboardNavigation())
+        focusRequest = switch focus {
+        case .control(let id): id
+        case .libraryAction: .library
+        case .unchanged: nil
+        }
+        return focus
+    }
+
+    /// SwiftUI reports where focus went; a request ends once its row holds it.
+    func focusChanged(to row: SettingsRowId?) {
+        focused = row
+        if row != nil, row == focusRequest { focusRequest = nil }
+    }
+
+    /// A request ends after a while, so a control that is disabled or cannot hold focus never takes it later.
+    private func expireFocusRequest() {
+        focusRequestExpiry?.cancel()
+        guard let row = focusRequest else { return }
+        focusRequestExpiry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, let self, self.focusRequest == row else { return }
+            self.focusRequest = nil
+        }
+    }
+
+    /// The person clicked or pressed a key, so a pending request must not take focus later.
+    func dropFocusRequest() { focusRequest = nil }
+
+    /// Asks again for focus on the Library action, as after its sheet closes.
+    func requestLibraryFocus() { focusRequest = .library }
+
+    func libraryActionFocused() { if focusRequest == .library { focusRequest = nil } }
+
     func read() { send { [engine] in try await engine.readSettings() } }
 
-    func refreshPasteAccess() { pasteGranted = ibis_native_paste_granted() }
+    func refreshPasteAccess() { pasteGranted = pasteAccess() }
 
     func openPasteAccess() {
         refreshPasteAccess()
@@ -493,15 +584,11 @@ private struct NativeSettingsForm: View {
                     guard !Task.isCancelled else { return }
                     scroll.scrollTo(target, anchor: .center)
                     preferences.flashed = target
-                    if target == .library {
-                        libraryButton.requestPendingFocus()
-                        return
-                    }
-                    focused = target
-                    spoken = target
                     preferences.revealed = nil
+                    // VoiceOver moves to every revealed row, including a choice the keyboard cannot reach.
+                    if target == .library { libraryButton.requestPendingFocus() } else { spoken = target }
                 }
-                .onChange(of: focused, initial: true) { preferences.focused = focused }
+                .onChange(of: focused, initial: true) { preferences.focusChanged(to: focused) }
                 .task(id: preferences.flashed) {
                     guard preferences.flashed != nil else { return }
                     try? await Task.sleep(for: .seconds(2))
@@ -630,6 +717,7 @@ private struct NativeSettingsForm: View {
     private func control(_ row: SettingsRowId, @ViewBuilder content: () -> some View) -> some View {
         content().focused($focused, equals: row)
             .accessibilityFocused($spoken, equals: row)
+            .settingsFocusRequest(row, preferences: preferences) { focused = $0 }
             .accessibilityIdentifier("ibis.settings.\(row.rawValue)")
     }
 
@@ -640,13 +728,7 @@ private struct NativeSettingsForm: View {
         control(row) {
             Toggle(isOn: state, label: label)
                 .toggleStyle(.switch)
-                .focusable()
-                .onKeyPress(.space) {
-                    let next = !state.wrappedValue
-                    Task { @MainActor in state.wrappedValue = next }
-                    return .handled
-                }
-
+                .settingsKeyboardFocus { state.wrappedValue.toggle() }
         }
     }
 
@@ -687,6 +769,7 @@ private struct NativeSettingsForm: View {
                             .monospaced(!shortcuts.recording && shortcuts.active != nil)
                             .frame(minWidth: 96)
                     }
+                    .settingsKeyboardFocus(activate: shortcuts.beginRecording)
                     .accessibilityLabel(Text(title))
                     .accessibilityValue(Text(shortcuts.recording ? PickerWords.text(.recordShortcut) : label))
                 }
@@ -720,6 +803,7 @@ private struct NativeSettingsForm: View {
                 Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(NativeInk.quietText)
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
+                        .settingsKeyboardFocus(activate: preferences.openPasteAccess)
                 }
             } else {
                 control(row.id) {

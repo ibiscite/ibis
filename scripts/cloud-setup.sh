@@ -14,4 +14,4 @@ if ((${#missing[@]})); then
   $sudo apt-get update -qq
   DEBIAN_FRONTEND=noninteractive $sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"
 fi
-echo "Cloud setup ready. Build with: export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=<worktree>/target"
+echo "Cloud setup ready. Build with: export CARGO_INCREMENTAL=0 CARGO_TARGET_DIR=<worktree>/target"
