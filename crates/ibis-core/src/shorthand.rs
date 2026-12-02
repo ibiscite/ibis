@@ -48,17 +48,35 @@ pub fn read(query: &str) -> Option<Shorthand> {
 
 /// The same grammar with the interface's local locator names.
 pub fn read_with_labels(query: &str, labels: &[(String, LocatorTerm)]) -> Option<Shorthand> {
-    read_query(query, |rest| parse_typed(rest, labels))
+    read_with_labels_from(query, labels, 0, true)
+}
+
+/// The same, reading a locator only at byte `from` of `query` or later, and a
+/// signal only when `signal` is set: the next reading when the words before
+/// `from`, or the opening word, turn out to be a title's own.
+pub fn read_with_labels_from(
+    query: &str,
+    labels: &[(String, LocatorTerm)],
+    from: usize,
+    signal: bool,
+) -> Option<Shorthand> {
+    read_query(query, signal, |rest| {
+        parse_typed(rest, labels, from.saturating_sub(query.len() - rest.len()))
+    })
 }
 
 /// Read a candidate for a search limited to audio and video references.
 pub fn read_media(query: &str) -> Option<Shorthand> {
-    read_query(query, trailing_time).filter(|read| read.locator.is_some())
+    read_query(query, true, trailing_time).filter(|read| read.locator.is_some())
 }
 
-fn read_query(query: &str, read_locator: impl FnOnce(&str) -> Option<TrailingLocator>) -> Option<Shorthand> {
+fn read_query(
+    query: &str,
+    signals: bool,
+    read_locator: impl FnOnce(&str) -> Option<TrailingLocator>,
+) -> Option<Shorthand> {
     let trimmed = query.trim_start();
-    let signal = SIGNALS.iter().find_map(|signal| {
+    let signal = SIGNALS.iter().filter(|_| signals).find_map(|signal| {
         let (start, rest) = trimmed.split_at_checked(signal.len())?;
         // A signal is whole words, then a space and more to search for.
         (start.eq_ignore_ascii_case(signal) && rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
