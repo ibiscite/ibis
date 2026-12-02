@@ -131,7 +131,7 @@ impl From<crate::shortcut_setting::ShortcutRefusal> for CommandError {
         } else {
             format!("shortcuts-refusal-{code}")
         };
-        let mut info = RecoveryInfo::new(&id, recovery);
+        let mut info = RecoveryInfo::new(&id, recovery).argument("platform", std::env::consts::OS);
         if let S::PickerShortcut(command) = error {
             let id = ibis_engine::catalogue::id("shortcuts-command", command);
             info = info.argument(
@@ -434,6 +434,18 @@ mod tests {
             assert!(
                 ibis_engine::catalogue::text(id, None, &[]).is_some_and(|text| !text.is_empty()),
                 "{} uses {id}, which the catalogue lacks",
+                problem.code
+            );
+            let args: Vec<_> = problem
+                .info
+                .message
+                .args
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()))
+                .collect();
+            assert!(
+                ibis_engine::catalogue::formats_with(id, &args),
+                "{} does not supply every variable {id} uses",
                 problem.code
             );
             let wire = serde_json::to_value(&problem).unwrap_or_default();

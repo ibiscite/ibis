@@ -29,19 +29,13 @@ public sealed partial class SettingsWindow : Window
     private bool choosing;
     private bool closed;
 
-    internal SettingsWindow(Action<string> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary)
+    internal SettingsWindow(Action<string> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
     {
         this.saveGlyph = saveGlyph;
         this.saveLibrary = saveLibrary;
         this.reloadLibrary = reloadLibrary;
         InitializeComponent();
-        var row = SettingsDeclaration.SearchGlyph;
-        Glyph.Header = SettingsDeclaration.Text(row.Label);
-        AutomationProperties.SetName(Glyph, SettingsDeclaration.Text(row.Label));
-        ToolTipService.SetToolTip(Glyph, SettingsDeclaration.Text(row.Help));
-        if (row.Control is SettingsControl.Choice choice)
-            foreach (var option in choice.Options)
-                Glyph.Items.Add(new ComboBoxItem { Content = SettingsDeclaration.Text(option.Label), Tag = option.Id });
+        BuildPanes(shortcutRegistered);
         SystemBackdrop = new MicaBackdrop();
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
@@ -51,6 +45,46 @@ public sealed partial class SettingsWindow : Window
                 FocusScrollWhenReadOnly();
         };
         Closed += (_, _) => closed = true;
+    }
+
+    private void BuildPanes(bool shortcutRegistered)
+    {
+        Panes.Children.Clear();
+        foreach (var page in SettingsDeclaration.Pages)
+        {
+            var title = SettingsDeclaration.Text(page.Title);
+            foreach (var row in page.Groups.SelectMany(group => group.Rows))
+            {
+                var label = SettingsDeclaration.Text(row.Label);
+                var help = SettingsDeclaration.Text(row.Help);
+                row.Control.Match(
+                    onShortcutStatus: _ =>
+                    {
+                        GeneralHeading.Text = title;
+                        ShortcutLabel.Text = label;
+                        ToolTipService.SetToolTip(ShortcutLabel, help);
+                        Shortcut.Text = shortcutRegistered ? "Ctrl+Shift+Y" : SettingsDeclaration.Text("shortcuts-refusal-unavailable");
+                        Panes.Children.Add(GeneralPane);
+                    },
+                    onLibraryList: _ =>
+                    {
+                        LibraryHeading.Text = title;
+                        AutomationProperties.SetName(LibraryPane, label);
+                        ToolTipService.SetToolTip(LibraryPane, help);
+                        Panes.Children.Add(LibraryPane);
+                    },
+                    onSearchGlyphChoice: choice =>
+                    {
+                        AppearanceHeading.Text = title;
+                        Glyph.Header = label;
+                        AutomationProperties.SetName(Glyph, label);
+                        ToolTipService.SetToolTip(Glyph, help);
+                        foreach (var option in choice.Options)
+                            Glyph.Items.Add(new ComboBoxItem { Content = SettingsDeclaration.Text(option.Label), Tag = option.Id });
+                        Panes.Children.Add(AppearancePane);
+                    });
+            }
+        }
     }
 
     private void SizeOnOpen(object sender, RoutedEventArgs args)

@@ -498,7 +498,11 @@ general-paste-description = Sonst kopiert Ibis, und Sie drücken { general-paste
 general-paste-allowed = Erlaubt unter Datenschutz & Sicherheit › { $list }
 general-paste-allowed-note = Ibis drückt ⌘V einmal, nur in der App, aus der Sie es geöffnet haben.
 general-paste-guide-title = Ibis das Einfügen erlauben
-general-paste-guide-why = Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.
+general-paste-guide-why =
+    { $platform ->
+        [macos] Um sicher einzufügen, braucht Ibis Zugriff auf Bedienungshilfen, um zu prüfen, welches Fenster die Tastatur hat, und die Erlaubnis, ⌘V zu drücken. Was Sie tippen, liest Ibis nie.
+       *[other] Zum direkten Einfügen prüft Ibis, welches Fenster den Tastaturfokus hat, und drückt Strg+V. Was Sie tippen, liest Ibis nie.
+    }
 general-paste-step-open = Klicken Sie auf „Systemeinstellungen öffnen“.
 general-paste-step-allow = Aktivieren Sie { $name } unter Datenschutz & Sicherheit › { $list }.
 general-paste-step-return = Kehren Sie zu Ihrem Dokument zurück und öffnen Sie Ibis erneut. Drücken Sie Enter, um es noch einmal zu versuchen.
@@ -533,7 +537,11 @@ shortcuts-refusal-needs-modifier = Nehmen Sie Control, Alt oder Command dazu. Sh
 shortcuts-refusal-app-shortcut = Dieses Tastenkürzel ist für App-Befehle reserviert. Nehmen Sie eine weitere Sondertaste dazu.
 shortcuts-refusal-alt-gr = Ctrl+Alt mit einer Schreibtaste dient unter Windows als AltGr. Versuchen Sie ein anderes Tastenkürzel.
 shortcuts-refusal-in-use = Eine andere App oder das System verwendet dieses Tastenkürzel womöglich. Versuchen Sie ein anderes.
-shortcuts-refusal-unavailable = Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.
+shortcuts-refusal-unavailable =
+    { $platform ->
+        [windows] Eine andere App verwendet dieses Tastenkürzel möglicherweise. Öffnen Sie Ibis über das Startmenü.
+       *[linux] Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.
+    }
 shortcuts-refusal-not-saved = Das Tastenkürzel funktioniert jetzt, aber Ibis konnte es nicht für später speichern. Versuchen Sie es erneut.
 shortcuts-command-format = Format ändern
 shortcuts-command-pin = Fenster offen halten
@@ -673,7 +681,11 @@ look-window-large = Groß
 look-window-custom = Eigene
 look-window-custom-note = Ziehen Sie an einer Kante des Fensters, um die Größe selbst festzulegen. Ibis merkt sie sich für jeden Bildschirm.
 look-text-size = Textgröße
-look-text-size-description = Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.
+look-text-size-description =
+    { $platform ->
+        [macos] Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.
+       *[other] Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Systems.
+    }
 look-default-text = Standard
 look-larger-text = Größer
 look-sample-title = Der stille Garten

@@ -4,7 +4,7 @@ import { type MessageId, useInterfaceMessages } from "../i18n";
 import { Button } from "../ui/Button";
 import { Note, Row } from "../ui/Layout";
 import { Setting } from "./SettingRows";
-import { ROWS } from "./rows";
+import { ROWS } from "./declaration";
 import { useSettingUndo } from "../ui/useSettingUndo";
 import { useNativeEvent } from "../nativeEvents";
 
