@@ -838,6 +838,7 @@ impl PrivateEngine {
 /// runs replaced by fixed invented ones.
 const SHELL_REPLIES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-replies");
 const FIXED_LIBRARY: &str = "/invented/library.bib";
+const FIXED_MISSING: &str = "/invented/missing.bib";
 const FIXED_HOME: &str = "/invented/home";
 const FIXED_VERSION: &str = "0.0.0-fixture";
 
@@ -885,7 +886,8 @@ fn shell_replies_match_their_fixtures() {
         "settings-change.choose-file",
         shell_turn(engine, "settings/change", chosen),
     ));
-    let missing = json!({"operation":"choose-file","file":home.0.path().join("missing.bib")});
+    let missing_file = home.0.path().join("missing.bib");
+    let missing = json!({"operation":"choose-file","file":missing_file});
     transcripts.push((
         "settings-change.refused",
         shell_turn(engine, "settings/change", missing),
@@ -964,6 +966,7 @@ fn shell_replies_match_their_fixtures() {
     // with it) are replaced only as whole values, numbered as they appear.
     let folders = [
         (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
+        (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
         (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
     ];
     let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
