@@ -299,8 +299,6 @@ struct ItemRef: Codable, Hashable, Sendable {
 
 enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
-    case de = "de"
-    case ar = "ar"
 }
 
 typealias LibraryId = String

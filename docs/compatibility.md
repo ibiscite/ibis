@@ -7,10 +7,11 @@ Mac they skip a pasted citation, which stays on the clipboard.
 
 ## Interface languages
 
-The app speaks English, German and Arabic: the choice in Settings › General ›
-Language, else the first of the system’s preferred languages it speaks. Arabic
-mirrors the window. Citations keep their style’s language. The command line and
-MCP answer in English.
+The Nightly and the next release speak English only until the interface
+wording is frozen for the first numbered release; German and Arabic, which
+0.3.13 still has, return then
+([0073](decisions/0073-milestones-and-zotero-documents.md)). Citations keep their
+style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
 

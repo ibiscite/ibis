@@ -4,12 +4,10 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    public static Language Language { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
-    {
-        "de" => Language.De,
-        "ar" => Language.Ar,
-        _ => Language.EnUS,
-    };
+    /// The contract language that matches the system's, else English. Follows
+    /// the generated Language, so a catalogue added there is offered here.
+    public static Language Language { get; } = Enum.GetValues<Language>().FirstOrDefault(language =>
+        LanguageConverter.Wire(language).Split('-')[0] == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, Language.EnUS);
 
     internal static string Text(string id) => Words[LanguageConverter.Wire(Language)][id];
 }
