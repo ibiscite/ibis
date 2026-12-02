@@ -13,6 +13,7 @@ final class PermissionHelper {
 
     var isGranted: Bool { ibis_native_paste_granted() }
     var secureInputEnabled: Bool { ibis_native_secure_input_enabled() }
+    var isShowing: Bool { panel?.window.isVisible == true }
 
     func show(ifEnabled enabled: Bool = true, granted: @escaping @MainActor () -> Void = {}) {
         guard enabled else { return }

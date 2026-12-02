@@ -8,6 +8,90 @@ import Sparkle
 #endif
 
 final class UpdateRestartTests: XCTestCase {
+    private let suite = "IbisUpdateRestartTests.\(UUID().uuidString)"
+
+    override func tearDown() {
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        super.tearDown()
+    }
+
+    @MainActor
+    func testStagedUpdateInstallsOnlyWhenIbisIsIdle() {
+        var citing = true, idle = false, installs = 0
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { idle }, interval: 3600)
+        XCTAssertFalse(staged.installIfIdle())
+        staged.stage { installs += 1 }
+        XCTAssertTrue(staged.isStaged)
+
+        XCTAssertFalse(staged.installIfIdle(), "a citation in progress holds the update")
+        citing = false
+        XCTAssertFalse(staged.installIfIdle(), "an open Settings window holds the update")
+        idle = true
+        citing = true
+        XCTAssertFalse(staged.installIfIdle())
+        citing = false
+        XCTAssertTrue(staged.installIfIdle())
+        XCTAssertEqual(installs, 1)
+        XCTAssertTrue(staged.restarting)
+        XCTAssertFalse(staged.installIfIdle())
+        XCTAssertFalse(staged.restartNow())
+        XCTAssertEqual(installs, 1)
+
+        staged.finished(error: nil)
+        XCTAssertFalse(staged.isStaged)
+        XCTAssertFalse(staged.restarting)
+        XCTAssertFalse(staged.installIfIdle())
+        XCTAssertEqual(installs, 1)
+    }
+
+    @MainActor
+    func testRestartToUpdateNeedsOnlyNoCitationInProgress() {
+        var citing = true, installs = 0
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, interval: 3600)
+        staged.stage { installs += 1 }
+        XCTAssertFalse(staged.restartNow())
+        citing = false
+        XCTAssertTrue(staged.restartNow())
+        XCTAssertEqual(installs, 1)
+    }
+
+    @MainActor
+    func testStagingLooksForIdleAfterSparkleReturns() async {
+        var installs = 0
+        let staged = StagedUpdate(canRestart: { true }, isIdle: { true }, interval: 3600)
+        let installed = expectation(description: "installed when idle")
+        staged.stage {
+            installs += 1
+            installed.fulfill()
+        }
+        XCTAssertEqual(installs, 0, "Sparkle's callback returns before the update installs")
+        await fulfillment(of: [installed], timeout: 5)
+        XCTAssertEqual(installs, 1)
+    }
+
+    @MainActor
+    func testUpdaterKeepsItsLastFailureWithoutTheMessage() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let staged = StagedUpdate(canRestart: { true }, isIdle: { false }, defaults: defaults, interval: 3600)
+        let then = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
+        staged.failed(nil, now: then)
+        staged.failed(CocoaError(.userCancelled), now: then)
+        staged.failed(NSError(domain: "SUSparkleErrorDomain", code: 1001), now: then)
+        staged.finished(error: NSError(domain: "SUSparkleErrorDomain", code: 4007), now: then)
+        XCTAssertNil(StagedUpdate.lastFailure(defaults: defaults))
+
+        staged.failed(NSError(domain: "SUSparkleErrorDomain", code: 2001,
+                              userInfo: [NSLocalizedDescriptionKey: "Could not write /Users/invented/file"]), now: then)
+        XCTAssertEqual(StagedUpdate.lastFailure(defaults: defaults),
+                       .init(domain: "SUSparkleErrorDomain", code: 2001, date: then))
+        staged.finished(error: NSError(domain: "SUSparkleErrorDomain", code: 3001), now: later)
+        staged.finished(error: nil, now: later)
+        XCTAssertEqual(StagedUpdate.lastFailure(defaults: defaults),
+                       .init(domain: "SUSparkleErrorDomain", code: 3001, date: later))
+        let stored = try XCTUnwrap(defaults.dictionary(forKey: "lastUpdateFailure"))
+        XCTAssertEqual(Set(stored.keys), ["domain", "code", "date"])
+    }
+
     #if canImport(Sparkle)
     @MainActor
     func testStagedRestartRechecksTheDraftAndHasNoKeyEquivalent() async throws {
@@ -38,7 +122,8 @@ final class UpdateRestartTests: XCTestCase {
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
         try plist.write(to: contents.appendingPathComponent("Info.plist"))
         let bundle = try XCTUnwrap(Bundle(url: directory))
-        let subject = try XCTUnwrap(NightlyUpdater.make(bundle: bundle) { store.canRestartForUpdate })
+        let subject = try XCTUnwrap(NightlyUpdater.make(
+            bundle: bundle, staged: StagedUpdate(canRestart: { store.canRestartForUpdate }, isIdle: { false })))
         let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
         XCTAssertNil(subject.restartItem)
         XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")

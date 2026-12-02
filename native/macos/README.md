@@ -106,8 +106,8 @@ Nightly. Quit any local native build before opening Nightly. Both native
 builds use the same bundle ID and settings profile.
 
 Install Ibis Nightly in Applications from the disk image. It downloads verified
-updates in the background. Choose Restart to Update from its menu bar when an
-update is ready. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
+updates in the background and applies them by itself when Ibis is not in use.
+Choose Restart to Update from its menu bar to apply a ready update at once. See the [release workflow](../../RELEASING.md#how-a-release-is-built)
 for verification and signing.
 
 ## Build a local Nightly disk image

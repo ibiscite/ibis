@@ -35,4 +35,10 @@ progress ([#2135](https://github.com/ibiscite/ibis/issues/2135)). No update
 window interrupts an opening. About shows two lines of what is new. Store and
 Flathub installs update through their store.
 
+2026-12-02 (maintainer, [#2443](https://github.com/ibiscite/ibis/issues/2443)):
+a menu bar app is rarely quit, so a staged Mac update also applies by itself
+once Ibis is idle (picker hidden, no citation in progress, no Ibis window
+open). Ibis compares the Accessibility grant before and after the update and
+asks again when it was lost.
+
 **Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
