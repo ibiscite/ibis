@@ -235,6 +235,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case ambiguousKey = "ambiguous-key"
     case missingKey = "missing-key"
     case missingFile = "missing-file"
+    case fileReadTimeout = "file-read-timeout"
     case appMissing = "app-missing"
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
