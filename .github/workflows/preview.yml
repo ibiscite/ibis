@@ -7,7 +7,7 @@ name: Preview builds
 #   if its push CI passed and the nightly does not have it yet. Pushes to main
 #   publish nothing.
 # - Nightly/release builds also check 60 seconds of offline behaviour. Real
-#   Zotero runs here and on the daily schedule. Heavy qualification runs in daily/manual CI; numbered releases also run
+#   Zotero runs here and on the daily schedule. Heavy checks run in daily/manual CI and nightly.yml; numbered releases also run
 #   release checks.
 # - Once a day, and when run manually with "Only rerun the update test", the
 #   update-e2e job updates the nightly that the newest nightly replaced to the
