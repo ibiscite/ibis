@@ -2,8 +2,7 @@ use super::{LibrarySetting, Owner, Portable, SettingsError, ZoteroLibrary, unles
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero, SearchGlyph,
-    SettingsChangeRequest, SettingsLibrary,
-    SettingsReadRequest, SettingsResult,
+    SettingsChangeRequest, SettingsLibrary, SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -355,7 +354,10 @@ mod tests {
         for option in options {
             let confirmed = change_settings(set(option.id), &owner, |_| panic!("symbol only")).unwrap();
             assert_eq!(confirmed.preferences.search_glyph.id(), option.id);
-            assert_eq!(read(&Owner::open(path.clone())).preferences.search_glyph.id(), option.id);
+            assert_eq!(
+                read(&Owner::open(path.clone())).preferences.search_glyph.id(),
+                option.id
+            );
         }
 
         // A symbol a newer Ibis saved draws as the default here, and the file keeps it.
@@ -443,7 +445,7 @@ mod tests {
         })
         .unwrap();
         assert_eq!(saved.libraries[0].name, "Zotero");
-        assert!(saved.paste);
+        assert!(saved.preferences.paste);
         assert_eq!(std::fs::read_to_string(previous).unwrap(), old);
         assert_eq!(
             serde_json::to_value(owner.read().settings.portable.library).unwrap(),

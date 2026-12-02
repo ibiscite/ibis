@@ -173,10 +173,17 @@ pub enum SettingsReadRequest {
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
     /// Set one preference to a value its row offers.
-    Set { key: Preference, value: PreferenceValue },
+    Set {
+        key: Preference,
+        value: PreferenceValue,
+    },
     /// Save the opening shortcut here; none returns to the default.
-    SetShortcut { binding: Option<String> },
-    ChooseFile { file: String },
+    SetShortcut {
+        binding: Option<String>,
+    },
+    ChooseFile {
+        file: String,
+    },
     ChooseZotero {},
     RestoreNightly {},
 }
