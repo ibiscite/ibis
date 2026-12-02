@@ -28,7 +28,7 @@ node scripts/gen.mjs
 | `zotero/quick-copy/` | Zotero's own Quick Copy output for every invented mapping item in each curated style, and each style's listed differences from Ibis; see its README |
 | `latex/` | What LaTeX, biblatex and Biber say about Ibis's BibTeX for every invented mapping item, in two styles; see its README |
 | `reference-set/` | An invented reference set in the canonical layout, read back by Ibis unchanged; see its README |
-| `shell-replies/` | One transcript per native shell turn, the shell and engine frames in wire order, on an invented library with run-specific values fixed: every shell method, a refusal in each method family, and the held delivery (grant, acknowledgement, next turn). `crates/ibis-cli/tests/daemon.rs` captures them (`IBIS_BLESS=1` rewrites them, as for the other golden files); the engine and the Mac app decode every one. Review a changed reply as a behaviour change |
+| `shell-replies/` | One transcript per native shell turn, the shell and engine frames in wire order, on an invented library with run-specific values fixed: every shell method, a refusal in each method family, and the held delivery (grant, acknowledgement, next turn). `crates/ibis-cli/tests/daemon.rs` captures them (`IBIS_BLESS=1` rewrites them, as for the other golden files); the engine, the Mac app and the WinUI picker (`native/windows/ContractTests`) decode every one. Review a changed reply as a behaviour change |
 | `zotero/` | Synthetic Zotero local-API item envelopes (`key`, `links`, `data`, `csljson`); database snapshots for Zotero 7–10, including trashed parents and children, are still planned |
 
 `locators.json` is the trailing-locator fixture set for `ibis_core::locator`,

@@ -13,7 +13,7 @@ namespace IbisPicker;
 
 public sealed partial class SettingsWindow : Window
 {
-    private readonly Action<string> saveGlyph;
+    private readonly Action<SearchGlyph> saveGlyph;
     private readonly Action<SettingsWindow, string> saveLibrary;
     private readonly Action reloadLibrary;
     private ComboBoxItem? savedGlyph;
@@ -29,7 +29,7 @@ public sealed partial class SettingsWindow : Window
     private bool choosing;
     private bool closed;
 
-    internal SettingsWindow(Action<string> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
+    internal SettingsWindow(Action<SearchGlyph> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
     {
         this.saveGlyph = saveGlyph;
         this.saveLibrary = saveLibrary;
@@ -97,10 +97,11 @@ public sealed partial class SettingsWindow : Window
 
     private void GlyphChanged(object sender, SelectionChangedEventArgs args)
     {
-        if (applying || !Glyph.IsEnabled || Glyph.SelectedItem is not ComboBoxItem { Tag: string choice })
+        if (applying || !Glyph.IsEnabled || Glyph.SelectedItem is not ComboBoxItem { Tag: string choice } ||
+            SearchGlyphConverter.Parse(choice) is not { } glyph)
             return;
         Glyph.IsEnabled = false;
-        saveGlyph(choice);
+        saveGlyph(glyph);
     }
 
     private void SettingsKeyDown(object sender, KeyRoutedEventArgs args)
@@ -186,7 +187,7 @@ public sealed partial class SettingsWindow : Window
     private void UpdateLibraryView()
     {
         bool lastSource = library is not null && (!connected || opening ||
-            (sourceProblem is not null && library.Condition == "ready"));
+            (sourceProblem is not null && library.Condition == PickerLibraryCondition.Ready));
         LibrarySourceLabel.Text = lastSource ? "Last opened library" : "Current library";
         CurrentLibrary.Text = library?.Name ?? "No library chosen";
         LibraryMessage.Text = opening ? "Opening library…" :
@@ -194,7 +195,7 @@ public sealed partial class SettingsWindow : Window
             choiceProblem ?? sourceProblem ?? settingsProblem ?? "";
         LibraryMessage.Visibility = LibraryMessage.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LibraryAction.Content = !connected ? "Reconnect engine" :
-            library?.Condition == "missing" ? "Find…" : "Choose Library…";
+            library?.Condition == PickerLibraryCondition.Missing ? "Find…" : "Choose Library…";
         LibraryAction.IsEnabled = !opening && !choosing && (!connected || (canEdit && libraryExtensions.Length > 0));
         FocusScrollWhenReadOnly();
     }
@@ -205,7 +206,7 @@ public sealed partial class SettingsWindow : Window
             Layout.Focus(FocusState.Programmatic);
     }
 
-    internal void Show(PickerSettings state)
+    internal void Show(SettingsResult state)
     {
         settingsProblem = null;
         libraryExtensions = state.LibraryExtensions;

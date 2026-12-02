@@ -105,6 +105,23 @@ enum Diagnostics {
     }
 }
 
+extension UpdateFacts {
+    /// Whether an update waits, the updater's last failure and whether the
+    /// paste permission survived the last update, as the updater recorded them.
+    @MainActor
+    static func current(staged: Bool, defaults: UserDefaults = .standard) -> UpdateFacts {
+        let milliseconds = { (date: Date) in UInt64(max(0, date.timeIntervalSince1970 * 1000)) }
+        let failure = StagedUpdate.lastFailure(defaults: defaults).map {
+            UpdateFailure(atMs: milliseconds($0.date), code: Int64($0.code), domain: $0.domain)
+        }
+        let grant = UpdateRelaunch.lastGrantCheck(defaults: defaults).map {
+            UpdateGrantCheck(after: $0.after, atMs: milliseconds($0.date), before: $0.before,
+                             fromBuild: $0.fromBuild, toBuild: $0.toBuild)
+        }
+        return UpdateFacts(lastFailure: failure, lastGrantCheck: grant, staged: staged)
+    }
+}
+
 extension ShellFacts {
     func with(connectionError: String?, deliveries: [DeliveryFact]) -> ShellFacts {
         ShellFacts(appBuild: appBuild, appVersion: appVersion, deliveries: deliveries,

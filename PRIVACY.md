@@ -134,7 +134,9 @@ system versions, which engine answered, settings and library-id checks, each
 open library by kind with its status, reference count, warning and error codes,
 how Zotero was read, the latest refusals by method and code, the last
 connection error code, whether paste permission, secure input and the
-shortcut are on, whether an update is staged, and the app's last 20 deliveries as the
+shortcut are on, whether an update is staged, the updater's last failure as its
+error domain and number, whether the paste permission survived the last update,
+and the app's last 20 deliveries as the
 destination's bundle id and version and how each ended. It never holds titles,
 keys, citations, document text, file names or paths: every field is a fixed
 code, a number or a short identifier, and anything else is replaced by
@@ -184,6 +186,10 @@ Windows and Linux Nightly builds and earlier Tauri Mac Nightlies use
 
 XDG overrides, folder redirection and runtime policy can change these paths.
 macOS can also keep `<id>.plist` preferences and `<id>.savedState` state.
+In the native Mac Nightly's preferences, the updater keeps its last failure
+(error domain, number and time) and, after an update, the builds before and
+after with whether the paste permission was on before and after; Copy
+Diagnostics reads both.
 Updates/installers use temporary files; interrupted operations may leave
 staging or previous-app copies. OS crash reports and logs have separate
 retention. This is a code/default-path inventory, not a complete runtime

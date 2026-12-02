@@ -67,4 +67,26 @@ final class DiagnosticsTests: XCTestCase {
 
         """)
     }
+
+    @MainActor
+    func testTheUpdaterFactsComeFromWhatTheUpdaterRecorded() throws {
+        let suite = "DiagnosticsTests.updates"
+        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(UpdateFacts.current(staged: false, defaults: defaults),
+                       UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: false))
+
+        let at = Date(timeIntervalSince1970: 1_764_000_000)
+        StagedUpdate(canRestart: { false }, isIdle: { false }, defaults: defaults)
+            .failed(NSError(domain: "SUSparkleErrorDomain", code: 2001,
+                            userInfo: [NSLocalizedDescriptionKey: "/Users/someone/Downloads/Ibis.dmg"]), now: at)
+        UpdateRelaunch.mark(defaults: defaults, build: "100", now: at, granted: true)
+        _ = UpdateRelaunch.consume(defaults: defaults, build: "101", now: at, granted: false)
+        XCTAssertEqual(UpdateFacts.current(staged: true, defaults: defaults), UpdateFacts(
+            lastFailure: UpdateFailure(atMs: 1_764_000_000_000, code: 2001, domain: "SUSparkleErrorDomain"),
+            lastGrantCheck: UpdateGrantCheck(after: false, atMs: 1_764_000_000_000, before: true,
+                                             fromBuild: "100", toBuild: "101"),
+            staged: true))
+    }
 }
