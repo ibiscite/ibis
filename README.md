@@ -22,7 +22,8 @@ or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS
 1. Open the disk image and drag Ibis Nightly to Applications.
 2. Open it from Applications. It is signed with Ibis's own certificate, not
    Apple's, so macOS blocks the first opening. Choose System Settings ›
-   Privacy & Security › Open Anyway, confirm, and open it again.
+   Privacy & Security › Open Anyway and confirm with your password or Touch
+   ID. When macOS asks once more, click **Open**.
 3. The picker opens. Choose Zotero or a library file. If Ibis finds no
    library, press Return to practise with sample references.
 4. Your first real paste asks for Accessibility: turn on Ibis Nightly in the
@@ -30,7 +31,8 @@ or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS
 
 Updates download in the background, with no switch. A downloaded update
 installs by itself and restarts Ibis Nightly while you are not using it, or
-at once when you choose **Restart to Update** in the menu bar. If macOS turned
+at once when you close the picker and choose **Restart to Update** in the
+menu bar. If macOS turned
 off paste permission during the update, Ibis opens Accessibility after the
 restart; turn Ibis Nightly on again
 ([installation help](docs/compatibility.md#installation-blocks)).

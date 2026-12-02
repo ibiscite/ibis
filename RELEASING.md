@@ -87,7 +87,7 @@ is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires ma
 image and drag Ibis Nightly to Applications. Sparkle checks and downloads
 updates automatically. A staged update applies by itself once Ibis is idle:
 the picker hidden, no citation in progress and no Ibis window open. **Restart to
-Update** in the menu bar applies it at once when no citation is in progress. If updating fails, quit Ibis Nightly,
+Update** in the menu bar applies it at once when the picker is closed and no citation is in progress. If updating fails, quit Ibis Nightly,
 drag it from a fresh disk image to Applications and choose **Replace**.
 
 The native app uses architecture-specific signed appcasts on the rolling

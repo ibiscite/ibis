@@ -62,7 +62,8 @@ Operating-system signing and updater signatures are separate; see
   & Security › Open Anyway if Gatekeeper blocks it. Ibis Nightly is signed
   with Ibis's own certificate, not Apple's Developer ID, so macOS blocks its
   first opening: open it once, choose **Open Anyway** in Privacy & Security,
-  confirm with your password or Touch ID, then open it again
+  confirm with your password or Touch ID, then click **Open** when macOS asks
+  once more
   ([code signing](code-signing.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
   pasting, turn on that copy in **Accessibility**. If it is missing, click
