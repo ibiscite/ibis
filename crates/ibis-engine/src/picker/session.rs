@@ -1,147 +1,26 @@
 //! The picker session: one per picker connection, owning everything a shell
 //! would otherwise keep a copy of (decision 0066). A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
-use super::{
-    DRAFT_KEPT_FOR, PickerFix, PickerFormatScope, PickerPreviewResult, PickerResume, PickerRow, PickerSearchResult,
-    PickerSection, PickerStatus, PickerStatusKind, preview, search, word,
-};
-use crate::catalogue::{self, Language};
+use super::{DRAFT_KEPT_FOR, PickerResume, PickerSearchResult, preview, problem_status, search, word};
+use crate::catalogue;
 use crate::{Cancellation, Engine, outputs};
+use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant, SystemTime};
 
-use super::actions::{PickerNoticeSurface, PickerPresentation, PickerScreen, ScreenInput};
-use super::{PickerOpening, PickerProblemKind};
+use super::PickerOpening;
+use super::actions::ScreenInput;
 
 mod notice;
+pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening};
-pub use notice::{
-    NoticeFeedback, NoticeMemory, NoticePrompt, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
-    PickerNoticeKind,
-};
 
-/// What the person may change about one reference in the citation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerDetails {
-    pub locator: Option<Locator>,
-    pub prefix: Option<String>,
-    pub suffix: Option<String>,
-    pub form: Option<CitationForm>,
-}
-
-impl PickerDetails {
-    fn tidy(mut self) -> Self {
-        let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
-        self.locator = self.locator.filter(|locator| !locator.value.trim().is_empty());
-        self.prefix = keep(self.prefix);
-        self.suffix = keep(self.suffix);
-        self
-    }
-}
-
-/// One reference of the citation Return delivers.
-#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerEntry {
-    pub row: PickerRow,
-    pub details: PickerDetails,
-    /// Added with Tab or by hand, rather than only typed or highlighted.
-    pub added: bool,
-    /// The locator as the row shows it, such as "p. 417".
-    pub note: Option<String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(tag = "intent", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PickerIntent {
-    /// The search field changed.
-    Type {
-        query: String,
-    },
-    Highlight {
-        item: ItemRef,
-    },
-    Move {
-        step: i32,
-    },
-    /// Tab: what is typed and highlighted joins the citation, and the field clears.
-    Add,
-    /// Add a listed reference, or remove it if it is already in the citation.
-    Toggle {
-        item: ItemRef,
-    },
-    Remove {
-        item: ItemRef,
-    },
-    /// Move a reference within the citation; the style then keeps this order.
-    Reorder {
-        item: ItemRef,
-        step: i32,
-    },
-    Details {
-        item: ItemRef,
-        details: PickerDetails,
-    },
-    KeepOrder {
-        on: bool,
-    },
-    /// Use a format for this citation only; `None` returns to the remembered one.
-    UseFormat {
-        id: Option<String>,
-    },
-    Undo,
-    /// Escape with text: the field clears, the citation stays.
-    ClearSearch,
-    /// Notice offers and delivery history supplied by the shell.
-    NoticeContext {
-        offers: Vec<NoticePrompt>,
-        tip: bool,
-        /// Real deliveries observed by this shell. The engine decides when to offer.
-        #[serde(default)]
-        completed_deliveries: u64,
-    },
-    Presentation {
-        presentation: PickerPresentation,
-    },
-    NoticeFeedback {
-        opening: u64,
-        prompt: NoticePrompt,
-        feedback: NoticeFeedback,
-    },
-    /// The window hid without delivering. The warm session can resume it.
-    Dismiss,
-    /// Discard the whole citation and return to a fresh search.
-    StartOver,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerState {
-    /// Rises with every reply, so a shell can drop one that arrives late.
-    pub revision: u64,
-    pub query: String,
-    pub screen: PickerScreen,
-    pub resumed: Option<String>,
-    pub notice: Option<PickerNotice>,
-    pub sections: Vec<PickerSection>,
-    pub count_label: Option<String>,
-    pub highlight: Option<ItemRef>,
-    /// How the typed text was read, such as "Page 417 · “see” before".
-    pub reads_as: Option<String>,
-    /// The citation Return delivers, in order.
-    pub citation: Vec<PickerEntry>,
-    pub keep_order: bool,
-    pub can_keep_order: bool,
-    pub can_undo: bool,
-    pub format_scope: Option<PickerFormatScope>,
-    /// The format the citation is rendered in, and whether it is used once.
-    pub format: Option<String>,
-    pub format_held: bool,
-    /// The forms the chosen format offers.
-    pub forms: Vec<CitationForm>,
-    pub preview: Option<PickerPreviewResult>,
-    pub status: Vec<PickerStatus>,
+fn tidy(mut details: PickerDetails) -> PickerDetails {
+    let keep = |text: Option<String>| text.filter(|text| !text.trim().is_empty());
+    details.locator = details.locator.filter(|locator| !locator.value.trim().is_empty());
+    details.prefix = keep(details.prefix);
+    details.suffix = keep(details.suffix);
+    details
 }
 
 enum PickerUndo {
@@ -443,7 +322,7 @@ impl PickerSession {
                 }
             }
             Details { item, details } => {
-                let details = details.tidy();
+                let details = tidy(details);
                 if let Some((_, current)) = self.added.iter_mut().find(|(row, _)| row.id == item) {
                     *current = details;
                 } else if self.pending().iter().any(|(row, _, _)| row.id == item) {
@@ -500,7 +379,7 @@ impl PickerSession {
         if self.search(engine).is_err() {
             self.found = None;
             self.highlight = None;
-            self.problem = Some(PickerStatus::problem(
+            self.problem = Some(problem_status(
                 self.language,
                 PickerProblemKind::LibraryRefreshFailed,
                 "app-library-not-refreshed",
@@ -780,7 +659,7 @@ impl PickerSession {
             .filter(|scope| scope.requires_bibliography)
             .and_then(|scope| {
                 scope.project.as_ref().map(|project| {
-                    PickerStatus::problem(
+                    problem_status(
                         language,
                         PickerProblemKind::ProjectBibliographyRequired,
                         "picker-native-format-project-blocked",
@@ -807,19 +686,19 @@ impl PickerSession {
             .presentation
             .copy
             .filter(|_| can_deliver)
-            .map(|reason| reason.notice(language));
+            .map(|reason| notice::copy_notice(reason, language));
         let reload = status
             .iter()
             .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
             .cloned()
-            .map(PickerNotice::problem);
+            .map(notice::problem);
         let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus {
             let library_warning = status
                 .iter()
                 .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
             reload
                 .clone()
-                .or_else(|| library_warning.cloned().map(PickerNotice::problem))
+                .or_else(|| library_warning.cloned().map(notice::problem))
                 .or(copy)
         } else {
             copy
@@ -836,7 +715,7 @@ impl PickerSession {
                     NoticePrompt::RestartToUpdate => word(language, "picker-native-notice-restart", &[]),
                     NoticePrompt::ShorthandTip => return None,
                 };
-                Some((*prompt, PickerNotice::prompt(text, *prompt)))
+                Some((*prompt, notice::prompt(text, *prompt)))
             })
             .collect();
         let tip = (self.notice_tip && self.notice_generation != 0)
@@ -846,7 +725,7 @@ impl PickerSession {
                 let text = word(language, "picker-shorthand-hint", &[("word", word_part)]);
                 Some((
                     NoticePrompt::ShorthandTip,
-                    PickerNotice::prompt(text, NoticePrompt::ShorthandTip),
+                    notice::prompt(text, NoticePrompt::ShorthandTip),
                 ))
             })
             .flatten();
@@ -854,12 +733,12 @@ impl PickerSession {
             .notice_opening
             .choose(
                 NoticeCandidates {
-                    problem: problem.clone().map(PickerNotice::problem).or_else(|| {
+                    problem: problem.clone().map(notice::problem).or_else(|| {
                         let (at, text) = self.removal_notice.as_ref()?;
-                        (at.elapsed() < Duration::from_secs(4)).then(|| PickerNotice::removal(text.clone()))
+                        (at.elapsed() < Duration::from_secs(4)).then(|| notice::removal(text.clone()))
                     }),
                     copy,
-                    resumed: self.resumed.clone().map(PickerNotice::resumed),
+                    resumed: self.resumed.clone().map(notice::resumed),
                     offers,
                     tip,
                 },
@@ -869,7 +748,7 @@ impl PickerSession {
             .or(reload);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
-            notice.resolve_action_label(language);
+            notice::resolve_action_label(notice, language);
         }
         let screen = ScreenInput {
             language,

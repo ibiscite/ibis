@@ -7,8 +7,9 @@
 //! search. It is removed once the citation is delivered or emptied, and is
 //! ignored when older than [`KEPT_FOR`].
 
-use super::session::{PickerDetails, PickerSession};
+use super::session::PickerSession;
 use crate::{Engine, request};
+use ibis_core::contract::picker::PickerDetails;
 use ibis_core::contract::{ItemRef, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};

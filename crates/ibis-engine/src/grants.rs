@@ -12,9 +12,9 @@
 //! the store has been written: `apps.json.lock` stays behind, and a store
 //! that is gone may have held a Copy only choice.
 
+use ibis_core::contract::picker::PasteChoice;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, has_citation_plugins, lookup};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
-use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
@@ -70,13 +70,6 @@ pub struct Grants {
 pub(crate) struct PasteLease {
     _lock: fs::File,
     pub(crate) preference: Option<AppPaste>,
-}
-
-/// The current user policy for one app, before an operating-system capture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct PasteChoice {
-    pub enabled: bool,
-    pub preference: Option<AppPaste>,
 }
 
 /// Read the profile's saved grant and primary Paste setting together. A

@@ -1,7 +1,8 @@
 //! The retiring desktop's layout and the Settings rows only it exposes.
-use super::{Appearance, DEFAULTS, Density, OptionLabel, Preference};
+use super::{DEFAULTS, Preference};
 use crate::outputs;
 use crate::settings::{Accent, InterfaceLanguage, PickerPlacement};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel};
 use serde::Serialize;
 use serde_json::Value;
 

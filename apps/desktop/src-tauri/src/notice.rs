@@ -232,7 +232,7 @@ pub(crate) struct NoticeMessage {
     #[serde(skip_serializing_if = "crate::preferences::Appearance::is_system")]
     appearance: crate::preferences::Appearance,
     /// The language Ibis speaks: the notice window cannot ask for it.
-    language: ibis_engine::catalogue::Language,
+    language: ibis_core::contract::Language,
 }
 
 impl NoticeMessage {

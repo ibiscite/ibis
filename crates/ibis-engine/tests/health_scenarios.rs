@@ -106,7 +106,7 @@ fn a_library_read_outside_the_engine_answers_lookups_as_one_it_opened() {
     // No file stands behind the handed library, so it offers nothing that
     // needs one: the opened library copies an original entry, it does not.
     let handed_info = &handed.libraries().unwrap().libraries[0];
-    assert_eq!(handed_info.kind, ibis_sources::LibraryKind::Snapshot);
+    assert_eq!(handed_info.kind, ibis_core::contract::LibraryKind::Snapshot);
     assert!(
         handed_info
             .capabilities
