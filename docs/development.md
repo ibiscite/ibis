@@ -78,7 +78,7 @@ order.
 
 | Files | Rule |
 | --- | --- |
-| Generated: `fixtures/engine-contract.schema.json`, `fixtures/cli-schema.json`, `fixtures/cli-surface.json`, `fixtures/mcp-tools.json`, `EngineContract.swift`, `PickerWords.swift`, `apps/desktop/src/bindings.ts`, the generated sections of `docs/cli.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
+| Generated: every path in `OUTPUTS` in `scripts/gen.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
 | `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
 | `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
 | `docs/decisions.md` and `docs/decisions/` | A new decision takes the next free number when it merges; the later of two pull requests renumbers. |
@@ -194,8 +194,9 @@ are in [testing](testing.md#local-commands).
   push again.
 - The independent review guard in `scripts/land.sh` covers paste and delivery,
   permissions and automation, the updater, the engine's local socket and pipe
-  security boundary, and repository automation, supply-chain inputs, release
-  signing and publishing, and release, CI and landing scripts.
+  security boundary, repository automation, supply-chain inputs, release
+  signing and publishing, and every file in `scripts/` except `gen.mjs` and the
+  generators it calls, whose output CI regenerates and compares.
 - Unresolved review threads block the merge. Resolve each once it is addressed.
 - History was rewritten on 2026-10-25. Never push a branch from an older
   clone; clone again.

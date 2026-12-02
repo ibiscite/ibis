@@ -295,26 +295,13 @@ unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 requires_review() {
   case "$1" in
-    # Repository automation and the tools that control CI, landing, or releases.
-    # Add new helpers here when a guarded script starts depending on them.
-    .github/*|\
-    release-please-config.json|.release-please-manifest.json|version.txt|\
-    scripts/ci-*|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/test_workflow_policy.py|\
-    scripts/land.sh|scripts/land.test.mjs|scripts/pr-lint.mjs|scripts/inflight.mjs|\
-    scripts/build-cli.sh|scripts/build-msix.ps1|scripts/build-web.sh|scripts/build-windows-packages.sh|\
-    scripts/capture-picker.sh|scripts/capture-picker.ps1|scripts/check-offline.py|scripts/check-offline.ps1|\
-    scripts/check-offline.tests.ps1|scripts/collect-packages.sh|scripts/contract-compat.mjs|\
-    scripts/install-and-start.sh|scripts/keep-previous-nightly.sh|scripts/macos-sign*.sh|\
-    scripts/native-macos.sh|scripts/native-macos-dmg.sh|\
-    scripts/native-macos-dmg/FinderLayout.dsstore|scripts/native-macos-dmg/Background.tiff|\
-    scripts/native-macos-watchdog.py|scripts/nix-pnpm-hash.mjs|\
-    scripts/publication-guard.mjs|scripts/publish-*.sh|scripts/release-*.mjs|scripts/real-zotero.sh|\
-    scripts/sbom.py|scripts/sign-*.sh|scripts/sign-sparkle-nightly.mjs|scripts/sparkle.sh|\
-    scripts/smoke-native.py|scripts/hands-on-macos.sh|scripts/macos-journey.swift|scripts/macos-nightly-budget.swift|\
-    scripts/native_evidence.*|scripts/native_test_settings.py|scripts/stays-up.py|scripts/style-sweep.mjs|\
-    scripts/syntax-tools.mjs|scripts/test-msix.ps1|scripts/third-party-notices.py|scripts/licences/*|\
-    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/update-macos.js|\
-    scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
+    # Every script is guarded: check.sh, CI and release jobs run them, often through
+    # globs or other scripts. gen.mjs and the generators it calls are not: any
+    # change to them runs every job, which regenerates their output and fails on
+    # a difference from the committed files and contract fixtures.
+    # native-parity.mjs, which gen.mjs also imports, stays guarded as a gate.
+    scripts/gen.mjs|scripts/gen-settings.mjs|scripts/gen-swift.mjs) return 1;;
+    .github/*|scripts/*|release-please-config.json|.release-please-manifest.json|version.txt) return 0;;
 
     # Dependency and build inputs used by CI and release builds.
     .cargo/config.toml|deny.toml|rust-toolchain.toml|Cargo.toml|*/Cargo.toml|\

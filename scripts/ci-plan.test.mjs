@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { canvasInputs, checkPortablePaths, crates, decide, plan, wantsFull } from "./ci-plan.mjs";
+import { OUTPUTS, PARITY_PAGE } from "./gen.mjs";
 
 // The workspace's shape: core at the bottom, the desktop app and its macros apart.
 const metadata = {
@@ -320,6 +321,19 @@ test("website copy and the parity ledger use the existing web checks", () => {
     assert.deepEqual(selected([path, "crates/ibis-engine/src/lib.rs"]),
       { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true, desktop: true }, path);
   }
+});
+
+test("every file gen.mjs derives runs the full suite, which checks it", async () => {
+  const outputs = Object.values(OUTPUTS);
+  assert.ok(outputs.includes("native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift"));
+  for (const path of outputs) {
+    const { reason, ...jobs } = plan([path], workspace);
+    assert.deepEqual(jobs, full, path);
+    const read = { treePaths: () => [path], changedPaths: () => [path], workspaceCrates: () => workspace, pictureInputs: async () => new Set() };
+    assert.equal((await decide({ EVENT: "pull_request" }, read)).full, true, path);
+  }
+  // The script tests, which run on every pull request, compare the parity page.
+  assert.deepEqual(selected([PARITY_PAGE]), none);
 });
 
 test("shared, generated, gate and unknown paths run the full suite", () => {
