@@ -971,7 +971,7 @@ fn shell_replies_match_their_fixtures() {
     ];
     let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
     for (_, _, response) in &turns {
-        for key in ["ticket", "content_hash", "library", "cite"] {
+        for key in ["ticket", "content_hash", "library", "cite", "copy_confirmation"] {
             let mut found = Vec::new();
             collect(&response["result"], key, &mut found);
             for value in found {
@@ -979,6 +979,8 @@ fn shell_replies_match_their_fixtures() {
                 whole.entry(value).or_insert_with(|| match key {
                     "ticket" => format!("ticket-{count}"),
                     "library" => format!("lib_{count:032x}"),
+                    // It names the paste keys of the system the test runs on.
+                    "copy_confirmation" => "Copied. Press the paste keys to paste.".to_owned(),
                     _ => format!("{count:064x}"),
                 });
             }
@@ -988,6 +990,7 @@ fn shell_replies_match_their_fixtures() {
     let update = std::env::var_os("IBIS_UPDATE_FIXTURES").is_some();
     let folder = Path::new(SHELL_REPLIES);
     let mut expected = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
     for (name, request, response) in turns {
         let file = folder.join(format!("{name}.json"));
         let mut fixture = json!({"request":request,"reply":response});
@@ -997,16 +1000,16 @@ fn shell_replies_match_their_fixtures() {
         if update {
             std::fs::create_dir_all(folder).unwrap();
             std::fs::write(&file, &bytes).unwrap();
-        } else {
-            let saved = std::fs::read(&file).unwrap_or_default();
-            assert!(
-                saved == bytes,
-                "{name}: the shell reply changed; review it, then rerun with IBIS_UPDATE_FIXTURES=1\n{}",
-                String::from_utf8_lossy(&bytes)
-            );
+        } else if std::fs::read(&file).unwrap_or_default() != bytes {
+            changed.push(format!("{name}: {}", String::from_utf8_lossy(&bytes)));
         }
         expected.insert(file.file_name().unwrap().to_owned());
     }
+    assert!(
+        changed.is_empty(),
+        "shell replies changed; review them, then rerun with IBIS_UPDATE_FIXTURES=1\n{}",
+        changed.join("\n")
+    );
     for entry in std::fs::read_dir(folder).unwrap() {
         let name = entry.unwrap().file_name();
         if update && !expected.contains(&name) {
