@@ -698,6 +698,7 @@ jobs:
         id: apt
         run: |
           sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
+          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
           bash scripts/ci-ubuntu-deps.sh cache-key installed >> "$GITHUB_OUTPUT"
 
       - name: Cache Ubuntu package downloads (installed)
@@ -705,7 +706,7 @@ jobs:
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-installed-${{ steps.apt.outputs.key }}
+          key: apt-${{ steps.apt.outputs.os }}-installed-${{ steps.apt.outputs.key }}
 
       - name: Install, exercise and remove the packages
         id: install
