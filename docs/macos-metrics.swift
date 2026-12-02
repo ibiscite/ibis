@@ -23,10 +23,8 @@ var colors: [(String, NSColor)] = [
   ("systemBlue", .systemBlue), ("systemPurple", .systemPurple), ("systemPink", .systemPink), ("systemRed", .systemRed),
   ("systemOrange", .systemOrange), ("systemYellow", .systemYellow), ("systemGreen", .systemGreen), ("systemGray", .systemGray)
 ]
-if #available(macOS 14.0, *) {
-  colors += [("quinaryLabel", .quinaryLabelColor), ("systemFill", .systemFill), ("secondarySystemFill", .secondarySystemFill),
-             ("tertiarySystemFill", .tertiarySystemFill), ("quaternarySystemFill", .quaternarySystemFill), ("quinarySystemFill", .quinarySystemFill)]
-}
+colors += [("quinaryLabel", .quinaryLabelColor), ("systemFill", .systemFill), ("secondarySystemFill", .secondarySystemFill),
+           ("tertiarySystemFill", .tertiarySystemFill), ("quaternarySystemFill", .quaternarySystemFill), ("quinarySystemFill", .quinarySystemFill)]
 
 var out: [String: Any] = ["macOS": ProcessInfo.processInfo.operatingSystemVersionString]
 for (mode, name) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua), ("lightHighContrast", .accessibilityHighContrastAqua), ("darkHighContrast", .accessibilityHighContrastDarkAqua)] {

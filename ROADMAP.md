@@ -318,7 +318,7 @@ is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/is
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** Native releases for macOS 15 and later, Windows 10 and 11, and
+- **Systems:** Native releases for macOS 26 and later, Windows 10 and 11, and
   Linux reach feature parity across the required workflows and follow current
   platform design guidance using system controls and conventions
   ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux

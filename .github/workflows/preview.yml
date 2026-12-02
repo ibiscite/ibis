@@ -73,7 +73,9 @@ jobs:
       github.event_name == 'workflow_dispatch' &&
       ((inputs.update_test && (github.ref != 'refs/heads/main' || inputs.publish)) ||
       (inputs.macos_installed_journey && (github.ref_type != 'branch' || github.ref_name == 'main' || inputs.publish || inputs.update_test)))
-    runs-on: ubuntu-24.04
+    # Each runner image is named once in this file, at its anchor: the newest
+    # generally available images (&linux, &macos, &windows) build and test.
+    runs-on: &linux ubuntu-26.04
     timeout-minutes: 2
     steps:
       - name: Refuse conflicting options
@@ -93,7 +95,7 @@ jobs:
     # Reads what an actual Zotero sends, so a change in Zotero's answers or
     # a wrong assumption about them fails here rather than on a tester's
     # computer. Downloads the current Zotero release from zotero.org.
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -137,7 +139,7 @@ jobs:
   nightly-commit:
     name: Choose the nightly commit
     if: github.event.schedule == '7 2 * * *'
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 5
     permissions:
       contents: read
@@ -170,7 +172,7 @@ jobs:
     name: Third-party notices
     needs: nightly-commit
     if: ${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 15
     outputs:
       tauri_pointer: ${{ steps.tauri-pointer.outputs.needed }}
@@ -272,7 +274,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Linux, os: ubuntu-22.04, target: x86_64-unknown-linux-gnu }
+          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
     defaults: &bash-defaults
       run:
         shell: bash
@@ -297,7 +299,6 @@ jobs:
             exit 1
           fi
 
-      # Ubuntu 22.04 keeps the Linux packages compatible with older glibc.
       # The app indicator library is needed for the tray item in the AppImage.
       - name: Install system libraries (Linux)
         if: runner.os == 'Linux'
@@ -547,7 +548,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { name: Windows, os: &windows windows-2025, target: x86_64-pc-windows-msvc }
     defaults: *bash-defaults
     env: *build-env
     steps: *build-steps
@@ -562,7 +563,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
+          # The macOS 27 image. Intel packages cross-build here and are checked from their headers.
+          - { name: macOS (Intel), os: &macos xcode-27, target: x86_64-apple-darwin }
     defaults: *bash-defaults
     env: *build-env
     steps: *build-steps
@@ -577,7 +579,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
+          - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
     defaults: *bash-defaults
     env: *build-env
     steps: *build-steps
@@ -586,7 +588,7 @@ jobs:
     name: Build Tauri pointer (${{ matrix.name }})
     needs: *build-needs
     if: ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && needs.notices.result == 'success' && needs.notices.outputs.tauri_pointer == 'true' }}
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 60
     permissions: *attest-permissions
     strategy:
@@ -604,7 +606,7 @@ jobs:
   release-checks:
     name: Release checks (Linux)
     if: startsWith(github.ref, 'refs/tags/v') && !inputs.update_test
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 30
     env:
       RUSTFLAGS: -D warnings
@@ -636,7 +638,7 @@ jobs:
   style-changes:
     name: Citation style changes
     if: startsWith(github.ref, 'refs/tags/v') && !inputs.update_test
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 60
     steps:
       - name: Checkout
@@ -681,7 +683,7 @@ jobs:
     name: Paste into Notepad (Windows)
     needs: nightly-commit
     if: ${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') }}
-    runs-on: windows-2025
+    runs-on: *windows
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -721,7 +723,7 @@ jobs:
     if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-macos-intel.result == 'success' }}
     name: Sign (${{ matrix.name }})
     needs: build-macos-intel
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 15
     # Holds the signing certificate; deployable only from main and v tags.
     environment: macos-signing
@@ -821,7 +823,7 @@ jobs:
     if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.MACOS_SIGNING_LEAF != '' && needs.build-apple-silicon.result == 'success' }}
     name: Sign (${{ matrix.name }})
     needs: build-apple-silicon
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 15
     environment: macos-signing
     permissions: *attest-permissions
@@ -837,7 +839,7 @@ jobs:
     name: Sign Tauri pointer (${{ matrix.name }})
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && vars.MACOS_SIGNING_LEAF != '' && needs.build-tauri-pointer.result == 'success' }}
     needs: build-tauri-pointer
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 15
     environment: macos-signing
     permissions: *attest-permissions
@@ -866,7 +868,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
     defaults: *bash-defaults
     steps: &verify-steps
       # A signing failure leaves unsigned macOS packages, which must not pass.
@@ -930,7 +932,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
+          - { name: Windows, os: *windows, target: x86_64-pc-windows-msvc }
     defaults: *bash-defaults
     steps: *verify-steps
 
@@ -943,7 +945,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: macOS (Intel), os: macos-15, target: x86_64-apple-darwin }
+          - { name: macOS (Intel), os: *macos, target: x86_64-apple-darwin }
     defaults: *bash-defaults
     env:
       SIGNING: ${{ needs.sign-macos-intel.result }}
@@ -958,7 +960,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
+          - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
     defaults: *bash-defaults
     env:
       SIGNING: ${{ needs.sign-apple-silicon.result }}
@@ -968,7 +970,7 @@ jobs:
     name: Verify Tauri pointer (${{ matrix.name }})
     needs: [build-tauri-pointer, sign-tauri-pointer]
     if: ${{ !cancelled() && needs.build-tauri-pointer.result == 'success' }}
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -988,7 +990,7 @@ jobs:
     if: >-
       ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     permissions:
       contents: read
@@ -1057,7 +1059,7 @@ jobs:
     name: Attest Tauri pointer SBOMs (${{ matrix.name }})
     needs: [build-tauri-pointer, sign-tauri-pointer]
     if: ${{ !cancelled() && needs.build-tauri-pointer.result == 'success' }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     permissions: *attest-permissions
     strategy:
@@ -1092,9 +1094,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: macOS (Apple silicon), os: macos-15, target: aarch64-apple-darwin }
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc }
-          - { name: Linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
+          - { name: Windows, os: *windows, target: x86_64-pc-windows-msvc }
+          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
     defaults:
       run:
         shell: bash
@@ -1159,7 +1161,7 @@ jobs:
       group: publish-numbered-release
       queue: max
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 15
     # Holds the stable update signing key; only v tags may use it, after the
     # maintainer approves the deployment.
@@ -1259,7 +1261,7 @@ jobs:
       group: publish-stable-feed
       queue: max
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 15
     permissions:
       contents: write
@@ -1310,7 +1312,7 @@ jobs:
     needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
             verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon,
             sbom, install, notices, verify-tauri-pointer, sbom-tauri-pointer]
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 15
     # Holds the nightly update signing key, which Ibis (stable) never trusts.
     environment: nightly
@@ -1476,8 +1478,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, package: Ibis-Linux.AppImage }
-          - { name: Windows, os: windows-2025, target: x86_64-pc-windows-msvc, package: Ibis-Windows-setup.exe }
+          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu, package: Ibis-Linux.AppImage }
+          - { name: Windows, os: *windows, target: x86_64-pc-windows-msvc, package: Ibis-Windows-setup.exe }
     defaults:
       run:
         shell: bash

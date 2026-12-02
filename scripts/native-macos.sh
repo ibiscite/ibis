@@ -45,7 +45,7 @@ if [[ "$mode" == shots ]]; then
   if [[ -n "$before" ]]; then before=$(git rev-parse --verify --end-of-options "$before^{commit}"); fi
 fi
 export CARGO_TARGET_DIR="$root/target"
-# The app needs the macOS 26 SDK (Swift 6.2) even though it runs on macOS 15.
+# The app needs the macOS 26 SDK (Swift 6.2) or newer.
 # Hosted runners and older Macs may default to an older Xcode beside a newer one.
 if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Swift version (6\.[2-9]|[7-9])'; then
   newest=$(ls -d /Applications/Xcode_26*.app /Applications/Xcode-26*.app 2>/dev/null | sort -V | tail -1 || true)
@@ -56,10 +56,10 @@ if [[ -z "${DEVELOPER_DIR:-}" ]] && ! swift --version 2>/dev/null | grep -Eq 'Sw
     exit 1
   fi
 fi
-# SwiftPM records the deployment target as the SDK version, which makes macOS
-# draw the pre-26 look. Record the SDK the app is really built with.
+# SwiftPM records the deployment target as the SDK version. Record the SDK the
+# app is really built with, so macOS applies that SDK's behaviour.
 sdk_version=$(xcrun --sdk macosx --show-sdk-version)
-link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 15.0 -Xlinker "$sdk_version")
+link_sdk=(-Xlinker -platform_version -Xlinker macos -Xlinker 26.0 -Xlinker "$sdk_version")
 swift_build=(--package-path "$package")
 swift_package=("${swift_build[@]}")
 scratch="$package/.build"
@@ -80,7 +80,7 @@ if [[ "$mode" == package ]]; then
   version=$(node scripts/update-feed.mjs version)
   commit=$(git rev-parse HEAD)
   export IBIS_VERSION="$version+${commit:0:7}"
-  export MACOSX_DEPLOYMENT_TARGET=15.0
+  export MACOSX_DEPLOYMENT_TARGET=26.0
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
   bundle="$rust_bin/bundle"

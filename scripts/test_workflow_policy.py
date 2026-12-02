@@ -104,8 +104,8 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["conformance"]["if"], "needs.plan.outputs.csl == 'true'")
         self.assertEqual(
             jobs["rust"]["strategy"]["matrix"]["os"],
-            "${{ fromJSON(needs.plan.outputs.rust == 'true' && "
-            "'[\"ubuntu-24.04\",\"macos-15\",\"windows-2025\"]' || '[\"macos-15\"]') }}",
+            "${{ fromJSON(needs.plan.outputs.rust == 'true' && needs.plan.outputs.images "
+            "|| format('[\"{0}\"]', needs.plan.outputs.macos_image)) }}",
         )
         native_checkout = next(step for step in jobs["rust"]["steps"] if "actions/checkout@" in step.get("uses", ""))
         self.assertNotIn("path", native_checkout["with"])  # The path guard uses the hosted workspace roots.
@@ -146,6 +146,8 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(plan["outputs"], {
             **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
+            "macos_image": "${{ steps.runner.outputs.macos_image }}",
+            "images": "${{ steps.runner.outputs.images }}",
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
         self.assertEqual(checkout["with"]["fetch-depth"], 2)
@@ -401,7 +403,7 @@ class CiResultTest(unittest.TestCase):
             steps = self.workflow["jobs"][name]["steps"]
             cache_index, cache = next((i, step) for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/cache@"))
             self.assertEqual(cache["with"]["path"], "/var/cache/apt/archives")
-            self.assertEqual(cache["with"]["key"], f"apt-ubuntu-24.04-{profile}-${{{{ steps.apt.outputs.key }}}}")
+            self.assertEqual(cache["with"]["key"], f"apt-${{{{ steps.apt.outputs.os }}}}-{profile}-${{{{ steps.apt.outputs.key }}}}")
             chooser = next(i for i, step in enumerate(steps) if step.get("id") == "apt")
             installer = next(i for i, step in enumerate(steps) if f"bash scripts/ci-ubuntu-deps.sh {profile}" in step.get("run", "").splitlines())
             self.assertLess(chooser, cache_index)
@@ -420,12 +422,14 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(route["env"]["RUNNERS"], "${{ vars.RUNNERS || '{}' }}")
         self.assertEqual(
             jobs["rust"]["runs-on"],
-            "${{ matrix.os == 'macos-15' && github.event_name != 'pull_request' "
+            "${{ matrix.os == needs.plan.outputs.macos_image && github.event_name != 'pull_request' "
             "&& fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}",
         )
-        main, hosted = "refs/heads/main", "macos-15"
+        main, hosted = "refs/heads/main", route["env"]["MACOS"]
+        images = [route["env"][system] for system in ("LINUX", "MACOS", "WINDOWS")]
+        self.assertEqual(images, [jobs["plan"]["runs-on"], "xcode-27", "windows-2025"])
         local = ["self-hosted", "ibis-mac"]
-        configured = json.dumps({hosted: local})
+        configured = json.dumps({"macos": local})
         cases = [
             ("push", main, configured, local),
             ("schedule", main, configured, local),
@@ -443,11 +447,13 @@ class CiResultTest(unittest.TestCase):
                     output.write_text("", encoding="utf-8")
                     subprocess.run(
                         ["bash", "-e", "-c", route["run"]], check=True,
-                        env={**os.environ, "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
+                        env={**os.environ, **route["env"], "GITHUB_EVENT_NAME": event, "GITHUB_REF": ref,
                              "RUNNERS": runners, "GITHUB_OUTPUT": str(output)},
                     )
-                    key, value = output.read_text(encoding="utf-8").rstrip("\n").split("=", 1)
-                    self.assertEqual((key, json.loads(value)), ("macos_runner", expected))
+                    outputs = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
+                    self.assertEqual(json.loads(outputs["macos_runner"]), expected)
+                    self.assertEqual(outputs["macos_image"], hosted)
+                    self.assertEqual(json.loads(outputs["images"]), images)
 
     def test_actions_are_pinned_to_immutable_revisions(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
