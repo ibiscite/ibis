@@ -128,7 +128,7 @@ fn refresh_keeps_old_snapshots_and_refuses_ambiguous_keys() {
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             library.clone(),
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             (*second).clone(),
         ))
@@ -147,7 +147,7 @@ fn refresh_keeps_old_snapshots_and_refuses_ambiguous_keys() {
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             library,
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(vec![]).unwrap(),
         ))
@@ -198,7 +198,7 @@ fn a_slow_subscriber_wakes_to_current_state_without_blocking_publications() {
             publishing
                 .publish_library(&ibis_sources::LoadedLibrary::new(
                     library.clone(),
-                    ibis_engine::LibraryKind::Snapshot,
+                    ibis_core::contract::LibraryKind::Snapshot,
                     ibis_engine::SourceCapability::SNAPSHOT,
                     Snapshot::new(vec![]).unwrap(),
                 ))
@@ -207,7 +207,7 @@ fn a_slow_subscriber_wakes_to_current_state_without_blocking_publications() {
         publishing
             .publish_library(&ibis_sources::LoadedLibrary::new(
                 library,
-                ibis_engine::LibraryKind::Snapshot,
+                ibis_core::contract::LibraryKind::Snapshot,
                 ibis_engine::SourceCapability::SNAPSHOT,
                 (*latest).clone(),
             ))
@@ -223,7 +223,7 @@ fn a_slow_subscriber_wakes_to_current_state_without_blocking_publications() {
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             newest.objects()[0].object.id().library.clone(),
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(vec![]).unwrap(),
         ))

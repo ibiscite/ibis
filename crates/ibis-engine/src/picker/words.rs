@@ -1,5 +1,5 @@
 //! Swift renders these short, catalogue-owned labels before the daemon opens.
-use crate::catalogue::Language;
+use ibis_core::contract::Language;
 use std::collections::BTreeMap;
 
 pub(super) const COPIED: &str = "picker-native-copied";

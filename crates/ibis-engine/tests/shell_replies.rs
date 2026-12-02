@@ -2,10 +2,9 @@
 //! schemas and decode into the engine's own types. `ibis`'s daemon tests
 //! capture them (`shell_replies_match_their_fixtures`).
 #![cfg(test)]
+use ibis_core::contract::picker::*;
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
-use ibis_engine::grants::PasteChoice;
-use ibis_engine::picker::*;
-use ibis_engine::settings::native::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_engine::{PickerMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};

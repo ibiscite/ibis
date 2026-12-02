@@ -17,9 +17,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use ibis_core::contract::adapter::{ADAPTER_PROTOCOL, AdapterMethod, AdapterRefusal, AdapterRequest, AdapterSkipCause};
-use ibis_core::contract::{LibraryObject, Snapshot};
+use ibis_core::contract::{LibraryKind, LibraryObject, Snapshot};
 
-use crate::{LibraryKind, LoadedLibrary, SourceCapability, SourceWarning, WarningCause, WarningCode};
+use crate::{LoadedLibrary, SourceCapability, SourceWarning, WarningCause, WarningCode};
 
 mod response;
 

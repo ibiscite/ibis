@@ -2,8 +2,7 @@
 use ibis_core::contract::*;
 use ibis_engine::settings::{Settings, writings};
 use ibis_engine::{
-    Cancellation, Engine, KeyCheck, LibraryKind, ProjectAssessmentState as Assessment, SourceCapability,
-    request::KeyCitationRequest,
+    Cancellation, Engine, KeyCheck, ProjectAssessmentState as Assessment, SourceCapability, request::KeyCitationRequest,
 };
 use serde_json::json;
 use std::sync::Arc;

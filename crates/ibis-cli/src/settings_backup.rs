@@ -237,7 +237,7 @@ fn setting_label(setting: &str) -> String {
         "small_surprises" => "Small surprises",
         "search_glyph" => {
             let id = ibis_engine::settings::declaration::Preference::SearchGlyph.label_id();
-            return ibis_engine::catalogue::text_in(ibis_engine::catalogue::Language::English, id, None, &[])
+            return ibis_engine::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[])
                 .unwrap_or_else(|| id.into());
         }
         "appearance" => "Appearance",

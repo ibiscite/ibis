@@ -1,109 +1,9 @@
-use super::{
-    PickerEntry, PickerFix, PickerFormatScope, PickerLibrary, PickerLibraryCondition, PickerNotice,
-    PickerNoticeCopyReason, PickerStatus, word,
-};
-use crate::{catalogue::Language, discovery::ZoteroPresence, format::FormatFrom, outputs};
-use ibis_core::contract::ItemRef;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
-
-#[derive(Default, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerPresentation {
-    pub target_name: Option<String>,
-    pub zotero_presence: Option<ZoteroPresence>,
-    #[serde(default)]
-    pub has_previous_zotero: bool,
-    pub copy: Option<PickerNoticeCopyReason>,
-    #[serde(default)]
-    pub notice_surface: PickerNoticeSurface,
-    pub text_percent: u16,
-}
-
-#[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeSurface {
-    /// Return may paste. The notice explains the current delivery.
-    #[default]
-    Delivery,
-    /// Return always copies. One line holds both library warnings and delivery notices.
-    CopyOnlyStatus,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerScreen {
-    pub actions: Vec<PickerAction>,
-    pub empty: Option<PickerEmpty>,
-    pub search_prompt: Option<String>,
-    pub format_context: Option<String>,
-    pub format_owner: Option<String>,
-    pub remembered_format_owner: Option<String>,
-    pub format_name: String,
-    pub format_accessibility_label: String,
-    pub bar_title: String,
-    pub bar_short_title: String,
-    pub copy_short_title: String,
-    pub paste: bool,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerActionId {
-    RespondToNotice,
-    DismissNotice,
-    Toggle,
-    Page,
-    Peek,
-    Format,
-    KeepOrder,
-    Undo,
-    StartOver,
-    Library,
-    OpenSource,
-    LocateLibrary,
-    ChooseLibrary,
-    Reload,
-    LargerText,
-    SmallerText,
-    Settings,
-    Copy,
-    Deliver,
-    ClearSearch,
-    Practice,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerAction {
-    pub id: PickerActionId,
-    pub label: String,
-    pub group: Option<String>,
-    pub enabled: bool,
-    pub refusal: Option<PickerStatus>,
-    pub macos_key: Option<String>,
-}
-
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerEmptyKind {
-    NewLibrary,
-    NoMatches,
-    Choose,
-    PracticeOffer,
-    PracticeSearch,
-    Missing,
-    Unreadable,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerEmpty {
-    pub kind: PickerEmptyKind,
-    pub title: String,
-    pub detail: Option<String>,
-    pub primary: Option<PickerAction>,
-    pub secondary: Option<PickerAction>,
-    /// Return opens the recovery or practice action on these screens.
-    pub return_runs_primary: bool,
-}
+use super::{problem_status, word};
+use crate::outputs;
+use ibis_core::contract::picker::*;
+use ibis_core::contract::settings::ZoteroPresence;
+use ibis_core::contract::{ItemRef, Language};
+use ibis_core::destination::FormatFrom;
 
 pub(super) struct ScreenInput<'a> {
     pub language: Language,
@@ -224,7 +124,7 @@ impl ScreenInput<'_> {
             .map(|(id, label, group, enabled, refusal, macos_key)| {
                 let label = match self.notice {
                     Some(notice) if notice.command == Some(id) => notice.action_label.clone().unwrap_or(label),
-                    Some(notice) if id == DismissNotice && notice.prompt == Some(super::NoticePrompt::OpenAtLogin) => {
+                    Some(notice) if id == DismissNotice && notice.prompt == Some(NoticePrompt::OpenAtLogin) => {
                         w("picker-native-login-offer-not-now")
                     }
                     _ => label,
@@ -369,7 +269,7 @@ impl ScreenInput<'_> {
             return problem.clone();
         }
         let (id, cause, fix) = reason.words();
-        PickerStatus::problem(self.language, cause, id, None, fix, None)
+        problem_status(self.language, cause, id, None, fix, None)
     }
 
     fn format_context(&self, name: &str, owner: Option<&str>, remembered_owner: Option<&str>) -> Option<String> {
@@ -423,8 +323,8 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn words(self) -> (&'static str, super::PickerProblemKind, Option<PickerFix>) {
-        use super::PickerProblemKind as P;
+    fn words(self) -> (&'static str, PickerProblemKind, Option<PickerFix>) {
+        use PickerProblemKind as P;
         match self {
             Self::Select => ("picker-native-select-reference", P::NoSelection, None),
             Self::NoCitation => ("picker-native-no-citation", P::NoSelection, None),

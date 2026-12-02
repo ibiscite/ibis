@@ -512,7 +512,7 @@ fn library_name(library: &LibraryInfo, names: &BTreeMap<String, String>) -> Stri
     let id = library.id.as_str();
     field(&names.get(id).cloned().unwrap_or_else(|| match library.zotero {
         Some(ibis_core::zotero::Library::Group(group)) => format!("Zotero group {group}"),
-        _ if library.kind == ibis_engine::LibraryKind::Zotero => "Zotero".into(),
+        _ if library.kind == ibis_core::contract::LibraryKind::Zotero => "Zotero".into(),
         _ => id.into(),
     }))
 }
@@ -1006,7 +1006,7 @@ pub(super) fn reason_sentence(reason: ErrorReason) -> String {
 fn test_library(id: &str, objects: usize) -> LibraryInfo {
     LibraryInfo {
         id: LibraryId::new(id).unwrap(),
-        kind: ibis_engine::LibraryKind::Zotero,
+        kind: ibis_core::contract::LibraryKind::Zotero,
         capabilities: vec![],
         revision: ibis_core::contract::Fingerprint::of_bytes(id.as_bytes()),
         objects,
