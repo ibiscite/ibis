@@ -1,4 +1,4 @@
-use crate::clipboard::{self, GIVE_BACK_AFTER, Next, Saved};
+use crate::clipboard::{self, GIVE_BACK_AFTER, Owed};
 use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
@@ -31,17 +31,7 @@ thread_local! {
     /// The short selection taken at the last capture, handed to the search once.
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The clipboard a paste replaced, until that paste settles.
-    static WAITING: RefCell<Option<Waiting>> = const { RefCell::new(None) };
-}
-
-/// What the person had copied, owed back once the paste of `receipt` lands.
-struct Waiting {
-    receipt: u32,
-    /// The change count of the citation write.
-    written: isize,
-    saved: Saved,
-    /// Rewritten without the transient marker if Ibis only copies.
-    citation: (String, Option<String>, Option<String>),
+    static WAITING: RefCell<Option<Owed>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone)]
@@ -324,33 +314,16 @@ unsafe extern "C" fn ibis_native_write(
     }) else {
         return 0;
     };
-    // A copy keeps the citation. A paste saves what it replaces, unless macOS
-    // would ask first; a paste over an earlier one still owes the first.
-    let saved = WAITING.take().and_then(|waiting| {
-        (paste && clipboard::carries(Some(waiting.written), board.changeCount())).then_some(waiting.saved)
+    let readable = paste && clipboard::readable_without_asking(&board);
+    let content = ClipboardContent { text, html, rtf };
+    let (receipt, owed) = clipboard::write_citation(&board, WAITING.take(), content, paste, readable, |publish| {
+        TARGET
+            .write_copy(paste.then_some(attempt), || {
+                Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+            })
+            .unwrap_or(0)
     });
-    let saved = match saved {
-        Some(saved) => Some(saved),
-        None if paste && clipboard::readable_without_asking(&board) => clipboard::save(&board),
-        None => None,
-    };
-    let written = Cell::new(None);
-    let receipt = TARGET
-        .write_copy(paste.then_some(attempt), || {
-            let count = clipboard::publish(&board, ClipboardContent { text, html, rtf }, saved.is_some())?;
-            written.set(count);
-            Ok(count.and_then(|count| i64::try_from(count).ok()))
-        })
-        .unwrap_or(0);
-    if let (Some(saved), Some(written), true) = (saved, written.get(), receipt != 0) {
-        let citation = (text.to_owned(), html.map(str::to_owned), rtf.map(str::to_owned));
-        WAITING.set(Some(Waiting {
-            receipt,
-            written,
-            saved,
-            citation,
-        }));
-    }
+    WAITING.set(owed);
     receipt
 }
 
@@ -365,40 +338,19 @@ fn settled(receipt: u32, pasted: bool) {
 }
 
 fn settle_clipboard(receipt: u32, pasted: bool) {
-    let Some(pending) =
-        WAITING.with_borrow(|waiting| waiting.as_ref().map(|waiting| (waiting.receipt, waiting.written)))
+    let board = NSPasteboard::generalPasteboard();
+    let Some((written, count)) = WAITING.with_borrow_mut(|owed| clipboard::settle(&board, owed, receipt, pasted))
     else {
         return;
     };
-    let board = NSPasteboard::generalPasteboard();
-    let next = clipboard::next(pending, receipt, board.changeCount(), pasted);
-    if next == Next::Leave {
-        return;
-    }
-    let Some(waiting) = WAITING.take() else { return };
-    let count = match next {
-        Next::GiveBack => clipboard::give_back(&board, &waiting.saved, waiting.written),
-        Next::KeepCitation => {
-            let (text, html, rtf) = &waiting.citation;
-            let content = ClipboardContent {
-                text,
-                html: html.as_deref(),
-                rtf: rtf.as_deref(),
-            };
-            clipboard::publish(&board, content, false).ok().flatten()
-        }
-        Next::Leave | Next::Forget => None,
-    };
     // A picker that began over the citation now begins over what replaced it.
-    if let Some(count) = count {
-        PENDING.with_borrow_mut(|pending| {
-            if let Some((_, mark, _)) = pending
-                && *mark == waiting.written
-            {
-                *mark = count;
-            }
-        });
-    }
+    PENDING.with_borrow_mut(|pending| {
+        if let Some((_, mark, _)) = pending
+            && *mark == written
+        {
+            *mark = count;
+        }
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

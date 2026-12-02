@@ -84,11 +84,11 @@ pub(crate) fn readable_without_asking(board: &NSPasteboard) -> bool {
 
 /// Every item the clipboard held, with every type it could be read as. It
 /// lives only in memory until it is given back, and is never logged.
-pub(crate) struct Saved(Vec<Vec<(Retained<NSPasteboardType>, Retained<NSData>)>>);
+struct Saved(Vec<Vec<(Retained<NSPasteboardType>, Retained<NSData>)>>);
 
 /// Read what the clipboard holds now, or nothing when an item cannot be read
-/// or the whole is too large to hold. Ask [`readable_without_asking`] first.
-pub(crate) fn save(board: &NSPasteboard) -> Option<Saved> {
+/// or the whole is too large to hold.
+fn save(board: &NSPasteboard) -> Option<Saved> {
     let mut size = 0usize;
     let mut items = Vec::new();
     for item in board.pasteboardItems()?.to_vec() {
@@ -111,7 +111,7 @@ pub(crate) fn save(board: &NSPasteboard) -> Option<Saved> {
 
 /// Put `saved` back while the clipboard still holds the write counted
 /// `written`. Returns the new count, or nothing when someone wrote since.
-pub(crate) fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> Option<isize> {
+fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> Option<isize> {
     if board.changeCount() != written {
         return None;
     }
@@ -133,9 +133,89 @@ pub(crate) fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> 
     Some(count)
 }
 
+/// What the person had copied, owed back once the paste of `receipt` lands.
+pub(crate) struct Owed {
+    receipt: u32,
+    /// The change count of the citation write.
+    written: isize,
+    saved: Saved,
+    /// Rewritten without the transient marker if Ibis only copies.
+    citation: (String, Option<String>, Option<String>),
+}
+
+/// Write a citation through `commit`, which calls the given publish at most
+/// once and returns the write's receipt, or 0. A copy keeps the citation. A
+/// paste saves what it replaces when it is `readable` without macOS asking;
+/// a paste over an earlier one still owes the first. Returns the receipt
+/// and what is owed now.
+pub(crate) fn write_citation(
+    board: &NSPasteboard,
+    owed: Option<Owed>,
+    content: ClipboardContent<'_>,
+    paste: bool,
+    readable: bool,
+    commit: impl FnOnce(&mut dyn FnMut() -> Result<Option<isize>, String>) -> u32,
+) -> (u32, Option<Owed>) {
+    let carry = paste && owed.as_ref().is_some_and(|owed| owed.written == board.changeCount());
+    let fresh = if paste && !carry && readable { save(board) } else { None };
+    let transient = carry || fresh.is_some();
+    let mut written = None;
+    let receipt = commit(&mut || {
+        let count = publish(board, content, transient)?;
+        written = count;
+        Ok(count)
+    });
+    // Nothing was published: an earlier paste still waits on its own citation.
+    let Some(written) = written else { return (receipt, owed) };
+    let saved = if carry { owed.map(|owed| owed.saved) } else { fresh };
+    let citation = (
+        content.text.to_owned(),
+        content.html.map(str::to_owned),
+        content.rtf.map(str::to_owned),
+    );
+    let owed = saved.filter(|_| receipt != 0).map(|saved| Owed {
+        receipt,
+        written,
+        saved,
+        citation,
+    });
+    (receipt, owed)
+}
+
+/// The paste of `receipt` settled: a landed paste gives the clipboard back,
+/// a copy keeps the citation without the marker. Returns the citation's
+/// count and the clipboard's new one when Ibis rewrote it.
+pub(crate) fn settle(
+    board: &NSPasteboard,
+    owed: &mut Option<Owed>,
+    receipt: u32,
+    pasted: bool,
+) -> Option<(isize, isize)> {
+    let pending = owed.as_ref().map(|owed| (owed.receipt, owed.written))?;
+    let next = next(pending, receipt, board.changeCount(), pasted);
+    if next == Next::Leave {
+        return None;
+    }
+    let owed = owed.take()?;
+    let count = match next {
+        Next::GiveBack => give_back(board, &owed.saved, owed.written),
+        Next::KeepCitation => {
+            let (text, html, rtf) = &owed.citation;
+            let content = ClipboardContent {
+                text,
+                html: html.as_deref(),
+                rtf: rtf.as_deref(),
+            };
+            publish(board, content, false).ok().flatten()
+        }
+        Next::Leave | Next::Forget => None,
+    }?;
+    Some((owed.written, count))
+}
+
 /// What a settled paste does with the clipboard it replaced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Next {
+enum Next {
     /// The pending clipboard belongs to another write: leave it.
     Leave,
     /// Someone copied since: their copy stays, and the saved one is dropped.
@@ -147,7 +227,7 @@ pub(crate) enum Next {
 }
 
 /// `pending` is the write a saved clipboard waits on, as (receipt, count).
-pub(crate) fn next((owner, written): (u32, isize), receipt: u32, current: isize, pasted: bool) -> Next {
+fn next((owner, written): (u32, isize), receipt: u32, current: isize, pasted: bool) -> Next {
     if owner != receipt {
         Next::Leave
     } else if written != current {
@@ -159,15 +239,18 @@ pub(crate) fn next((owner, written): (u32, isize), receipt: u32, current: isize,
     }
 }
 
-/// A second paste before the first gives back still owes the person the
-/// clipboard they had: carry it while the clipboard holds Ibis's own write.
-pub(crate) fn carries(pending: Option<isize>, current: isize) -> bool {
-    pending == Some(current)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
+
+    /// AppKit's pasteboards are used from one thread in the app; tests take turns.
+    static SERIAL: Mutex<()> = Mutex::new(());
+
+    fn private_board() -> (MutexGuard<'static, ()>, Retained<NSPasteboard>) {
+        let turn = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+        (turn, NSPasteboard::pasteboardWithUniqueName())
+    }
 
     fn text(board: &NSPasteboard, kind: &str) -> Option<String> {
         board
@@ -207,7 +290,7 @@ mod tests {
 
     #[test]
     fn shares_the_same_text_in_every_native_flavor() -> Result<(), String> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+        let (_turn, board) = private_board();
         let content = content();
         assert_eq!(publish_macos(&board, content)?, Some(board.changeCount()));
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content.text));
@@ -240,14 +323,27 @@ mod tests {
             .collect()
     }
 
+    /// Write as the bridge does, with `receipt` standing for the write's.
+    fn write(board: &NSPasteboard, owed: Option<Owed>, paste: bool, receipt: u32) -> (u32, Option<Owed>) {
+        write_citation(board, owed, content(), paste, true, |publish| {
+            publish().ok().flatten().map_or(0, |_| receipt)
+        })
+    }
+
     #[test]
-    fn a_paste_gives_back_every_item_and_flavor_copied_before() -> Result<(), String> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+    fn a_paste_gives_back_every_item_and_flavor_copied_before() {
+        let (_turn, board) = private_board();
         copy_two_items(&board);
         let before = flavors(&board);
-        let saved = save(&board).ok_or("the invented items were not saved")?;
+        assert_eq!(before.len(), 2);
+        assert!(
+            before[0]
+                .iter()
+                .any(|(kind, _)| kind == "org.nspasteboard.ConcealedType")
+        );
 
-        let written = publish(&board, content(), true)?.ok_or("the citation write was not ours")?;
+        let (receipt, mut owed) = write(&board, None, true, 7);
+        assert_eq!(receipt, 7);
         assert_eq!(
             text(&board, TRANSIENT).as_deref(),
             Some(""),
@@ -255,52 +351,99 @@ mod tests {
         );
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
 
-        let restored = give_back(&board, &saved, written).ok_or("the clipboard was not given back")?;
-        assert_eq!(restored, board.changeCount());
-        assert_eq!(before.len(), 2);
-        assert!(
-            before[0]
-                .iter()
-                .any(|(kind, _)| kind == "org.nspasteboard.ConcealedType")
-        );
+        assert!(settle(&board, &mut owed, 7, true).is_some());
+        assert!(owed.is_none());
         assert_eq!(
             flavors(&board),
             before,
             "every item and flavor, and the source's own marker, come back"
         );
-        assert_eq!(text(&board, TRANSIENT), None);
-        Ok(())
     }
 
     #[test]
-    fn a_copy_made_after_the_citation_is_left_alone() -> Result<(), String> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+    fn a_copy_made_after_the_citation_is_left_alone() {
+        let (_turn, board) = private_board();
         copy_two_items(&board);
-        let saved = save(&board).ok_or("the invented items were not saved")?;
-        let written = publish(&board, content(), true)?.ok_or("the citation write was not ours")?;
-
+        let (_, mut owed) = write(&board, None, true, 7);
         board.clearContents();
         board.setString_forType(
             &NSString::from_str("copied meanwhile"),
             &NSString::from_str("public.utf8-plain-text"),
         );
-        assert_eq!(give_back(&board, &saved, written), None);
+        assert_eq!(settle(&board, &mut owed, 7, true), None);
+        assert!(owed.is_none(), "the saved clipboard is dropped");
         assert_eq!(
             text(&board, "public.utf8-plain-text").as_deref(),
             Some("copied meanwhile")
         );
-        Ok(())
     }
 
     #[test]
-    fn an_empty_clipboard_comes_back_empty() -> Result<(), String> {
-        let board = NSPasteboard::pasteboardWithUniqueName();
+    fn an_empty_clipboard_comes_back_empty() {
+        let (_turn, board) = private_board();
         board.clearContents();
-        let saved = save(&board).ok_or("an empty clipboard can be saved")?;
-        let written = publish(&board, content(), true)?.ok_or("the citation write was not ours")?;
-        assert!(give_back(&board, &saved, written).is_some());
+        let (_, mut owed) = write(&board, None, true, 7);
+        assert!(settle(&board, &mut owed, 7, true).is_some());
         assert_eq!(board.pasteboardItems().map(|items| items.len()), Some(0));
-        Ok(())
+    }
+
+    #[test]
+    fn a_paste_that_becomes_a_copy_keeps_the_citation_as_an_ordinary_copy() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let (_, mut owed) = write(&board, None, true, 7);
+        assert!(settle(&board, &mut owed, 7, false).is_some());
+        assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
+        assert_eq!(text(&board, TRANSIENT), None);
+        assert!(owed.is_none());
+    }
+
+    #[test]
+    fn a_copy_or_an_unreadable_clipboard_writes_an_ordinary_copy() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let (_, owed) = write(&board, None, true, 7);
+        assert!(owed.is_some());
+        let (receipt, owed) = write(&board, owed, false, 8);
+        assert_eq!(receipt, 8);
+        assert!(owed.is_none(), "Copy keeps the citation");
+        assert_eq!(text(&board, TRANSIENT), None);
+
+        copy_two_items(&board);
+        let (_, owed) = write_citation(&board, None, content(), true, false, |publish| {
+            publish().ok().flatten().map_or(0, |_| 9)
+        });
+        assert!(owed.is_none(), "nothing is read where macOS would ask");
+        assert_eq!(text(&board, TRANSIENT), None);
+    }
+
+    #[test]
+    fn a_second_paste_still_owes_the_clipboard_from_before_the_first() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let before = flavors(&board);
+        let (_, owed) = write(&board, None, true, 7);
+        let (_, mut owed) = write(&board, owed, true, 8);
+        assert_eq!(text(&board, TRANSIENT).as_deref(), Some(""));
+        assert_eq!(
+            settle(&board, &mut owed, 7, true),
+            None,
+            "the first paste's give-back waits for the second"
+        );
+        assert!(settle(&board, &mut owed, 8, true).is_some());
+        assert_eq!(flavors(&board), before);
+    }
+
+    #[test]
+    fn a_write_that_publishes_nothing_leaves_the_earlier_paste_owed() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let before = flavors(&board);
+        let (_, owed) = write(&board, None, true, 7);
+        let (receipt, mut owed) = write_citation(&board, owed, content(), false, true, |_| 0);
+        assert_eq!(receipt, 0);
+        assert!(settle(&board, &mut owed, 7, true).is_some());
+        assert_eq!(flavors(&board), before);
     }
 
     #[test]
@@ -313,15 +456,5 @@ mod tests {
         // The clipboard still holds the citation.
         assert_eq!(next((7, 40), 7, 40, true), Next::GiveBack);
         assert_eq!(next((7, 40), 7, 40, false), Next::KeepCitation);
-    }
-
-    #[test]
-    fn a_second_paste_carries_the_first_clipboard_only_over_its_own_citation() {
-        assert!(carries(Some(40), 40));
-        assert!(
-            !carries(Some(40), 41),
-            "a copy made in between is what the person has now"
-        );
-        assert!(!carries(None, 40));
     }
 }
