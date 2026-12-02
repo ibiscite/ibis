@@ -364,7 +364,7 @@ impl Engine {
             state
                 .libraries
                 .get(&pick.item.library)
-                .is_some_and(|library| library.kind == ibis_sources::LibraryKind::Zotero)
+                .is_some_and(|library| library.kind == ibis_core::contract::LibraryKind::Zotero)
         });
         if uses_zotero && !state.zotero_ready {
             return Err(error(ErrorCode::SourceUnavailable));

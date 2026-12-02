@@ -160,7 +160,7 @@ mod tests {
     use crate::library::engine_library::FileLibrary;
     use crate::preferences::SettingsFile;
     use crate::session_references::SessionReferences;
-    use ibis_engine::settings::Density;
+    use ibis_core::contract::settings::Density;
 
     #[test]
     fn picker_snapshot_refreshes_a_library_loaded_before_subscription_and_keeps_its_destination()

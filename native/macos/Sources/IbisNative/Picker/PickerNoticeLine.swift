@@ -19,7 +19,7 @@ struct PickerNoticeLine: View {
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if notice != nil {
-                ForEach(store.noticeCommands.filter(store.canRun), id: \.self) { command in
+                ForEach(store.noticeCommands.filter { store.canHoldFocus(.notice($0), focused: nil) }, id: \.self) { command in
                     if command == .dismissNotice, notice?.prompt == .openAtLogin {
                         action(command).accessibilityIdentifier("ibis.picker.login-offer.not-now")
                     } else {

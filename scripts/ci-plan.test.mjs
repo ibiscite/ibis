@@ -130,11 +130,11 @@ test("local portability checks staged and untracked paths and ignores working-tr
   const run = () => spawnSync(process.execPath, [script, "--local"], { cwd, encoding: "utf8" });
   const untracked = run();
   assert.equal(untracked.status, 1);
-  assert.match(untracked.stderr, /Non-portable filename on windows-2025: "docs\/aux.md"/);
+  assert.match(untracked.stderr, /Non-portable filename on windows: "docs\/aux.md"/);
   git("add", path);
   const staged = run();
   assert.equal(staged.status, 1);
-  assert.match(staged.stderr, /Non-portable filename on windows-2025: "docs\/aux.md"/);
+  assert.match(staged.stderr, /Non-portable filename on windows: "docs\/aux.md"/);
   git("commit", "-qm", "add reserved filename");
   rmSync(join(cwd, path));
   const deleted = run();
@@ -148,9 +148,9 @@ test("Windows rejects reserved names, forbidden characters and trailing dots or 
     "docs/guide./index.md", "docs/guide /index.md",
     ...[..."<>:\"\\|?*", "\u0001", "\u001f"].map((character) => `docs/guide${character}.md`),
   ]) {
-    assert.throws(() => checkPortablePaths([path], "windows-2025"), /Non-portable filename/, path);
+    assert.throws(() => checkPortablePaths([path], "windows"), /Non-portable filename/, path);
   }
-  checkPortablePaths(["docs/auxiliary.md", "docs/COM10/guide.md", "docs/guide .md"], "windows-2025");
+  checkPortablePaths(["docs/auxiliary.md", "docs/COM10/guide.md", "docs/guide .md"], "windows");
 });
 
 test("case-insensitive checkouts reject file, directory and file-directory collisions", () => {
@@ -159,25 +159,25 @@ test("case-insensitive checkouts reject file, directory and file-directory colli
     ["docs/guide/intro.md", "docs/Guide/install.md"],
     ["docs/guide.md", "docs/Guide.md/index.md"],
   ]) {
-    checkPortablePaths(paths, "ubuntu-24.04");
-    for (const system of ["macos-15", "windows-2025"]) {
+    checkPortablePaths(paths, "linux");
+    for (const system of ["macos", "windows"]) {
       assert.throws(() => checkPortablePaths(paths, system), /Conflicting checkout paths/);
     }
   }
 });
 
 test("macOS rejects canonical name collisions and Git directory aliases", () => {
-  assert.throws(() => checkPortablePaths(["docs/café.md", "docs/cafe\u0301.md"], "macos-15"), /Conflicting checkout paths/);
-  assert.throws(() => checkPortablePaths(["docs/.g\u200dit/guide.md"], "macos-15"), /Non-portable filename/);
+  assert.throws(() => checkPortablePaths(["docs/café.md", "docs/cafe\u0301.md"], "macos"), /Conflicting checkout paths/);
+  assert.throws(() => checkPortablePaths(["docs/.g\u200dit/guide.md"], "macos"), /Non-portable filename/);
 });
 
 test("checkout components have a 255-byte limit on Unix and a 255-code-unit limit on Windows", () => {
-  for (const system of ["ubuntu-24.04", "macos-15"]) {
+  for (const system of ["linux", "macos"]) {
     checkPortablePaths([`docs/${"é".repeat(126)}.md`], system);
     assert.throws(() => checkPortablePaths([`docs/${"é".repeat(126)}x.md`], system), /component exceeds 255 UTF-8 bytes/);
     assert.throws(() => checkPortablePaths([`docs/${"é".repeat(128)}/guide.md`], system), /component exceeds 255 UTF-8 bytes/);
   }
-  assert.throws(() => checkPortablePaths([`docs/${"😀".repeat(127)}.md`], "windows-2025"), /component exceeds 255 UTF-16 code units/);
+  assert.throws(() => checkPortablePaths([`docs/${"😀".repeat(127)}.md`], "windows"), /component exceeds 255 UTF-16 code units/);
 });
 
 // Build a Markdown path of the given ASCII length with room in each component.
@@ -188,8 +188,8 @@ function markdownPath(length) {
 
 test("Unix path limits count UTF-8 bytes including the hosted checkout root", () => {
   for (const [system, max, root] of [
-    ["ubuntu-24.04", 4095, "/home/runner/work/ibis/ibis/"],
-    ["macos-15", 1023, "/Users/runner/work/ibis/ibis/"],
+    ["linux", 4095, "/home/runner/work/ibis/ibis/"],
+    ["macos", 1023, "/Users/runner/work/ibis/ibis/"],
   ]) {
     const atLimit = markdownPath(max - root.length);
     checkPortablePaths([atLimit], system);
@@ -200,11 +200,11 @@ test("Unix path limits count UTF-8 bytes including the hosted checkout root", ()
 test("Windows file and directory limits count UTF-16 code units including the hosted checkout root", () => {
   const root = "D:\\a\\ibis\\ibis\\";
   const file = markdownPath(259 - root.length);
-  checkPortablePaths([file], "windows-2025");
-  assert.throws(() => checkPortablePaths([file.replace("b", "😀")], "windows-2025"), /checkout path exceeds 259 UTF-16 code units/);
+  checkPortablePaths([file], "windows");
+  assert.throws(() => checkPortablePaths([file.replace("b", "😀")], "windows"), /checkout path exceeds 259 UTF-16 code units/);
   const directory = "a".repeat(247 - root.length - "docs/".length);
-  checkPortablePaths([`docs/${directory}/guide.md`], "windows-2025");
-  assert.throws(() => checkPortablePaths([`docs/${directory}a/guide.md`], "windows-2025"), /checkout directory exceeds 247 UTF-16 code units/);
+  checkPortablePaths([`docs/${directory}/guide.md`], "windows");
+  assert.throws(() => checkPortablePaths([`docs/${directory}a/guide.md`], "windows"), /checkout directory exceeds 247 UTF-16 code units/);
 });
 
 test("a PR must have portable filenames even for prose or a full plan", async () => {
@@ -212,7 +212,7 @@ test("a PR must have portable filenames even for prose or a full plan", async ()
   for (const [paths, error] of [
     [["docs/AUX.md"], /Non-portable filename/],
     [["docs/guide.md", "docs/Guide.md"], /Conflicting checkout paths/],
-    [[longProsePath], /macos-15 checkout path exceeds 1023 UTF-8 bytes/],
+    [[longProsePath], /macos checkout path exceeds 1023 UTF-8 bytes/],
   ]) {
     const docs = { treePaths: () => paths, changedPaths: () => paths, workspaceCrates: () => workspace, pictureInputs: async () => new Set() };
     for (const SELECTION of ["", "full"]) {

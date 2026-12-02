@@ -3,6 +3,7 @@ import type { commands, ProposalResult, WaitingProposal } from "../bindings";
 import { type MessageId, problemText, useInterfaceMessages } from "../i18n";
 import { Button } from "../ui/Button";
 import { Buttons, Group, Note, Row, Section } from "../ui/Layout";
+import { rowDetails } from "./declaration";
 import { useSettingsRequests } from "./useSettingsRequests";
 
 type Api = Pick<typeof commands, "waitingProposals" | "applyProposal" | "rejectProposal" | "rejectAppProposals">;
@@ -61,7 +62,7 @@ export function ProposedChanges({ api, highlighted }: { api: Api; highlighted: s
     if (app) app.count++;
     else apps.set(proposal.source_app, { proposal, count: 1 });
   }
-  return <Section id="proposed-changes" title={text("proposals-title")}>
+  return <Section id="proposed-changes" title={rowDetails("proposed-changes", text).label}>
     <Group>
       {!proposals && <Row label={text("proposals-checking")} pending={!failed} />}
       {proposals?.length === 0 && <Row label={text("proposals-empty")} highlighted={highlighted === "proposed-changes"} />}

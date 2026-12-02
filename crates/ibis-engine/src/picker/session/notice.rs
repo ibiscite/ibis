@@ -1,63 +1,35 @@
 use super::{PickerStatus, word};
-use crate::catalogue::Language;
-use crate::picker::{PickerActionId, PickerFix};
-use schemars::JsonSchema;
+use ibis_core::contract::Language;
+use ibis_core::contract::picker::{
+    NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
+    PickerNoticeKind,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-/// One piece of feedback, as it should appear in the picker's notice line.
-#[derive(Clone, Serialize, JsonSchema)]
-pub struct PickerNotice {
-    pub text: String,
-    pub kind: PickerNoticeKind,
-    pub action: Option<PickerNoticeAction>,
-    pub action_label: Option<String>,
-    pub command: Option<PickerActionId>,
-    pub status: Option<PickerStatus>,
-    pub dismissible: bool,
-    pub prompt: Option<NoticePrompt>,
-    pub opening: u64,
-}
-
-#[derive(Clone, Copy, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeKind {
-    Problem,
-    Removal,
-    Copy,
-    ResumedDraft,
-    Offer,
-    Tip,
-}
-
-#[derive(Clone, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeAction {
-    Fix,
-    StartOver,
-    Respond,
-}
-
-impl PickerNotice {
-    pub(super) fn resolve_action_label(&mut self, language: Language) {
-        let id = match self.action {
-            Some(PickerNoticeAction::Fix) => self
-                .status
-                .as_ref()
-                .and_then(|status| status.fix)
-                .map(|fix| fix.label_id()),
-            Some(PickerNoticeAction::StartOver) => Some("picker-native-start-over"),
-            Some(PickerNoticeAction::Respond) => match self.prompt {
-                Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
-                Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
-                _ => None,
-            },
-            None => None,
-        };
-        self.command = match self.action {
-            Some(PickerNoticeAction::StartOver) => Some(PickerActionId::StartOver),
-            Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
-            Some(PickerNoticeAction::Fix) => self.status.as_ref().and_then(|status| status.fix).map(|fix| match fix {
+pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language) {
+    let id = match notice.action {
+        Some(PickerNoticeAction::Fix) => notice
+            .status
+            .as_ref()
+            .and_then(|status| status.fix)
+            .map(|fix| fix.label_id()),
+        Some(PickerNoticeAction::StartOver) => Some("picker-native-start-over"),
+        Some(PickerNoticeAction::Respond) => match notice.prompt {
+            Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
+            Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
+            _ => None,
+        },
+        None => None,
+    };
+    notice.command = match notice.action {
+        Some(PickerNoticeAction::StartOver) => Some(PickerActionId::StartOver),
+        Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
+        Some(PickerNoticeAction::Fix) => notice
+            .status
+            .as_ref()
+            .and_then(|status| status.fix)
+            .map(|fix| match fix {
                 PickerFix::ChooseLibrary => PickerActionId::ChooseLibrary,
                 PickerFix::LocateLibrary => PickerActionId::LocateLibrary,
                 PickerFix::ReloadLibrary => PickerActionId::Reload,
@@ -65,124 +37,96 @@ impl PickerNotice {
                 PickerFix::ChooseFormat => PickerActionId::Format,
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
             }),
-            None => None,
-        };
-        self.action_label = id.map(|id| word(language, id, &[]));
-    }
+        None => None,
+    };
+    notice.action_label = id.map(|id| word(language, id, &[]));
+}
 
-    pub(super) fn problem(status: PickerStatus) -> Self {
-        Self {
-            text: status.text.clone(),
-            kind: PickerNoticeKind::Problem,
-            action: status.fix.is_some().then_some(PickerNoticeAction::Fix),
-            action_label: None,
-            command: None,
-            status: Some(status),
-            dismissible: false,
-            prompt: None,
-            opening: 0,
-        }
-    }
-
-    pub(super) fn removal(text: String) -> Self {
-        Self {
-            text,
-            kind: PickerNoticeKind::Removal,
-            action: None,
-            action_label: None,
-            command: None,
-            status: None,
-            dismissible: false,
-            prompt: None,
-            opening: 0,
-        }
-    }
-
-    pub(super) fn prompt(text: String, prompt: NoticePrompt) -> Self {
-        let tip = prompt == NoticePrompt::ShorthandTip;
-        Self {
-            text,
-            kind: if tip {
-                PickerNoticeKind::Tip
-            } else {
-                PickerNoticeKind::Offer
-            },
-            action: (!tip).then_some(PickerNoticeAction::Respond),
-            action_label: None,
-            command: None,
-            status: None,
-            dismissible: true,
-            prompt: Some(prompt),
-            opening: 0,
-        }
-    }
-
-    pub(super) fn resumed(text: String) -> Self {
-        Self {
-            text,
-            kind: PickerNoticeKind::ResumedDraft,
-            action: Some(PickerNoticeAction::StartOver),
-            action_label: None,
-            command: None,
-            status: None,
-            dismissible: false,
-            prompt: None,
-            opening: 0,
-        }
+pub(super) fn problem(status: PickerStatus) -> PickerNotice {
+    PickerNotice {
+        text: status.text.clone(),
+        kind: PickerNoticeKind::Problem,
+        action: status.fix.is_some().then_some(PickerNoticeAction::Fix),
+        action_label: None,
+        command: None,
+        status: Some(status),
+        dismissible: false,
+        prompt: None,
+        opening: 0,
     }
 }
 
-/// The shell reports a capability; the engine chooses and localizes its message.
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeCopyReason {
-    PasteOff,
-    NoTarget,
-    CopyOnly,
-    TargetChanged,
-    SecureField,
-    SecureInput,
-    NoPermission,
-    AccessibilityRequired,
-    SelectionNotShown,
-    Unavailable,
-}
-
-impl PickerNoticeCopyReason {
-    pub(super) fn notice(self, language: Language) -> PickerNotice {
-        let key = match self {
-            Self::PasteOff => "picker-native-paste-off",
-            Self::NoTarget => "picker-native-paste-no-target",
-            Self::CopyOnly => "picker-native-paste-copy-only",
-            Self::TargetChanged => "picker-native-paste-target-changed",
-            Self::SecureField => "picker-native-paste-secure-field",
-            Self::SecureInput => "picker-native-paste-secure-input",
-            Self::NoPermission => "picker-native-paste-no-permission",
-            Self::AccessibilityRequired => "picker-native-paste-accessibility-required",
-            Self::SelectionNotShown => "picker-native-paste-selection-not-shown",
-            Self::Unavailable => "picker-native-paste-unavailable",
-        };
-        PickerNotice {
-            text: word(language, key, &[]),
-            kind: PickerNoticeKind::Copy,
-            action: None,
-            action_label: None,
-            command: None,
-            status: None,
-            dismissible: false,
-            prompt: None,
-            opening: 0,
-        }
+pub(super) fn removal(text: String) -> PickerNotice {
+    PickerNotice {
+        text,
+        kind: PickerNoticeKind::Removal,
+        action: None,
+        action_label: None,
+        command: None,
+        status: None,
+        dismissible: false,
+        prompt: None,
+        opening: 0,
     }
 }
 
-/// Prompts that can be retired on this computer without retaining citation data.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum NoticePrompt {
-    OpenAtLogin,
-    RestartToUpdate,
-    ShorthandTip,
+pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
+    let tip = prompt == NoticePrompt::ShorthandTip;
+    PickerNotice {
+        text,
+        kind: if tip {
+            PickerNoticeKind::Tip
+        } else {
+            PickerNoticeKind::Offer
+        },
+        action: (!tip).then_some(PickerNoticeAction::Respond),
+        action_label: None,
+        command: None,
+        status: None,
+        dismissible: true,
+        prompt: Some(prompt),
+        opening: 0,
+    }
+}
+
+pub(super) fn resumed(text: String) -> PickerNotice {
+    PickerNotice {
+        text,
+        kind: PickerNoticeKind::ResumedDraft,
+        action: Some(PickerNoticeAction::StartOver),
+        action_label: None,
+        command: None,
+        status: None,
+        dismissible: false,
+        prompt: None,
+        opening: 0,
+    }
+}
+
+pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) -> PickerNotice {
+    let key = match reason {
+        PickerNoticeCopyReason::PasteOff => "picker-native-paste-off",
+        PickerNoticeCopyReason::NoTarget => "picker-native-paste-no-target",
+        PickerNoticeCopyReason::CopyOnly => "picker-native-paste-copy-only",
+        PickerNoticeCopyReason::TargetChanged => "picker-native-paste-target-changed",
+        PickerNoticeCopyReason::SecureField => "picker-native-paste-secure-field",
+        PickerNoticeCopyReason::SecureInput => "picker-native-paste-secure-input",
+        PickerNoticeCopyReason::NoPermission => "picker-native-paste-no-permission",
+        PickerNoticeCopyReason::AccessibilityRequired => "picker-native-paste-accessibility-required",
+        PickerNoticeCopyReason::SelectionNotShown => "picker-native-paste-selection-not-shown",
+        PickerNoticeCopyReason::Unavailable => "picker-native-paste-unavailable",
+    };
+    PickerNotice {
+        text: word(language, key, &[]),
+        kind: PickerNoticeKind::Copy,
+        action: None,
+        action_label: None,
+        command: None,
+        status: None,
+        dismissible: false,
+        prompt: None,
+        opening: 0,
+    }
 }
 
 /// Only a shown offer counts against the next opening. An answer or dismissal
@@ -251,14 +195,6 @@ impl NoticeOpening {
             .filter(|(prompt, _)| query.trim().is_empty() && !memory.retired.contains(prompt))
             .map(|(_, notice)| notice)
     }
-}
-
-#[derive(Clone, Copy, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum NoticeFeedback {
-    Shown,
-    Answered,
-    Dismissed,
 }
 
 impl NoticeMemory {

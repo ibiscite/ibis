@@ -275,7 +275,7 @@ mod tests {
         engine
             .publish_library(&ibis_sources::LoadedLibrary::new(
                 ibis_core::contract::LibraryId::digest(b"synthetic event"),
-                ibis_engine::LibraryKind::Snapshot,
+                ibis_core::contract::LibraryKind::Snapshot,
                 ibis_engine::SourceCapability::SNAPSHOT,
                 ibis_core::contract::Snapshot::new(vec![]).unwrap(),
             ))

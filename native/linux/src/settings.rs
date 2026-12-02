@@ -2,11 +2,9 @@ use crate::engine::{OpenedLibrary, SettingsState, absolute_filename};
 use crate::word;
 use adw::prelude::*;
 use gtk::{gio, glib};
+use ibis_core::contract::settings::{OptionLabel, SearchGlyph};
 use ibis_engine::catalogue;
-use ibis_engine::settings::SearchGlyph;
-use ibis_engine::settings::declaration::{
-    self, Binding, Control, Declaration, OptionLabel, PageId, Platform, Preference, Row,
-};
+use ibis_engine::settings::declaration::{self, Declaration, DesktopControl, DesktopPlatform, PageId, Row};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -61,7 +59,7 @@ impl Settings {
         let select_symbol = Rc::new(select_symbol);
         let mut symbol = None;
 
-        let declaration = declaration::for_platform(Platform::Linux, catalogue::language())
+        let declaration = declaration::desktop(DesktopPlatform::Linux, catalogue::language())
             .unwrap_or_else(|id| panic!("missing settings word {id}"));
         let text = |id| declaration.words[id].as_str();
 
@@ -82,29 +80,21 @@ impl Settings {
                 }
                 for row in &group.rows {
                     let label = text(row.label);
-                    match (&row.control, &row.binding) {
-                        (Control::ShortcutRecorder, _) => {
+                    match row.control {
+                        DesktopControl::ShortcutStatus => {
                             shortcut.set_title(label);
                             section.add(&shortcut);
                         }
-                        (Control::LibraryList, _) => {
+                        DesktopControl::LibraryList => {
                             library.set_title(label);
                             section.add(&library);
                             section.add(&active_source);
                             section.add(&problem);
                         }
-                        (
-                            Control::Choice { options, .. },
-                            Binding::Preference {
-                                key: Preference::SearchGlyph,
-                            },
-                        ) => {
+                        DesktopControl::SearchGlyphChoice { options, .. } => {
                             let picker = SymbolChoice::new(row, options, &declaration, Rc::clone(&select_symbol));
                             section.add(&picker.row);
                             symbol = Some(picker);
-                        }
-                        (Control::Choice { .. } | Control::Switch { .. } | Control::PermissionStatus, _) => {
-                            unreachable!("GNOME settings cannot render {:?}", row.id)
                         }
                     }
                 }
@@ -266,9 +256,9 @@ struct SymbolChoice {
 
 impl SymbolChoice {
     fn new(
-        row: &Row,
+        row: &Row<DesktopControl>,
         options: &[OptionLabel],
-        declaration: &Declaration,
+        declaration: &Declaration<DesktopControl>,
         select: Rc<impl Fn(SearchGlyph) + 'static>,
     ) -> Rc<Self> {
         let label = declaration.words[row.label].as_str();
@@ -385,9 +375,34 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn builds_settings_from_the_full_gtk_declaration() {
+        adw::init().unwrap();
+        let parent = adw::ApplicationWindow::builder().build();
+        let settings = Settings::new(
+            &parent,
+            |_| panic!("opening Settings saved a library"),
+            |_| panic!("opening Settings saved a symbol"),
+        );
+        let declaration = declaration::desktop(DesktopPlatform::Linux, catalogue::language()).unwrap();
+        for page in declaration.pages {
+            for row in page.groups.into_iter().flat_map(|group| group.rows) {
+                let title = match row.control {
+                    DesktopControl::ShortcutStatus => settings.shortcut.title(),
+                    DesktopControl::LibraryList => settings.library.title(),
+                    DesktopControl::SearchGlyphChoice { .. } => settings.symbol.as_ref().unwrap().row.title(),
+                };
+                assert_eq!(title.as_str(), declaration.words[row.label]);
+            }
+        }
+        settings.window.close();
+        parent.close();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn search_symbol_selects_only_recognised_saved_ids_and_saves_once() {
         adw::init().unwrap();
-        let declaration = declaration::for_platform(Platform::Linux, catalogue::Language::English).unwrap();
+        let declaration = declaration::desktop(DesktopPlatform::Linux, ibis_core::contract::Language::English).unwrap();
         let row = declaration
             .pages
             .iter()
@@ -395,7 +410,7 @@ mod tests {
             .flat_map(|group| &group.rows)
             .find(|row| row.id == declaration::RowId::SearchGlyph)
             .unwrap();
-        let Control::Choice { options, .. } = row.control else {
+        let DesktopControl::SearchGlyphChoice { options, .. } = row.control else {
             panic!("the search symbol is a choice");
         };
         let requests = Rc::new(RefCell::new(Vec::new()));

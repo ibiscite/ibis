@@ -49,17 +49,17 @@ const MACOS_BUNDLE_ICON = "apps/desktop/src-tauri/icons/icon.icns";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DESKTOP = join(ROOT, "apps", "desktop");
 
-// The default actions/checkout paths on the hosted CI matrix. Include the
-// trailing separator. Path limits are exclusive (the terminating NUL must fit).
+// The default actions/checkout paths on GitHub's hosted runners, by system,
+// whichever image version CI uses. Include the trailing separator. Path limits are exclusive (the terminating NUL must fit).
 const CHECKOUT_LIMITS = {
-  "ubuntu-24.04": {
+  linux: {
     root: "/home/runner/work/ibis/ibis/",
     measure: Buffer.byteLength,
     unit: "UTF-8 bytes",
     componentMax: 255,
     pathLimit: 4096,
   },
-  "macos-15": {
+  macos: {
     root: "/Users/runner/work/ibis/ibis/",
     measure: Buffer.byteLength,
     unit: "UTF-8 bytes",
@@ -69,7 +69,7 @@ const CHECKOUT_LIMITS = {
     fold: (name) => name.normalize("NFD").replace(/\p{Default_Ignorable_Code_Point}/gu, "").toLowerCase().toUpperCase().normalize("NFD"),
     reserved: /^\.GIT$/,
   },
-  "windows-2025": {
+  windows: {
     root: "D:\\a\\ibis\\ibis\\",
     measure: (name) => name.length,
     unit: "UTF-16 code units",

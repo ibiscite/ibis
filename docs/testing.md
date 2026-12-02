@@ -14,7 +14,10 @@ definition does not certify a passing run. Plans live in
   cancellation, stale replies, delivery ownership and privacy. Keep native
   tests where the operating system decides the outcome.
 - Use invented data, deferred promises and fake clocks; native waits need
-  deadlines. Delete tests for withdrawn behaviour, call order and raw source
+  deadlines. A Mac picker focus wait names its transition with `waitForFocus`,
+  which reports the key window, first responder and picker state when it
+  expires. The picker store decides which controls can hold focus, so tests
+  of that rule need no window. Delete tests for withdrawn behaviour, call order and raw source
   or stylesheet text. Rules checked over parsed stylesheets
   (`apps/desktop/src/design.test.ts` and `ui/ownership.test.ts`) stay: they hold the
   design system's rules ([design](design.md#how-the-design-changes)). Review
@@ -204,15 +207,28 @@ feedback.
 
 
 All three systems use GitHub-hosted runners by default
-([decision 0049](decisions/0049-local-gate.md)). Pull requests use hosted
+([decision 0049](decisions/0049-local-gate.md)). Tests run on the newest
+generally available images ([0074](decisions/0074-latest-os-first.md)):
+`ubuntu-26.04`, `xcode-27` (macOS 27; `macos-latest` is still macOS 26) and
+`windows-2025`. Release builds use the same images, except the Linux
+packages, which build on `ubuntu-22.04` so a self-updating AppImage keeps
+starting where earlier builds ran. Each workflow names an image once, at a
+YAML anchor; the weekly Nix check uses the floating `-latest` labels. Pull requests use hosted
 runners. On push, scheduled, and manually dispatched CI runs on `main`, the
 repository variable `RUNNERS` can send the macOS Rust and desktop job to the
-maintainer's Mac. `{"macos-15":["self-hosted","ibis-mac"]}` maps the hosted
-label to the machine's labels. `{}` or an unset variable keeps the job hosted.
+maintainer's Mac. `{"macos":["self-hosted","ibis-mac"]}` maps that job to the
+machine's labels. `{}` or an unset variable keeps the job hosted.
 The Mac serves one job at a time and keeps state between jobs. It runs GitHub's
 [actions/runner](https://github.com/actions/runner) as the maintainer's user,
 with its own `CARGO_HOME` and `RUSTUP_HOME` set in the runner's `.env`. The Rust
 build cache action runs only on hosted machines.
+
+The maintainer's machines are the primary evidence for the latest systems.
+The Mac runs macOS 27. The Ubuntu box (`ssh ubu`) runs Ubuntu 26.04 headless,
+with no monitor, so interface checks there run under Xvfb. The Windows laptop
+(`ssh pred`) runs Windows 10 22H2, so Windows 11 evidence comes from the hosted
+Windows Server 2025 runner until the laptop is upgraded; that is the closest
+hosted system, not a Windows 11 desktop.
 
 Preview's builds, signing and attestations always run on fresh hosted machines.
 A fork PR runs its own copy of the workflows. The repository requires approval

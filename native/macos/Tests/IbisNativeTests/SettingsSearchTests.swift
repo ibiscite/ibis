@@ -45,10 +45,15 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(search.highlighted?.id, .loginItem)
         XCTAssertEqual(search.highlighted?.pane, .general)
         if PickerWords.language == .enUS {
+            search.update("Find")
+            XCTAssertEqual(search.highlighted?.id, .library)
+            XCTAssertEqual(search.highlighted?.pane, .libraries)
             search.update("clipboard")
             XCTAssertEqual(search.highlighted?.id, .paste)
             search.update("dark theme")
             XCTAssertEqual(search.highlighted?.id, .appearance)
+            search.update("launch")
+            XCTAssertEqual(search.highlighted?.id, .loginItem)
         }
 
         search.update("ivoryquartzmissing")
@@ -110,7 +115,8 @@ final class SettingsSearchTests: XCTestCase {
         let login = LoginItem(readStatus: { systemStatus }, register: { systemStatus = .enabled },
                               unregister: { systemStatus = .notRegistered })
         var saved: SettingsResult?
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login) { reply, _ in
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login,
+                                            pasteAccess: { true }) { reply, _ in
             saved = reply
         }
         let window = try XCTUnwrap(settings.window)
@@ -125,9 +131,8 @@ final class SettingsSearchTests: XCTestCase {
             field.stringValue = SettingsDeclaration.text(row.label)
             settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
             XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
-            try await eventually(details: "Search should move keyboard focus to \(SettingsDeclaration.text(row.label)).") {
-                guard let responder = window.firstResponder else { return false }
-                return responder !== window && responder !== editor && responder !== field
+            try await settings.waitForFocus("search focuses \(SettingsDeclaration.text(row.label))") {
+                settings.focusedRow == row.id
             }
         }
 
@@ -144,6 +149,108 @@ final class SettingsSearchTests: XCTestCase {
         try await eventually { saved?.largerText == true }
         try await searchAndActivate(SettingsDeclaration.loginItem)
         try await eventually { systemStatus == .enabled }
+    }
+
+    func testOnlyMenusAndSegmentedChoicesNeedKeyboardNavigationForFocus() {
+        for row in SettingsDeclaration.pages.flatMap({ $0.groups.flatMap(\.rows) }) {
+            let expected: SettingsFocus = switch row.control {
+            case .libraryList: .libraryAction
+            case .choice: .unchanged
+            case .switch, .permissionStatus, .shortcutRecorder: .control(row.id)
+            }
+            XCTAssertEqual(row.focus(keyboardNavigation: false), expected, row.id.rawValue)
+            XCTAssertEqual(row.focus(keyboardNavigation: true), row.control == .libraryList ? .libraryAction : .control(row.id),
+                           row.id.rawValue)
+        }
+    }
+
+    @MainActor
+    func testEveryDeclaredRowOpensItsPaneAndTakesFocus() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        // With paste on, Paste access is its status when access is granted and a button when it is not.
+        _ = try await engine.applySettings(.patch(paste: true))
+        for granted in [true, false] {
+            let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+            let login = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
+            var saved: SettingsResult?
+            let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login,
+                                                pasteAccess: { granted }, keyboardNavigation: { false }) { reply, _ in
+                saved = reply
+            }
+            let window = try XCTUnwrap(settings.window)
+            defer { window.orderOut(nil) }
+            settings.showWindow(nil)
+            try await eventually { saved != nil }
+
+            for page in SettingsDeclaration.pages {
+                for row in page.groups.flatMap(\.rows) {
+                    let label = "\(SettingsDeclaration.text(row.label)), access granted \(granted)"
+                    settings.show(row: row.id)
+                    XCTAssertEqual(window.title, SettingsDeclaration.text(page.title), label)
+                    switch row.focus(keyboardNavigation: false) {
+                    case .control(let id):
+                        try await settings.waitForFocus("\(label) takes focus") { settings.focusedRow == id }
+                    case .libraryAction:
+                        try await settings.waitForFocus("\(label) focuses its action") {
+                            (window.firstResponder as? NSView)?.accessibilityIdentifier() == "ibis.settings.\(row.id.rawValue)"
+                        }
+                    case .unchanged:
+                        XCTAssertNil(settings.pendingFocus, label)
+                        XCTAssertNil(settings.focusedRow, label)
+                    }
+                    if row.control == .shortcutRecorder {
+                        try pressSpace(in: window)
+                        try await settings.waitForFocus("Space on \(label) starts recording") { shortcuts.recording }
+                        shortcuts.cancelRecording()
+                    }
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testSearchKeepsFocusForAChoiceWithoutKeyboardNavigation() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let initial = try await engine.applySettings(.patch(largerText: false))
+        let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
+        var saved: SettingsResult?
+        var spoken: [String] = []
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
+                                            keyboardNavigation: { false }, announce: { spoken.append($0) }) { reply, _ in
+            saved = reply
+        }
+        let window = try XCTUnwrap(settings.window)
+        settings.showWindow(nil)
+        defer { window.orderOut(nil) }
+        try await eventually { saved == initial }
+
+        let field = settings.searchField
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        field.stringValue = SettingsDeclaration.text(SettingsDeclaration.density.label)
+        settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: field))
+        XCTAssertTrue(settings.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+        XCTAssertEqual(window.title, SettingsPane.appearance.title)
+        XCTAssertNil(settings.pendingFocus)
+        XCTAssertEqual(spoken, ["\(SettingsDeclaration.text(SettingsDeclaration.density.label)), \(SettingsPane.appearance.title)"])
+
+        // Space must not reach a switch further down the page.
+        try pressSpace(in: window)
+        try await settings.waitForFocus("search keeps the keyboard after Space") {
+            window.firstResponder === field.currentEditor() && field.stringValue == " "
+        }
+        XCTAssertNil(settings.focusedRow)
+        let readback = try await engine.readSettings()
+        XCTAssertEqual(readback.largerText, false)
+        XCTAssertEqual(saved, initial)
     }
 
     @MainActor
@@ -216,5 +323,25 @@ final class SettingsSearchTests: XCTestCase {
                                                        charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49))
             window.sendEvent(event)
         }
+    }
+}
+
+@MainActor
+private extension NativeSettingsWindow {
+    /// Everything that decides where the next key goes. The test process need not be the active app:
+    /// Settings focus must land whether or not the window is key.
+    var keyboardSnapshot: String {
+        let responder = window?.focusSnapshot ?? "no window"
+        let search = searchField.currentEditor().map { window?.firstResponder === $0 } ?? false
+        return responder + ", focusedRow=\(focusedRow?.rawValue ?? "nil"), pendingFocus=\(pendingFocus?.rawValue ?? "nil"), "
+            + "searchFocus=\(search), title=\(window?.title ?? "nil")"
+    }
+
+    /// Waits for one named focus transition; an expired wait reports app activation, the key window,
+    /// the first responder and the pending request.
+    func waitForFocus(_ transition: String, file: StaticString = #filePath, line: UInt = #line,
+                      _ condition: () -> Bool) async throws {
+        try await eventually(details: "Settings focus: \(transition)", observed: keyboardSnapshot, condition,
+                             file: file, line: line)
     }
 }

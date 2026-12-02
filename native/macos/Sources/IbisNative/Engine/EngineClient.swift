@@ -207,11 +207,16 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private static func paste(_ receipt: UInt32, on socket: any EngineLink) -> IbisDelivery {
-        guard socket.peerIsOpen else { return IbisCopied }
+    typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery
+
+    /// Every paste receipt reaches native, so a paste that becomes a copy
+    /// leaves an ordinary copy that clipboard managers record.
+    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste) -> IbisDelivery {
+        // Without a live engine native only copies.
+        guard socket.peerIsOpen else { return native(receipt, nil, nil) }
         let peer = socket as AnyObject
         return withExtendedLifetime(peer) {
-            ibis_native_paste(receipt, Unmanaged.passUnretained(peer).toOpaque()) { context in
+            native(receipt, Unmanaged.passUnretained(peer).toOpaque()) { context in
                 guard let context,
                       let active = Unmanaged<AnyObject>.fromOpaque(context).takeUnretainedValue() as? any EngineLink else {
                     return false
@@ -316,8 +321,14 @@ final class EngineClient: @unchecked Sendable {
         nextID += 1
         let request = Request(id: nextID, method: method.name, params: params)
         try socket.send(encoder.encode(request))
-        let reply = try decoder.decode(Reply<M.Reply>.self, from: socket.receive())
-        guard reply.jsonrpc == "2.0", reply.id == nextID else { throw DaemonError.invalidFrame }
+        return try Self.reply(method, id: nextID, from: socket.receive(), decoder: decoder)
+    }
+
+    /// The reply frame to request `id`; the contract fixture tests decode through it too.
+    static func reply<M: PickerRPC>(_ method: M.Type, id: UInt64, from frame: Data,
+                                    decoder: JSONDecoder = JSONDecoder()) throws -> M.Reply {
+        let reply = try decoder.decode(Reply<M.Reply>.self, from: frame)
+        guard reply.jsonrpc == "2.0", reply.id == id else { throw DaemonError.invalidFrame }
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }
         return result

@@ -32,7 +32,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n';;
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) case "$2" in
-        list) printf 'worktree %s\\0branch refs/heads/main\\0\\0worktree %s\\0branch refs/heads/%s\\0\\0' "$ROOT/checkout" "$ROOT/ibis-work/fix-shelf" "\${REGISTERED_BRANCH:-fix-shelf}";;
+        list) printf 'worktree %s\\0branch refs/heads/main\\0\\0worktree %s\\0branch refs/heads/%s\\0\\0' "$ROOT/checkout" "$ROOT/checkout/.worktrees/fix-shelf" "\${REGISTERED_BRANCH:-fix-shelf}";;
         add) mkdir -p "$5";;
         move) mv -- "$4" "$5";;
         remove) rm -rf "$4";;
@@ -108,7 +108,7 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   const run = fixture(t);
   const started = run({}, ["start", "fix-shelf", "7"]);
   assert.equal(started.status, 0, started.stdout + started.stderr);
-  assert.match(started.calls, /worktree add -b fix-shelf .*\/ibis-work\/fix-shelf origin\/main/);
+  assert.match(started.calls, /worktree add -b fix-shelf .*\/checkout\/\.worktrees\/fix-shelf origin\/main/);
   assert.doesNotMatch(started.calls, /pnpm/);
   assert.match(started.calls, /commit --allow-empty -s -m chore: fix shelf/);
   assert.match(started.calls, /pr create --draft .*--title chore: fix shelf --body Closes #7/);
@@ -119,7 +119,7 @@ test("start claims a branch in a worktree and end removes only a clean merged he
   }
   const ended = run({ BRANCH: "fix-shelf" }, ["end", "fix-shelf"]);
   assert.equal(ended.status, 0, ended.stdout + ended.stderr);
-  assert.match(ended.calls, /worktree remove -- .*\/ibis-work\/\.retire-fix-shelf\.[^/]+\/checkout/);
+  assert.match(ended.calls, /worktree remove -- .*\/checkout\/\.worktrees\/\.retire-fix-shelf\.[^/]+\/checkout/);
   assert.match(ended.calls, new RegExp(`update-ref --no-deref -d refs/heads/fix-shelf ${sha}`));
   assert.equal(run({}, ["start", "fix-shelf"]).status, 0);
   const alreadyDeleted = run({ BRANCH: "main", REGISTERED_BRANCH: "main", BRANCH_EXISTS: "0" }, ["end", "fix-shelf"]);
@@ -131,13 +131,13 @@ test("start claims a branch in a worktree and end removes only a clean merged he
 test("bulk cleanup retires exact merged heads in registered worktrees and preserves local data", posix, (t) => {
   const root = mkdtempSync(join(tmpdir(), "ibis land "));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const primary = join(root, "checkout"), managed = join(root, "ibis-work"), bin = join(root, "bin");
+  const primary = join(root, "checkout"), managed = join(primary, ".worktrees"), bin = join(root, "bin");
   for (const path of [primary, managed, bin]) mkdirSync(path);
   const git = (path, ...args) => execFileSync("git", [
     "-C", path, "-c", "user.name=Synthetic", "-c", "user.email=synthetic@example.org", "-c", "commit.gpgsign=false", ...args,
   ], { encoding: "utf8" });
   git(primary, "init", "-q", "-b", "main");
-  writeFileSync(join(primary, ".gitignore"), "/.local/\n/target/\n");
+  writeFileSync(join(primary, ".gitignore"), "/.local/\n/target/\n/.worktrees/\n");
   git(primary, "add", ".gitignore");
   git(primary, "commit", "-qm", "synthetic base");
   const paths = Object.fromEntries(
@@ -164,7 +164,7 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   const insensitive = existsSync(alias);
   paths.child = join(insensitive ? alias : paths.parent, "target", "linked");
   git(primary, "worktree", "add", "-qb", "child", paths.child);
-  if (insensitive) assert.match(git(primary, "worktree", "list", "--porcelain"), /ibis-work\/PARENT\/target\/linked/);
+  if (insensitive) assert.match(git(primary, "worktree", "list", "--porcelain"), /\.worktrees\/PARENT\/target\/linked/);
   mkdirSync(join(paths.child, ".local"));
   writeFileSync(join(paths.child, ".local/record"), "nested private data");
   assert.equal(git(paths.parent, "status", "--porcelain"), "");
@@ -175,11 +175,13 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
   assert.equal(git(paths.paused, "status", "--porcelain"), "");
   git(primary, "worktree", "lock", "--reason", "synthetic", paths.locked);
   writeFileSync(join(paths.dirty, "untracked"), "local work");
-  writeFileSync(join(paths["external-dirty"], "untracked"), "local work outside ibis-work");
+  writeFileSync(join(paths["external-dirty"], "untracked"), "local work outside the managed folder");
   mkdirSync(join(paths.private, ".local"));
   writeFileSync(join(paths.private, ".local/private"), "invented private data");
   symlinkSync(paths["external-dirty"], join(managed, "alias"), "dir");
   mkdirSync(join(managed, "unregistered"));
+  // Managed worktrees sit inside the primary checkout without showing in its status.
+  assert.equal(git(primary, "status", "--porcelain", "--untracked-files=all"), "");
 
   writeFileSync(join(bin, "gh"), `#!/usr/bin/env bash
     set -e
@@ -372,6 +374,7 @@ test("only guarded paths require review of the published head", posix, (t) => {
     "crates/ibis-cli/src/daemon/windows.rs",
     "crates/ibis-core/src/destination/mod.rs",
     "crates/ibis-core/src/destination/table.rs",
+    "crates/ibis-core/src/contract/picker.rs",
     "crates/ibis-engine/src/delivered.rs",
     "crates/ibis-engine/src/delivered/tests.rs",
     "crates/ibis-engine/src/grants/tests.rs",

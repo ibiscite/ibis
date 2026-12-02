@@ -14,7 +14,7 @@
 use ibis_os::sync::MutexExt;
 pub mod backup;
 pub mod declaration;
-pub use declaration::{Appearance, Density, SearchGlyph};
+use ibis_core::contract::settings::{Appearance, Density, SearchGlyph};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Watching};
@@ -368,8 +368,8 @@ pub enum InterfaceLanguage {
 
 impl InterfaceLanguage {
     /// The language chosen, or `None` to follow the system.
-    pub fn chosen(self) -> Option<crate::catalogue::Language> {
-        use crate::catalogue::Language;
+    pub fn chosen(self) -> Option<ibis_core::contract::Language> {
+        use ibis_core::contract::Language;
         match self {
             Self::System => None,
             Self::English => Some(Language::English),
@@ -407,12 +407,6 @@ pub enum PickerPlacement {
     TopRight,
     BottomLeft,
     BottomRight,
-}
-
-impl Appearance {
-    pub fn is_system(&self) -> bool {
-        *self == Self::System
-    }
 }
 
 /// A website's format is kept by its site name alone: an entry holding
@@ -1057,12 +1051,13 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     if !recovering && path.exists() {
-        AtomicFile::new(&backup, &read_regular_bytes(path)?)?.replace()?;
+        let copy = AtomicFile::new(&backup, &read_regular_bytes(path)?)?;
+        owner::writing(|| copy.replace())?;
     }
     if *expected != snapshot(path) {
         return Err(SettingsError::Changed);
     }
-    replacement.replace()?;
+    owner::writing(|| replacement.replace())?;
     owner::committed(expected.clone(), format!("{json}\n").into_bytes());
     Ok(())
 }
