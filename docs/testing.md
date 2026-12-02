@@ -98,7 +98,8 @@ predecessor and attaches changed style IDs to the release notes.
 ## Native journeys and installed updates
 
 Real-app journeys and the installed-update qualification are specified in the
-headers of `scripts/smoke-native.py` and `scripts/update-e2e.py`; hosted runner
+headers of `scripts/smoke-native.py`, `scripts/update-e2e.py` and
+`scripts/mac-update-e2e.sh`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
 

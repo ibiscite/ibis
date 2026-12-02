@@ -1230,6 +1230,11 @@
           "const": "missing-file"
         },
         {
+          "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+          "type": "string",
+          "const": "file-read-timeout"
+        },
+        {
           "description": "The program started as the Ibis app does not exist.",
           "type": "string",
           "const": "app-missing"

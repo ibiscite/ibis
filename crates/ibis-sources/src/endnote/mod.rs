@@ -83,7 +83,7 @@ fn answer(library: Option<&str>) -> Result<AdapterRead, AdapterRefusal> {
 fn exported(path: &Path) -> Result<AdapterRead, AdapterRefusal> {
     // The library reader owns placeholder checks, no-recall/nonblocking open,
     // descriptor checks and the byte bound. The adapter's parent bounds time.
-    let text = crate::file::read_library_file_sync(path).map_err(|error| match error {
+    let text = crate::file::read_library_file_sync(path, &|| {}).map_err(|error| match error {
         crate::SourceError::Missing => AdapterRefusal::LibraryNotFound,
         _ => AdapterRefusal::Unreadable,
     })?;

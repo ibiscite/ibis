@@ -24,6 +24,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
 };
 foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
     failures.Add($"{method}: the test decodes no generated method of this name");
@@ -61,6 +62,13 @@ foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => 
 // Each request the shells send, built from the generated records, writes the fixture's frame.
 var requests = new Dictionary<string, Func<long, byte[]>>
 {
+    ["diagnostics-report.json turn 0"] = id => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
+        new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
+            Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
+                new DeliveryFact("com.example.notes", DeliveryOutcome.SecureInput)],
+            LastConnectionError: "no-engine", PastePermission: true, SecureInput: false, ShortcutRegistered: true,
+            Updates: new UpdateFacts(Staged: false, LastGrantCheck: new UpdateGrantCheck(
+                After: true, AtMs: 1764000000000, FromBuild: "1.0-invented", ToBuild: "1.1-invented", Before: true))))),
     ["picker-act.add.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
     ["picker-act.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-act.refused-in-practice.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),

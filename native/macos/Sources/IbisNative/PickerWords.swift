@@ -35,11 +35,13 @@ enum PickerWord {
     case copiedClipboardChanged
     case copiedWithReason
     case copyCitation
+    case copyDiagnostics
     case copyFailed
     case copyMode
     case dark
     case density
     case details
+    case diagnosticsCopied
     case disconnected
     case dismissNotice
     case editPage
@@ -52,6 +54,7 @@ enum PickerWord {
     case formatHeld
     case formatLibraryUsual
     case formatRememberFor
+    case helpMenu
     case invalidFrame
     case keepOrder
     case largerText
@@ -246,11 +249,13 @@ enum PickerWords {
             .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
             .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
+            .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .dark: "Dark",
             .density: "Rows",
             .details: "Citation details",
+            .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
             .editPage: "Edit Page or Locator",
@@ -263,6 +268,7 @@ enum PickerWords {
             .formatHeld: "{IBIS_VALUE} applies to this paste only.",
             .formatLibraryUsual: "Use {IBIS_VALUE} again",
             .formatRememberFor: "Remember for {IBIS_VALUE}",
+            .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
             .largerText: "Larger text",
