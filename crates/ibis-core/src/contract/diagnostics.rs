@@ -248,6 +248,8 @@ pub enum CheckName {
     /// Whether the libraries to check could be found, such as the app's settings naming them.
     Libraries,
     LibraryIds,
+    /// Whether the app's source-adapter settings name only approved programs.
+    SourceAdapters,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -427,3 +427,99 @@ fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
         }
     }
 }
+
+/// Checks as (check, status, code), and each library's status with the code
+/// for why it was not read.
+type Outcomes = (Vec<(String, String, String)>, Vec<(String, Option<String>)>);
+
+/// Plain doctor's outcomes.
+fn plain_checks(report: &Value) -> Outcomes {
+    let data = &report["data"];
+    let checks = [
+        ("settings", &data["config"]),
+        ("libraries", &data["library_check"]),
+        ("library-ids", &data["library_ids"]),
+        ("source-adapters", &data["source_adapters"]),
+    ]
+    .into_iter()
+    .filter(|(_, check)| !check.is_null())
+    .map(|(name, check)| (name.to_owned(), check["status"].to_string(), check["code"].to_string()))
+    .collect();
+    let sources = data["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| {
+            let read = source["freshness"]["state"] != "unknown";
+            (
+                source["status"].to_string(),
+                (!read).then(|| source["code"].to_string()),
+            )
+        })
+        .collect();
+    (checks, sources)
+}
+
+/// The same from `doctor --report`.
+fn report_checks(report: &Value) -> Outcomes {
+    let data = &report["data"];
+    let checks = data["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|check| {
+            (
+                check["check"].as_str().unwrap().to_owned(),
+                check["status"].to_string(),
+                check["code"].to_string(),
+            )
+        })
+        .collect();
+    let sources = data["sources"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|source| (source["status"].to_string(), source.get("unread").map(Value::to_string)))
+        .collect();
+    (checks, sources)
+}
+
+#[test]
+fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
+    let home = Home::new("doctor-parity");
+    let library = home.library("invented.bib");
+    let folder = home.root.join("folder.bib");
+    std::fs::create_dir_all(&folder).unwrap();
+    let adapters = home.config().join(STABLE).join("source-adapters.json");
+    let missing = home.root.join("missing-settings.json");
+    let file = |path: &Path| path.to_string_lossy().into_owned();
+    let setups: [(&str, Vec<String>, i32); 4] = [
+        ("healthy", vec!["--file".into(), file(&library)], 0),
+        ("bad adapters", vec!["--file".into(), file(&library)], 1),
+        (
+            "missing config",
+            vec!["--file".into(), file(&library), "--config".into(), file(&missing)],
+            1,
+        ),
+        ("unreadable library", vec!["--file".into(), file(&folder)], 1),
+    ];
+    for (setup, args, expected) in setups {
+        if setup == "bad adapters" {
+            std::fs::create_dir_all(adapters.parent().unwrap()).unwrap();
+            std::fs::write(&adapters, "{not json").unwrap();
+        } else {
+            let _ = std::fs::remove_file(&adapters);
+        }
+        let mut plain: Vec<&str> = vec!["doctor", "--json"];
+        plain.extend(args.iter().map(String::as_str));
+        let mut report = plain.clone();
+        report.push("--report");
+        let (plain_status, plain_out, plain_err) = home.run(&plain);
+        let (report_status, report_out, report_err) = home.run(&report);
+        assert_eq!(plain_status, expected, "{setup}: {plain_out}{plain_err}");
+        assert_eq!(report_status, expected, "{setup}: {report_out}{report_err}");
+        let plain = plain_checks(&serde_json::from_str(&plain_out).unwrap());
+        let report = report_checks(&serde_json::from_str(&report_out).unwrap());
+        assert_eq!(plain, report, "{setup}:\n{plain_out}\n{report_out}");
+    }
+}

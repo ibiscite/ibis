@@ -46,55 +46,15 @@ pub(super) fn run(
         })
     });
     let cancel = Cancellation::default();
-    // What both forms of the report are made from, looked at once.
-    let config_path = args.get_one::<PathBuf>("config");
-    let config_read = config_path.map(|path| health::inspect_config(path.clone(), &cancel));
-    let looked = look(
-        engine,
-        &files,
-        usize::from(personal) + groups.len(),
-        app.as_ref(),
-        &cancel,
-    )?;
-    let verdict = libraries_verdict(app.as_ref(), asked, looked.is_empty());
-    if args.get_flag("report") {
-        return report(&looked, config_read, app.as_ref(), verdict, &cancel);
-    }
-    let ids_last = health::inspect_identity(&cancel)?;
-    let mut config = config_read.map_or_else(|| check("not-checked", "config-not-requested"), config_report);
-    if let Some(Ok(chosen)) = &app
-        && config["code"] == "config-not-requested"
-    {
-        config = check("ok", "app-settings-ok");
-        config["message"] = json!(format!(
-            "{}'s settings were read. Its chosen libraries follow.",
-            chosen.app
-        ));
-    }
-    let mut sources: Vec<_> = looked.iter().map(seen_report).collect();
-    for (index, source) in sources.iter_mut().enumerate() {
-        // Stable within this report; no private location is needed to identify a check.
-        source["index"] = json!(index + 1);
-    }
-    let mut library_check = check(verdict.status, verdict.reason);
-    if let Some(code) = verdict.code {
-        library_check["code"] = serde_json::to_value(code).unwrap_or(Value::Null);
-    }
-    if let Some(sentence) = &verdict.sentence {
-        library_check["message"] = json!(sentence);
-    }
-    let source_adapters = if defaults == Defaults::App {
-        crate::sources::configuration_report()
+    let checks = Checks::run(engine, matches, &files, app.as_ref(), defaults, &cancel)?;
+    let exit_code = if checks.findings() {
+        ExitCode::Findings
     } else {
-        Value::Null
+        ExitCode::Ok
     };
-    // A check that was skipped on purpose is not a problem.
-    let findings = library_check["status"] == "failed"
-        || config["status"] == "failed"
-        || source_adapters["status"] == "failed"
-        || sources
-            .iter()
-            .any(|source| !matches!(source["status"].as_str(), Some("ok" | "not-checked")));
+    if args.get_flag("report") {
+        return report(&checks, exit_code);
+    }
     let key_outputs: Vec<_> = ibis_core::syntax::CAPABILITIES
         .iter()
         .map(|capability| {
@@ -105,11 +65,11 @@ pub(super) fn run(
         })
         .collect();
     let styles = engine.styles(&ibis_engine::request::StylesRequest::default())?;
-    let library_ids = if ids_last {
-        check("ok", "ids-last")
-    } else {
-        check("not-checked", "ids-this-run")
-    };
+    let mut sources = checks.sources;
+    for (index, source) in sources.iter_mut().enumerate() {
+        // Stable within this report; no private location is needed to identify a check.
+        source["index"] = json!(index + 1);
+    }
     let data = json!({
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
@@ -118,20 +78,111 @@ pub(super) fn run(
             "count":styles.total, "locales":styles.locales.len(),
             "styles_release":styles.styles_release, "locales_release":styles.locales_release,
         }},
-        "config":config,
-        "library_check":library_check,
-        "library_ids":library_ids,
+        "config":checks.config,
+        "library_check":checks.libraries,
+        "library_ids":checks.library_ids,
         "sources":sources,
-        "source_adapters":source_adapters,
+        "source_adapters":checks.adapters,
     });
     let text = report_text(&data, unix_ms());
     Ok(DispatchResult {
         data,
         text: Some(text),
-        exit_code: if findings { ExitCode::Findings } else { ExitCode::Ok },
+        exit_code,
         // The report already includes warnings; do not emit a second generic diagnostic.
         source_findings: false,
     })
+}
+
+/// Every check doctor makes, made once, each with one outcome. Plain doctor
+/// prints these; `--report` renders the same outcomes through the report's
+/// types, so the two cannot disagree on a check, a code or the exit status.
+struct Checks {
+    config: Value,
+    libraries: Value,
+    library_ids: Value,
+    /// `null` when this command does not read the app's adapter settings.
+    adapters: Value,
+    /// Each library and its outcome, in the same order.
+    looked: Vec<Looked>,
+    sources: Vec<Value>,
+}
+
+impl Checks {
+    fn run(
+        engine: &Engine,
+        matches: &ArgMatches,
+        files: &[PathBuf],
+        app: Option<&Result<AppLibraries, Failure>>,
+        defaults: Defaults,
+        cancel: &Cancellation,
+    ) -> Result<Self, Failure> {
+        let args = matches
+            .subcommand_matches("doctor")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let zotero_named =
+            usize::from(matches.get_flag("zotero")) + source_values::<u64>(matches, "zotero-group").len();
+        let ids_last = health::inspect_identity(cancel)?;
+        let mut config = args.get_one::<PathBuf>("config").map_or_else(
+            || check("not-checked", "config-not-requested"),
+            |path| config_report(health::inspect_config(path.clone(), cancel)),
+        );
+        let looked = look(engine, files, zotero_named, app, cancel)?;
+        let sources: Vec<_> = looked.iter().map(seen_report).collect();
+        if let Some(Ok(chosen)) = app
+            && config["code"] == "config-not-requested"
+        {
+            config = check("ok", "app-settings-ok");
+            config["message"] = json!(format!(
+                "{}'s settings were read. Its chosen libraries follow.",
+                chosen.app
+            ));
+        }
+        let libraries = match app {
+            // Why the app's libraries could not be read, in the words other commands use.
+            Some(Err(failure)) if matches.get_flag("app-libraries") || failure.code() != ErrorCode::Usage => {
+                let mut result = check("failed", "no-library");
+                if failure.code() != ErrorCode::Usage {
+                    result["code"] = json!(code_name(failure.code()));
+                }
+                result["message"] = json!(failure.sentence());
+                result
+            }
+            // Nothing chosen anywhere is the usual first run, not a broken setting.
+            _ if sources.is_empty() => check("failed", "no-library"),
+            _ => check("ok", "sources-reported"),
+        };
+        let library_ids = if ids_last {
+            check("ok", "ids-last")
+        } else {
+            check("not-checked", "ids-this-run")
+        };
+        let adapters = if defaults == Defaults::App {
+            crate::sources::configuration_report()
+        } else {
+            Value::Null
+        };
+        Ok(Self {
+            config,
+            libraries,
+            library_ids,
+            adapters,
+            looked,
+            sources,
+        })
+    }
+
+    /// The one exit rule: a failed check or a library that needs attention.
+    /// A check that was skipped on purpose is not a problem.
+    fn findings(&self) -> bool {
+        [&self.libraries, &self.config, &self.adapters]
+            .iter()
+            .any(|check| check["status"] == "failed")
+            || self
+                .sources
+                .iter()
+                .any(|source| !matches!(source["status"].as_str(), Some("ok" | "not-checked")))
+    }
 }
 
 fn unix_ms() -> u64 {
@@ -241,9 +292,7 @@ fn code(reason: &str) -> &str {
     match reason {
         "path-not-utf8" => "library-invalid",
         "library-permission" => "library-unavailable",
-        "config-timeout" => "config-unreadable",
-        "config-not-found" => "config-missing",
-        _ => reason,
+        _ => diagnostics::settings_code(reason),
     }
 }
 
@@ -341,35 +390,6 @@ fn look(
     Ok(looked)
 }
 
-/// Whether there were libraries to check, and why not: the Libraries line.
-struct Verdict {
-    status: &'static str,
-    reason: &'static str,
-    /// Why the app's settings could not name its libraries.
-    code: Option<ErrorCode>,
-    sentence: Option<String>,
-}
-
-fn libraries_verdict(app: Option<&Result<AppLibraries, Failure>>, asked: bool, none: bool) -> Verdict {
-    let verdict = |status, reason| Verdict {
-        status,
-        reason,
-        code: None,
-        sentence: None,
-    };
-    match app {
-        // Why the app's libraries could not be read, in the words other commands use.
-        Some(Err(failure)) if asked || failure.code() != ErrorCode::Usage => Verdict {
-            code: (failure.code() != ErrorCode::Usage).then(|| failure.code()),
-            sentence: Some(failure.sentence()),
-            ..verdict("failed", "no-library")
-        },
-        // Nothing chosen anywhere is the usual first run, not a broken setting.
-        _ if none => verdict("failed", "no-library"),
-        _ => verdict("ok", "sources-reported"),
-    }
-}
-
 fn status(status: &str) -> CheckStatus {
     match status {
         "ok" => CheckStatus::Ok,
@@ -379,53 +399,49 @@ fn status(status: &str) -> CheckStatus {
     }
 }
 
-/// The offline report Copy Diagnostics copies, for this command's engine and
-/// the same libraries and checks as plain doctor: no titles, keys, paths or
-/// document text, so it can go into a bug report.
-fn report(
-    looked: &[Looked],
-    config: Option<Option<settings::Loaded>>,
-    app: Option<&Result<AppLibraries, Failure>>,
-    verdict: Verdict,
-    cancel: &Cancellation,
-) -> Result<DispatchResult, Failure> {
-    let settings = match config {
-        Some(loaded) => diagnostics::settings_check(loaded.as_ref()),
-        None if matches!(app, Some(Ok(_))) => {
-            diagnostics::check(CheckName::Settings, CheckStatus::Ok, "app-settings-ok")
-        }
-        None => diagnostics::check(CheckName::Settings, CheckStatus::NotChecked, "config-not-requested"),
+/// The offline report Copy Diagnostics copies, made from doctor's own checks
+/// and their outcomes: only their kinds, statuses, codes and counts, so no
+/// titles, keys, paths or document text reach it.
+fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failure> {
+    let outcome = |name, check: &Value| {
+        diagnostics::check(
+            name,
+            status(check["status"].as_str().unwrap_or("failed")),
+            check["code"].as_str().unwrap_or("internal"),
+        )
     };
-    let libraries_code = verdict.code.map_or_else(|| code(verdict.reason).to_owned(), code_name);
-    let checks = vec![
-        settings,
-        diagnostics::check(CheckName::Libraries, status(verdict.status), &libraries_code),
-        diagnostics::ids_check(health::inspect_identity(cancel)),
+    let mut list = vec![
+        outcome(CheckName::Settings, &checks.config),
+        outcome(CheckName::Libraries, &checks.libraries),
+        outcome(CheckName::LibraryIds, &checks.library_ids),
     ];
-    let sources: Vec<_> = looked
+    if !checks.adapters.is_null() {
+        list.push(outcome(CheckName::SourceAdapters, &checks.adapters));
+    }
+    let sources = checks
+        .looked
         .iter()
-        .map(|looked| match &looked.library {
+        .zip(&checks.sources)
+        .map(|(looked, checked)| match &looked.library {
             Ok(library) => diagnostics::source(library),
-            Err((kind, checked, reason)) => diagnostics::unread_source(*kind, status(checked), code(reason)),
+            Err((kind, _, _)) => diagnostics::unread_source(
+                *kind,
+                status(checked["status"].as_str().unwrap_or("failed")),
+                checked["code"].as_str().unwrap_or("internal"),
+            ),
         })
         .collect();
     let report = diagnostics::report(diagnostics::Facts {
         engine: AnsweringEngine::InProcess,
         sources,
-        checks,
+        checks: list,
         problems: Vec::new(),
         shell: None,
     });
-    // As in plain doctor, a check skipped on purpose is not a problem.
-    let findings = report.checks.iter().any(|check| check.status == CheckStatus::Failed)
-        || report
-            .sources
-            .iter()
-            .any(|source| matches!(source.status, CheckStatus::Findings | CheckStatus::Failed));
     Ok(DispatchResult {
         data: serde_json::to_value(&report).map_err(|_| EngineError::new(ErrorCode::Internal))?,
         text: Some(report.text.trim_end().to_owned()),
-        exit_code: if findings { ExitCode::Findings } else { ExitCode::Ok },
+        exit_code,
         source_findings: false,
     })
 }

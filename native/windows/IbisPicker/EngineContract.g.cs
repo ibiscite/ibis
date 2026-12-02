@@ -150,7 +150,7 @@ public sealed partial record BuildIdentity(
     [property: JsonPropertyName("version"), JsonRequired] string Version);
 
 [JsonConverter(typeof(CheckNameConverter))]
-public enum CheckName { Settings, LibraryIds, Libraries }
+public enum CheckName { Settings, LibraryIds, Libraries, SourceAdapters }
 
 internal sealed class CheckNameConverter : JsonConverter<CheckName>
 {
@@ -159,6 +159,7 @@ internal sealed class CheckNameConverter : JsonConverter<CheckName>
         "settings" => CheckName.Settings,
         "library-ids" => CheckName.LibraryIds,
         "libraries" => CheckName.Libraries,
+        "source-adapters" => CheckName.SourceAdapters,
         _ => null,
     };
 
@@ -167,6 +168,7 @@ internal sealed class CheckNameConverter : JsonConverter<CheckName>
         CheckName.Settings => "settings",
         CheckName.LibraryIds => "library-ids",
         CheckName.Libraries => "libraries",
+        CheckName.SourceAdapters => "source-adapters",
         _ => throw new JsonException($"Unknown CheckName {value}"),
     };
 

@@ -85,7 +85,16 @@ pub fn settings_check(loaded: Option<&settings::Loaded>) -> DiagnosticCheck {
         "config-missing" => CheckStatus::Findings,
         _ => CheckStatus::Failed,
     };
-    check(CheckName::Settings, status, reason)
+    check(CheckName::Settings, status, settings_code(reason))
+}
+
+/// The code a settings verdict is reported under, the same in every report.
+pub fn settings_code(reason: &str) -> &str {
+    match reason {
+        "config-timeout" => "config-unreadable",
+        "config-not-found" => "config-missing",
+        _ => reason,
+    }
 }
 
 /// Why a settings file is or is not usable, as `ibis doctor` names it.

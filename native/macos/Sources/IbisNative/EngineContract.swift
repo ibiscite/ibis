@@ -93,6 +93,7 @@ enum CheckName: String, Codable, Hashable, Sendable {
     case settings = "settings"
     case libraryIds = "library-ids"
     case libraries = "libraries"
+    case sourceAdapters = "source-adapters"
 }
 
 enum CheckStatus: String, Codable, Hashable, Sendable {
