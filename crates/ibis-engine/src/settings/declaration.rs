@@ -467,10 +467,7 @@ pub fn desktop_schema() -> schemars::Schema {
 }
 
 /// Compile the declaration for GTK or WinUI using their renderable controls.
-pub fn desktop(
-    platform: DesktopPlatform,
-    language: Language,
-) -> Result<Declaration<DesktopControl>, DeclarationError> {
+pub fn desktop(platform: DesktopPlatform, language: Language) -> Result<Declaration<DesktopControl>, DeclarationError> {
     let platform = Platform::from(platform);
     let pages = platform_pages(platform)
         .into_iter()
