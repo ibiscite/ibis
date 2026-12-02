@@ -20,15 +20,19 @@ csreq=$(xxd -p "$blob" | tr -d '\n')
 now=$(date +%s)
 user_store="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
 system_store="/Library/Application Support/com.apple.TCC/TCC.db"
+# Accessibility and PostEvent live in the system store; some images have no
+# user store at all, so it is written only when present.
+stores=("$system_store")
+if sudo test -f "$user_store"; then stores+=("$user_store"); fi
 granted=0
-for store in "$system_store" "$user_store"; do
+for store in "${stores[@]}"; do
   for service in kTCCServiceAccessibility kTCCServicePostEvent; do
     sudo sqlite3 "$store" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) VALUES ('$service', '$identifier', 0, 2, 4, 1, X'$csreq', 0, $now);"
   done
   rows=$(sudo sqlite3 "$store" "SELECT count(*) FROM access WHERE client = '$identifier' AND auth_value = 2 AND service IN ('kTCCServiceAccessibility', 'kTCCServicePostEvent');")
   granted=$((granted + rows))
 done
-[ "$granted" -ge 2 ] || { echo "::error::The permission store did not keep the paste grant for $identifier."; exit 1; }
+[ "$granted" -ge "$((2 * ${#stores[@]}))" ] || { echo "::error::The permission store did not keep the paste grant for $identifier."; exit 1; }
 # The permission daemons reread their stores when launchd starts them again.
 sudo killall tccd 2> /dev/null || true
 echo "Granted paste permission to $identifier."
