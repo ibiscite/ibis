@@ -136,13 +136,12 @@ jobs:
   # The daily nightly builds main's head, the commit this run's provenance
   # names, only once its push CI passed and only if the nightly lacks it. An
   # older green commit cannot be built here: its packages would attest this
-  # later commit. Allow pending CI a bounded wait; otherwise the preceding
-  # nightly stays until the next day.
+  # later commit. Otherwise the preceding nightly stays until the next day.
   nightly-commit:
     name: Choose the nightly commit
     if: github.event.schedule == '7 2 * * *'
     runs-on: *linux
-    timeout-minutes: 33
+    timeout-minutes: 5
     permissions:
       contents: read
       actions: read # Read the push CI of main's head.
@@ -163,7 +162,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
         run: |
-          node scripts/ci-main.mjs --wait
+          node scripts/ci-main.mjs
           decision=$(node scripts/publication-guard.mjs nightly)
           echo "build=$([ "$decision" = publish ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 

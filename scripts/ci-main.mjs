@@ -23,7 +23,7 @@ export function requireMainCi(repository, sha, read = (path) => {
   if (latest.status !== "completed" || latest.conclusion !== "success") throw new Error(message);
 }
 
-export async function waitForMainCi(check, { wait = setTimeout, now = Date.now, timeout = 30 * 60_000 } = {}) {
+export async function waitForMainCi(check, { wait = setTimeout, now = Date.now, timeout = 2 * 60_000 } = {}) {
   const deadline = now() + timeout;
   for (;;) {
     try {
@@ -40,8 +40,11 @@ export async function waitForMainCi(check, { wait = setTimeout, now = Date.now, 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     const check = () => requireMainCi(process.env.REPO, process.env.SHA);
-    if (process.argv[2] === "--wait") await waitForMainCi(check);
-    else check();
+    // Preview's selection job has a five-minute timeout. Publication itself
+    // must fail immediately if its final check no longer passes.
+    if (process.env.GITHUB_JOB === "nightly-commit" && process.env.GITHUB_EVENT_NAME === "schedule") {
+      await waitForMainCi(check);
+    } else check();
     console.log("Main push CI: passed");
   }
   catch (error) { console.error(`::error::${error.message}`); process.exitCode = 1; }
