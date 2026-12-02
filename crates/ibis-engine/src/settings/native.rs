@@ -42,7 +42,7 @@ pub struct SettingsPatch {
     pub shortcut: Option<ShortcutSetting>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PreviousNightlyZotero {
     Available,
@@ -56,7 +56,7 @@ pub struct ShortcutSetting {
     pub binding: Option<String>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
     pub appearance: Appearance,
     pub density: Density,
@@ -71,10 +71,10 @@ pub struct SettingsResult {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
-    pub version: &'static str,
+    pub version: String,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {
     pub name: String,
     pub file: Option<String>,
@@ -238,7 +238,7 @@ impl From<&Portable> for SettingsResult {
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
             zotero_presence: None,
             previous_nightly_zotero: None,
-            version: ibis_core::VERSION,
+            version: ibis_core::VERSION.to_owned(),
         }
     }
 }

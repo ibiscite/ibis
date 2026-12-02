@@ -1,0 +1,1 @@
+{"reply":{"id":4,"jsonrpc":"2.0","result":{"enabled":false,"preference":null}},"request":{"id":4,"jsonrpc":"2.0","method":"picker/capture-policy","params":{"app":"com.example.writer"}}}

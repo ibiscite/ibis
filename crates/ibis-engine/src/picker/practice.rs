@@ -19,7 +19,7 @@ pub enum PickerPracticeRequest {
     Complete,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerPracticeResult {
     pub state: PickerState,
     pub preview: Option<PickerPracticePreview>,
@@ -27,7 +27,7 @@ pub struct PickerPracticeResult {
     pub completed: Option<String>,
 }
 
-#[derive(Serialize, JsonSchema)]
+#[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerPracticePreview {
     pub text: String,
     pub display: DisplayTree,

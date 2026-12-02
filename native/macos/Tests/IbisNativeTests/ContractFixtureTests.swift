@@ -1,0 +1,116 @@
+import Foundation
+import XCTest
+@testable import IbisNative
+
+/// Every golden shell reply in `fixtures/shell-replies` decodes through the
+/// client's own reply decoder, and every value it holds survives decoding.
+final class ContractFixtureTests: XCTestCase {
+    private struct UnknownMethod: Error {}
+
+    private struct Turn {
+        let name: String
+        let method: String
+        let id: UInt64
+        let frame: Data
+        let reply: [String: Any]
+    }
+
+    private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .deletingLastPathComponent().appendingPathComponent("fixtures/shell-replies")
+
+    private func turns() throws -> [Turn] {
+        let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "json" }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return try files.map { file in
+            let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            let request = try XCTUnwrap(fixture["request"] as? [String: Any])
+            let reply = try XCTUnwrap(fixture["reply"] as? [String: Any])
+            return Turn(name: file.lastPathComponent,
+                        method: try XCTUnwrap(request["method"] as? String),
+                        id: try XCTUnwrap(request["id"] as? NSNumber).uint64Value,
+                        frame: try JSONSerialization.data(withJSONObject: reply),
+                        reply: reply)
+        }
+    }
+
+    /// The generated reply type for each shell method; a file for any other method fails.
+    private func decode(_ turn: Turn) throws -> any Encodable {
+        func reply<M: PickerRPC>(_ method: M.Type) throws -> M.Reply {
+            try EngineClient.reply(method, id: turn.id, from: turn.frame)
+        }
+        switch turn.method {
+        case PickerCapturePolicyMethod.name: return try reply(PickerCapturePolicyMethod.self)
+        case PickerOpenMethod.name: return try reply(PickerOpenMethod.self)
+        case PickerPracticeMethod.name: return try reply(PickerPracticeMethod.self)
+        case PickerActMethod.name: return try reply(PickerActMethod.self)
+        case PickerFormatMethod.name: return try reply(PickerFormatMethod.self)
+        case PickerFormsMethod.name: return try reply(PickerFormsMethod.self)
+        case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)
+        case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
+        case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
+        default: throw UnknownMethod()
+        }
+    }
+
+    func testEveryShellReplyFixtureDecodesWithEveryValue() throws {
+        let turns = try turns()
+        XCTAssertFalse(turns.isEmpty)
+        for turn in turns {
+            if let error = turn.reply["error"] as? [String: Any] {
+                XCTAssertThrowsError(try decode(turn), turn.name) { thrown in
+                    let rejected = thrown as? EngineClient.Rejected
+                    XCTAssertEqual(rejected?.code, error["code"] as? Int, turn.name)
+                }
+                continue
+            }
+            let decoded: any Encodable
+            do {
+                decoded = try decode(turn)
+            } catch is UnknownMethod {
+                XCTFail("\(turn.name): no generated reply type for \(turn.method)")
+                continue
+            }
+            let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded))
+            XCTAssertEqual(try canonical(written), try canonical(XCTUnwrap(turn.reply["result"])), turn.name)
+        }
+    }
+
+    func testShellReplyFixturesDecodeToTheInventedLibrary() throws {
+        let turns = Dictionary(uniqueKeysWithValues: try turns().map { ($0.name, $0) })
+        func reply<M: PickerRPC>(_ method: M.Type, _ name: String) throws -> M.Reply {
+            let turn = try XCTUnwrap(turns[name], name)
+            return try EngineClient.reply(method, id: turn.id, from: turn.frame)
+        }
+        let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
+        XCTAssertEqual(settings.library?.file, "/invented/library.bib")
+        XCTAssertEqual(settings.version, "0.0.0-fixture")
+        let opened = try reply(PickerOpenMethod.self, "picker-open.json")
+        XCTAssertEqual(opened.library?.condition, .ready)
+        let both = try reply(PickerActMethod.self, "picker-act.type-more.json")
+        XCTAssertEqual(both.citation.count, 2)
+        XCTAssertEqual(both.citation.first?.row.title, "Invented Lantern")
+        let delivered = try reply(PickerDeliverMethod.self, "picker-deliver.json")
+        XCTAssertEqual(delivered.text, "[@lantern; @bridge]")
+        XCTAssertFalse(delivered.paste)
+        let practice = try reply(PickerPracticeMethod.self, "picker-practice.complete.json")
+        XCTAssertEqual(practice.completed, "(Vale, 2024) [Sample]")
+        XCTAssertThrowsError(try reply(PickerPracticeMethod.self, "picker-practice.refused.json")) { error in
+            XCTAssertEqual((error as? EngineClient.Rejected)?.code, -32602)
+        }
+    }
+
+    /// Sorted JSON without null members: Swift leaves an absent optional out.
+    private func canonical(_ value: Any) throws -> String {
+        func strip(_ value: Any) -> Any {
+            switch value {
+            case let object as [String: Any]: object.filter { !($0.value is NSNull) }.mapValues(strip)
+            case let array as [Any]: array.map(strip)
+            default: value
+            }
+        }
+        let data = try JSONSerialization.data(withJSONObject: strip(value), options: [.sortedKeys, .fragmentsAllowed])
+        return String(decoding: data, as: UTF8.self)
+    }
+}

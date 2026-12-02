@@ -833,6 +833,227 @@ impl PrivateEngine {
     }
 }
 
+/// The golden shell replies, one turn per file. Each file holds the request
+/// frame and the reply frame, as the shells exchange them, with values that
+/// change between runs replaced by fixed invented ones.
+const SHELL_REPLIES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-replies");
+const FIXED_LIBRARY: &str = "/invented/library.bib";
+const FIXED_HOME: &str = "/invented/home";
+const FIXED_VERSION: &str = "0.0.0-fixture";
+
+/// Every shell turn a native app sends, captured from a private engine on an
+/// invented library. Run with `IBIS_UPDATE_FIXTURES=1` to rewrite them after a
+/// reviewed contract change; review the fixture diff as a behaviour change.
+#[test]
+fn shell_replies_match_their_fixtures() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(
+        &library,
+        concat!(
+            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
+            "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
+            "journal={Invented Review},year={2024},pages={4--9}}\n",
+        ),
+    )
+    .unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let mut turns = Vec::new();
+    let mut turn = |engine: &mut PrivateEngine, name: &str, method: &str, params: Value| {
+        let id = engine.next;
+        let response = engine.reply(method, params.clone());
+        turns.push((
+            name.to_owned(),
+            json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+            response.clone(),
+        ));
+        response
+    };
+
+    turn(
+        &mut engine,
+        "settings-read",
+        "settings/read",
+        json!({"operation":"read"}),
+    );
+    turn(
+        &mut engine,
+        "settings-change.choose-file",
+        "settings/change",
+        json!({"operation":"choose-file","file":library}),
+    );
+    turn(
+        &mut engine,
+        "settings-change",
+        "settings/change",
+        json!({"operation":"apply","patch":{"appearance":"dark","density":"compact","paste":false}}),
+    );
+    turn(
+        &mut engine,
+        "picker-capture-policy",
+        "picker/capture-policy",
+        json!({"app":"com.example.writer"}),
+    );
+    turn(
+        &mut engine,
+        "picker-open",
+        "picker/open",
+        json!({"app":"com.example.writer","language":"en-US"}),
+    );
+    let typed = turn(
+        &mut engine,
+        "picker-act",
+        "picker/act",
+        json!({"intent":"type","query":"lantern"}),
+    );
+    let preview = typed["result"]["preview"].clone();
+    assert!(preview["ticket"].is_string(), "{typed}");
+    turn(
+        &mut engine,
+        "picker-forms",
+        "picker/forms",
+        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"item":0}),
+    );
+    turn(&mut engine, "picker-format", "picker/format", json!({}));
+    turn(&mut engine, "picker-act.add", "picker/act", json!({"intent":"add"}));
+    let typed = turn(
+        &mut engine,
+        "picker-act.type-more",
+        "picker/act",
+        json!({"intent":"type","query":"bridge"}),
+    );
+    let preview = typed["result"]["preview"].clone();
+    let delivered = turn(
+        &mut engine,
+        "picker-deliver",
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "delivery":"0123456789abcdef0123456789abcdef"
+        }),
+    );
+    assert!(delivered["result"]["text"].is_string(), "{delivered}");
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    turn(
+        &mut engine,
+        "picker-practice.refused",
+        "picker/practice",
+        json!({"action":"complete"}),
+    );
+    turn(
+        &mut engine,
+        "picker-practice",
+        "picker/practice",
+        json!({"action":"open","language":"en-US"}),
+    );
+    turn(
+        &mut engine,
+        "picker-practice.type",
+        "picker/practice",
+        json!({"action":"type","query":"lantern"}),
+    );
+    turn(
+        &mut engine,
+        "picker-practice.complete",
+        "picker/practice",
+        json!({"action":"complete"}),
+    );
+    engine.close();
+
+    // Values that change from run to run become fixed invented ones. Paths
+    // are replaced wherever they appear, the library before the folder it
+    // sits in. The version and the values a run derives (tickets, content
+    // hashes, the library id taken from its path and the fingerprints made
+    // with it) are replaced only as whole values, numbered as they appear.
+    let folders = [
+        (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
+        (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+    ];
+    let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
+    for (_, _, response) in &turns {
+        for key in ["ticket", "content_hash", "library", "cite"] {
+            let mut found = Vec::new();
+            collect(&response["result"], key, &mut found);
+            for value in found {
+                let count = whole.len();
+                whole.entry(value).or_insert_with(|| match key {
+                    "ticket" => format!("ticket-{count}"),
+                    "library" => format!("lib_{count:032x}"),
+                    _ => format!("{count:064x}"),
+                });
+            }
+        }
+    }
+
+    let update = std::env::var_os("IBIS_UPDATE_FIXTURES").is_some();
+    let folder = Path::new(SHELL_REPLIES);
+    let mut expected = std::collections::BTreeSet::new();
+    for (name, request, response) in turns {
+        let file = folder.join(format!("{name}.json"));
+        let mut fixture = json!({"request":request,"reply":response});
+        replace_strings(&mut fixture, &folders, &whole);
+        let mut bytes = ibis_engine::wire::encode(&fixture, ibis_engine::protocol::MAX_RESPONSE_BYTES).unwrap();
+        bytes.push(b'\n');
+        if update {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(&file, &bytes).unwrap();
+        } else {
+            let saved = std::fs::read(&file).unwrap_or_default();
+            assert!(
+                saved == bytes,
+                "{name}: the shell reply changed; review it, then rerun with IBIS_UPDATE_FIXTURES=1\n{}",
+                String::from_utf8_lossy(&bytes)
+            );
+        }
+        expected.insert(file.file_name().unwrap().to_owned());
+    }
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let name = entry.unwrap().file_name();
+        if update && !expected.contains(&name) {
+            std::fs::remove_file(folder.join(&name)).unwrap();
+        } else {
+            assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
+        }
+    }
+}
+
+fn collect(value: &Value, key: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            for (name, value) in object {
+                match value.as_str() {
+                    Some(text) if name == key => found.push(text.to_owned()),
+                    _ => collect(value, key, found),
+                }
+            }
+        }
+        Value::Array(values) => values.iter().for_each(|value| collect(value, key, found)),
+        _ => {}
+    }
+}
+
+fn replace_strings(value: &mut Value, folders: &[(String, &str)], whole: &std::collections::BTreeMap<String, String>) {
+    match value {
+        Value::String(text) => {
+            if let Some(fixed) = whole.get(text.as_str()) {
+                fixed.clone_into(text);
+            }
+            for (from, to) in folders {
+                if text.contains(from.as_str()) {
+                    *text = text.replace(from.as_str(), to);
+                }
+            }
+        }
+        Value::Object(object) => object
+            .values_mut()
+            .for_each(|value| replace_strings(value, folders, whole)),
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|value| replace_strings(value, folders, whole)),
+        _ => {}
+    }
+}
+
 #[test]
 fn native_settings_read_back_a_change_whose_reply_was_lost() {
     let home = Home::new();
