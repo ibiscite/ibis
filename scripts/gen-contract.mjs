@@ -1,9 +1,10 @@
 // One reader for the engine's shell method schemas, shared by every native
 // emitter. The contract uses named records, string enums, internally tagged
-// request enums and scalar or array properties. Any other shape fails
+// request enums, unions of distinct scalars and scalar or array properties. Any other shape fails
 // generation rather than guessing its encoding.
 
 const identifier = /^[a-zA-Z_]\w*$/;
+const SCALARS = new Set(["boolean", "string", "integer"]);
 
 /**
  * The methods and named types of a contract, from each method's request and
@@ -13,7 +14,9 @@ const identifier = /^[a-zA-Z_]\w*$/;
  * `{ kind: "array", inner }`, `{ kind: "string" }`, `{ kind: "boolean" }` and
  * `{ kind: "integer", unsigned }`.
  * Named types: `{ kind: "enum", values }`, `{ kind: "record", fields }`,
- * `{ kind: "union", tag, variants }` and `{ kind: "alias", type }`, where a
+ * `{ kind: "union", tag, variants }`, `{ kind: "scalars", kinds }` (a value
+ * that is one of distinct scalar kinds, such as `["boolean", "string"]`) and
+ * `{ kind: "alias", type }`, where a
  * field is `{ wire, type, required }` and a variant is `{ wire, fields }`. A
  * field the schema does not require is optional.
  */
@@ -75,7 +78,16 @@ export function contractShapes(methods) {
         ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
     }
     if (schema.type === "object" && schema.properties) return { kind: "record", fields: fields(schema) };
+    const kinds = scalarKinds(schema);
+    if (kinds) return { kind: "scalars", kinds };
     return { kind: "alias", type: property(schema) };
+  }
+
+  // An untagged enum of distinct scalars (`#[serde(untagged)]`), such as a
+  // Settings value that is a switch's state or a choice's id.
+  function scalarKinds(schema) {
+    const kinds = schema.anyOf?.map((part) => Object.keys(part).length === 1 && SCALARS.has(part.type) ? part.type : null);
+    return kinds?.length > 1 && kinds.every(Boolean) && new Set(kinds).size === kinds.length ? kinds : undefined;
   }
 
   // An internally tagged enum (`#[serde(tag = "...")]`): every variant is an

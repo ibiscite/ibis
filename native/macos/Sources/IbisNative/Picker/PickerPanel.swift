@@ -286,12 +286,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func useLibrary(_ file: URL) { opener(file) }
 
     func chooseLibrary(locate: Bool = false) {
-        let missing = locate ? store.catalog?.library?.file.map { URL(fileURLWithPath: $0) } : nil
+        let missing = locate ? store.catalog?.libraries.first?.file.map { URL(fileURLWithPath: $0) } : nil
         chooser(missing)
     }
 
     func openSource() {
-        if let file = store.catalog?.library?.file {
+        if let file = store.catalog?.libraries.first?.file {
             NSWorkspace.shared.open(URL(fileURLWithPath: file))
         } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())

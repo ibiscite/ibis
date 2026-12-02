@@ -70,6 +70,19 @@ test("one schema reader feeds the Swift and C# contracts", () => {
   assert.doesNotMatch(csharp, /record Ticket|enum Ticket/);
 });
 
+test("a value of distinct scalar kinds decodes by kind in Swift and C#", () => {
+  const value = { $ref: "#/$defs/Value" };
+  const schema = contract({ value });
+  schema[0].result.$defs.Value = { anyOf: [{ type: "boolean" }, { type: "string" }] };
+  const swift = swiftBindings(schema);
+  assert.match(swift, /enum Value: Codable, Hashable, Sendable \{\n    case boolean\(Bool\)\n    case string\(String\)/);
+  assert.match(swift, /if let value = try\? container.decode\(Bool.self\) \{ self = .boolean\(value\); return \}/);
+  const csharp = csharpBindings(schema);
+  assert.match(csharp, /public sealed partial record ValueBoolean\(bool Value\) : Value;/);
+  assert.match(csharp, /JsonTokenType.True or JsonTokenType.False => new ValueBoolean\(reader.GetBoolean\(\)\),/);
+  assert.match(csharp, /case ValueString item: writer.WriteStringValue\(item.Value\); break;/);
+});
+
 test("an unknown schema shape or a C# name collision fails generation", () => {
   for (const generate of [swiftBindings, csharpBindings]) {
     assert.throws(() => generate(contract({ any: { type: "object" } })), /unsupported picker property/);

@@ -1,11 +1,23 @@
 import CIbisNative
 import Foundation
 
-extension SettingsPatch {
-    static func patch(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil,
-                      paste: Bool? = nil, searchGlyph: SearchGlyph? = nil, shortcut: ShortcutSetting? = nil) -> Self {
-        SettingsPatch(appearance: appearance, density: density, largerText: largerText,
-                      paste: paste, searchGlyph: searchGlyph, shortcut: shortcut)
+extension PreferenceValue {
+    /// A choice's id, or nil for a switch.
+    var choice: String? { if case let .string(id) = self { id } else { nil } }
+    /// A switch's state; false for a choice.
+    var isOn: Bool { if case let .boolean(on) = self { on } else { false } }
+}
+
+extension SettingsPreferences {
+    /// The saved value of one row, as the engine takes it back.
+    func value(_ key: SettingsPreference) -> PreferenceValue {
+        switch key {
+        case .searchGlyph: .string(searchGlyph.rawValue)
+        case .appearance: .string(appearance.rawValue)
+        case .density: .string(density.rawValue)
+        case .largerText: .boolean(largerText)
+        case .paste: .boolean(paste)
+        }
     }
 }
 
@@ -158,10 +170,12 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func applySettings(
-        _ patch: SettingsPatch, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
-    ) async throws -> SettingsResult {
-        try await changeSettings(.apply(patch: patch), confirming: matches)
+    func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {
+        try await changeSettings(.set(key: key, value: value), confirming: { $0.preferences.value(key) == value })
+    }
+
+    func setShortcut(_ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setShortcut(binding: binding), confirming: { $0.shortcut == binding })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -169,7 +183,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func chooseLibrary(_ file: URL) async throws -> SettingsResult {
-        try await changeSettings(.chooseFile(file: file.path), confirming: { $0.library?.file == file.path })
+        try await changeSettings(.chooseFile(file: file.path), confirming: { $0.libraries.first?.file == file.path })
     }
 
     func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {

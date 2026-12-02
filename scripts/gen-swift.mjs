@@ -46,9 +46,35 @@ function declaration(name, shape) {
       ] : [];
       return [`struct ${name}: Codable, Hashable, Sendable {`, ...fields.map(({ line }) => line), ...codingKeys, "}"].join("\n");
     }
+    case "scalars": return scalarCases(name, shape.kinds);
     case "alias": return `typealias ${name} = ${type(shape.type)}`;
     default: throw new Error(`unsupported picker type ${shape.kind}`);
   }
+}
+
+const scalars = { boolean: "Bool", string: "String", integer: "Int64" };
+
+// One case per scalar kind, decoded by trying each in turn.
+function scalarCases(name, kinds) {
+  return [
+    `enum ${name}: Codable, Hashable, Sendable {`,
+    ...kinds.map((kind) => `    case ${kind}(${scalars[kind]})`),
+    "",
+    "    init(from decoder: Decoder) throws {",
+    "        let container = try decoder.singleValueContainer()",
+    ...kinds.slice(0, -1).map((kind) =>
+      `        if let value = try? container.decode(${scalars[kind]}.self) { self = .${kind}(value); return }`),
+    `        self = .${kinds.at(-1)}(try container.decode(${scalars[kinds.at(-1)]}.self))`,
+    "    }",
+    "",
+    "    func encode(to encoder: Encoder) throws {",
+    "        var container = encoder.singleValueContainer()",
+    "        switch self {",
+    ...kinds.map((kind) => `        case let .${kind}(value): try container.encode(value)`),
+    "        }",
+    "    }",
+    "}",
+  ].join("\n");
 }
 
 // An internally tagged enum: requests only, so encode.

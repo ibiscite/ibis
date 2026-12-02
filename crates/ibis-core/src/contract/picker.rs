@@ -33,7 +33,8 @@ pub struct PickerOpenRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
-    pub library: Option<PickerLibrary>,
+    /// The libraries this opening searches: one today, or none before one is chosen.
+    pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,
     pub formats: Vec<PickerFormat>,

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { contractShapes } from "./gen-contract.mjs";
 import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
@@ -65,12 +66,15 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     words.requestFailed = requestFailed;
   }
   const pickerSchema = JSON.parse(made("picker-schema.json"));
+  // Settings declarations share a module with the contract, so they leave out
+  // the types it already declares, such as the preference keys.
+  const contractTypes = new Set(contractShapes(pickerSchema).types.map(({ name }) => name));
   const native = {
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
-    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords),
+    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
-    [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
+    [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true, contractTypes),
   };
   if (target === "native") return native;
 

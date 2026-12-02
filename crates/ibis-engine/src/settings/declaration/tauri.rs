@@ -114,7 +114,7 @@ fn row(
 }
 
 fn shared(id: &'static str, page: &'static str, preference: Preference, capability: Capability) -> Row {
-    let shared = preference.row();
+    let shared = super::row(preference);
     Row {
         keywords: shared.search_words.first().copied(),
         ..row(id, page, shared.label, shared.help, capability)

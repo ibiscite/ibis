@@ -67,7 +67,7 @@ final class PickerTests: XCTestCase {
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
-        let writ = try await engine.applySettings(.patch(shortcut: ShortcutSetting(binding: old.savedValue)))
+        let writ = try await engine.setShortcut(old.savedValue)
         shortcuts.restore(writ.shortcut)
         guard shortcuts.active == old else { throw XCTSkip("The fixture shortcut is already in use.") }
 
@@ -243,7 +243,7 @@ final class PickerTests: XCTestCase {
         defer { panel.dismiss() }
         try await eventually { store.catalog != nil }
         XCTAssertFalse(store.libraryReady)
-        XCTAssertNil(store.catalog?.library)
+        XCTAssertEqual(store.catalog?.libraries.isEmpty ?? true, true)
         // Return can now lead with practice. The library command works with
         // or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
@@ -558,7 +558,8 @@ final class PickerTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.applySettings(.patch(density: .compact, largerText: true))
+        _ = try await engine.setPreference(.density, .choice(Density.compact))
+        _ = try await engine.setPreference(.largerText, .boolean(true))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })

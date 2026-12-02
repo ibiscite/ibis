@@ -44,13 +44,6 @@ enum SettingsPageId: String, Hashable, Sendable {
     case libraries = "libraries"
     case appearance = "appearance"
 }
-enum SettingsPreference: String, Hashable, Sendable {
-    case searchGlyph = "search_glyph"
-    case appearance = "appearance"
-    case density = "density"
-    case largerText = "larger_text"
-    case paste = "paste"
-}
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
     let capability: SettingsCapability
