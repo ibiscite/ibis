@@ -191,9 +191,9 @@ are in [testing](testing.md#local-commands).
   (`.github/workflows/review-gate.yml`) runs main's copy of the workflow and of
   `scripts/review-check.mjs`, reading the pull request's commits only as data.
   It fails until the maintainer's account comments `Independent review: no P1
-  or P2 at <sha>` for the head, or for an earlier commit whose guarded changes
-  against the merge base are the same, so merging `main` or editing other
-  files keeps a review. Posting or editing out the comment reruns the check.
+  or P2 at <sha>` naming the exact head. Any later push, a merge of `main`
+  included, needs a new comment, so merge `main` once, right before review.
+  Posting or editing out the comment reruns the check.
   Release pull requests that touch guarded files need the same review as any
   other pull request. In a merge queue the check passes for the group, because each pull
   request in it already passed the gate at its head.

@@ -57,8 +57,8 @@ The maintainer decided:
    independent review stays valid while the pull request's own changes to
    guarded paths, measured against the merge base, are unchanged, so merging
    `main` or editing other files needs no new review. `.claude/`, `.agents/`
-   and `AGENTS.md` become guarded paths. The required **Review gate** check
-   enforces this, as amended below.
+   and `AGENTS.md` become guarded paths. The carry-over across pushes was
+   withdrawn the same day, as amended below.
 2. **GitHub milestones are named M0 to M5**, with 1.0 kept for the stable
    release. Version numbers are chosen at release time.
 3. **The tracking issue drops its generated In flight section.** The list of
@@ -79,7 +79,12 @@ The maintainer decided:
 ## Amended 2026-12-02: the review gate runs from main
 
 Approved by the maintainer on 2026-12-02. The required check **Review gate**
-(`.github/workflows/review-gate.yml`) enforces amended item 1. It runs on
+(`.github/workflows/review-gate.yml`) enforces the review of guarded paths.
+A review covers only the exact head it names: an outside review showed that
+comparing guarded changes across commits can approve code nobody reviewed,
+because a patch ID ignores where a hunk applies. Any later push, a merge of
+`main` included, needs a new review, so authors merge `main` once, right
+before review. The gate runs on
 `pull_request_target`, so main's copy of the workflow, of
 `scripts/review-check.mjs` and of `.github/review-paths` decides, and a pull
 request cannot change or drop its own gate. It reads the pull request's

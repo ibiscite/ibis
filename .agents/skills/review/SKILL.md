@@ -43,6 +43,9 @@ gh api -X POST repos/ibiscite/ibis/issues/PR/comments \
   -f body="Independent review: no P1 or P2 at FULL_HEAD_SHA"
 ```
 
+The verdict covers only that exact head. Any later push, a merge of `main`
+included, needs a new review.
+
 For a Sol review, the subagent that runs Codex posts Sol's verdict this way.
 The author then requests squash auto-merge, which the maintainer has approved
 for their own branches.

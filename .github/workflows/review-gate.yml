@@ -39,8 +39,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history without file contents: merge bases and reviewed
-          # commits, with only the blobs a diff needs fetched later.
+          # Full history without file contents: the merge base and the changed
+          # paths need only commits and trees; the path lists are fetched later.
           fetch-depth: 0
           filter: blob:none
       - name: Set up Node.js

@@ -41,25 +41,10 @@ export function gitIn(cwd) {
   });
 }
 
-/**
- * A commit's own changes to guarded paths, measured against its merge base with
- * `base`: each path's status and modes, then a patch ID that ignores line
- * numbers but not whitespace or binary content. Empty when nothing guarded changed.
- */
-export function guardedChange(base, commit, guarded, git) {
-  const mergeBase = git(["merge-base", base, commit]).trim();
-  const fields = git(["diff", "--no-renames", "--raw", "-z", "--no-abbrev", mergeBase, commit]).split("\0");
-  const changes = [];
-  for (let i = 0; i + 1 < fields.length; i += 2) {
-    const [oldMode, newMode, , , status] = fields[i].slice(1).split(" ");
-    const path = fields[i + 1];
-    if (guarded(path)) changes.push({ path, shape: `${status} ${oldMode} ${newMode} ${path}` });
-  }
-  if (!changes.length) return { paths: [], fingerprint: "" };
-  const paths = changes.map(({ path }) => path).sort();
-  const patch = git(["diff", "--no-renames", "--binary", mergeBase, commit, "--", ...paths]);
-  const id = patch ? git(["patch-id", "--verbatim"], patch).split(" ")[0] : "";
-  return { paths, fingerprint: `${changes.map(({ shape }) => shape).sort().join("\n")}\n${id}` };
+/** The guarded paths a pull request's head changes against its merge base with `base`. */
+export function guardedPaths(base, head, guarded, git) {
+  const mergeBase = git(["merge-base", base, head]).trim();
+  return git(["diff", "--no-renames", "--name-only", "-z", mergeBase, head]).split("\0").filter((path) => path && guarded(path)).sort();
 }
 
 function hasCommit(git, sha) {
@@ -71,21 +56,11 @@ export function markersIn(bodies) {
   return bodies.flatMap((body) => body.split(/\r?\n/).map((line) => line.match(MARKER)?.[1]).filter(Boolean));
 }
 
-/**
- * Whether a review covers the head: a marker at the head, or at an earlier
- * commit whose guarded changes against the merge base are the same.
- */
+/** Whether a review covers the head. A marker covers only the exact commit it names. */
 export function review({ base, head, markers, guarded, git }) {
-  const wanted = guardedChange(base, head, guarded, git);
-  if (!wanted.paths.length) return { paths: [], by: null, needed: false };
-  const candidates = [...new Set(markers)].reverse();
-  if (candidates.includes(head)) return { paths: wanted.paths, by: head, needed: true };
-  for (const sha of candidates) {
-    // A marker naming a commit this history lacks covers nothing.
-    if (!hasCommit(git, sha)) continue;
-    if (guardedChange(base, sha, guarded, git).fingerprint === wanted.fingerprint) return { paths: wanted.paths, by: sha, needed: true };
-  }
-  return { paths: wanted.paths, by: null, needed: true };
+  const paths = guardedPaths(base, head, guarded, git);
+  if (!paths.length) return { paths, by: null, needed: false };
+  return { paths, by: markers.includes(head) ? head : null, needed: true };
 }
 
 /**

@@ -159,42 +159,18 @@ test("a marker at the head covers it, and a missing marker does not", (t) => {
   assert.equal(repo.check(repo.marked, ["f".repeat(40)]).by, null);
 });
 
-test("a marker still covers the head after main merges and unguarded edits", (t) => {
+test("a marker covers only the commit it names, so any later push needs a new one", (t) => {
   const repo = repository(t);
-  repo.raw("checkout", "-q", "main");
-  repo.edit("guarded.txt", "line 35\n", "line thirty-five\n");
-  repo.commit("main edits the same guarded file elsewhere");
-  repo.raw("checkout", "-q", "pr");
-  repo.raw("merge", "-q", "--no-edit", "main");
   repo.write("free.txt", "two\n");
-  const head = repo.commit("unguarded edit");
-  assert.equal(repo.check(head, [repo.marked]).by, repo.marked);
-});
-
-test("any guarded change after the marker needs a new review", (t) => {
-  for (const [path, from, to] of [
-    ["guarded.txt", "line five\n", "line five \n"],
-    ["guarded.txt", "line 20\n", "line twenty\n"],
-    ["guarded.bin", "A\0B", "A\0C"],
-  ]) {
-    const repo = repository(t);
-    repo.edit(path, from, to);
-    const head = repo.commit("later guarded change");
-    assert.equal(repo.check(head, [repo.marked]).by, null, `${path}: ${JSON.stringify(to)}`);
-  }
-  for (const [label, change] of [
-    ["delete", (repo) => repo.raw("rm", "-q", "guarded.bin")],
-    ["rename", (repo) => repo.raw("mv", "guarded.bin", "guarded-moved.bin")],
-  ]) {
-    const repo = repository(t);
-    change(repo);
-    repo.raw("commit", "-q", "-m", label);
-    assert.equal(repo.check(repo.raw("rev-parse", "HEAD"), [repo.marked]).by, null, label);
-  }
-  const repo = repository(t);
-  repo.raw("update-index", "--chmod=+x", "guarded.txt");
-  repo.raw("commit", "-q", "-m", "mode change");
-  assert.equal(repo.check(repo.raw("rev-parse", "HEAD"), [repo.marked]).by, null, "mode change");
+  assert.equal(repo.check(repo.commit("unguarded edit"), [repo.marked]).by, null, "unguarded edit");
+  repo.raw("checkout", "-q", "main");
+  repo.write("free.txt", "three\n");
+  repo.commit("main moves");
+  repo.raw("checkout", "-q", "pr");
+  repo.raw("merge", "-q", "--no-edit", "-X", "theirs", "main");
+  const merged = repo.raw("rev-parse", "HEAD");
+  assert.equal(repo.check(merged, [repo.marked]).by, null, "main merged");
+  assert.equal(repo.check(merged, [repo.marked, merged]).by, merged);
 });
 
 test("a pull request without guarded changes needs no review", (t) => {
