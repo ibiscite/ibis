@@ -59,7 +59,7 @@ fn private_urls_in_file_fields_and_note_overrides_never_reach_formatted_output()
                 engine
                     .publish_library(&ibis_sources::LoadedLibrary::new(
                         loaded.library.clone(),
-                        ibis_engine::LibraryKind::Snapshot,
+                        ibis_core::contract::LibraryKind::Snapshot,
                         ibis_engine::SourceCapability::SNAPSHOT,
                         loaded.snapshot,
                     ))

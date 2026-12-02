@@ -9,7 +9,11 @@ pub use document::{
 mod csl;
 pub use csl::{CompactName, Csl, CslRef};
 pub mod envelope;
+mod language;
 pub mod model;
+pub mod picker;
+pub mod settings;
+pub use language::Language;
 
 pub use citation::*;
 pub use envelope::*;

@@ -81,7 +81,7 @@ fn changed_pick_is_refused_when_copied() -> Result<(), Box<dyn std::error::Error
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             record.id.library.clone(),
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(vec![LibraryObject::Record(record)])?,
         ))
@@ -114,7 +114,7 @@ fn key_collision_refuses_keys_but_not_formatted_citations() -> Result<(), Box<dy
     engine
         .publish_library(&ibis_sources::LoadedLibrary::new(
             other.id.library.clone(),
-            ibis_engine::LibraryKind::Snapshot,
+            ibis_core::contract::LibraryKind::Snapshot,
             ibis_engine::SourceCapability::SNAPSHOT,
             Snapshot::new(vec![LibraryObject::Record(other)])?,
         ))

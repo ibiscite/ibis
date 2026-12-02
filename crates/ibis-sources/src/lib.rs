@@ -51,7 +51,7 @@ pub mod zotero_local;
 
 use std::collections::BTreeMap;
 
-use ibis_core::contract::{ItemRef, LibraryId, Record, Snapshot};
+use ibis_core::contract::{ItemRef, LibraryId, LibraryKind, Record, Snapshot};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -220,22 +220,6 @@ pub enum WarningCause {
     UnknownField,
     /// A value that could not be read as its field expects.
     Value,
-}
-
-/// What a library is. Front ends read this, never the library's id.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum LibraryKind {
-    /// A BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file.
-    File,
-    Zotero,
-    /// Data handed to the engine whole, with no source behind it.
-    Snapshot,
-    /// A library a source adapter reads from a reference manager.
-    Adapter,
-    /// A folder of PDFs, whose records Ibis keeps in the folder's
-    /// `ibis-references.bib` (decision 0061).
-    Folder,
 }
 
 /// What a library offers, declared by the reader that loaded it. Zotero's two

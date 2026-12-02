@@ -2,8 +2,13 @@
 
 Every delivery ends visibly: pasted, or copied with a reason. Ibis captures the
 target, writes every clipboard format, restores focus and sends the platform's
-paste shortcut only while its one-use proof remains valid. The citation stays
-on the clipboard. Native proof, timing and permission rules are in
+paste shortcut only while its one-use proof remains valid. A copy leaves the
+citation on the clipboard. A paste leaves it there too. On the Mac it carries
+`org.nspasteboard.TransientType`, so clipboard managers skip a citation the
+person never copied; a paste that turns into a copy is rewritten without it.
+Ibis does not restore the earlier clipboard: macOS reports no moment when a
+paste has been read, and restoring after a delay could paste the old contents
+into a slow app. Native proof, timing and permission rules are in
 [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,

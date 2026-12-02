@@ -375,10 +375,10 @@ macro_rules! picker_rows {
     };
 }
 
-use crate::picker::*;
-use crate::settings::native::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::picker::*;
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 picker_rows! {
-    CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => crate::grants::PasteChoice;
+    CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice;
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
     Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult;
     Act "picker/act": PickerIntent => PickerState;

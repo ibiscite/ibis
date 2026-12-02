@@ -6,7 +6,8 @@ Nightlies publish automatically. Engineering and review authority is in
 
 ## Releases
 
-Release Please owns versions and `CHANGELOG.md`. A milestone uses `0.N.0`;
+Release Please owns versions and `CHANGELOG.md`. A milestone release takes
+the next `0.N.0`, chosen when it is released (milestones are named M0 to M5);
 fixes/small additions use patch versions. `Release-As: 0.N.0` in a main commit
 requests a milestone version. Do not edit versions manually.
 

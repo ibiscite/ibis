@@ -7,6 +7,7 @@
 //! `main` (no test harness), so it can be both.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod private_home;
 mod readiness;
 
 use std::io::{Read, Write};
@@ -154,7 +155,7 @@ struct Fake {
 
 impl Fake {
     fn new(name: &str) -> Self {
-        let directory = tempfile::tempdir().unwrap();
+        let directory = private_home::private_home(&std::env::temp_dir());
         let program = directory
             .path()
             .join(format!("ibis-source-{name}{}", std::env::consts::EXE_SUFFIX));

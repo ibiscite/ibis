@@ -54,7 +54,7 @@ for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]
       <title>Ibis Nightly ${version}</title>
       <sparkle:version>${build}</sparkle:version>
       <sparkle:shortVersionString>${version}</sparkle:shortVersionString>
-      <sparkle:minimumSystemVersion>15.0.0</sparkle:minimumSystemVersion>
+      <sparkle:minimumSystemVersion>26.0.0</sparkle:minimumSystemVersion>
       <enclosure url="${url}" length="${archive.length}" type="application/octet-stream"
                  sparkle:edSignature="${signature}" />
     </item>

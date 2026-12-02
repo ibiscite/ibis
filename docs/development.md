@@ -28,7 +28,9 @@ resume where another stopped.
    `gh api -X GET search/issues -f q='repo:ibiscite/ibis is:issue is:open -linked:pr label:area:mac-app' --jq '.items[] | "#\(.number) \(.title)"'`
    lists the unclaimed ones. Continue an open pull request on its own branch
    rather than starting a second one. Work no issue describes gets an issue
-   first, in the [task format](#task-format).
+   first, written as a brief like [#2417](https://github.com/ibiscite/ibis/issues/2417):
+   outcome, done when, the paths it touches, the check, what it depends on and
+   its design.
 2. **Claim.** One issue is one branch from `origin/main`, one worktree and one
    pull request, opened as a draft straight away with `Closes #N` in its body:
    `bash scripts/land.sh start NAME N`. That link is the claim, and GitHub
@@ -86,17 +88,6 @@ order.
 | `CHANGELOG.md`, `version.txt` | Release Please only. |
 | The tracking issue | Only **Backlog** and **Waiting** are edited by hand. |
 
-### Task format
-
-Each Backlog issue is a brief an agent can start from cold. Its body says:
-
-- **Outcome:** what a person can do afterwards, in one sentence.
-- **Done when:** results a reviewer can run or see.
-- **Touches:** the paths it changes, and anything to leave alone.
-- **Check:** the focused command, and how to see it in the app.
-- **Depends on:** issues that must land first, or "nothing".
-- **Design:** the decision or design page it follows.
-
 ## The local-first loop
 
 Work is built and proved on the machine in front of you; hosted CI confirms it
@@ -150,6 +141,9 @@ While working, run one focused check for what you changed. Before pushing,
 run `bash scripts/check.sh`. `land.sh` defaults to nonincremental compilation
 so a completed gate leaves fewer build artifacts. Set `CARGO_INCREMENTAL=1`
 when repeated builds in the same worktree justify the extra disk use.
+Development builds keep only line tables (file and line in backtraces) and no
+debug information for dependencies; `land.sh end` deletes the worktree with
+its `target`.
 Four small skills in [`.agents/skills/`](../.agents/skills/) (linked from
 `.claude/skills/` for Claude Code) find problems on demand: `verify`, `review`,
 `audit` and `diagnose`. Keep them few; a skill that a check or a structure can
@@ -162,8 +156,7 @@ are in [testing](testing.md#local-commands).
 
 - **Cloud sessions** (Linux containers) build and test the engine, CLI and
   desktop crate. Disk is a fixed allowance: keep one `target` per worktree,
-  build with `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-  CARGO_PROFILE_TEST_DEBUG=0`, and remove worktrees once pushed. GitHub is
+  build with `CARGO_INCREMENTAL=0`, and remove worktrees once pushed. GitHub is
   reached through `gh api`; Actions artifact downloads and downloaded binaries
   (such as Quarto) need a maintainer machine. To lint Windows code from Linux:
   `rustup target add x86_64-pc-windows-gnu`, install `gcc-mingw-w64-x86-64`,
@@ -184,12 +177,8 @@ are in [testing](testing.md#local-commands).
 
 ## Landing pitfalls
 
-- Never squash with `git reset --soft origin/main` after `origin/main` moved:
-  the commit silently reverts what landed meanwhile. Rebuild on the new base
-  with `git diff --binary OLD_BASE HEAD | git apply --3way`, then check that
-  only your files changed.
-- Don't force-push a shared branch. To bring a branch up to date, merge
-  `origin/main` into it; the squash merge hides the merge commit.
+- To bring a branch up to date, merge `origin/main` into it; the squash merge
+  hides the merge commit.
 - A pull request with a merge conflict gets no CI run. Merge `origin/main` and
   push again.
 - The independent review guard in `scripts/land.sh` covers paste and delivery,
