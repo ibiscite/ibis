@@ -100,17 +100,23 @@ order; this page stays the design they follow.
 - **Opening Ibis shows the picker** (the maintainer, 2026-11-30,
   [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
   Applications to show the picker, including when Ibis is already running.
-  With no saved library, the picker offers the first-run choices. Open at
+  The picker opens with the libraries Ibis found, and the first Return goes
+  to a practice line inside Ibis, using the person's own library or sample
+  references when there is none; it ends by teaching the shortcut. macOS asks
+  for paste permission at the first real paste
+  ([0071](../decisions/0071-native-consolidation.md) point 3). Open at
   Login starts Ibis quietly in the menu bar. If Settings is the main window,
   clicking Ibis in the Dock brings Settings forward.
 - **Settings open on General.** On 2026-11-30 the maintainer chose General as
   the opening pane. The working shortcut and its status appear on the shortcut
   row, paste readiness on the paste row, and the current and saved sources on
   the Library row. General groups the shortcut, paste access and startup
-  choices. One page per library and one per writing app appear as you use them. An app's page
-  holds its format, paste and text rules, and a library's page holds its
-  location and keys. Depth sits behind each row's **Details…**, and search
-  finds every option.
+  choices. Settings has five panes, each added once it has content: General,
+  Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
+  lists the apps and sites Ibis has learned and Libraries lists every library
+  with its status; each app or library is a row in its pane, never a sidebar
+  entry ([0071](../decisions/0071-native-consolidation.md) point 2). Depth
+  sits behind each row's **Details…**, and search finds every option.
 - **Your clipboard comes back:** a pasted citation is marked transient so
   clipboard managers skip it. Restoring what you had copied waits for a
   setting, off by default: no signal says when the app has read the paste,
