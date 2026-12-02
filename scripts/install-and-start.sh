@@ -53,9 +53,10 @@ macos_budget() (
 )
 
 linux() {
-  sudo apt-get update
-  # Only test tools here; the .deb must bring its own runtime libraries.
-  sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core fonts-noto-core fonts-noto-cjk
+  # Only test tools here, with CI's bounded retries; the .deb must bring its own
+  # runtime libraries.
+  bash scripts/ci-ubuntu-deps.sh installed
+  sudo chmod -R a+rX /var/cache/apt/archives
   show sudo apt-get install -y ./dist/Ibis-Linux.deb
   package=$(dpkg-deb --field dist/Ibis-Linux.deb Package)
   app=$(dpkg -L "$package" | grep -m1 '^/usr/bin/')
