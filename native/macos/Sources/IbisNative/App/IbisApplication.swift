@@ -84,8 +84,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         return (panel, store)
     }, isIdle: { [weak self] in
         guard let self else { return false }
-        return !shortcuts.recording && !PermissionHelper.shared.isShowing
-            && !NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+        return !shortcuts.recording && !PermissionHelper.shared.isShowing && !ibisWindowOpen
     })
 
     private var libraryWindow: LibraryWindow?
@@ -225,9 +224,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Settings, Library, About or another titled Ibis window is open.
+    private var ibisWindowOpen: Bool {
+        libraryWindow != nil || NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+    }
+
     private func restoreAccessoryWhenPossible() {
-        guard NSApp.activationPolicy() == .regular, libraryWindow == nil,
-              !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
+        guard NSApp.activationPolicy() == .regular, !ibisWindowOpen else { return }
         let front = NSApp.isActive
         NSApp.setActivationPolicy(.accessory)
         if front { previousApp?.activate(options: []) }
