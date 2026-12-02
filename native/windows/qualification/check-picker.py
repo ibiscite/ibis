@@ -148,7 +148,8 @@ def run_picker(executable, profile):
                 landed = snapshot().get("focus")
             if landed != expected:
                 raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
-                                     "If the picker's order changed on purpose, update TAB_ORDER and the README")
+                                     "If the picker's order changed on purpose, update TAB_ORDER, the "
+                                     "known ids in check-picker.ps1 and the README")
             if expected == "Results" and last.get("selected") != [titles[0]]:
                 raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
         print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)
