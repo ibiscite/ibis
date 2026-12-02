@@ -5,18 +5,29 @@ namespace IbisPicker;
 
 internal enum SettingsAction { ChooseLibrary }
 internal abstract record SettingsBinding {
-    internal sealed record Preference(SettingsPreference Key) : SettingsBinding;
-    internal sealed record Native(SettingsNative Key) : SettingsBinding;
-    internal sealed record Action(SettingsAction Key) : SettingsBinding;
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction);
+    internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onPreference(this);
+    }
+    internal sealed record Native(SettingsNative Key) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onNative(this);
+    }
+    internal sealed record Action(SettingsAction Key) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onAction(this);
+    }
 }
 internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance }
-internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsControl {
-    internal sealed record Switch(bool Default) : SettingsControl;
-    internal sealed record ShortcutRecorder : SettingsControl;
-    internal sealed record LibraryList : SettingsControl;
-    internal sealed record PermissionStatus : SettingsControl;
-    internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl;
+    internal abstract void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice);
+    internal sealed record ShortcutStatus : SettingsControl {
+        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onShortcutStatus(this);
+    }
+    internal sealed record LibraryList : SettingsControl {
+        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onLibraryList(this);
+    }
+    internal sealed record SearchGlyphChoice(string Default, SettingsOption[] Options) : SettingsControl {
+        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onSearchGlyphChoice(this);
+    }
 }
 internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Title);
 internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
@@ -37,8 +48,8 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Native(SettingsNative.OpeningShortcut),
                             SettingsCapability.Always,
-                            new SettingsControl.ShortcutRecorder(),
-                            "shortcuts-description",
+                            new SettingsControl.ShortcutStatus(),
+                            "shortcuts-action-open",
                             SettingsRowId.Shortcut,
                             "picker-native-open",
                             ["settings-shortcut-words", "shortcuts-use-default"]
@@ -63,6 +74,7 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Library,
                             "picker-library-region",
                             [
+                                "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
                                 "picker-native-settings-session-source",
                                 "palette-words-choose-source"
@@ -83,14 +95,13 @@ internal static partial class SettingsDeclaration {
                         new SettingsRow(
                             new SettingsBinding.Preference(SettingsPreference.SearchGlyph),
                             SettingsCapability.Always,
-                            new SettingsControl.Choice(
+                            new SettingsControl.SearchGlyphChoice(
                                 "bird",
                                 [
                                     new SettingsOption("bird", "picker-native-search-glyph-bird"),
                                     new SettingsOption("magnifier", "picker-native-search-glyph-magnifier"),
                                     new SettingsOption("none", "picker-native-search-glyph-none")
-                                ],
-                                SettingsChoiceStyle.Menu
+                                ]
                             ),
                             "picker-native-search-glyph-help",
                             SettingsRowId.SearchGlyph,
@@ -105,16 +116,11 @@ internal static partial class SettingsDeclaration {
             "settings-look"
         ),
     ];
-    internal static readonly SettingsPage GeneralPage = Pages[0];
-    internal static readonly SettingsRow Shortcut = Pages[0].Groups[0].Rows[0];
-    internal static readonly SettingsPage LibrariesPage = Pages[1];
-    internal static readonly SettingsRow Library = Pages[1].Groups[0].Rows[0];
-    internal static readonly SettingsPage AppearancePage = Pages[2];
-    internal static readonly SettingsRow SearchGlyph = Pages[2].Groups[0].Rows[0];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["ar"] = new() {
             ["palette-words-choose-source"] = "مكتبة ملف bib zotero فتح تبديل تغيير",
+            ["picker-find-source-unnamed"] = "بحث…",
             ["picker-library-region"] = "المكتبة",
             ["picker-native-open"] = "فتح Ibis",
             ["picker-native-search-glyph"] = "رمز حقل البحث",
@@ -132,12 +138,14 @@ internal static partial class SettingsDeclaration {
             ["settings-look"] = "المظهر",
             ["settings-shortcut-words"] = "لوحة مفاتيح اختصار مفتاح ربط",
             ["settings-shortcuts"] = "الاختصارات",
-            ["shortcuts-description"] = "انقر على الاختصار، ثم اكتب اختصارًا جديدًا. Esc للإلغاء.",
+            ["shortcuts-action-open"] = "من أي تطبيق",
+            ["shortcuts-refusal-unavailable"] = "قد يكون تطبيق آخر يستخدم هذا الاختصار. افتح Ibis من قائمة ابدأ.",
             ["shortcuts-use-default"] = "استخدام الافتراضي",
             ["requestFailed"] = "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
         },
         ["de"] = new() {
             ["palette-words-choose-source"] = "bibliothek datei bib zotero öffnen wechseln ändern",
+            ["picker-find-source-unnamed"] = "Suchen…",
             ["picker-library-region"] = "Bibliothek",
             ["picker-native-open"] = "Ibis öffnen",
             ["picker-native-search-glyph"] = "Symbol im Suchfeld",
@@ -155,12 +163,14 @@ internal static partial class SettingsDeclaration {
             ["settings-look"] = "Erscheinungsbild",
             ["settings-shortcut-words"] = "tastatur tastenkürzel tastenbelegung kurzbefehl",
             ["settings-shortcuts"] = "Tastenkürzel",
-            ["shortcuts-description"] = "Klicken Sie auf das Tastenkürzel und geben Sie ein neues ein. Esc bricht ab.",
+            ["shortcuts-action-open"] = "Aus jeder App",
+            ["shortcuts-refusal-unavailable"] = "Eine andere App verwendet dieses Tastenkürzel möglicherweise. Öffnen Sie Ibis über das Startmenü.",
             ["shortcuts-use-default"] = "Standard verwenden",
             ["requestFailed"] = "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
         },
         ["en-US"] = new() {
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
+            ["picker-find-source-unnamed"] = "Find…",
             ["picker-library-region"] = "Library",
             ["picker-native-open"] = "Open Ibis",
             ["picker-native-search-glyph"] = "Search field symbol",
@@ -178,7 +188,8 @@ internal static partial class SettingsDeclaration {
             ["settings-look"] = "Appearance",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
-            ["shortcuts-description"] = "Click the shortcut, then type a new one. Esc cancels.",
+            ["shortcuts-action-open"] = "From any app",
+            ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
             ["shortcuts-use-default"] = "Use Default",
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
         },

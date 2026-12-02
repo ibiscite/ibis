@@ -42,7 +42,7 @@ import { listening } from "../nativeEvents";
 import { useFlash } from "../ui/timers";
 import "../ui/SettingsLayout.css";
 
-import { PAGES, ROWS, settingsRows, rowDetails, type Page, type SearchRow, type SettingRow } from "./rows";
+import { PAGES, ROWS, settingsRows, rowDetails, supportsRow, type Page, type SearchRow, type SettingRow } from "./declaration";
 import { initialPreferences, preferenceState } from "./preferenceState";
 import { Status } from "../ui/Status";
 const FACT_MESSAGES: Record<DelightFact, MessageId> = { touch: "delight-fact-touch", scarlet: "delight-fact-scarlet", mummies: "delight-fact-mummies", national: "delight-fact-national", flight: "delight-fact-flight" };
@@ -509,10 +509,9 @@ export function SettingsApp({ api, initialPage }: { api: SettingsApi; initialPag
       flashVersionCopied(true);
     }, () => { if (live.current && operation === versionCopy.current) setVersionCopyFailed(true); });
   };
-  const availableRows = settingsRows(enterPastes).filter((row) => (row.id !== "menu-bar" || platform === "macos")
+  const availableRows = settingsRows(enterPastes).filter((row) => supportsRow(row, platform, permission?.pastes === true)
     && (row.id !== "attachment-text" || Boolean(api.attachmentTextLibraries && api.setAttachmentText && api.attachmentTextOutsideLibrary && api.setAttachmentTextOutsideLibrary))
     && (row.id !== "open-settings-file" || Boolean(api.openSettingsFile))
-    && (row.id !== "paste-label" || permission?.pastes === true)
     && ((row.id !== "automatic" && row.id !== "check-updates") || updates !== null || readProblems.has("automatic"))
     && (row.id !== "agent-apps" || Boolean(api.agentApps && api.connectAgentApp && api.disconnectAgentApp))
     && (row.id !== "proposed-changes" || Boolean(api.waitingProposals && api.applyProposal && api.rejectProposal && api.rejectAppProposals))

@@ -71,7 +71,7 @@ export function PasteGuide({ name, permission, onOpen, onDrag }: {
       </div>
       <div className="ui-paste-guide-text">
         <h3>{text("general-paste-guide-title")}</h3>
-        <p className="ui-paste-guide-note">{text("general-paste-guide-why")}</p>
+        <p className="ui-paste-guide-note">{text("general-paste-guide-why", { platform: "macos" })}</p>
         <ol>{(["general-paste-step-open", "general-paste-step-allow", "general-paste-step-return"] as const)
           .map((id) => <li key={id}>{text(id, { name, list: permission.list })}</li>)}</ol>
         <div className="ui-paste-guide-actions">

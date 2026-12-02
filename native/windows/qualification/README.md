@@ -18,7 +18,8 @@ The check creates a temporary profile, verifies that the library matches
 the repository fixture, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
 search focus, `vale`, the two selections and APA previews, and Tab from
-search into results and Shift+Tab back. The check records whether the window
+search into results and Shift+Tab back. It also opens Settings with Ctrl+,
+and checks the opening shortcut, library action, and search field symbol. The check records whether the window
 was already foreground when first observed. It can foreground the window
 before typing. Exit status 2 means the check could not start in the given
 environment.
