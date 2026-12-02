@@ -1,0 +1,1 @@
+{"transcript":[{"shell":{"id":16,"jsonrpc":"2.0","method":"picker/practice","params":{"action":"complete"}}},{"engine":{"error":{"code":-32602,"data":{"code":"bad-input","focus":"request","message":{"args":{},"id":"error-bad-input"},"recovery":{"action":"edit-input"}},"message":"Invalid parameters"},"id":16,"jsonrpc":"2.0"}}]}

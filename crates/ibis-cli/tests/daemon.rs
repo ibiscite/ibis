@@ -1,6 +1,7 @@
 //! The on-demand engine is a separate process and shares its method contract with stdio.
 #![cfg(test)]
 
+mod private_home;
 mod readiness;
 
 use ibis::daemon::{Connection, Endpoint};
@@ -19,7 +20,7 @@ struct Home(tempfile::TempDir);
 
 impl Home {
     fn new() -> Self {
-        Self(tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap())
+        Self(private_home::private_home(Path::new(env!("CARGO_TARGET_TMPDIR"))))
     }
 
     fn command(&self) -> Command {
@@ -831,6 +832,283 @@ impl PrivateEngine {
         drop(input);
         assert!(child.wait().unwrap().success());
     }
+}
+
+/// The golden shell turns, one file each: a transcript of the frames the
+/// shell and the engine exchange, in order, with values that change between
+/// runs replaced by fixed invented ones.
+const SHELL_REPLIES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-replies");
+const FIXED_LIBRARY: &str = "/invented/library.bib";
+const FIXED_MISSING: &str = "/invented/missing.bib";
+const FIXED_HOME: &str = "/invented/home";
+const FIXED_VERSION: &str = "0.0.0-fixture";
+
+/// One request and its reply, as transcript entries.
+fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
+    let id = engine.next;
+    let reply = engine.reply(method, params.clone());
+    vec![
+        json!({"shell":{"jsonrpc":"2.0","id":id,"method":method,"params":params}}),
+        json!({"engine":reply}),
+    ]
+}
+
+/// Every shell turn a native app sends, and one refusal per method family,
+/// captured from a private engine on an invented library. Run with
+/// `IBIS_BLESS=1` to rewrite them after a reviewed contract change; review
+/// the fixture diff as a behaviour change.
+#[test]
+fn shell_replies_match_their_fixtures() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    let lantern = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
+    let bridge = concat!(
+        "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
+        "journal={Invented Review},year={2024},pages={4--9}}\n",
+    );
+    std::fs::write(&library, format!("{lantern}{bridge}")).unwrap();
+    let mut private = PrivateEngine::start(&home);
+    let engine = &mut private;
+    let mut transcripts: Vec<(&str, Vec<Value>)> = Vec::new();
+    let reply = |frames: &[Value]| frames[1]["engine"].clone();
+    let deliver = |preview: &Value| {
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "delivery":"0123456789abcdef0123456789abcdef"
+        })
+    };
+
+    transcripts.push((
+        "settings-read",
+        shell_turn(engine, "settings/read", json!({"operation":"read"})),
+    ));
+    let chosen = json!({"operation":"choose-file","file":library});
+    transcripts.push((
+        "settings-change.choose-file",
+        shell_turn(engine, "settings/change", chosen),
+    ));
+    let missing_file = home.0.path().join("missing.bib");
+    let missing = json!({"operation":"choose-file","file":missing_file});
+    transcripts.push((
+        "settings-change.refused",
+        shell_turn(engine, "settings/change", missing),
+    ));
+    let patch = json!({"operation":"apply","patch":{"appearance":"dark","density":"compact","paste":false}});
+    transcripts.push(("settings-change", shell_turn(engine, "settings/change", patch)));
+    let app = json!({"app":"com.example.writer"});
+    transcripts.push((
+        "picker-capture-policy",
+        shell_turn(engine, "picker/capture-policy", app),
+    ));
+    let open = json!({"app":"com.example.writer","language":"en-US"});
+    transcripts.push(("picker-open", shell_turn(engine, "picker/open", open)));
+    let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"lantern"}));
+    let preview = reply(&typed)["result"]["preview"].clone();
+    assert!(preview["ticket"].is_string(), "{typed:?}");
+    transcripts.push(("picker-act", typed));
+    let forms = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"item":0});
+    transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
+    let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
+    transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
+    transcripts.push(("picker-format", shell_turn(engine, "picker/format", json!({}))));
+    transcripts.push((
+        "picker-act.add",
+        shell_turn(engine, "picker/act", json!({"intent":"add"})),
+    ));
+    let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"bridge"}));
+    let preview = reply(&typed)["result"]["preview"].clone();
+    transcripts.push(("picker-act.type-more", typed));
+
+    // The held turn: the grant, the shell's acknowledgement once its write is
+    // done, and the next turn, which finds the citation delivered.
+    let mut held = shell_turn(engine, "picker/deliver", deliver(&preview));
+    assert!(reply(&held)["result"]["text"].is_string(), "{held:?}");
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    held.push(json!({"shell":true}));
+    held.extend(shell_turn(
+        engine,
+        "picker/act",
+        json!({"intent":"type","query":"lantern"}),
+    ));
+    let preview = held[4]["engine"]["result"]["preview"].clone();
+    transcripts.push(("picker-deliver", held));
+
+    // The library changes on disk after the preview was made.
+    std::fs::write(&library, format!("{}{bridge}", lantern.replace("2026", "2027"))).unwrap();
+    transcripts.push((
+        "picker-deliver.refused",
+        shell_turn(engine, "picker/deliver", deliver(&preview)),
+    ));
+
+    let complete = json!({"action":"complete"});
+    transcripts.push((
+        "picker-practice.refused",
+        shell_turn(engine, "picker/practice", complete.clone()),
+    ));
+    let practice = json!({"action":"open","language":"en-US"});
+    transcripts.push(("picker-practice", shell_turn(engine, "picker/practice", practice)));
+    let dismiss = json!({"intent":"dismiss"});
+    transcripts.push((
+        "picker-act.refused-in-practice",
+        shell_turn(engine, "picker/act", dismiss),
+    ));
+    let query = json!({"action":"type","query":"lantern"});
+    transcripts.push(("picker-practice.type", shell_turn(engine, "picker/practice", query)));
+    transcripts.push((
+        "picker-practice.complete",
+        shell_turn(engine, "picker/practice", complete),
+    ));
+    private.close();
+
+    // Values that change from run to run become fixed invented ones. Paths
+    // are replaced wherever they appear, the library before the folder it
+    // sits in. The version and the values a run derives (tickets, content
+    // hashes, the library id taken from its path and the fingerprints made
+    // with it) are replaced only as whole values, numbered as they appear.
+    let folders = [
+        (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
+        (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
+        (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+    ];
+    let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
+    for frame in transcripts.iter().flat_map(|(_, frames)| frames) {
+        for key in ["ticket", "content_hash", "library", "cite", "copy_confirmation"] {
+            let mut found = Vec::new();
+            collect(&frame["engine"]["result"], key, &mut found);
+            for value in found {
+                let count = whole.len();
+                whole.entry(value).or_insert_with(|| match key {
+                    "ticket" => format!("ticket-{count}"),
+                    "library" => format!("lib_{count:032x}"),
+                    // It names the paste keys of the system the test runs on.
+                    "copy_confirmation" => "Copied. Press the paste keys to paste.".to_owned(),
+                    _ => format!("{count:064x}"),
+                });
+            }
+        }
+    }
+
+    let update = std::env::var_os("IBIS_BLESS").is_some();
+    let folder = Path::new(SHELL_REPLIES);
+    let mut expected = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
+    for (name, frames) in transcripts {
+        let file = folder.join(format!("{name}.json"));
+        let mut fixture = json!({"transcript":frames});
+        replace_strings(&mut fixture, &folders, &whole);
+        let mut bytes = ibis_engine::wire::encode(&fixture, ibis_engine::protocol::MAX_RESPONSE_BYTES).unwrap();
+        bytes.push(b'\n');
+        if update {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(&file, &bytes).unwrap();
+        } else if std::fs::read(&file).unwrap_or_default() != bytes {
+            changed.push(format!("{name}: {}", String::from_utf8_lossy(&bytes)));
+        }
+        expected.insert(file.file_name().unwrap().to_owned());
+    }
+    assert!(
+        changed.is_empty(),
+        "shell replies changed; review them, then rerun with IBIS_BLESS=1\n{}",
+        changed.join("\n")
+    );
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let name = entry.unwrap().file_name();
+        if update && !expected.contains(&name) {
+            std::fs::remove_file(folder.join(&name)).unwrap();
+        } else {
+            assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
+        }
+    }
+}
+
+fn collect(value: &Value, key: &str, found: &mut Vec<String>) {
+    match value {
+        Value::Object(object) => {
+            for (name, value) in object {
+                match value.as_str() {
+                    Some(text) if name == key => found.push(text.to_owned()),
+                    _ => collect(value, key, found),
+                }
+            }
+        }
+        Value::Array(values) => values.iter().for_each(|value| collect(value, key, found)),
+        _ => {}
+    }
+}
+
+fn replace_strings(value: &mut Value, folders: &[(String, &str)], whole: &std::collections::BTreeMap<String, String>) {
+    match value {
+        Value::String(text) => {
+            if let Some(fixed) = whole.get(text.as_str()) {
+                fixed.clone_into(text);
+            }
+            for (from, to) in folders {
+                if text.contains(from.as_str()) {
+                    *text = text.replace(from.as_str(), to);
+                }
+            }
+        }
+        Value::Object(object) => object
+            .values_mut()
+            .for_each(|value| replace_strings(value, folders, whole)),
+        Value::Array(values) => values
+            .iter_mut()
+            .for_each(|value| replace_strings(value, folders, whole)),
+        _ => {}
+    }
+}
+
+/// A preview connection (the daemon relay) answers opening, intents and
+/// practice, and refuses every other shell method, and notice feedback, as
+/// `usage`.
+#[test]
+fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
+    let home = Home::new();
+    let library = home.library();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    home.connect(Path::new(IBIS));
+    let mut preview = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let open = json!({"file":library,"language":"en-US"});
+    let search = json!({"intent":"type","query":"lantern"});
+    let feedback = json!({"intent":"notice-feedback","opening":0,"prompt":"open-at-login","feedback":"dismissed"});
+    let deliver = json!({"ticket":"x","content_hash":"x","paste":false,"delivery":"0123456789abcdef0123456789abcdef"});
+    let turns = [
+        ("picker/open", open.clone(), "answered"),
+        ("picker/act", search.clone(), "answered"),
+        ("picker/act", feedback, "usage"),
+        (
+            "picker/practice",
+            json!({"action":"open","language":"en-US"}),
+            "answered",
+        ),
+        // Opening again leaves the practice, so the refusals below are the preview gate's.
+        ("picker/open", open, "answered"),
+        ("picker/act", search, "answered"),
+        ("picker/format", json!({}), "usage"),
+        (
+            "picker/forms",
+            json!({"ticket":"x","content_hash":"x","item":0}),
+            "usage",
+        ),
+        ("picker/capture-policy", json!({"app":"com.example.writer"}), "usage"),
+        ("picker/deliver", deliver, "usage"),
+        ("settings/read", json!({"operation":"read"}), "usage"),
+        (
+            "settings/change",
+            json!({"operation":"apply","patch":{"appearance":"dark"}}),
+            "usage",
+        ),
+    ];
+    for (method, params, expected) in turns {
+        let label = format!("{method} {params}");
+        let reply = preview.reply(method, params);
+        let outcome = match &reply["error"] {
+            Value::Null => "answered",
+            error => error["data"]["code"].as_str().unwrap_or("unknown"),
+        };
+        assert_eq!(outcome, expected, "{label}: {reply}");
+    }
+    preview.close();
 }
 
 #[test]

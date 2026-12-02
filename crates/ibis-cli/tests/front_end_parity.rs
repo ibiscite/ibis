@@ -105,7 +105,7 @@ fn engine(case: &GoldenCase) -> Result<Engine> {
         engine
             .publish_library(&ibis_sources::LoadedLibrary::new(
                 library,
-                ibis_engine::LibraryKind::Snapshot,
+                ibis_core::contract::LibraryKind::Snapshot,
                 ibis_engine::SourceCapability::SNAPSHOT,
                 Snapshot::new(objects)?,
             ))
