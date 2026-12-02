@@ -73,8 +73,8 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
      a sidebar with search
      (0062), and the menu
      bar item, Services and App Intents. It updates through Sparkle (EdDSA),
-     the Mac's standard. It targets macOS 15 and later (amended 2026-11-28,
-     [0066](0066-native-shells-use-system-parts.md)). Delivery
+     the Mac's standard. It targets macOS 26 and later (amended 2026-12-02,
+     [0074](0074-latest-os-first.md)). Delivery
      (`ibis-native`: paste, focus and site reads, placement and drag) stays
      **in-process in each signed desktop shell**. The macOS Accessibility
      grant, hiding before posting and 0029's timing proofs belong to the

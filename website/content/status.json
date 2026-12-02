@@ -72,7 +72,7 @@
     },
     {
       "text": "A native picker for macOS",
-      "note": "Ibis Nightly installs alongside the numbered preview on macOS 15 or later. It can reuse Zotero libraries chosen in the previous Nightly."
+      "note": "Ibis Nightly installs alongside the numbered preview on macOS 26 or later. It can reuse Zotero libraries chosen in the previous Nightly."
     },
     {
       "text": "Try a citation in the native Mac picker",

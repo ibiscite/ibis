@@ -31,7 +31,8 @@ jobs:
   plan:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Plan the checks
-    runs-on: ubuntu-24.04
+    # The hosted test images: each is named once in this file, at its anchor.
+    runs-on: &linux ubuntu-26.04
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
@@ -43,24 +44,32 @@ jobs:
       winui: ${{ steps.plan.outputs.winui }}
       desktop: ${{ steps.plan.outputs.desktop }}
       macos_runner: ${{ steps.runner.outputs.macos_runner }}
+      macos_image: ${{ steps.runner.outputs.macos_image }}
+      images: ${{ steps.runner.outputs.images }}
     steps:
-      - name: Choose the macOS runner
+      - name: Choose the runners
         id: runner
         env:
           RUNNERS: ${{ vars.RUNNERS || '{}' }}
+          LINUX: *linux
+          MACOS: &macos xcode-27 # The macOS 27 image.
+          WINDOWS: &windows windows-2025
         run: |
           # GitHub expressions ignore case. Match the full Git ref here.
-          runner='"macos-15"'
+          runner="\"$MACOS\""
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/heads/main|schedule:refs/heads/main|workflow_dispatch:refs/heads/main)
               runner=$(node -e '
-                const label = "macos-15";
-                const configured = JSON.parse(process.env.RUNNERS)?.[label];
-                console.log(JSON.stringify(configured === false ? label : configured ?? label));
+                const configured = JSON.parse(process.env.RUNNERS)?.macos;
+                console.log(JSON.stringify(configured === false ? process.env.MACOS : configured ?? process.env.MACOS));
               ')
               ;;
           esac
-          printf 'macos_runner=%s\n' "$runner" >> "$GITHUB_OUTPUT"
+          {
+            printf 'macos_runner=%s\n' "$runner"
+            printf 'macos_image=%s\n' "$MACOS"
+            printf 'images=["%s","%s","%s"]\n' "$LINUX" "$MACOS" "$WINDOWS"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,7 +106,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.desktop == 'true'
     name: Build the web interface
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     steps:
       - name: Checkout
@@ -133,7 +142,7 @@ jobs:
     needs: plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Web interface
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     container:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
       options: --init
@@ -164,13 +173,15 @@ jobs:
 
       - name: Choose Ubuntu package cache (web)
         id: apt
-        run: bash scripts/ci-ubuntu-deps.sh cache-key web >> "$GITHUB_OUTPUT"
+        run: |
+          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
+          bash scripts/ci-ubuntu-deps.sh cache-key web >> "$GITHUB_OUTPUT"
 
       - name: Cache Ubuntu package downloads (web)
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-web-${{ steps.apt.outputs.key }}
+          key: apt-${{ steps.apt.outputs.os }}-web-${{ steps.apt.outputs.key }}
 
       - name: Script tests
         env:
@@ -189,7 +200,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.pictures == 'true'
     name: Picture gate
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     container:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
       options: --init
@@ -243,14 +254,14 @@ jobs:
     name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and desktop' || 'Native Mac picker' }} (${{ matrix.os }})
     # Only reviewed main runs may use the optional Mac runner.
     runs-on: >-
-      ${{ matrix.os == 'macos-15' && github.event_name != 'pull_request'
+      ${{ matrix.os == needs.plan.outputs.macos_image && github.event_name != 'pull_request'
       && fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # Share the build on Mac when Rust is also selected.
-        os: ${{ fromJSON(needs.plan.outputs.rust == 'true' && '["ubuntu-24.04","macos-15","windows-2025"]' || '["macos-15"]') }}
+        os: ${{ fromJSON(needs.plan.outputs.rust == 'true' && needs.plan.outputs.images || format('["{0}"]', needs.plan.outputs.macos_image)) }}
     defaults:
       run:
         # bash stops at the first failing command on every OS; PowerShell on
@@ -278,6 +289,7 @@ jobs:
         id: apt
         run: |
           sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
+          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
           bash scripts/ci-ubuntu-deps.sh cache-key desktop >> "$GITHUB_OUTPUT"
 
       - name: Cache Ubuntu package downloads (desktop)
@@ -285,7 +297,7 @@ jobs:
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-desktop-${{ steps.apt.outputs.key }}
+          key: apt-${{ steps.apt.outputs.os }}-desktop-${{ steps.apt.outputs.key }}
 
       - name: Install system WebView libraries (Linux)
         if: (runner.os == 'Linux')
@@ -410,7 +422,7 @@ jobs:
   webkit:
     name: WebKit colours and shuffled tests (macOS)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-15
+    runs-on: *macos
     timeout-minutes: 35
     steps:
       - name: Checkout
@@ -459,7 +471,7 @@ jobs:
   dependencies:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Dependency policy and commit identities
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 15
     permissions:
       contents: read
@@ -546,7 +558,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.workspace == 'true'
     name: Release checks (Linux)
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 30
     env:
       RUSTFLAGS: -D warnings
@@ -577,7 +589,7 @@ jobs:
   fuzz:
     name: Parser fuzzing (two minutes each)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     # Compilation and tool setup are outside the fuzzing budgets.
     timeout-minutes: 55
     steps:
@@ -644,7 +656,7 @@ jobs:
     name: Installed journey (${{ matrix.os }})
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 27 || 20 }}
+    timeout-minutes: ${{ matrix.timeout }}
     outputs:
       macos-budget: ${{ steps.install.outputs.macos-budget }}
     permissions:
@@ -654,9 +666,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
-          - { os: macos-15, packages: Ibis-macOS-Apple-silicon.dmg }
-          - { os: windows-2025, packages: Ibis-Windows-setup.exe }
+          - { os: *linux, timeout: 20, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
+          - { os: *macos, timeout: 27, packages: Ibis-macOS-Apple-silicon.dmg }
+          - { os: *windows, timeout: 20, packages: Ibis-Windows-setup.exe }
     defaults:
       run:
         shell: bash
@@ -690,7 +702,7 @@ jobs:
         env:
           IDENTIFIER: com.ibiscite.ibis.nightly
           IBIS_INSTALLED_JOURNEY: '1'
-          IBIS_NIGHTLY_BUDGET: ${{ matrix.os == 'macos-15' && '1' || '0' }}
+          IBIS_NIGHTLY_BUDGET: ${{ runner.os == 'macOS' && '1' || '0' }}
         run: bash scripts/install-and-start.sh
 
       - name: Keep journey evidence
@@ -706,7 +718,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.csl == 'true'
     name: CSL test suite
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 40
     steps:
       - name: Checkout
@@ -729,7 +741,7 @@ jobs:
     name: CI result
     if: always()
     needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, installed, conformance]
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 5
     steps:
       # Only for scripts/ci-result.sh, read from the same commit as this workflow.
@@ -758,7 +770,7 @@ jobs:
     name: Report nightly qualification
     needs: [result, installed]
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 5
     permissions:
       contents: read
