@@ -13,8 +13,9 @@ desktop app ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 
 The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now.
-The milestones below order the work. Nightly is the public beta while Ibis
-is being built. The native Mac app is the first numbered release, followed by
+The milestones below order the work. Nightly is public while Ibis is being
+built, and the beta is the native Mac Nightly given to a few named testers
+([M2](#m2-the-native-mac-app-the-first-numbered-release)). The native Mac app is the first numbered release, followed by
 native Windows and then Linux with the same workflows. The full public stable
 release is 1.0, after the product in milestones M0 to M5 is complete and
 qualified on real systems and apps (the maintainer, 2026-11-28).
@@ -114,8 +115,14 @@ reader and agents work the same at every rung, on whatever the engine can open.
 ### M1 One contract for all shells
 
 **Payoff:** a field or action added in the engine reaches every app through
-generated code; no shell decodes or words anything by hand. New Mac features
-wait until these gates pass.
+generated code; no shell decodes or words anything by hand. Mac feature work
+waits only for steps 1 to 4 of [#2427](https://github.com/ibiscite/ibis/issues/2427) (wire types in core, one
+reply fixture per method, picker rows in the method table, the engine answering
+picker connections); the row features ([#2417](https://github.com/ibiscite/ibis/issues/2417),
+[#2423](https://github.com/ibiscite/ibis/issues/2423)) also wait for its finished rows (step 9). Mac
+reliability and proof work goes ahead now, and the WinUI, GTK and relay steps
+do not block the Mac
+([0073](docs/decisions/0073-milestones-and-zotero-documents.md#amended-2026-12-02)).
 
 - Native bindings generate without Tauri (done).
 - Picker, settings and screen wire types live in `ibis_core::contract`, and
@@ -137,6 +144,10 @@ wait until these gates pass.
 
 **Payoff:** a stranger installs Ibis on a Mac and cites in their own app, and
 every support claim has proof. Only the native Mac app is in this release.
+
+**Beta first.** Before this release, the native Mac Nightly on macOS 26 and 27
+goes to a few named testers once the beta gate in
+[#2443](https://github.com/ibiscite/ibis/issues/2443) passes.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
@@ -315,7 +326,7 @@ is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/is
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** Native releases for macOS 15 and later, Windows 10 and 11, and
+- **Systems:** Native releases for the supported macOS versions, Windows 10 and 11, and
   Linux reach feature parity across the required workflows and follow current
   platform design guidance using system controls and conventions
   ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux

@@ -28,7 +28,7 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
      its parity ledger closes.
    - **M5 Depth:** collections and tags, passages, the reader; then 1.0.
 
-   New Mac features wait until M1's gates pass. Passages and the reader move
+   New Mac features wait for part of M1 (amended 2026-12-02, point 6). Passages and the reader move
    after the native shells.
 2. **Zotero's document format.** Word and LibreOffice citations use Zotero's
    own field format (fields carrying the CSL citation JSON, and Zotero's
@@ -51,7 +51,7 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
 
 ## Amended 2026-12-02
 
-The maintainer decided four changes to how work lands and is tracked:
+The maintainer decided:
 
 1. **A review approval lasts while its guarded changes stand.** An
    independent review stays valid while the pull request's own changes to
@@ -67,3 +67,11 @@ The maintainer decided four changes to how work lands and is tracked:
 4. **Force-pushes are blocked on every branch** by the repository ruleset "No
    force-push on shared branches". Release Please and Dependabot branches are
    excluded, because their tools rewrite them.
+5. **The beta comes before M2's numbered release.** The native Mac Nightly on
+   macOS 26 and 27 goes to a few named testers once the beta gate in
+   [#2443](https://github.com/ibiscite/ibis/issues/2443) passes.
+6. **The Mac waits for less of M1.** Mac reliability and proof work goes ahead
+   now. Mac feature work waits only for steps 1 to 4 of
+   [#2427](https://github.com/ibiscite/ibis/issues/2427); the row features
+   (#2417, #2423) also wait for its step 9. The WinUI, GTK and relay steps
+   (5, 6 and 8) no longer block the Mac.
