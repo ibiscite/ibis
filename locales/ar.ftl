@@ -59,6 +59,7 @@ reason-missing-file = نُقل ملف المكتبة أو أُعيدت تسمي�
     .cli = اختر موقعه الحالي باستخدام --file.
     .agent = اطلب من المستخدم تحديد موقع ملف المكتبة، ثم ابدأ جلسة جديدة.
     .app = حدّد موقع ملف المكتبة.
+reason-file-read-timeout = لم تكتمل قراءة ملف المكتبة في الوقت المحدد.
 reason-app-missing = لم يُعثر على تطبيق Ibis.
     .cli = ثبّته، أو حدّد موقعه باستخدام --app <path>.
 reason-not-ibis = البرنامج المحدد على أنه تطبيق Ibis ليس Ibis.
@@ -403,6 +404,7 @@ app-saved-page = المراجع المستشهد بها منذ الفتح
 # Most are joined into a longer line, so they start in lower case.
 
 app-library-file-unavailable = ملف المكتبة غير متاح؛ نزّل أولًا أي ملف متاح عبر الإنترنت فقط إلى هذا الكمبيوتر
+app-library-file-timed-out = لم تكتمل قراءة ملف المكتبة في الوقت المحدد
 app-library-file-invalid = لا يحتوي ملف المكتبة على بيانات مراجع صالحة
 app-library-file-too-large = حجم ملف المكتبة أكبر من 64 MiB
 app-library-file-unfinished = يحتوي ملف المكتبة على مُدخل غير مكتمل

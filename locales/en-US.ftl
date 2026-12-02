@@ -59,6 +59,7 @@ reason-missing-file = The library file was moved, renamed or removed.
     .cli = Choose its current location with --file.
     .agent = Ask the user to locate the library file, then start a new session.
     .app = Locate the library file.
+reason-file-read-timeout = The library file did not finish reading in time.
 reason-app-missing = The Ibis app was not found.
     .cli = Install it, or give its location with --app <path>.
 reason-not-ibis = The program given as the Ibis app is not Ibis.
@@ -412,6 +413,7 @@ app-saved-page = References cited since opening
 # Most are joined into a longer line, so they start in lower case.
 
 app-library-file-unavailable = the library file is unavailable; download any online-only file to this computer first
+app-library-file-timed-out = the library file did not finish reading in time
 app-library-file-invalid = the library file does not contain valid reference data
 app-library-file-too-large = the library file is larger than 64 MiB
 app-library-file-unfinished = the library file contains an unfinished entry

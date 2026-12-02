@@ -1,18 +1,21 @@
 #![allow(clippy::disallowed_methods)]
 //! Filesystem calls may block inside a driver, including metadata queries.
 //! Bound the caller's wait and the number of detached calls; never join one.
+//! A load may wait two seconds in all on calls that make no progress; a read
+//! keeps going while it delivers at least one step every two seconds.
 use super::*;
 use ibis_core::contract::Availability;
 use std::sync::OnceLock;
-#[cfg(test)]
-use std::time::Instant;
 
 const DEADLINE: Duration = Duration::from_secs(2);
+/// Read progress counts in whole steps, so a trickle of bytes cannot keep a
+/// stalled read alive. At the size limit a read waits at most 65 deadlines.
+const PROGRESS_STEP: u64 = 1024 * 1024;
 const MAX_IN_FLIGHT: usize = 8;
 const MAX_PROBE_BATCHES: usize = MAX_IN_FLIGHT / 2;
 const MAX_ATTACHMENT_PROBES: usize = 256;
 
-use ibis_os::file_io::{Admission, Pool};
+use ibis_os::file_io::{Admission, Pool, Progress};
 
 fn pool() -> &'static Pool {
     static POOL: OnceLock<Pool> = OnceLock::new();
@@ -21,6 +24,7 @@ fn pool() -> &'static Pool {
 fn io_error(error: ibis_os::file_io::Error) -> SourceError {
     match error {
         ibis_os::file_io::Error::Cancelled => SourceError::Cancelled,
+        ibis_os::file_io::Error::TimedOut => SourceError::TimedOut,
         _ => SourceError::Unavailable,
     }
 }
@@ -29,6 +33,13 @@ impl<'a> Scope<'a> {
     pub(super) fn new(cancelled: &'a dyn Fn() -> bool) -> Self {
         Self(ibis_os::file_io::Scope::new(cancelled, DEADLINE))
     }
+    /// A scope whose clock never moves, for tests that must not depend on speed.
+    #[cfg(test)]
+    pub(super) fn frozen() -> Scope<'static> {
+        let now = std::time::Instant::now();
+        Self(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, Arc::new(move || now)))
+    }
+
     fn check_cancelled(&self) -> Result<(), SourceError> {
         if (self.0.cancelled)() {
             Err(SourceError::Cancelled)
@@ -45,6 +56,18 @@ impl<'a> Scope<'a> {
         operation: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
     ) -> Result<T, SourceError> {
         pool().run(&self.0, Admission::Wait, operation).map_err(io_error)?
+    }
+
+    /// Read a library file, extending the wait while data keeps arriving.
+    pub(super) fn read(&self, path: PathBuf) -> Result<String, SourceError> {
+        self.read_with(move |progress| read_library_file_sync(&path, &|| progress.advance()))
+    }
+
+    fn read_with(
+        &self,
+        read: impl FnOnce(&Progress) -> Result<String, SourceError> + Send + 'static,
+    ) -> Result<String, SourceError> {
+        pool().run_reporting(&self.0, Admission::Wait, read).map_err(io_error)?
     }
 
     pub(super) fn attachments(
@@ -75,16 +98,15 @@ impl<'a> Scope<'a> {
         }
         references.truncate(MAX_ATTACHMENT_PROBES);
         references.shrink_to_fit();
-        let until = self.0.until;
-        let now = self.0.now.clone();
         let (send, results) = mpsc::channel();
-        let outcome = pool().run(&self.0, Admission::Optional, move || {
+        // Probes report no progress: the batch shares what the load has left.
+        let outcome = pool().run_reporting(&self.0, Admission::Optional, move |call| {
             for (index, path) in references {
-                if now() >= until {
+                if call.passed() {
                     break;
                 }
                 let availability = probe(&path);
-                if now() >= until || send.send((index, availability)).is_err() {
+                if call.passed() || send.send((index, availability)).is_err() {
                     break;
                 }
             }
@@ -112,6 +134,35 @@ pub(super) fn bounded<T: Send + 'static>(
     operation: impl FnOnce() -> Result<T, SourceError> + Send + 'static,
 ) -> Result<T, SourceError> {
     Scope::new(&|| false).run(operation)
+}
+
+/// A reader that reports each whole [`PROGRESS_STEP`] it has delivered.
+pub(super) struct Reporting<'a, R> {
+    inner: R,
+    unreported: u64,
+    advance: &'a dyn Fn(),
+}
+
+impl<'a, R> Reporting<'a, R> {
+    pub(super) fn new(inner: R, advance: &'a dyn Fn()) -> Self {
+        Self {
+            inner,
+            unreported: 0,
+            advance,
+        }
+    }
+}
+
+impl<R: std::io::Read> std::io::Read for Reporting<'_, R> {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.inner.read(buffer)?;
+        self.unreported += read as u64;
+        while self.unreported >= PROGRESS_STEP {
+            self.unreported -= PROGRESS_STEP;
+            (self.advance)();
+        }
+        Ok(read)
+    }
 }
 
 fn availability(path: &Path) -> Availability {
@@ -145,7 +196,8 @@ fn availability(path: &Path) -> Availability {
 #[path = "probe_tests.rs"]
 mod probe_tests;
 
-pub(crate) fn read_library_file_sync(path: &Path) -> Result<String, SourceError> {
+/// `advance` is told each whole [`PROGRESS_STEP`] read.
+pub(crate) fn read_library_file_sync(path: &Path, advance: &dyn Fn()) -> Result<String, SourceError> {
     let pause = || std::thread::sleep(Duration::from_millis(50));
     if path_needs_download(path)? {
         return Err(SourceError::Unavailable);
@@ -159,7 +211,7 @@ pub(crate) fn read_library_file_sync(path: &Path) -> Result<String, SourceError>
     }
     read_if_downloaded(needs_download(&metadata), || {
         let file = retry_io(|| open_readonly(path), pause).map_err(file_io_error)?;
-        read_open_file(file)
+        read_open_file(file, advance)
     })
 }
 
@@ -292,10 +344,10 @@ fn mount_at_or_above(path: &Path) -> Option<nix::sys::statfs::Statfs> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::{Arc, Mutex};
+    use std::time::Instant;
     fn test_scope(duration: Duration) -> Scope<'static> {
-        let mut scope = Scope::new(&|| false);
-        scope.0.until = Instant::now() + duration;
-        scope
+        Scope(ibis_os::file_io::Scope::new(&|| false, duration))
     }
 
     #[test]
@@ -332,6 +384,76 @@ mod tests {
         );
         assert!(icloud_placeholder_name(Path::new(".synthetic.bib.icloud")));
         assert!(!icloud_placeholder_name(Path::new("synthetic.bib")));
+    }
+
+    /// A clock only the test moves, shared with the reading worker.
+    fn fake_clock() -> (Arc<Mutex<Instant>>, Scope<'static>) {
+        let time = Arc::new(Mutex::new(Instant::now()));
+        let read = time.clone();
+        let now: ibis_os::file_io::Clock = Arc::new(move || *read.lock().unwrap_or_else(|e| e.into_inner()));
+        (time, Scope(ibis_os::file_io::Scope::with_clock(&|| false, DEADLINE, now)))
+    }
+
+    /// Each step of the read costs `per_step` on the fake clock.
+    struct Slow {
+        left: u64,
+        time: Arc<Mutex<Instant>>,
+        per_step: Duration,
+    }
+    impl std::io::Read for Slow {
+        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+            let size = buffer.len().min(64 * 1024).min(usize::try_from(self.left).unwrap_or(usize::MAX));
+            buffer[..size].fill(b' ');
+            self.left -= size as u64;
+            // Charged per full step, before the data that completes it.
+            if (self.left + size as u64) / PROGRESS_STEP != self.left / PROGRESS_STEP {
+                *self.time.lock().unwrap_or_else(|e| e.into_inner()) += self.per_step;
+            }
+            Ok(size)
+        }
+    }
+
+    fn slow_read(scope: &Scope<'_>, time: &Arc<Mutex<Instant>>, per_step: Duration) -> Result<usize, SourceError> {
+        let time = time.clone();
+        scope
+            .read_with(move |progress| {
+                let slow = Slow {
+                    left: MAX_LIBRARY_BYTES,
+                    time,
+                    per_step,
+                };
+                read_text(slow, MAX_LIBRARY_BYTES, &|| progress.advance())
+            })
+            .map(|text| text.len())
+    }
+
+    #[test]
+    fn a_library_read_that_keeps_delivering_data_is_never_cut_short() {
+        let (time, scope) = fake_clock();
+        // 64 MiB at 1.5 s per MiB: 96 s, long past the two-second budget.
+        assert_eq!(
+            slow_read(&scope, &time, Duration::from_millis(1500)),
+            Ok(MAX_LIBRARY_BYTES as usize)
+        );
+        // The caller's own work between reads, such as the settle wait
+        // and comparing the two reads of a reload, costs no budget.
+        *time.lock().unwrap_or_else(|e| e.into_inner()) += Duration::from_secs(30);
+        assert_eq!(
+            slow_read(&scope, &time, Duration::from_millis(1500)),
+            Ok(MAX_LIBRARY_BYTES as usize)
+        );
+    }
+
+    #[test]
+    fn a_stalled_library_read_says_it_ran_out_of_time() {
+        let (time, scope) = fake_clock();
+        assert_eq!(
+            slow_read(&scope, &time, Duration::from_millis(2500)),
+            Err(SourceError::TimedOut)
+        );
+        // The load's budget is spent; nothing in it waits again.
+        assert_eq!(scope.run(|| Ok(())), Err(SourceError::TimedOut));
+        assert!(!SourceError::TimedOut.to_string().contains("online-only"));
     }
 
     #[test]

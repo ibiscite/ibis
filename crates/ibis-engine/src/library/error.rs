@@ -25,8 +25,13 @@ pub enum LoadError {
 }
 
 impl LoadError {
-    /// A file could not be reached in time, or too many reads are still running.
+    /// A file has no readable snapshot.
     pub const FILE_UNAVAILABLE: Self = Self::File(EngineError::new(ErrorCode::SourceUnavailable));
+    /// A file could not be read in time, or too many reads of it are still running.
+    pub const FILE_TIMED_OUT: Self = Self::File(EngineError::because(
+        ErrorCode::SourceUnavailable,
+        ErrorReason::FileReadTimeout,
+    ));
     const ZOTERO_UNAVAILABLE: Self = Self::Zotero(EngineError::new(ErrorCode::SourceUnavailable));
 
     pub fn problem(self) -> Problem {
@@ -108,6 +113,7 @@ impl LoadError {
         match self {
             Self::File(error) | Self::FileRefresh(error) => match (self, error.code) {
                 _ if error.reason == Some(ErrorReason::MissingFile) => "reason-missing-file",
+                _ if error.reason == Some(ErrorReason::FileReadTimeout) => "app-library-file-timed-out",
                 (_, ErrorCode::SourceUnavailable) => "app-library-file-unavailable",
                 _ if error.reason == Some(ErrorReason::CsvTemplate) => "reason-csv-template",
                 _ if error.reason == Some(ErrorReason::UnknownFormat) => "reason-unknown-format",
@@ -139,7 +145,7 @@ impl LoadError {
         if zotero {
             Self::ZOTERO_UNAVAILABLE
         } else {
-            Self::FILE_UNAVAILABLE
+            Self::FILE_TIMED_OUT
         }
     }
 }

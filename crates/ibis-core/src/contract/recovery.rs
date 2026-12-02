@@ -243,6 +243,7 @@ impl EngineError {
                 ErrorReason::AmbiguousKey => R::SearchReferences,
                 ErrorReason::DamagedEntry => R::ReviewLibrary,
                 ErrorReason::MissingFile => R::LocateFile,
+                ErrorReason::FileReadTimeout => R::Retry,
                 ErrorReason::AppMissing | ErrorReason::NotIbis => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout => R::Retry,

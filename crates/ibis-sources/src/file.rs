@@ -22,7 +22,8 @@ pub(crate) use io::read_library_file_sync;
 pub const MAX_LIBRARY_BYTES: u64 = 64 * 1024 * 1024;
 const SETTLE: Duration = Duration::from_millis(250);
 
-/// Native discovery and health share file reads' eight-call limit and two-second wait.
+/// Native discovery and health share file reads' eight-call limit and two-second wait,
+/// which, without progress to report, runs from the call's start.
 pub fn inspect_io<T: Send + 'static>(operation: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     io::bounded(move || Ok(operation())).ok()
 }
@@ -37,6 +38,8 @@ pub enum SourceError {
     Missing,
     #[error("the library file is unavailable; download any online-only file to this computer first")]
     Unavailable,
+    #[error("the library file did not finish reading in time; try again")]
+    TimedOut,
     #[error("the library must be a regular file")]
     NotRegular,
     #[error("the library file is larger than 64 MiB")]
@@ -161,10 +164,6 @@ pub fn names_a_library(path: &Path) -> bool {
     })
 }
 
-fn read_library_file(path: &Path, scope: &io::Scope<'_>) -> Result<String, SourceError> {
-    let path = path.to_path_buf();
-    scope.run(move || io::read_library_file_sync(&path))
-}
 
 fn retry_io<T>(mut operation: impl FnMut() -> std::io::Result<T>, mut pause: impl FnMut()) -> std::io::Result<T> {
     let mut remaining = 2;
@@ -186,8 +185,9 @@ fn retry_io<T>(mut operation: impl FnMut() -> std::io::Result<T>, mut pause: imp
 
 /// `expected` is the size the file reported; reading into exactly that much
 /// keeps a large library from briefly costing twice its size.
-fn read_text(file: impl Read, expected: u64) -> Result<String, SourceError> {
+fn read_text(file: impl Read, expected: u64, advance: &dyn Fn()) -> Result<String, SourceError> {
     let mut bytes = Vec::with_capacity(usize::try_from(expected.min(MAX_LIBRARY_BYTES)).unwrap_or(0));
+    let file = io::Reporting::new(file, advance);
     file.take(MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| SourceError::Unavailable)?;
@@ -355,7 +355,7 @@ impl SourceSnapshot {
 
     fn read_with(path: &Path, after_read: impl FnOnce(), scope: &io::Scope<'_>) -> Result<Self, SourceError> {
         let source = canonical_path(path, scope)?;
-        let text = read_library_file(&source, scope)?;
+        let text = scope.read(source.clone())?;
         after_read();
         let current = canonical_path(path, scope);
         if current == Err(SourceError::Cancelled) {
@@ -377,9 +377,16 @@ pub fn reload_file_snapshot(
     previous: Option<&Snapshot>,
     cancelled: &impl Fn() -> bool,
 ) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
-    let scope = io::Scope::new(cancelled);
-    let observation = stable_observation_with(path, || std::thread::sleep(SETTLE), &scope)?;
-    let loaded = parse(path, &observation, previous, &scope)?;
+    reload_file_snapshot_with(path, previous, &io::Scope::new(cancelled))
+}
+
+fn reload_file_snapshot_with(
+    path: &Path,
+    previous: Option<&Snapshot>,
+    scope: &io::Scope<'_>,
+) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
+    let observation = stable_observation_with(path, || std::thread::sleep(SETTLE), scope)?;
+    let loaded = parse(path, &observation, previous, scope)?;
     Ok((loaded, observation))
 }
 
@@ -992,7 +999,7 @@ fn open_readonly(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 #[allow(clippy::disallowed_methods)]
-fn read_open_file(file: std::fs::File) -> Result<String, SourceError> {
+fn read_open_file(file: std::fs::File, advance: &dyn Fn()) -> Result<String, SourceError> {
     let metadata = file.metadata().map_err(|_| SourceError::Unavailable)?;
     if !metadata.is_file() {
         return Err(SourceError::NotRegular);
@@ -1000,7 +1007,7 @@ fn read_open_file(file: std::fs::File) -> Result<String, SourceError> {
     if metadata.len() > MAX_LIBRARY_BYTES {
         return Err(SourceError::TooLarge);
     }
-    io::read_if_downloaded(io::needs_download(&metadata), || read_text(file, metadata.len()))
+    io::read_if_downloaded(io::needs_download(&metadata), || read_text(file, metadata.len(), advance))
 }
 
 #[cfg(test)]
@@ -1012,6 +1019,56 @@ mod subprocess_watchdog;
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    /// The size boundary is exact for both a load and a reload. The clock is
+    /// frozen, so the result never depends on how fast this computer reads.
+    #[test]
+    fn exactly_sixty_four_mib_loads_and_one_more_byte_is_rejected() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("参考文献 synthetic.bib");
+        let first = b"@misc{first,title={Synthetic first}}\n";
+        let last = b"@misc{last,title={Synthetic last}}\n";
+        let padding = MAX_LIBRARY_BYTES - (first.len() + last.len()) as u64;
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(first).unwrap();
+            std::io::copy(&mut std::io::repeat(b' ').take(padding), &mut file).unwrap();
+            file.write_all(last).unwrap();
+        }
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 64 * 1024 * 1024);
+        let load = |reload: bool| {
+            let scope = io::Scope::frozen();
+            if reload {
+                reload_file_snapshot_with(&path, None, &scope)
+            } else {
+                load_file_snapshot_with(&path, || {}, &scope)
+            }
+            .map(|(loaded, _)| loaded)
+        };
+        for reload in [false, true] {
+            let loaded = load(reload).unwrap();
+            let keys: Vec<_> = loaded
+                .snapshot
+                .objects()
+                .iter()
+                .filter_map(|item| match &item.object {
+                    LibraryObject::Record(record) => Some(record.citation_keys.first()?.value.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(keys, ["first", "last"]);
+            assert!(loaded.warnings.is_empty());
+        }
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b" ")
+            .unwrap();
+        assert_eq!(load(false).err(), Some(SourceError::TooLarge));
+        assert_eq!(load(true).err(), Some(SourceError::TooLarge));
+    }
 
     #[test]
     fn a_folder_entry_resolves_without_a_dot_component() {
@@ -1190,6 +1247,6 @@ mod tests {
         nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR)
             .unwrap_or_else(|error| panic!("{error}"));
         let file = open_readonly(&path).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(read_open_file(file), Err(SourceError::NotRegular));
+        assert_eq!(read_open_file(file, &|| {}), Err(SourceError::NotRegular));
     }
 }

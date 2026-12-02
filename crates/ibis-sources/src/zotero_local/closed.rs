@@ -403,11 +403,9 @@ impl Control {
         use ibis_os::file_io::{Admission, Pool, Scope};
         static POOL: std::sync::OnceLock<Pool> = std::sync::OnceLock::new();
         let check = || (self.cancelled)();
-        let scope = Scope {
-            until: self.deadline,
-            now: Arc::new(Instant::now),
-            cancelled: &check,
-        };
+        // One absolute deadline for the whole closed read: nothing here
+        // reports progress, so the budget is whatever is left of it.
+        let scope = Scope::new(&check, self.deadline.saturating_duration_since(Instant::now()));
         let worker = self.clone();
         POOL.get_or_init(|| Pool::new(8, 0))
             .run(&scope, Admission::Wait, move || {
