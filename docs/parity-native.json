@@ -1,0 +1,674 @@
+{
+  "baselineCommit": "4ae21074e0cb1c3c0ac8423f60a6722d7463a699",
+  "sections": [
+    {
+      "section": "Install, update and open Ibis",
+      "outcomes": [
+        {
+          "outcome": "Install Ibis from the platform’s downloadable desktop package.",
+          "tauri": "RELEASING.md",
+          "macos": {"state": "kept", "path": "native/macos/README.md"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open", "note": "GTK has a local Debian candidate. The published Linux download still installs Tauri."}
+        },
+        {
+          "outcome": "Install Ibis on Linux from an AppImage.",
+          "tauri": "docs/compatibility.md",
+          "macos": {"state": "dropped", "reason": "The Tauri AppImage is a Linux package. macOS uses a disk image."},
+          "windows": {"state": "dropped", "reason": "The Tauri AppImage is a Linux package. Windows uses an installer."},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Get verified updates in the background and install them when ready.",
+          "tauri": "apps/desktop/src-tauri/src/updater.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/NightlyUpdater.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Check for updates on demand and see whether Ibis is current.",
+          "tauri": "apps/desktop/src/settings/SettingsApp.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Turn off automatic Nightly update checks.",
+          "tauri": "apps/desktop/src-tauri/src/updater.rs",
+          "macos": {"state": "dropped", "reason": "Decision 0071 makes Mac Nightly updates automatic."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Find the version, release notes, source, licences and problem-report link.",
+          "tauri": "apps/desktop/src/settings/SettingsApp.tsx",
+          "macos": {"state": "open", "note": "The menu opens About. The complete set of links still needs an equivalent."},
+          "windows": {"state": "open", "note": "Settings shows the engine version."},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Open the Share an Idea form in your browser.",
+          "tauri": "apps/desktop/src-tauri/src/feedback.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Open Ibis at login and keep the shortcut ready.",
+          "tauri": "apps/desktop/src-tauri/src/login_item.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/LoginItem.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Open Ibis from the application launcher.",
+          "tauri": "apps/desktop/src-tauri/src/main.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/App.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Open the picker or Settings, or quit from the menu bar or tray while the picker is hidden.",
+          "tauri": "apps/desktop/src-tauri/src/tray.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/StatusItemMenu.swift"},
+          "windows": {"state": "open", "note": "The development picker has no tray menu."},
+          "linux": {"state": "open", "note": "Settings and Quit are available when the GTK picker is visible."}
+        },
+        {
+          "outcome": "Show or hide the Ibis icon in the macOS menu bar.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers this menu bar setting only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers this menu bar setting only on macOS."}
+        },
+        {
+          "outcome": "Summon the picker over the active app with a system-wide shortcut.",
+          "tauri": "apps/desktop/src-tauri/src/picker/registration.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/OpeningShortcut.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Popup.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/shortcut.rs"}
+        },
+        {
+          "outcome": "See the current shortcut, change it, or recover from a conflict.",
+          "tauri": "apps/desktop/src-tauri/src/shortcut_setting.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/OpeningShortcuts.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open", "note": "Settings shows the Wayland portal’s assigned shortcut. The full change and fallback flow remains open."}
+        },
+        {
+          "outcome": "Bind a launcher or script to toggle the picker, even if Ibis is closed.",
+          "tauri": "crates/ibis-cli/src/toggle.rs",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/toggle.rs"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Dismiss the picker and return to the app you were using.",
+          "tauri": "apps/desktop/src-tauri/src/picker.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerPanel.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.Popup.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Use the same picker instance when reopening the app.",
+          "tauri": "apps/desktop/src-tauri/src/instance.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Keep the picker open while working in another window.",
+          "tauri": "apps/desktop/src/features/picker/usePin.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Move the picker and return it to its usual spot on a display.",
+          "tauri": "apps/desktop/src/features/picker/useWindowResetUndo.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/Placement.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose whether the picker opens in the centre or a corner of the screen.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open", "note": "The Mac picker has a default spot and remembers where it was moved."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Resize the picker and keep the size for next time.",
+          "tauri": "apps/desktop/src-tauri/src/sizing.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        }
+      ]
+    },
+    {
+      "section": "Connect and find references",
+      "outcomes": [
+        {
+          "outcome": "Try citing with sample references before connecting a library.",
+          "tauri": "apps/desktop/src/LibrarySetup.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerPractice.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Find an existing Zotero installation and use its library.",
+          "tauri": "apps/desktop/src-tauri/src/library/commands.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Read the chosen Zotero library while Zotero is open or closed.",
+          "tauri": "apps/desktop/src-tauri/src/library/engine_library.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose personal and group Zotero libraries, then narrow a search to some of them.",
+          "tauri": "apps/desktop/src/features/picker/useZoteroScope.ts",
+          "macos": {"state": "open", "note": "The picker can connect to Zotero. Choosing and filtering groups needs an equivalent."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose a Zotero profile and use a saved copy when live sharing is unavailable.",
+          "tauri": "apps/desktop/src-tauri/src/library/commands.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Find nearby bibliography files and confirm which one to use.",
+          "tauri": "apps/desktop/src/LibrarySetup.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose a local BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file and reopen it next time.",
+          "tauri": "apps/desktop/src-tauri/src/library/commands.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/IbisApplication.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
+        },
+        {
+          "outcome": "Drop a bibliography file onto the picker to connect a library.",
+          "tauri": "apps/desktop/src-tauri/src/main.rs",
+          "macos": {"state": "open", "note": "The Mac picker accepts a file drop during setup. Tauri also accepts a drop to replace an open library."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Drop a bibliography file or selected text on the menu bar icon to open the library or search.",
+          "tauri": "apps/desktop/src-tauri/src/menu_bar.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers file and text drops on the menu bar icon only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers file and text drops on the menu bar icon only on macOS."}
+        },
+        {
+          "outcome": "Keep the previous library if choosing a replacement fails or is cancelled.",
+          "tauri": "apps/desktop/src-tauri/src/library/commands.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/App/LibrarySources.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
+        },
+        {
+          "outcome": "See when a library moved and choose its new location.",
+          "tauri": "apps/desktop/src/features/picker/PickerLibraryStatus.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsLibrarySources.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
+        },
+        {
+          "outcome": "See library warnings and reload when the library changes.",
+          "tauri": "apps/desktop/src/features/picker/usePickerLibrary.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "open", "note": "Library notices are visible. An equivalent refresh flow still needs evidence."}
+        },
+        {
+          "outcome": "Search by title, creator, year, key or identifier, including romanised Hangul author names.",
+          "tauri": "apps/desktop/src-tauri/src/library/search.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Show recent citations and recently added references when search is empty.",
+          "tauri": "apps/desktop/src/features/picker/useRecentReferences.ts",
+          "macos": {"state": "open", "note": "The picker can show recent citations. Recently added references need an equivalent."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Clear recent citation history.",
+          "tauri": "apps/desktop/src/features/picker/useRecentReferences.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Turn off recent citations so Ibis stops keeping citation history.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Start a search from text selected in the writing app.",
+          "tauri": "apps/desktop/src/features/picker/useNativeRequests.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Search for selected text using Services › Search with Ibis.",
+          "tauri": "apps/desktop/src-tauri/src/menu_bar.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "dropped", "reason": "Tauri offers the Search with Ibis system service only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers the Search with Ibis system service only on macOS."}
+        },
+        {
+          "outcome": "Read a reference’s details without leaving search.",
+          "tauri": "apps/desktop/src/features/picker/PeekDrawer.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PeekPanel.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Open a reference at its Zotero entry, link or local attachment.",
+          "tauri": "apps/desktop/src-tauri/src/library/open_source.rs",
+          "macos": {"state": "open", "note": "The picker opens the library source. Opening the selected reference at its own target remains open."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Reveal the library or attachment in the file manager.",
+          "tauri": "apps/desktop/src/features/picker/useSourceOpen.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        }
+      ]
+    },
+    {
+      "section": "Build and deliver a citation",
+      "outcomes": [
+        {
+          "outcome": "Preview the highlighted citation before copying or pasting.",
+          "tauri": "apps/desktop/src/features/picker/preview.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Choose a key syntax or CSL style just for this citation.",
+          "tauri": "apps/desktop/src/features/picker/FormatMenu.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Copy a key citation for Pandoc, LaTeX, Typst or another supported syntax.",
+          "tauri": "apps/desktop/src-tauri/src/copy.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Copy a formatted citation or full reference entry with links and styling where supported.",
+          "tauri": "apps/desktop/src-tauri/src/copy.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open", "note": "The development picker copies plain text."},
+          "linux": {"state": "open", "note": "The development picker copies plain text."}
+        },
+        {
+          "outcome": "Copy Zotero markers for the RTF/ODF Scan add-on.",
+          "tauri": "docs/compatibility.md",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Put several references in one citation, repeat a source and change its order.",
+          "tauri": "apps/desktop/src/features/picker/useCitationRows.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Feel a trackpad tick when adding a reference to a citation.",
+          "tauri": "apps/desktop/src-tauri/src/tray.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "dropped", "reason": "Tauri offers the trackpad tick only on macOS."},
+          "linux": {"state": "dropped", "reason": "Tauri offers the trackpad tick only on macOS."}
+        },
+        {
+          "outcome": "Add a page, chapter or timestamp, or type it at the end of your search.",
+          "tauri": "apps/desktop/src/features/picker/useCitationInspector.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Use a narrative, author-only, year-only, full or bibliography-only form as the format allows.",
+          "tauri": "apps/desktop/src/features/picker/CitationInspector.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Add text before and after a reference, including a signal typed in search.",
+          "tauri": "apps/desktop/src/features/picker/CitationInspector.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Keep your own reference order in a formatted citation.",
+          "tauri": "apps/desktop/src/features/picker/CitationInspector.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "See why a citation would lose information or cannot be copied in this format.",
+          "tauri": "apps/desktop/src/features/picker/useCitationOutput.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Resume an unfinished citation and undo draft edits.",
+          "tauri": "apps/desktop/src/features/picker/usePickerSession.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose Change Last Citation to bring back and revise what you just delivered.",
+          "tauri": "apps/desktop/src/features/picker/usePickerActions.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Paste the citation directly into the writing field.",
+          "tauri": "apps/desktop/src-tauri/src/paste/mod.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "dropped", "reason": "Tauri and GTK on Linux deliver citations by copying to the clipboard."}
+        },
+        {
+          "outcome": "See before delivering whether Ibis will paste or copy, and why.",
+          "tauri": "apps/desktop/src/features/picker/useCitationCopy.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Choose whether Ibis may paste and get help granting permission on macOS.",
+          "tauri": "apps/desktop/src/settings/PasteGuide.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "dropped", "reason": "Tauri and GTK on Linux copy citations, so there is no paste permission to set."}
+        },
+        {
+          "outcome": "Remember a different paste choice for the current writing app.",
+          "tauri": "apps/desktop/src-tauri/src/format_settings.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "See the suggested format for the current app, then remember or forget your choice there.",
+          "tauri": "apps/desktop/src/features/picker/FormatMenu.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Recognise supported browser sites and remember a format for each site.",
+          "tauri": "apps/desktop/src-tauri/src/destination.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerStore.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open", "note": "Tauri treats the browser as one app on Linux. Remembering that app’s format remains open."}
+        },
+        {
+          "outcome": "Set the usual document style and text citation format in Settings.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Review and forget saved app and site formats from Settings.",
+          "tauri": "apps/desktop/src/settings/FormatSettings.tsx",
+          "macos": {"state": "open", "note": "The picker handles the current app or site. Settings has no list of saved formats yet."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Keep a named writing project and its own citation format.",
+          "tauri": "apps/desktop/src/features/picker/Writings.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Connect a project bibliography, check that a key is present and copy a missing entry.",
+          "tauri": "apps/desktop/src-tauri/src/project.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Review, edit, copy or export the references cited since opening as a styled bibliography.",
+          "tauri": "apps/desktop/src/features/picker/SessionReferences.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Answer a Cite as You Write request from a configured editor with the citation you choose.",
+          "tauri": "apps/desktop/src-tauri/src/editor_endpoint.rs",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        }
+      ]
+    },
+    {
+      "section": "Adjust and maintain Ibis",
+      "outcomes": [
+        {
+          "outcome": "Find a setting by typing its name and jump directly to it.",
+          "tauri": "apps/desktop/src/settings/SettingsApp.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsSearch.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Use the picker with keys, including moving to results and delivering without a mouse.",
+          "tauri": "apps/desktop/src/features/picker/usePickerKeys.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/PickerWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Find picker actions and learn their keys inside Ibis.",
+          "tauri": "apps/desktop/src/features/picker/shortcuts.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Hear the focused reference and new picker notices with a screen reader.",
+          "tauri": "apps/desktop/src/features/picker/ResultList.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerAnnouncement.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "kept", "path": "native/linux/src/main.rs"}
+        },
+        {
+          "outcome": "Follow the system language and use Ibis in English, German or Arabic with right-to-left layout.",
+          "tauri": "apps/desktop/src-tauri/src/language.rs",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/PickerWords.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose a different interface language in Settings.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Follow the system’s appearance or choose light or dark.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose compact spacing or larger text.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Make the picker text larger or smaller for this session with a keyboard shortcut.",
+          "tauri": "apps/desktop/src/ui/Delights.tsx",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Choose the symbol shown in the search field.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/SettingsWindow.xaml.cs"},
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
+        },
+        {
+          "outcome": "Use the Ibis accent or the system accent and preview appearance changes.",
+          "tauri": "apps/desktop/src/settings/PickerPicture.tsx",
+          "macos": {"state": "open", "note": "Appearance has a live preview. The Ibis accent option is open."},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Turn Small Surprises on or off to show or hide occasional messages and effects.",
+          "tauri": "apps/desktop/src/settings/rows.ts",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Open the settings file for inspection and get help with a settings error.",
+          "tauri": "apps/desktop/src/settings/FormatSettings.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Back up settings to a file and preview and confirm a restore.",
+          "tauri": "apps/desktop/src/settings/BackupRows.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "See which bundled command your terminal will run and make that command available on PATH.",
+          "tauri": "apps/desktop/src/settings/CliCommand.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        }
+      ]
+    },
+    {
+      "section": "Use Ibis with other tools",
+      "outcomes": [
+        {
+          "outcome": "See and connect, repair or disconnect supported assistants from Ibis Settings.",
+          "tauri": "apps/desktop/src/settings/AiApps.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Connect an assistant from the terminal and review a replacement before applying it.",
+          "tauri": "crates/ibis-cli/src/agents.rs",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/agents.rs"},
+          "windows": {"state": "kept", "path": "crates/ibis-cli/src/agents.rs"},
+          "linux": {"state": "kept", "path": "crates/ibis-cli/src/agents.rs"}
+        },
+        {
+          "outcome": "Use the desktop’s saved library choices in the command line and MCP.",
+          "tauri": "crates/ibis-cli/src/app_libraries.rs",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/app_libraries.rs"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open", "note": "The GTK Debian candidate uses the Linux Nightly profile. Check the final package and profile at cutover."}
+        },
+        {
+          "outcome": "Search, inspect and cite from an explicitly named library in the terminal or an assistant.",
+          "tauri": "crates/ibis-cli/src/mcp/tools.rs",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/mcp/tools.rs"},
+          "windows": {"state": "kept", "path": "crates/ibis-cli/src/mcp/tools.rs"},
+          "linux": {"state": "kept", "path": "crates/ibis-cli/src/mcp/tools.rs"}
+        },
+        {
+          "outcome": "Let an assistant read and search PDF text only in the libraries you allow.",
+          "tauri": "apps/desktop/src/settings/AttachmentText.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Review and approve or reject an assistant’s proposed changes from Ibis Settings.",
+          "tauri": "apps/desktop/src/settings/ProposedChanges.tsx",
+          "macos": {"state": "open"},
+          "windows": {"state": "open"},
+          "linux": {"state": "open"}
+        },
+        {
+          "outcome": "Build a Pandoc or Quarto document using references from Ibis.",
+          "tauri": "plugins/pandoc/README.md",
+          "macos": {"state": "kept", "path": "plugins/pandoc/README.md"},
+          "windows": {"state": "kept", "path": "plugins/pandoc/README.md"},
+          "linux": {"state": "kept", "path": "plugins/pandoc/README.md"}
+        },
+        {
+          "outcome": "Find and insert a reference into an Obsidian note with the Ibis plugin.",
+          "tauri": "plugins/obsidian/README.md",
+          "macos": {"state": "kept", "path": "plugins/obsidian/README.md"},
+          "windows": {"state": "kept", "path": "plugins/obsidian/README.md"},
+          "linux": {"state": "kept", "path": "plugins/obsidian/README.md"}
+        },
+        {
+          "outcome": "Keep a folder of PDFs as a bibliography or read an EndNote export using the command line.",
+          "tauri": "docs/cli.md",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/sources.rs"},
+          "windows": {"state": "kept", "path": "crates/ibis-cli/src/sources.rs"},
+          "linux": {"state": "kept", "path": "crates/ibis-cli/src/sources.rs"}
+        },
+        {
+          "outcome": "Share a reading list, a bibliography and optional PDFs as one pack from the command line.",
+          "tauri": "crates/ibis-cli/src/lib.rs",
+          "macos": {"state": "kept", "path": "crates/ibis-cli/src/lib.rs"},
+          "windows": {"state": "kept", "path": "crates/ibis-cli/src/lib.rs"},
+          "linux": {"state": "kept", "path": "crates/ibis-cli/src/lib.rs"}
+        }
+      ]
+    }
+  ]
+}

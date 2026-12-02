@@ -327,6 +327,17 @@ class CiResultTest(unittest.TestCase):
                 for name in lane:
                     self.assertEqual([row["target"] for row in jobs[name]["strategy"]["matrix"]["include"]], [triple])
 
+    def test_tagged_native_mac_packages_require_cutover_before_building(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        steps = workflow["jobs"]["build-linux"]["steps"]
+        gate_index = next(i for i, step in enumerate(steps) if step.get("name") == "Check native cutover for a tagged release")
+        build_index = next(i for i, step in enumerate(steps) if step.get("name") == "Build the native Mac app, bundled CLI and disk image")
+        gate = steps[gate_index]
+        self.assertLess(gate_index, build_index)
+        self.assertEqual(gate["if"], "startsWith(github.ref, 'refs/tags/v') && " + steps[build_index]["if"])
+        self.assertEqual(gate["run"], "node scripts/native-parity.mjs --cutover macos")
+        self.assertNotIn("continue-on-error", gate)
+
     def test_nothing_installs_or_publishes_an_unverified_package(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
