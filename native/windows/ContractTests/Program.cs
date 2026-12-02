@@ -6,7 +6,8 @@ using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
 // Every golden shell turn in fixtures/shell-replies decodes through the
-// client's own reply decoder, and every value it holds survives decoding.
+// client's own reply decoder, every value it holds survives decoding, and the
+// client writes each request frame from generated records alone.
 var failures = new List<string>();
 var turns = Turns(Path.GetFullPath(Path.Combine(Here(), "../../../fixtures/shell-replies")));
 if (turns.Count == 0)
@@ -56,6 +57,54 @@ foreach (var turn in turns)
 }
 foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => turn.Method != method)))
     failures.Add($"{method}: no fixture replies to this method");
+
+// Each request the shells send, built from the generated records, writes the fixture's frame.
+var requests = new Dictionary<string, Func<long, byte[]>>
+{
+    ["picker-act.add.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
+    ["picker-act.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-act.refused-in-practice.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
+    ["picker-act.type-more.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
+    ["picker-capture-policy.json turn 0"] = id => Request(EngineMethods.PickerCapturePolicy, id,
+        new PickerCapturePolicyRequest(App: "com.example.writer")),
+    ["picker-deliver.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+        ContentHash: "0000000000000000000000000000000000000000000000000000000000000008",
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-7")),
+    ["picker-deliver.json turn 1"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-deliver.refused.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003",
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-10")),
+    ["picker-format.json turn 0"] = id => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
+    ["picker-forms.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003", Item: 0, Ticket: "ticket-2")),
+    ["picker-forms.refused.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003", Item: 0, Ticket: "unknown")),
+    ["picker-open.json turn 0"] = id => Request(EngineMethods.PickerOpen, id,
+        new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
+    ["picker-practice.complete.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestOpen(Language.EnUS)),
+    ["picker-practice.refused.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice.type.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
+    ["settings-change.choose-file.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile("/invented/library.bib")),
+    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestApply(
+        new SettingsPatch(Appearance: Appearance.Dark, Density: Density.Compact, Paste: false))),
+    ["settings-change.refused.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile("/invented/missing.bib")),
+    ["settings-read.json turn 0"] = id => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+};
+foreach (var turn in turns)
+{
+    if (!requests.TryGetValue(turn.Name, out var request))
+    {
+        failures.Add($"{turn.Name}: the test builds no request for this turn");
+        continue;
+    }
+    string written = Canonical(JsonNode.Parse(request(turn.Id)));
+    string expected = Canonical(turn.Request);
+    if (written != expected)
+        failures.Add($"{turn.Name}: request differs\n  expected {expected}\n  written  {written}");
+}
 
 try
 {
@@ -110,6 +159,9 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     Expect(Refusal(() => Reply(EngineMethods.PickerForms, "picker-forms.refused.json")) == -32800, "forms refusal");
 }
 
+static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, TParams parameters) =>
+    PickerEngine.Request(method, checked((int)id), parameters);
+
 static (object Value, JsonTypeInfo Info) Decode<TParams, TReply>(EngineMethod<TParams, TReply> method, Turn turn) =>
     (PickerEngine.Reply(method, turn.Id, turn.Frame) ?? throw new InvalidOperationException("null reply"), method.Reply);
 
@@ -146,7 +198,7 @@ static List<Turn> Turns(string folder)
                 if (frames.Dequeue()?["shell"]?.GetValueKind() != JsonValueKind.True)
                     throw new InvalidDataException($"{file}: a grant without the shell's acknowledgement");
             }
-            turns.Add(new Turn(file, index++, method, (long)request["id"]!, Encoding.UTF8.GetBytes(reply.ToJsonString()), reply));
+            turns.Add(new Turn(file, index++, method, (long)request["id"]!, request, Encoding.UTF8.GetBytes(reply.ToJsonString()), reply));
         }
     }
     return turns;
@@ -168,7 +220,7 @@ static string Canonical(JsonNode? node)
 
 static string Here([CallerFilePath] string path = "") => Path.GetDirectoryName(path)!;
 
-internal sealed record Turn(string File, int Index, string Method, long Id, byte[] Frame, JsonObject Reply)
+internal sealed record Turn(string File, int Index, string Method, long Id, JsonObject Request, byte[] Frame, JsonObject Reply)
 {
     public string Name => $"{File} turn {Index}";
 }
