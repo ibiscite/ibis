@@ -174,6 +174,6 @@ code to the app.
 `cargo test -p ibis-fuzz` runs every target's seed corpus. Every night CI runs
 it, then fuzzes each target for two minutes, keeping the
 grown corpus in its cache between nights; a crash or a slow input fails the run,
-keeps the input as an artifact and updates the nightly qualification issue. A
+keeps the input as an artifact and updates the daily checks issue. A
 new reader is added to the table above and to `ibis_fuzz::TARGETS` in the same
 change; the seed test fails for a target without its file or seeds.
