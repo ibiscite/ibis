@@ -79,10 +79,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         settingsWindow = window
         return window
     }
-    private lazy var updates = AppUpdates { [weak self] in
+    private lazy var updates = AppUpdates(picker: { [weak self] in
         guard let self else { return nil }
         return (panel, store)
-    }
+    }, isIdle: { [weak self] in
+        guard let self else { return false }
+        return !shortcuts.recording && !PermissionHelper.shared.isShowing && !ibisWindowOpen
+    })
 
     private var libraryWindow: LibraryWindow?
     private var previousApp: NSRunningApplication?
@@ -133,6 +136,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             guard let self else { return }
             menuState.seed(from: saved)
             statusMenu.update()
+            // macOS dropped the paste grant during the update: ask again now, not at the next paste.
+            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.paste) }
         }
         layoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
@@ -147,7 +152,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             Task { await state.run(panel: panel, settings: settings) }
         } else {
             showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty,
-                                    afterUpdate: afterUpdate, showRequested: launch.show))
+                                    afterUpdate: afterUpdate != nil, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }
         updates.start()
@@ -219,9 +224,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Settings, Library, About or another titled Ibis window is open.
+    private var ibisWindowOpen: Bool {
+        libraryWindow != nil || NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+    }
+
     private func restoreAccessoryWhenPossible() {
-        guard NSApp.activationPolicy() == .regular, libraryWindow == nil,
-              !NSApp.windows.contains(where: { $0.isVisible && $0.styleMask.contains(.titled) }) else { return }
+        guard NSApp.activationPolicy() == .regular, !ibisWindowOpen else { return }
         let front = NSApp.isActive
         NSApp.setActivationPolicy(.accessory)
         if front { previousApp?.activate(options: []) }

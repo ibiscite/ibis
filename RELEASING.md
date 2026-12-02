@@ -85,8 +85,9 @@ image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
 15 or later. It bundles the matching `ibis` command and engine. Open the disk
 image and drag Ibis Nightly to Applications. Sparkle checks and downloads
-updates automatically. **Restart to Update** in the menu bar applies a staged
-update when no citation is in progress. If updating fails, quit Ibis Nightly,
+updates automatically. A staged update applies by itself once Ibis is idle:
+the picker hidden, no citation in progress and no Ibis window open. **Restart to
+Update** in the menu bar applies it at once when no citation is in progress. If updating fails, quit Ibis Nightly,
 drag it from a fresh disk image to Applications and choose **Replace**.
 
 The native app uses architecture-specific signed appcasts on the rolling
