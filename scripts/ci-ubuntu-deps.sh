@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install CI's Ubuntu packages for the desktop runner or web container.
+# Install CI's Ubuntu packages for the desktop runner, the web container or the
+# installed-package journey (install-and-start.sh), whose package brings the rest.
 set -euo pipefail
 # Bound hung mirrors while allowing slow downloads to finish.
 apt=(timeout 15m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30)
@@ -11,7 +12,8 @@ case $profile in
     packages=(libwebkit2gtk-4.1-dev librsvg2-dev librsvg2-bin fonts-inter libsoup-3.0-dev libjavascriptcoregtk-4.1-dev patchelf xvfb xauth imagemagick fonts-noto-core fonts-noto-cjk xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core iproute2 lsof)
     ;;
   web) packages=(python3-yaml) ;;
-  *) echo 'Usage: ci-ubuntu-deps.sh [cache-key|list] desktop|web' >&2; exit 2 ;;
+  installed) packages=(xvfb xauth xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core fonts-noto-core fonts-noto-cjk) ;;
+  *) echo 'Usage: ci-ubuntu-deps.sh [cache-key|list] desktop|web|installed' >&2; exit 2 ;;
 esac
 # The same packages for a Linux session outside CI (scripts/cloud-setup.sh).
 if [ "$1" = list ]; then printf '%s\n' "${packages[@]}"; exit 0; fi
@@ -39,7 +41,7 @@ if ! grep -q '^URIs:' "$scratch/ubuntu.sources"; then
   exit 1
 fi
 case $1 in
-  desktop)
+  desktop | installed)
     # Keep the hosted runner's Azure-first order and its fallback mirrors.
     apt=(sudo "${apt[@]}")
     ;;

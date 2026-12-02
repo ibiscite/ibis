@@ -1,7 +1,7 @@
 //! The retiring desktop's layout and the Settings rows only it exposes.
 use super::{DEFAULTS, Preference};
 use crate::outputs;
-use crate::settings::{Accent, InterfaceLanguage, PickerPlacement};
+use crate::settings::{Accent, PickerPlacement};
 use ibis_core::contract::settings::{Appearance, Density, OptionLabel};
 use serde::Serialize;
 use serde_json::Value;
@@ -230,22 +230,6 @@ pub fn layout() -> Layout {
             .preference("paste", Switch, DEFAULTS.paste)
             .group("general-paste-title")
             .section("paste"),
-        row(
-            "interface-language",
-            "general",
-            "general-language",
-            "general-language-description",
-            Always,
-        )
-        .preference("interface_language", Menu, InterfaceLanguage::default())
-        .group("general-behavior-title")
-        .keywords("general-language-words")
-        .options(vec![
-            option("system", "general-language-system"),
-            option("en-US", "language-english"),
-            option("de", "language-german"),
-            option("ar", "language-arabic"),
-        ]),
         row(
             "backup-settings",
             "general",

@@ -9,8 +9,6 @@
   <key>CFBundleLocalizations</key>
   <array>
     <string>en</string>
-    <string>de</string>
-    <string>ar</string>
   </array>
   <key>CFBundleIconName</key>
   <string>Ibis</string>

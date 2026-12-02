@@ -167,8 +167,6 @@ struct ItemRef: Codable, Hashable, Sendable {
 
 enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
-    case de = "de"
-    case ar = "ar"
 }
 
 typealias LibraryId = String
@@ -825,6 +823,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let canKeepOrder: Bool
     let canUndo: Bool
     let citation: [PickerEntry]
+    let citationDecided: Bool
     let countLabel: String?
     let format: String?
     let formatHeld: Bool
@@ -846,6 +845,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case canKeepOrder = "can_keep_order"
         case canUndo = "can_undo"
         case citation = "citation"
+        case citationDecided = "citation_decided"
         case countLabel = "count_label"
         case format = "format"
         case formatHeld = "format_held"

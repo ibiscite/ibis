@@ -30,7 +30,7 @@ if (basename(app) !== process.env.DESKTOP) process.exit(42);`;
     run: (options = {}) => spawnSync("bash", [script], { cwd: dir, encoding: "utf8", timeout: 120_000, // a hang guard, not a budget: stub starts are slow on a loaded machine
       env: { ...process.env, PATH: `${join(dir, "bin")}:${dirname(process.execPath)}:${process.env.PATH}`, RUNNER_OS: platform,
         RUNNER_TEMP: join(dir, "temp"), FIXTURE: dir, DESKTOP: desktop, STARTED: join(dir, "started"),
-        IBIS_INSTALLED_JOURNEY: "0", ...options } }),
+        IBIS_INSTALLED_JOURNEY: "0", RUNNER_ENVIRONMENT: "self-hosted", ARTIFACT_REVISION: "", ...options } }),
     started: () => readFileSync(join(dir, "started"), "utf8").trim().split("\n"),
   };
 }
@@ -74,6 +74,21 @@ test("the installed Mac journey takes the native identity and app bundle from th
     "--identifier", "com.ibiscite.ibis.native",
   ]);
   assert.deepEqual(f.started(), ["IbisNative"]);
+});
+
+test("a hosted runner grants paste to the staged bundle and the evidence names the tested commit", { skip }, (t) => {
+  const f = fixture(t, "macOS", "IbisNative");
+  macBundle(f, "Ibis Nightly.app", "com.ibiscite.ibis.native");
+  mkdirSync(join(f.dir, "scripts"));
+  writeFileSync(join(f.dir, "scripts/ci-native-journey.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/journey-args"\n');
+  writeFileSync(join(f.dir, "scripts/macos-grant-paste.sh"), 'printf "%s\\n" "$@" > "$FIXTURE/granted"\n');
+  const revision = "0123456789abcdef0123456789abcdef01234567";
+  const result = f.run({ IBIS_INSTALLED_JOURNEY: "1", IDENTIFIER: "com.ibiscite.ibis.nightly",
+    RUNNER_ENVIRONMENT: "github-hosted", ARTIFACT_REVISION: revision });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const app = join(f.dir, "temp/Applications/Ibis Nightly.app");
+  assert.equal(readFileSync(join(f.dir, "granted"), "utf8").trim(), app);
+  assert.deepEqual(readFileSync(join(f.dir, "journey-args"), "utf8").trim().split("\n").slice(-2), ["--artifact-revision", revision]);
 });
 
 test("the installed Mac check rejects native metadata with the Tauri bundle identifier", { skip }, (t) => {

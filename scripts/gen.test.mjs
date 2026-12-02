@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bindings, derived, type } from "./gen.mjs";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
@@ -18,8 +19,78 @@ function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   }));
 }
 
+import { csharpBindings } from "./gen-csharp.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
-import { swiftWords } from "./gen-swift.mjs";
+import { swiftBindings, swiftWords } from "./gen-swift.mjs";
+
+// One method whose request is a tagged union and whose reply holds a record,
+// a string enum, an alias and every property shape.
+const contract = (reply = {}) => [{
+  method: "picker/act",
+  params: {
+    title: "Intent",
+    oneOf: [
+      { type: "object", properties: { intent: { type: "string", const: "type" }, query: { type: "string" } }, required: ["intent", "query"] },
+      { type: "object", properties: { intent: { type: "string", const: "undo" } }, required: ["intent"] },
+    ],
+  },
+  result: {
+    title: "State",
+    type: "object",
+    properties: {
+      glyph: { $ref: "#/$defs/Glyph" },
+      ticket: { $ref: "#/$defs/Ticket" },
+      revision: { type: "integer", minimum: 0 },
+      step: { type: "integer" },
+      rows: { type: "array", items: { type: "string" } },
+      note: { type: ["string", "null"] },
+      shown: { type: "boolean" },
+      ...reply,
+    },
+    required: ["glyph", "ticket", "revision", "step", "rows", "note"],
+    $defs: { Glyph: { type: "string", enum: ["bird", "copy-only"] }, Ticket: { type: "string" } },
+  },
+}];
+
+test("one schema reader feeds the Swift and C# contracts", () => {
+  const swift = swiftBindings(contract());
+  assert.match(swift, /typealias Reply = State/);
+  assert.match(swift, /case copyOnly = "copy-only"/);
+  assert.match(swift, /let shown: Bool\?/);
+  const csharp = csharpBindings(contract());
+  assert.match(csharp, /EngineMethod<Intent, State> PickerAct \{ get; \} =\n\s+new\("picker\/act", EngineContractJson.Default.Intent, EngineContractJson.Default.State\);/);
+  assert.match(csharp, /public enum Glyph \{ Bird, CopyOnly \}/);
+  assert.match(csharp, /"copy-only" => Glyph.CopyOnly,/);
+  assert.match(csharp, /\[property: JsonPropertyName\("ticket"\), JsonRequired\] string Ticket,/);
+  assert.match(csharp, /ulong Revision,\n.*long Step,\n.*string\[\] Rows,\n.*string\? Note,\n.*bool\? Shown = null\);/);
+  assert.match(csharp, /\[JsonPolymorphic\(TypeDiscriminatorPropertyName = "intent"/);
+  assert.match(csharp, /\[JsonDerivedType\(typeof\(IntentType\), "type"\)\]/);
+  assert.match(csharp, /public sealed partial record IntentType\(\n.*string Query\) : Intent;/);
+  assert.match(csharp, /public sealed partial record IntentUndo : Intent;/);
+  assert.doesNotMatch(csharp, /record Ticket|enum Ticket/);
+});
+
+test("a value of distinct scalar kinds decodes by kind in Swift and C#", () => {
+  const value = { $ref: "#/$defs/Value" };
+  const schema = contract({ value });
+  schema[0].result.$defs.Value = { anyOf: [{ type: "boolean" }, { type: "string" }] };
+  const swift = swiftBindings(schema);
+  assert.match(swift, /enum Value: Codable, Hashable, Sendable \{\n    case boolean\(Bool\)\n    case string\(String\)/);
+  assert.match(swift, /if let value = try\? container.decode\(Bool.self\) \{ self = .boolean\(value\); return \}/);
+  const csharp = csharpBindings(schema);
+  assert.match(csharp, /public sealed partial record ValueBoolean\(bool Value\) : Value;/);
+  assert.match(csharp, /JsonTokenType.True or JsonTokenType.False => new ValueBoolean\(reader.GetBoolean\(\)\),/);
+  assert.match(csharp, /case ValueString item: writer.WriteStringValue\(item.Value\); break;/);
+});
+
+test("an unknown schema shape or a C# name collision fails generation", () => {
+  for (const generate of [swiftBindings, csharpBindings]) {
+    assert.throws(() => generate(contract({ any: { type: "object" } })), /unsupported picker property/);
+  }
+  assert.throws(() => csharpBindings(contract({ "copy_only": { type: "string" }, "copy-only": { type: "string" } })),
+    /State: copy_only and copy-only are both CopyOnly/);
+  assert.throws(() => csharpBindings(contract({ state: { type: "string" } })), /State: member state would share its type's name/);
+});
 
 test("a Settings control variant is emitted for both native languages", () => {
   const string = { type: "string" };
@@ -110,6 +181,7 @@ test("the options and error sections both update without replacing surrounding p
   const source = `# Before\n${begin}\nold\n${end}\n<!-- gen:errors -->\nold errors\n<!-- /gen:errors -->\nAfter\n`;
   try {
     const files = derived(folder, () => source);
+    assert.deepEqual(Object.keys(files), Object.values(OUTPUTS), "every written file is a listed output");
     assert.equal(files["docs/cli.md"], `# Before\n${begin}\n### Every option\n${end}\n<!-- gen:errors -->\n\n| Exit | Error code |\n| --- | --- |\n| 4 | \`not-found\` |\n\n<!-- /gen:errors -->\nAfter\n`);
     assert.equal(derived(folder, () => files["docs/cli.md"])["docs/cli.md"], files["docs/cli.md"]);
     for (const broken of ["no markers", source.replace(end, ""), source.replace("<!-- gen:errors -->", ""), `${source}\n<!-- gen:errors -->`]) {
@@ -134,7 +206,7 @@ test("headless generation needs no desktop contract and leaves desktop files out
       "fixtures/engine-contract.schema.json", "fixtures/mcp-tools.json", "fixtures/cli-schema.json", "fixtures/cli-surface.json",
       "native/macos/Sources/IbisNative/EngineContract.swift", "native/macos/Sources/IbisNative/PickerWords.swift",
       "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
-      "native/windows/IbisPicker/SettingsContract.g.cs", "docs/cli.md",
+      "native/windows/IbisPicker/EngineContract.g.cs", "native/windows/IbisPicker/SettingsContract.g.cs", "docs/cli.md",
     ]);
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
@@ -154,6 +226,7 @@ test("native generation uses the engine inputs alone and emits only native shell
       "native/macos/Sources/IbisNative/EngineContract.swift",
       "native/macos/Sources/IbisNative/PickerWords.swift",
       "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift",
+      "native/windows/IbisPicker/EngineContract.g.cs",
       "native/windows/IbisPicker/SettingsContract.g.cs",
     ]);
   } finally {

@@ -23,8 +23,8 @@ case "${planned[4]}:${planned[0]}" in
   *) echo '::error::Expected the interface selection to agree with Rust.'; exit 1;;
 esac
 case "$EVENT" in
-  pull_request|push) expected='skipped skipped skipped';;
-  schedule|workflow_dispatch) expected='success success success';;
+  pull_request|push) expected='skipped skipped';;
+  schedule|workflow_dispatch) expected='success success';;
   *) echo '::error::Unexpected CI event.'; exit 1;;
 esac
 if [ "$EVENT" != pull_request ] && [ "$WORKSPACE" != true ]; then

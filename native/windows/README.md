@@ -2,9 +2,9 @@
 
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
-highlight. The engine supplies notices in English, German or Arabic according
-to the Windows display language. When a citation is ready, the notice gives
-library warnings priority, then explains why the picker copies. Press
+highlight. The engine supplies notices in English. When a citation is ready,
+the notice gives library warnings priority, then explains why the picker
+copies. Press
 Return or choose **Copy Citation** to copy the highlighted citation as plain
 text. If the selected citation form is unsupported, the notice explains the
 problem and copying is disabled. If a library fails to open, the status line
@@ -69,3 +69,15 @@ Remove-Item Env:IBIS_CONFIG_DIR
 
 The probe checks the client and engine. Window activation, focus, keyboard
 input and assistive technology need a Windows desktop.
+
+## Check the engine contract
+
+The picker sends and decodes every engine call through `EngineContract.g.cs`,
+which `node scripts/gen.mjs` generates from the engine's method schemas. The
+contract test decodes every reply in `fixtures/shell-replies`, re-encodes it
+without losing a value, and checks that each request is written exactly as the
+fixture records it:
+
+```powershell
+dotnet run --project native/windows/ContractTests
+```

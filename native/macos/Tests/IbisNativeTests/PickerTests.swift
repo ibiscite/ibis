@@ -294,6 +294,43 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testEarlyReturnDeliversOnlyTheBestOrAShownRow() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        var writes = 0
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
+            writes += 1
+            return 1
+        }, nativePasteDecision: { _, _, _ in IbisCopied })
+        store.present(app: "com.apple.TextEdit", name: "TextEdit")
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        // The engine's unambiguous best match is delivered as soon as it settles.
+        store.type("lanterns")
+        store.deliver()
+        XCTAssertTrue(store.returnPending)
+        try await eventually { writes == 1 && !store.isDelivering }
+        // A typo match, a closest match or two equal matches: the settled results stay up
+        // and nothing is delivered.
+        for query in ["lanterms", "lanterns zzqxv", "invented"] {
+            store.type(query)
+            store.deliver()
+            XCTAssertTrue(store.returnPending, query)
+            try await eventually { store.settled && !store.returnPending }
+            XCTAssertEqual(store.state?.citationDecided, false, query)
+            XCTAssertFalse(store.rows.isEmpty, query)
+            XCTAssertFalse(store.isDelivering, query)
+            XCTAssertEqual(writes, 1, query)
+        }
+        // Return pressed on those results, now shown, delivers the highlighted row even while
+        // another reply is pending.
+        store.send(.keepOrder(on: true))
+        store.deliver()
+        XCTAssertTrue(store.returnPending)
+        try await eventually { writes == 2 && !store.isDelivering }
+    }
+
+    @MainActor
     func testAPageCorrectedBeforeItsReplyKeepsTheCorrection() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

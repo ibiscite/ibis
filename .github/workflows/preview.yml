@@ -3,11 +3,14 @@ name: Preview builds
 # Builds the desktop app for Windows, macOS and Linux with checksums and
 # build-provenance attestations.
 #
-# - Once a day the rolling "nightly" pre-release is rebuilt from main's head,
-#   if its push CI passed and the nightly does not have it yet. Pushes to main
-#   publish nothing.
+# - At 02:07 UTC the rolling "nightly" pre-release is rebuilt from main's head,
+#   if its push CI passed and the nightly does not have it yet. Main's CI is
+#   slow and schedules start hours late, so the head's CI has often not passed
+#   yet: retries at 08:07, 14:07 and 20:07 do the same with main's head then.
+#   A head the nightly already has builds nothing. Pushes to main publish
+#   nothing.
 # - Nightly/release builds also check 60 seconds of offline behaviour. Real
-#   Zotero runs here and on the daily schedule. Heavy qualification runs in daily/manual CI; numbered releases also run
+#   Zotero runs here and on the daily schedule, not on the retries. Heavy checks run in daily/manual CI and nightly.yml; numbered releases also run
 #   release checks.
 # - Once a day, and when run manually with "Only rerun the update test", the
 #   update-e2e job updates the nightly that the newest nightly replaced to the
@@ -34,6 +37,7 @@ on:
     tags: ["v*"]
   schedule:
     - cron: "7 2 * * *" # The nightly.
+    - cron: "7 8,14,20 * * *" # Nightly retries; any other cron is a nightly too.
     - cron: "37 4 * * *" # The update test, after the nightly has published.
   workflow_dispatch:
     inputs:
@@ -92,7 +96,7 @@ jobs:
 
   zotero:
     name: Real Zotero
-    if: ${{ !inputs.update_test }}
+    if: ${{ !inputs.update_test && github.event.schedule != '7 8,14,20 * * *' }}
     # Reads what an actual Zotero sends, so a change in Zotero's answers or
     # a wrong assumption about them fails here rather than on a tester's
     # computer. Downloads the current Zotero release from zotero.org.
@@ -133,13 +137,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # The daily nightly builds main's head, the commit this run's provenance
-  # names, only once its push CI passed and only if the nightly lacks it. An
-  # older green commit cannot be built here: its packages would attest this
-  # later commit. Otherwise the preceding nightly stays until the next day.
+  # Every scheduled run except the update test builds main's head, the commit
+  # this run's provenance names, only once its push CI passed and only if the
+  # nightly lacks it. An older green commit cannot be built here: its packages
+  # would attest this later commit. Otherwise the preceding nightly stays until
+  # a later scheduled run finds a green head it lacks.
   nightly-commit:
     name: Choose the nightly commit
-    if: github.event.schedule == '7 2 * * *'
+    if: github.event_name == 'schedule' && github.event.schedule != '37 4 * * *'
     runs-on: *linux
     timeout-minutes: 5
     permissions:

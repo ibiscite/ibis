@@ -111,3 +111,12 @@ test("the Store package has every image its manifest names, at the size its name
     expect(pngSize(read(`windows/${name}`))).toEqual([size, size]);
   }
 });
+
+test("the Mac app declares exactly the interface languages it has catalogues for", () => {
+  // macOS words its own panels, alerts and menus, and mirrors them, in a declared language.
+  const plist = read("../Info.plist").toString();
+  const declared = [...plist.match(/CFBundleLocalizations<\/key>\s*<array>([\s\S]*?)<\/array>/)[1].matchAll(/<string>([^<]+)<\/string>/g)].map((m) => m[1]);
+  const catalogues = readdirSync(new URL("../../../../locales/", import.meta.url)).filter((name) => name.endsWith(".ftl"))
+    .map((name) => name.slice(0, -4).split("-")[0]);
+  expect(declared.sort()).toEqual(catalogues.sort());
+});

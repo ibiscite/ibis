@@ -38,13 +38,13 @@ async Task CheckLibraryWarning()
 
         using var engine = new PickerEngine(cli, useDaemon: false);
         var opened = await engine.OpenAsync(file, CancellationToken.None);
-        if (opened.Library?.Condition != "ready")
+        if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
         await engine.SetCopyPresentationAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
-        var state = await engine.ActAsync(new { intent = "type", query = "lantern" }, CancellationToken.None);
-        if (state.Rows.Length != 1 || state.Preview is null || !state.Screen.Action("copy").Enabled ||
-            state.Notice is not { Kind: "problem", Text: "1 entry to check" })
+        var state = await engine.ActAsync(new PickerIntentType("lantern"), CancellationToken.None);
+        if (state.Rows.Length != 1 || state.Preview is null || !state.Screen.Action(PickerActionId.Copy).Enabled ||
+            state.Notice is not { Kind: PickerNoticeKind.Problem, Text: "1 entry to check" })
             throw new InvalidOperationException("Expected the library warning to take priority with a copyable match.");
     }
     finally
@@ -57,12 +57,12 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
 {
     using var engine = new PickerEngine(cli, useDaemon);
     var opened = await engine.OpenAsync(library, CancellationToken.None);
-    if (opened.Library?.Condition != "ready")
+    if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
         throw new InvalidOperationException("The sample library did not open.");
 
     try
     {
-        await engine.ActAsync(new { intent = "type", query = new string('x', 65_537) }, CancellationToken.None);
+        await engine.ActAsync(new PickerIntentType(new string('x', 65_537)), CancellationToken.None);
         throw new InvalidOperationException("The engine accepted an oversized query.");
     }
     catch (PickerRequestException)
@@ -70,10 +70,10 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         // The next query uses the same connection after the rejected turn.
     }
 
-    var found = await engine.ActAsync(new { intent = "type", query = "vale" }, CancellationToken.None);
-    var moved = await engine.ActAsync(new { intent = "move", step = 1 }, CancellationToken.None);
-    var first = found.Rows.Single(row => row.Matches(found.Highlight));
-    var second = moved.Rows.Single(row => row.Matches(moved.Highlight));
+    var found = await engine.ActAsync(new PickerIntentType("vale"), CancellationToken.None);
+    var moved = await engine.ActAsync(new PickerIntentMove(1), CancellationToken.None);
+    var first = found.Rows.Single(row => row.Id == found.Highlight);
+    var second = moved.Rows.Single(row => row.Id == moved.Highlight);
     var visible = new[] { (first.Title, found.Preview?.Text), (second.Title, moved.Preview?.Text) };
     if (!visible.ToHashSet().SetEquals(
         [("Maps of islands that drift", "(Reed & Vale, 2025)"),
@@ -104,13 +104,13 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
         if (!writerCalled || refused)
             throw new InvalidOperationException("The client did not acknowledge the refused write.");
 
-        var refreshed = await engine.ActAsync(new { intent = "move", step = 0 }, CancellationToken.None);
+        var refreshed = await engine.ActAsync(new PickerIntentMove(0), CancellationToken.None);
         bool copied = await engine.CopyAsync(refreshed.Preview!, text => text == moved.Preview!.Text, CancellationToken.None);
         if (!copied)
             throw new InvalidOperationException("The search could not copy after a refused write.");
     }
 
-    var empty = await engine.ActAsync(new { intent = "type", query = "zzznomatch" }, CancellationToken.None);
+    var empty = await engine.ActAsync(new PickerIntentType("zzznomatch"), CancellationToken.None);
     if (empty.Rows.Length != 0 || empty.Preview is not null)
         throw new InvalidOperationException("The picker kept a result or citation after a search with no matches.");
 

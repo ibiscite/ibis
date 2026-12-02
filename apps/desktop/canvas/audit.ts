@@ -10,9 +10,7 @@ import { anchorBoxes, anchorMoves, denseList, focusInView, frameStates, rowsInVi
 type Mount = (host: HTMLElement, options: { scenario: string; theme: string; textZoom?: number }) => () => void;
 
 /** Picker screens held to the single-picture layout rules (geometry()). */
-export const geometryScreens = ["results", "first-run", "shelf", "reference-details", "show-as-menu", "show-as-menu-larger", "locator-menu", "locator-menu-larger", "reader", "page-in-search", "peek", "update", "undo-notice", "larger-text", "right-to-left", "comfortable", "long-titles", "stale", "more", "format-menu", "library-menu", "text-80", "text-120",
-  // German runs longest and Arabic mirrors: the same rules hold in both.
-  "results-de", "results-ar", "first-run-de", "first-run-ar"];
+export const geometryScreens = ["results", "first-run", "shelf", "reference-details", "show-as-menu", "show-as-menu-larger", "locator-menu", "locator-menu-larger", "reader", "page-in-search", "peek", "update", "undo-notice", "larger-text", "right-to-left", "comfortable", "long-titles", "stale", "more", "format-menu", "library-menu", "text-80", "text-120"];
 
 /** Scenarios with something floating, for the layer check in every appearance. */
 export const layerScreens = ["more", "format-menu", "library-menu", "show-as-menu", "reference-details", "peek", "shortcuts", "writings", "cited-since-opening"];
@@ -82,7 +80,7 @@ const restyle = (node: HTMLElement | null, property: string, value: string) => (
 
 /** Screens checked again while ⌘ (Ctrl elsewhere) is held, as a person holds it:
  * every held key and the row numbers drawn over a list with a citation. */
-export const heldScreens = ["shelf", "comfortable", "right-to-left", "pinned", "results-ar"];
+export const heldScreens = ["shelf", "comfortable", "right-to-left", "pinned"];
 
 /** Holds the command key alone for longer than the hold (ui/HeldKeys), returns what
  * the check finds, and lets go. The same keydown a person's key sends. */
@@ -223,7 +221,7 @@ export async function audit(host: HTMLElement, mount: Mount, scenarios: readonly
       const words = document.querySelector<HTMLElement>(slots[slot].selector);
       if (!words) { failures.push(`[C24 words] ${slot}: no slot drawn to measure in ${slots[slot].scenario}`); continue; }
       const actions = [...words.parentElement!.children].filter((part): part is HTMLElement => part !== words && part instanceof HTMLElement);
-      // Every language's words fit their slot, German's longest among them.
+      // Every language's words fit their slot.
       for (const language of Object.keys(LANGUAGES) as InterfaceLanguage[]) {
         const { text } = setInterfaceLanguage(language);
         for (const { id, args, actions: offer } of messages) {

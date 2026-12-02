@@ -1,44 +1,25 @@
+using System.Buffers;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace IbisPicker;
 
-// These projections consume the existing picker method table. The engine owns
+// The contract types are generated in EngineContract.g.cs. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary[] Libraries, PickerFormat[] Formats,
-    string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State)
+public sealed partial record PickerScreen
 {
-    // One library today; the list leaves room for libraries searched together.
-    public PickerLibrary? Library => Libraries.Length > 0 ? Libraries[0] : null;
+    internal PickerAction Action(PickerActionId id) => Actions.First(action => action.Id == id);
 }
-internal sealed record PickerLibrary(string Condition, string Name);
-internal sealed record PickerSettings(SettingsPreferences Preferences, string? Version, string[] LibraryExtensions, JsonElement[] Libraries);
-internal sealed record SettingsPreferences(string SearchGlyph);
-internal sealed record PickerNotice(string Kind, string Text);
-internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
-internal enum PickerNoticeSurface { CopyOnlyStatus }
-internal sealed record PickerFormat(string Id, string Name);
-internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
-internal sealed record PickerAction(string Id, string Label, bool Enabled);
-internal sealed record PickerEmpty(string Title);
-internal sealed record PickerScreen(PickerAction[] Actions, PickerEmpty? Empty, string FormatName,
-    string? FormatContext, string FormatAccessibilityLabel)
-{
-    public PickerAction Action(string id) => Actions.First(action => action.Id == id);
-}
-internal sealed record PickerState(
-    string Query, string? Format, bool FormatHeld, PickerSection[] Sections, JsonElement Highlight,
-    PickerPreview? Preview, string? CountLabel, PickerNotice? Notice, PickerScreen Screen)
+
+public sealed partial record PickerState
 {
     public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
 }
 
-public sealed partial record PickerRow(JsonElement Id, string? Title, string[] Bylines, string? Year, string? CitationKey)
+public sealed partial record PickerRow
 {
     public string? Byline => Bylines.FirstOrDefault();
     public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
@@ -47,29 +28,20 @@ public sealed partial record PickerRow(JsonElement Id, string? Title, string[] B
             : Title;
 
     public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
-
-    public bool Matches(JsonElement item) =>
-        item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
 }
 
-internal sealed class PickerRequestException : IOException { }
+/// <summary>The engine refused a request with this JSON-RPC error code.</summary>
+internal sealed class PickerRequestException(int code) : IOException
+{
+    public int Code { get; } = code;
+}
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
 {
-    private static readonly JsonSerializerOptions Wire = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        Converters =
-        {
-            new JsonStringEnumConverter<PickerNoticeCopyReason>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
-            new JsonStringEnumConverter<PickerNoticeSurface>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
-        },
-    };
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
-    private sealed record CopyGrant(string Text, bool Paste);
     private readonly Process process;
     private readonly Stream input;
     private readonly BufferedStream output;
@@ -90,39 +62,31 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpen> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, string language = "en-US") =>
-        CallAsync<PickerOpen>("picker/open", new { file, language, reload }, cancellation);
+    public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, File: file, Reload: reload), cancellation);
 
-    public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
-        CallAsync<PickerState>("picker/act", intent, cancellation);
+    public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new
-        {
-            intent = "presentation",
-            presentation = new { copy, notice_surface = PickerNoticeSurface.CopyOnlyStatus, text_percent = 100 },
-        }, cancellation);
+        ActAsync(new PickerIntentPresentation(new PickerPresentation(TextPercent: 100, Copy: copy,
+            NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
-    public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);
+    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
 
-    // A Settings row sends its binding key and the value it shows.
-    public Task<PickerSettings> SetPreferenceAsync(string key, object value, CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings/change", new { operation = "set", key, value }, cancellation);
+    // A Settings row sends its preference key and the value it shows.
+    public Task<SettingsResult> SetPreferenceAsync(SettingsPreference key, PreferenceValue value, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSet(key, value), cancellation);
 
-    public Task<PickerSettings> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
-        CallAsync<PickerSettings>("settings/change", new { operation = "choose-file", file }, cancellation);
+    public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
 
-    public async Task<bool> CopyAsync(PickerPreview preview, Func<string, bool> write, CancellationToken cancellation)
+    public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
-        var grant = await CallAsync<CopyGrant>("picker/deliver", new
-        {
-            preview.Ticket,
-            preview.ContentHash,
-            paste = false,
-            delivery = Guid.NewGuid().ToString("N"),
-        }, cancellation);
+        var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
+            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: false, Ticket: preview.Ticket), cancellation);
 
         bool copied = false;
         try
@@ -133,11 +97,12 @@ internal sealed class PickerEngine : IDisposable
         }
         finally
         {
-            await WriteFrameAsync(copied, cancellation);
+            await WriteFrameAsync(copied ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
     }
 
-    private async Task<T> CallAsync<T>(string method, object parameters, CancellationToken cancellation) where T : class
+    private async Task<TReply> CallAsync<TParams, TReply>(EngineMethod<TParams, TReply> method, TParams parameters,
+        CancellationToken cancellation)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         deadline.CancelAfter(TimeSpan.FromSeconds(20));
@@ -145,23 +110,46 @@ internal sealed class PickerEngine : IDisposable
         using var abort = deadline.Token.Register(Stop);
 
         int id = ++nextId;
-        await WriteFrameAsync(new { jsonrpc = "2.0", id, method, @params = parameters }, deadline.Token);
+        await WriteFrameAsync(Request(method, id, parameters), deadline.Token);
+        return Reply(method, id, await ReadFrameAsync(deadline.Token));
+    }
 
-        using var response = JsonDocument.Parse(await ReadFrameAsync(deadline.Token));
-        if (!response.RootElement.TryGetProperty("id", out var replyId) ||
-            replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt32(out int receivedId) || receivedId != id)
+    internal static byte[] Request<TParams, TReply>(EngineMethod<TParams, TReply> method, int id, TParams parameters)
+    {
+        var body = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(body))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WriteNumber("id", id);
+            writer.WriteString("method", method.Name);
+            writer.WritePropertyName("params");
+            JsonSerializer.Serialize(writer, parameters, method.Parameters);
+            writer.WriteEndObject();
+        }
+        return body.WrittenSpan.ToArray();
+    }
+
+    /// <summary>The reply to turn <paramref name="id"/>, decoded as the method's generated reply type.</summary>
+    internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlySpan<byte> frame)
+    {
+        var reader = new Utf8JsonReader(frame);
+        using var response = JsonDocument.ParseValue(ref reader);
+        if (response.RootElement.ValueKind != JsonValueKind.Object ||
+            !response.RootElement.TryGetProperty("id", out var replyId) ||
+            replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
-        if (response.RootElement.TryGetProperty("error", out _))
-            throw new PickerRequestException();
+        if (response.RootElement.TryGetProperty("error", out var error))
+            throw new PickerRequestException(error.ValueKind == JsonValueKind.Object &&
+                error.TryGetProperty("code", out var code) && code.TryGetInt32(out int number) ? number : 0);
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 
-        return result.Deserialize<T>(Wire) ?? throw new IOException("Ibis engine returned an empty picker result.");
+        return result.Deserialize(method.Reply) ?? throw new IOException("Ibis engine returned an empty picker result.");
     }
 
-    private async Task WriteFrameAsync<T>(T message, CancellationToken cancellation)
+    private async Task WriteFrameAsync(byte[] body, CancellationToken cancellation)
     {
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, Wire);
         byte[] header = Encoding.ASCII.GetBytes(FormattableString.Invariant($"Content-Length: {body.Length}\r\n\r\n"));
         await input.WriteAsync(header, cancellation);
         await input.WriteAsync(body, cancellation);

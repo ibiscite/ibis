@@ -5,10 +5,10 @@ Exit 1 means a failed assertion; exit 2 means the session lacks a required nativ
 capability. Only synthetic test text is recorded, never the accessibility tree or
 clipboard contents. See ../CONTRIBUTING.md before running on a personal desktop.
 
-Journeys (daily/manual CI and Preview run them on the installed nightly):
+Journeys (Nightly qualification and Preview run them on the installed nightly):
 
 `scripts/smoke-native.py` drives the real desktop app with invented data.
-Daily/manual CI runs installed nightly journeys; Preview checks package
+Nightly qualification runs installed nightly journeys; Preview checks package
 install/start and offline observation.
 Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-tested-and-targeted).
 
@@ -23,7 +23,7 @@ Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-t
   citation exactly once, verified through Accessibility. A safe copy gets
   one retry. A Terminal collector must receive no keys. Missing terminal
   Accessibility permission or an already open TextEdit makes it unavailable.
-  Daily/manual CI runs this journey on the installed nightly.
+  Nightly qualification runs this journey on the installed nightly.
 - **Windows journey:** `smoke-native.py --journey` uses Notepad and an inert
   console collector. It types the search, checks selection replacement once
   through `WM_GETTEXT`, and checks that the console gets no automatic input.
@@ -1638,7 +1638,18 @@ JOURNEY_PASTED = "As shown in (Example, 2026), sleep matters.\n"
 COPIED_HINT = "Copied. Ibis couldn\u2019t confirm where the text would go. Press ⌘V to paste."
 JOURNEY_SETTINGS = b'{"schema_version": 2, "update_checks": false}'
 NATIVE_MAC_IDENTIFIER = "com.ibiscite.ibis.native"
-NATIVE_MAC_JOURNEY_SETTINGS = b'{"schema_version": 2, "update_checks": false, "paste": true}'
+
+
+def journey_settings(identifier, shortcut):
+    """The settings the journey starts from. The native Mac app is told the
+    chord the journey presses, so the journey never depends on the default of
+    the build under test: an installed Nightly can predate a default change."""
+    if identifier != NATIVE_MAC_IDENTIFIER:
+        return JOURNEY_SETTINGS
+    return json.dumps({"schema_version": 2, "update_checks": False, "paste": True,
+                       "shortcut": {"macos": shortcut}}).encode()
+
+
 # The journey starts with no settings, so its paste is the first with a
 # suggested format and says so instead of naming the app (decision 0042).
 PASTED_NOTICE = "Pasted in APA"
@@ -2344,7 +2355,7 @@ def _journey_main(args):
         # Folders this run creates are removed with all Ibis wrote in them,
         # so the next run on the same account starts clean too.
         created = [path for path in driver.data_folders(args.identifier) if not path.exists()]
-        settings.write_bytes(NATIVE_MAC_JOURNEY_SETTINGS if native_shell else JOURNEY_SETTINGS)
+        settings.write_bytes(journey_settings(args.identifier, args.shortcut))
         native = observe_native(driver(folder, native_shell=True) if native_shell else driver(folder))
         editor, terminal = native.name, native.terminal
 
@@ -2525,14 +2536,14 @@ def evidence_main(args, scenario, scenario_id):
                     "initial-settings": b'{"schema_version": 2, "update_checks": false}'}
         if scenario_id == "native-journey":
             fixtures = {"journey": JOURNEY_LIBRARY.encode(), "initial-document": JOURNEY_DOCUMENT.encode(),
-                        "initial-settings": NATIVE_MAC_JOURNEY_SETTINGS
-                        if args.identifier == NATIVE_MAC_IDENTIFIER else JOURNEY_SETTINGS}
+                        "initial-settings": journey_settings(args.identifier, options["shortcut"])}
         if scenario_id == "native-smoke":
             fixtures.update(four=fixture(4).encode(), empty=b"",
                             damaged=(Path(__file__).resolve().parent.parent / "fixtures/bibtex/damaged.bib").read_bytes())
             if not options["skip_performance"]:
                 fixtures["large"] = fixture(100000).encode()
-        recorder = Evidence(scenario_id, options, collect_metadata(app_executable(args.app), fixtures))
+        recorder = Evidence(scenario_id, options,
+                            collect_metadata(app_executable(args.app), fixtures, args.artifact_revision))
         recorder.finish(2)  # Validate all metadata/options before any native action.
     except BundleError as error:
         print(str(error), file=sys.stderr)
@@ -2563,12 +2574,20 @@ def evidence_main(args, scenario, scenario_id):
         return 1
 
 
+def revision(value):
+    if not re.fullmatch("[0-9a-f]{40}", value):
+        raise argparse.ArgumentTypeError("expected a 40-character commit SHA")
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--identifier", help="Bundle identifier, which names the settings folder")
     parser.add_argument("--shortcut", help="xdotool-style chord; defaults to Ctrl+Shift+Y")
+    parser.add_argument("--artifact-revision", type=revision,
+                        help="An installed package: the commit its attestation names, recorded instead of this checkout's")
     parser.add_argument("--skip-performance", action="store_true", default=None, help="Keep correctness checks but skip the four 100,000-reference launches")
     parser.add_argument("--first-run-preferences", action="store_true", default=None, help="Exercise first-run format persistence and settled More/Quit only")
     parser.add_argument("--journey", action="store_true", default=None, help="macOS and Windows: summon, search, paste into TextEdit or Notepad and read it back; then a terminal gets a copy")

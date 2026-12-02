@@ -3,8 +3,9 @@ parser, never with regular expressions.
 
 "CI result" is the required merge check and confirms main before publication.
 Main and daily/manual runs test every platform. Pull requests select checks by
-changed paths. Daily/manual runs every qualifier. The reporter is outside the
-result.
+changed paths. Daily/manual runs add the source's WebKit and fuzzing checks.
+Installed packages are qualified apart, by Nightly qualification, whose result
+names the Nightly it installed. Reporters are outside the results.
 """
 
 import json
@@ -60,7 +61,7 @@ class CiResultTest(unittest.TestCase):
         key, jobs = result_job(self.workflow)
         needs = jobs[key].get("needs", [])
         needs = [needs] if isinstance(needs, str) else list(needs)
-        self.assertEqual(sorted(needs), sorted(name for name in jobs if name not in {key, "nightly-report"}))
+        self.assertEqual(sorted(needs), sorted(name for name in jobs if name not in {key, "daily-report"}))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "contract report runs on Linux")
     def test_contract_report_failure_only_writes_an_advisory_notice(self):
@@ -140,6 +141,65 @@ class CiResultTest(unittest.TestCase):
         self.assertNotIn("if", lint)
         self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
 
+
+    def test_the_review_gate_runs_only_mains_code(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/review-gate.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(events), {"pull_request_target", "merge_group"})
+        self.assertEqual(set(events["pull_request_target"]["types"]), {"opened", "synchronize", "reopened", "edited"})
+        self.assertEqual(events["merge_group"]["types"], ["checks_requested"])
+        self.assertEqual(workflow["permissions"], {"contents": "read", "issues": "read", "pull-requests": "read"})
+        self.assertEqual(list(workflow["jobs"]), ["review"])
+        job = workflow["jobs"]["review"]
+        self.assertEqual(job["name"], "Review gate")
+        self.assertNotIn("if", job)
+        self.assertNotIn("secrets.", json.dumps(workflow))
+        # A merge group passes without checking anything out; every other step
+        # runs only for pull_request_target, which runs main's code.
+        group, *steps = job["steps"]
+        self.assertEqual(group["if"], "github.event_name == 'merge_group'")
+        self.assertEqual(set(group), {"name", "if", "run"})
+        for step in steps:
+            self.assertEqual(step["if"], "github.event_name == 'pull_request_target'", step["name"])
+        checkout = [step for step in job["steps"] if "actions/checkout@" in step.get("uses", "")]
+        self.assertEqual(len(checkout), 1)
+        # The default ref is main's commit; naming another could check out the pull request.
+        self.assertEqual(set(checkout[0]["with"]) - {"persist-credentials", "fetch-depth", "filter"}, set())
+        self.assertFalse(checkout[0]["with"]["persist-credentials"])
+        runs = [step["run"] for step in job["steps"] if "run" in step]
+        self.assertEqual(runs[-1], "node scripts/review-check.mjs")
+        for run in runs:
+            self.assertNotIn("${{", run)
+            for word in ("checkout", "switch", "worktree", "reset", "pnpm", "npm", "cargo", "bash scripts"):
+                self.assertNotIn(word, run)
+        fetch = next(run for run in runs if "git fetch" in run)
+        self.assertIn('"+refs/pull/$PR/head:refs/remotes/pull/head"', fetch)
+
+    def test_only_the_review_gate_uses_pull_request_target(self):
+        for path in (ROOT / ".github/workflows").glob("*.yml"):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            events = workflow.get("on", workflow.get(True))
+            names = events if isinstance(events, (dict, list)) else [events]
+            if path.name != "review-gate.yml":
+                self.assertNotIn("pull_request_target", names, path.name)
+
+    def test_a_review_marker_reruns_the_review_gate_without_pull_request_code(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/review-rerun.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(set(events), {"issue_comment"})
+        self.assertEqual(set(events["issue_comment"]["types"]), {"created", "edited", "deleted"})
+        self.assertEqual(workflow["permissions"], {"actions": "write", "pull-requests": "read"})
+        job = workflow["jobs"]["rerun"]
+        self.assertIn("github.event.comment.user.login == 'diyanko'", job["if"])
+        self.assertIn("github.event.issue.pull_request", job["if"])
+        for step in job["steps"]:
+            self.assertNotIn("uses", step)
+            self.assertNotIn("github.event.comment.body", step.get("run", ""))
+        self.assertIn("gh run rerun", job["steps"][-1]["run"])
+        self.assertIn("review-gate.yml", job["steps"][-1]["run"])
+        # Editing a marker out reruns the gate too, so it turns red.
+        self.assertIn("contains(github.event.changes.body.from, 'Independent review: no P1 or P2 at ')", job["if"])
+
     def test_the_plan_selects_jobs_and_ci_result_checks_each_selection(self):
         jobs = self.workflow["jobs"]
         plan = jobs["plan"]
@@ -164,7 +224,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "web", "dependencies"]))
         # Every job the result needs is either always required, planned or qualification.
         planned = {"rust", "interface", "pictures", "conformance", "release-checks"}
-        qualification = {"webkit", "fuzz", "installed"}
+        qualification = {"webkit", "fuzz"}
         self.assertEqual(set(jobs["result"]["needs"]), {"plan", "web", "dependencies"} | planned | qualification)
         for name, job in jobs.items():
             if "needs.plan.outputs" in str(job.get("if", "")):
@@ -245,13 +305,57 @@ class CiResultTest(unittest.TestCase):
         reporter = next(step for step in jobs["dependencies"]["steps"] if step.get("name") == "Report advisory failure")
         self.assertEqual(reporter["env"]["SCHEDULE"], "${{ github.event.schedule }}")
 
-    def test_daily_qualification_and_failure_reporting_remain_required(self):
+    def test_daily_source_checks_and_failure_reporting_remain_required(self):
         jobs = self.workflow["jobs"]
         self.assertIn("release-checks", jobs["result"]["needs"])
-        for name in ["webkit", "installed", "fuzz"]:
+        for name in ["webkit", "fuzz"]:
             self.assertEqual(jobs[name]["if"], "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
             self.assertIn(name, jobs["result"]["needs"])
-        self.assertEqual(jobs["nightly-report"]["needs"], ["result", "installed"])
+        self.assertEqual(jobs["daily-report"]["needs"], "result")
+        # No CI job installs a published package: that is Nightly qualification.
+        self.assertFalse(any("install-and-start.sh" in step.get("run", "")
+                             for job in jobs.values() for step in job.get("steps", [])))
+
+    def test_nightly_qualification_names_the_nightly_and_reports_apart(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertIn("needs.nightly.outputs.short", jobs["installed"]["name"])
+        self.assertEqual(jobs["installed"]["needs"], "nightly")
+        for step in jobs["installed"]["steps"]:
+            if "run" in step:
+                self.assertNotIn("git/ref/tags/nightly", step["run"])  # one tag read for every system
+        install = next(step for step in jobs["installed"]["steps"] if step.get("id") == "install")
+        self.assertEqual(install["env"]["ARTIFACT_REVISION"], "${{ needs.nightly.outputs.sha }}")
+        self.assertEqual(jobs["result"]["name"], "Nightly qualification result")
+        self.assertEqual(jobs["result"]["needs"], ["nightly", "installed"])
+        self.assertEqual(jobs["report"]["needs"], ["nightly", "installed", "result"])
+        self.assertEqual(jobs["report"]["permissions"]["issues"], "write")
+
+    def test_only_lost_runners_on_main_are_retried(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification"], "types": ["completed"], "branches": ["main"]}})
+        self.assertEqual(workflow["permissions"], {})
+        job = workflow["jobs"]["retry"]
+        self.assertIn("github.event.workflow_run.run_attempt == 1", job["if"])
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
+        run = job["steps"][-1]["run"]
+        self.assertIn("bash scripts/ci-lost-runner.sh", run)
+        # Lost jobs conclude cancelled; rerun them by id rather than as "failed".
+        self.assertIn('gh run rerun --job "${lost[0]}"', run)
+        self.assertNotIn("--failed", run)
+
+    def test_qualification_workflows_use_the_ci_runner_images(self):
+        # YAML anchors cannot cross files, so the images CI chooses are the one
+        # source the other workflows that qualify its systems are held to.
+        route = self.workflow["jobs"]["plan"]["steps"][0]["env"]
+        linux, macos, windows = (route[system] for system in ("LINUX", "MACOS", "WINDOWS"))
+        load = lambda name: yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
+        nightly = load("nightly.yml")
+        self.assertEqual([entry["os"] for entry in nightly["installed"]["strategy"]["matrix"]["include"]], [linux, macos, windows])
+        for name in ("nightly", "result", "report"):
+            self.assertEqual(nightly[name]["runs-on"], linux, name)
+        self.assertEqual(load("retry-lost-runners.yml")["retry"]["runs-on"], linux)
 
     def test_release_advisories_gate_publication(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
@@ -262,13 +366,17 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(advisory["if"], "startsWith(github.ref, 'refs/tags/')")
         self.assertFalse(advisory.get("continue-on-error", False))
 
-    def test_one_nightly_a_day_from_a_green_head(self):
+    def test_scheduled_nightlies_build_only_a_green_head(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         events = workflow.get("on", workflow.get(True))
         self.assertEqual(events["push"], {"tags": ["v*"]})
-        self.assertEqual([entry["cron"] for entry in events["schedule"]], ["7 2 * * *", "37 4 * * *"])
+        # Every cron but the update test chooses a nightly; retries skip real Zotero.
+        update_test, retries = "37 4 * * *", "7 8,14,20 * * *"
+        self.assertEqual([entry["cron"] for entry in events["schedule"]], ["7 2 * * *", retries, update_test])
         jobs = workflow["jobs"]
-        self.assertEqual(jobs["nightly-commit"]["if"], "github.event.schedule == '7 2 * * *'")
+        self.assertEqual(jobs["nightly-commit"]["if"], f"github.event_name == 'schedule' && github.event.schedule != '{update_test}'")
+        self.assertIn(f"github.event.schedule == '{update_test}'", workflow["concurrency"]["group"])
+        self.assertEqual(jobs["zotero"]["if"], f"${{{{ !inputs.update_test && github.event.schedule != '{retries}' }}}}")
         choose = next(step for step in jobs["nightly-commit"]["steps"] if step.get("id") == "choose")
         self.assertEqual(choose["env"]["SHA"], "${{ github.sha }}")
         self.assertLess(choose["run"].index("node scripts/ci-main.mjs"), choose["run"].index("node scripts/publication-guard.mjs nightly"))
