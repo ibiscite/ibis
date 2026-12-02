@@ -16,12 +16,13 @@ extension SettingsControl {
 struct SettingsChoice: View {
     let row: SettingsRow
     let value: String
-    let change: (SettingsBinding, String) -> Void
+    let change: (String) -> Void
 
     var body: some View {
-        if case .choice(_, _, .segmented) = row.control {
+        switch row.control {
+        case .choice(_, _, .segmented):
             picker.pickerStyle(.segmented)
-        } else {
+        case .choice(_, _, .menu), .switch, .shortcutRecorder, .libraryList, .permissionStatus:
             picker.pickerStyle(.menu)
         }
     }
@@ -30,7 +31,7 @@ struct SettingsChoice: View {
         let selection = row.control.selection(value)
         return Picker(selection: Binding(
             get: { selection },
-            set: { if let id = $0, id != selection { change(row.binding, id) } }
+            set: { if let id = $0, id != selection { change(id) } }
         )) {
             if selection == nil {
                 Text(verbatim: "").tag(nil as String?).disabled(true)

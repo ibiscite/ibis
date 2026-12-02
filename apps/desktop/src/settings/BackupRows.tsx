@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { System as BackupSystem, RestoreChange, Note as RestoreNote, RestorePreview } from "../bindings";
 import { type MessageId, problemText, useInterfaceMessages } from "../i18n";
 import { currentPlatform } from "../platform";
-import { ROWS, rowDetails } from "./rows";
+import { ROWS, rowDetails } from "./declaration";
 import { Button } from "../ui/Button";
 import { Buttons, Note, Row, Section } from "../ui/Layout";
 import { listedOutput, outputName } from "../format/outputs";
@@ -51,7 +51,7 @@ export function BackupRows({ api }: { api: BackupApi }) {
     const output = setting === "output" || setting === "key_output" ? listedOutput(written) : null;
     if (output) return outputName(output);
     const row = ROWS.find((row) => row.preference === setting);
-    const known = row && "options" in row ? row.options.find((option) => option.value === written)?.label : undefined;
+    const known = row?.options?.find((option) => option.value === written)?.label;
     if (known) return text(known, { platform: currentPlatform() });
     if (setting === "library") {
       if (written === "zotero") return text("backup-value-zotero");

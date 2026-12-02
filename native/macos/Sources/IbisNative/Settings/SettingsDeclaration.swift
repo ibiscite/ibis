@@ -152,6 +152,7 @@ enum SettingsDeclaration {
                             id: .library,
                             label: "picker-library-region",
                             searchWords: [
+                                "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
                                 "picker-native-settings-session-source",
                                 "palette-words-choose-source"
@@ -272,6 +273,7 @@ enum SettingsDeclaration {
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "palette-words-choose-source": .paletteWordsChooseSource,
+        "picker-find-source-unnamed": .pickerFindSourceUnnamed,
         "picker-library-region": .pickerLibraryRegion,
         "picker-native-density": .pickerNativeDensity,
         "picker-native-open": .pickerNativeOpen,

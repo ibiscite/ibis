@@ -83,10 +83,10 @@ def run_picker(executable, profile):
     def foreground():
         return driver.foreground() == window and driver.owner(window) == process.pid
 
-    def snapshot():
+    def snapshot(handle=None, settings=False):
         nonlocal last
         observed = subprocess.run(
-            [str(powershell), "-NoProfile", "-NonInteractive", "-File", str(helper), str(window), str(process.pid)],
+            [str(powershell), "-NoProfile", "-NonInteractive", "-File", str(helper), str(handle or window), str(process.pid)] + (["-Settings"] if settings else []),
             capture_output=True, check=False, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
         )
         try:
@@ -144,6 +144,20 @@ def run_picker(executable, profile):
         driver.send([(0x10, False), (0x09, False), (0x09, True), (0x10, True)])
         wait(lambda: focused(snapshot(), "vale"), "Shift+Tab to return to the search field")
         print("UIA observed Shift+Tab from results back to search", flush=True)
+
+        send_checked(lambda: driver.send([(0x11, False), (0xBC, False), (0xBC, True), (0x11, True)]), "vale")
+        settings = wait(lambda: next((candidate for candidate in driver.windows()
+                                      if driver.owner(candidate) == process.pid and
+                                      driver.title(candidate) == "Ibis Settings"), None),
+                        "the Settings window")
+        wait(lambda: snapshot(settings, settings=True).get("settings"),
+             "the opening shortcut, library action, and search symbol in Settings")
+        driver.activate(settings)
+        if driver.foreground() != settings or driver.owner(settings) != process.pid:
+            raise AssertionError("The Settings window lost focus before Escape")
+        driver.send([(0x1B, False), (0x1B, True)])
+        wait(lambda: settings not in driver.windows(), "Settings to close")
+        print("UIA verified Settings built all declared rows", flush=True)
         return 0
     finally:
         if process.poll() is None and window and driver.owner(window) == process.pid:

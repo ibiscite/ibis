@@ -172,6 +172,7 @@ enum PickerWord {
     case lookTextSize
     case lookTextSizeDescription
     case paletteWordsChooseSource
+    case pickerFindSourceUnnamed
     case pickerLibraryRegion
     case pickerNativeDensity
     case pickerNativeOpen
@@ -382,6 +383,7 @@ enum PickerWords {
             .lookTextSize: "حجم النص",
             .lookTextSizeDescription: "حجم الكلمات في Ibis وفي الإعدادات، بمعزل عن حجم النص في Mac.",
             .paletteWordsChooseSource: "مكتبة ملف bib zotero فتح تبديل تغيير",
+            .pickerFindSourceUnnamed: "بحث…",
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeDensity: "الصفوف",
             .pickerNativeOpen: "فتح Ibis",
@@ -579,6 +581,7 @@ enum PickerWords {
             .lookTextSize: "Textgröße",
             .lookTextSizeDescription: "Die Schriftgröße in Ibis und in den Einstellungen, unabhängig von der Textgröße des Mac.",
             .paletteWordsChooseSource: "bibliothek datei bib zotero öffnen wechseln ändern",
+            .pickerFindSourceUnnamed: "Suchen…",
             .pickerLibraryRegion: "Bibliothek",
             .pickerNativeDensity: "Zeilen",
             .pickerNativeOpen: "Ibis öffnen",
@@ -776,6 +779,7 @@ enum PickerWords {
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerFindSourceUnnamed: "Find…",
             .pickerLibraryRegion: "Library",
             .pickerNativeDensity: "Rows",
             .pickerNativeOpen: "Open Ibis",
