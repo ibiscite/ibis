@@ -27,3 +27,7 @@ of work. It builds on [0066](0066-native-shells-use-system-parts.md),
    [0071](0071-native-consolidation.md)'s working order still decides which
    system gets a new screen first; this decision sets the bar a flow must
    clear before the next one is added.
+
+Clarified by [0073](0073-milestones-and-zotero-documents.md) (2026-12-01):
+testing on all three systems applies to existing shared flows (the engine, the
+command line and documents), not to screens a shell does not have yet.

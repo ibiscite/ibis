@@ -14,10 +14,10 @@ desktop app ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now.
 The milestones below order the work. Nightly is the public beta while Ibis
-is being built. The native Mac app comes first, followed by native Windows
-and Linux with the same workflows. The full public stable release is 1.0,
-after the product in milestones A through E is complete and qualified on real
-systems and apps (the maintainer, 2026-11-28).
+is being built. The native Mac app is the first numbered release, followed by
+native Windows and then Linux with the same workflows. The full public stable
+release is 1.0, after the product in milestones M0 to M5 is complete and
+qualified on real systems and apps (the maintainer, 2026-11-28).
 
 ## How we build
 
@@ -85,10 +85,15 @@ row with evidence; a front end, one projection.
 
 ## Milestones
 
+The work runs in this order ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)).
 Each foundation lands just before the first feature that needs it. When items
-compete, the first person to serve is an academic writing in LaTeX or Markdown,
-and Ibis should feel like an invisible utility: summon, cite, gone, with depth
-only when asked. The tracking issue holds the order and what is in flight.
+compete, reliability of an existing flow wins over new breadth
+([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
+person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
+like an invisible utility: summon, cite, gone, with depth only when asked. The
+tracking issue holds the order and what is in flight. On GitHub, the 0.4
+milestone holds M0 to M2 and 0.5 holds M3; M4's and M5's issues still sit
+under 0.7 and 0.6.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -97,91 +102,89 @@ read returns, never asked; a verb whose needs are unmet is not offered, or
 refuses with a reason and the next-best verb. Delivery, context, packs, the
 reader and agents work the same at every rung, on whatever the engine can open.
 
-### A. Public beta (0.3.x)
+### M0 Stable main
 
-**Payoff:** a stranger installs Ibis and cites in their own app, and every
-support claim has proof.
+**Payoff:** main stays green, so every Nightly is worth judging.
 
-- **Cite in any app:** one delivery bar and dense rows; formats remembered per
-  website; welcome-screen switches; the paste permission asked on the practice
-  line, with Just Copy. One delivery ticket on macOS and Windows.
-- **Proof:** target rows with evidence (app, version, system, date), and the
-  compatibility guide's writing-apps table generated from them. First recordings
-  on macOS and Windows for VS Code, one TeX editor, Obsidian, Overleaf and Word,
-  with Zotero 7 and 10 running and closed. Nothing claims live citations that
-  only a marker test covers.
-- **Two trials:** Linux paste (X11, then GNOME Wayland) settles Linux's delivery
-  ticket; Zotero-managed citations (Scan markers, then a generated field
-  document) settle Zotero-managed copies in C.
-- **Release:** every package ships its licence notices, using the standard SPDX
-  text where a dependency ships no file; every package is verified on its system
-  before publishing; parsers are fuzzed nightly; releases carry provenance and
-  SBOMs, and stable ones cannot change.
-- **Distribution:** Nix, the project's own Homebrew tap and the Microsoft
-  Store, which signs its copy for free. Until signing is decided near 1.0, macOS
-  uses the self-signed identity and the Windows installer is unsigned, so the
-  official Homebrew cask waits.
-- **Help:** a documentation site covering install (with pictures of each
-  system's first-launch block), first use, privacy and troubleshooting; an
-  offline Copy Diagnostics for bug reports instead of telemetry; help
-  screenshots kept current.
-- **Then** a user study of the whole experience; its results reorder B.
+- The flaky Mac CI jobs fixed. Main's CI result judges the source, and checks
+  of installed packages report as Nightly qualification
+  ([#2425](https://github.com/ibiscite/ibis/issues/2425)).
+- Nightly qualification and the installed-update test green.
+- The 0.4 milestone trimmed to what M0 to M2 need.
+- Then a merge queue on main, one group at a time, keeping the checks on
+  pushes to main and the scheduled checks.
 
-### B. 0.4 One contract, one context, one delivery
+### M1 One contract for all shells
 
-**Payoff:** the right format in every app, site and project; automatic paste on
-all three systems; one ⌘K list.
+**Payoff:** a field or action added in the engine reaches every app through
+generated code; no shell decodes or words anything by hand. New Mac features
+wait until these gates pass.
+
+- Native bindings generate without Tauri (done).
+- Picker, settings and screen wire types live in `ibis_core::contract`, and
+  picker rows join the one method table
+  ([0057](docs/decisions/0057-one-method-table.md)) with dispatch in the engine.
+- C# is generated as Swift is, GTK uses the core types, and one reply fixture
+  per method is decoded by every shell in CI.
+- Rows are a finished view model: what a row draws, with its second line
+  decided by the engine; raw fields and platform keys leave the wire.
+- WinUI and GTK reach the engine through the warm daemon
+  ([0065](docs/decisions/0065-one-warm-engine-thin-shells.md)).
+- No literal interface text in a shell: words come only from the catalogue
+  ([0064](docs/decisions/0064-one-citation-one-status-generated-surfaces.md)).
+- **Checks:** tests of supported outcomes instead of source or CSS text;
+  generated action and race sequences for the picker, Settings and delivery,
+  with fake time and reviewed engine snapshots.
+
+### M2 The native Mac app, the first numbered release
+
+**Payoff:** a stranger installs Ibis on a Mac and cites in their own app, and
+every support claim has proof. Only the native Mac app is in this release.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
 | Every citation form | several references with prefix, suffix and form; every locator; real style previews | the same | the same |
-| Beside Zotero | not applicable | ⌘K with Zotero in front: search, reveal, open at the page, copy, share; the selected collection | Zotero's selected items through Better BibTeX |
 
-- **Context:** one resolution over optional facts: app, site, project, editor
-  request and explicit choice. A site is a fact about the target, and a site
-  with a project is the Overleaf writer's context. Overleaf's downloaded `.bib`
-  works on free plans.
-- **Delivery:** automatic paste on macOS, Windows, X11, and GNOME and KDE on
-  Wayland after a one-time system consent. Sway and Hyprland copy and say so
-  until their desktops offer the portal. Wayland names no target app, so there
-  paste is one choice for all apps.
-- **Verbs:** one list chosen by selection and target: Enter, ⌘K, drag, Copy as
-  Markdown, Copy Again and Open. With Zotero in front the defaults are Copy,
-  Open at Page, Reveal and Share.
+- **Cite path:** practice first, then paste after one system consent
+  ([0071](docs/decisions/0071-native-consolidation.md)); one delivery ticket;
+  the paste gives back what the person had copied.
+- **Formats per app:** one resolution over optional facts: app, site,
+  project, editor request and explicit choice. A site is a fact about the
+  target, and a site with a project is the Overleaf writer's context.
+  Overleaf's downloaded `.bib` works on free plans.
 - **Citations:** the citation dialog, every locator and real style previews,
   with projects directly in the format palette; multi-reference citations with
-  prefix and suffix, taught.
-- **Settings:** one settings schema; then customizable shortcuts, quiet updates
-  installed on quit, the Libraries page with connected libraries searched
-  together, Zotero while it is open always clear and never blocking, and an
-  empty-search tip.
-- **Agents:** MCP as a projection of the table, with argument renames recorded
-  once; a "May propose changes" switch in Settings › AI Apps beside the
-  `--allow-writes` flag, with its review sheet; a library on another computer
-  through `ssh HOST ibis mcp`; then the MCP Registry listing.
-- **Order of foundations** ([0064](docs/decisions/0064-one-citation-one-status-generated-surfaces.md)):
-  words only from the catalogue; CLI and MCP from the method table; one
-  status owner (0063's status line); closed parts, regions and the gate
-  (0062); the
-  empty-search history and formats only in the picker
-  ([0063](docs/decisions/0063-form-follows-function.md)); generated events; the
-  settings row and schema; the citation-text grammar; the Draft, then typed
-  citations in the picker; the connection runtime; generated grants.
-- **Foundations,** each just before its feature: 0057 steps 3 to 12 with the
-  three row fields, which finish moving the app onto the engine (0052); the
-  Selection request replacing the separate item shapes of `cite`, `records` and
-  `share`; one output descriptor replacing the output booleans; the whole
-  Anchor type replacing the two page vocabularies; the `writings` settings key
-  renamed `projects`; the picker controller owning its asynchronous work.
-- **Checks:** tests of supported outcomes instead of source or CSS text;
-  generated action and race sequences for the picker, Settings and delivery,
-  with fake time and reviewed engine snapshots; published engine and CLI limits
-  for start, search, cite and memory in the performance checks.
-- **Last,** once screens stop changing: the design-system pass, accessibility on
-  the cite path with VoiceOver, NVDA and input methods, and translations
-  refreshed after a string freeze.
+  prefix and suffix, taught. The Selection request replaces the separate item
+  shapes of `cite`, `records` and `share`, and one output descriptor replaces
+  the output booleans.
+- **Settings:** the five panes of 0071, from one settings schema; libraries
+  searched together, with one row for the same DOI in several of them;
+  Zotero while it is open always clear and never blocking.
+- **Updates:** Sparkle, quiet and automatic, keeping settings and the paste
+  permission.
+- **Editors:** the editor endpoint served by the native app, without Tauri.
+- **Proof:** target rows with evidence (app, version, system, date), and the
+  compatibility guide's writing-apps table generated from them. Recordings on
+  macOS for VS Code, one TeX editor, Obsidian, Overleaf and Word, with Zotero 7
+  and 10 running and closed. Nothing claims live citations that only a marker
+  test covers.
+- **Release:** every package ships its licence notices, using the standard SPDX
+  text where a dependency ships no file; every package is verified on its system
+  before publishing; parsers are fuzzed nightly; releases carry provenance and
+  SBOMs, and stable ones cannot change. Until signing is decided near 1.0, macOS
+  uses the self-signed identity, so the project's own Homebrew tap and Nix come
+  first and the official cask waits.
+- **Help:** a documentation site covering install (with pictures of the
+  first-launch block), first use, privacy and troubleshooting; an offline Copy
+  Diagnostics from one engine report instead of telemetry; help screenshots
+  kept current.
+- **Last,** once screens stop changing: the design-system pass, VoiceOver on
+  the cite path, and translations refreshed after a string freeze.
+- **Out:** the Library window, Peek extras, the reader, sharing, and Shortcuts
+  and Spotlight.
+- **Then** a user study of the whole experience; its results reorder M3 to M5.
 
-### C. 0.5 Your document
+### M3 Documents by the standard
 
 **Payoff:** a submission-ready document with only Ibis and a `.bib`, and
 co-authors on different managers working from one reference set.
@@ -189,11 +192,16 @@ co-authors on different managers working from one reference set.
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
 | Check and export | `ibis check` on Markdown, Quarto, LaTeX, Typst, DOCX and ODT; export what a document cites to BibTeX, Hayagriva or CSL-JSON; missing keys minted into the project's reference set, never the library | Zotero's own keys | pinned Better BibTeX keys |
-| Finish a document | `ibis format` makes a static DOCX or ODT copy and never edits the original; rerunning on the original restyles it | also a copy whose citations Zotero's plugin keeps live (Word, LibreOffice; Google Docs through Zotero's transfer document), once those paths qualify | Scan markers that the Scan plugin turns into Zotero citations |
+| Cite in Word and LibreOffice | citations in Zotero's own field format, which Ibis inserts, edits and refreshes | documents Zotero made open and refresh in Ibis, and Ibis's in Zotero | the same |
+| Finish a document | `ibis format` makes a static DOCX or ODT copy and never edits the original; rerunning on the original restyles it | the same | Scan markers that the Scan plugin turns into Zotero citations |
 | Keep the project's `.bib` complete | append a cited entry to the project's own `.bib`: append-only, with Undo, off by default per project | the same | the same |
 | Is this in my library | a pasted identifier, reference or dropped PDF resolves to candidates; a held DOI cites at once; online lookup only after asking | Zotero's records | the same |
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
 
+- **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)
+  point 2): fields carrying the CSL citation JSON and Zotero's document
+  preferences, wherever the client can write them. Ibis content controls only
+  where the Word add-in cannot write fields, which is checked first.
 - **The reference set:** cited records, keys and fingerprints in one artifact
   that serves as the lock file, the project snapshot and the pack manifest. Ibis
   opens a set as a library, which serves co-authors and round-trip tests. A
@@ -202,45 +210,70 @@ co-authors on different managers working from one reference set.
 - **Everywhere a document goes:** Pages and Scrivener through `format` on an
   exported DOCX or ODT; document operations as MCP tools.
 - **Google Docs:** trial opt-in citation editing scoped to one open document,
-  with no Ibis account. In an invented document, have two coauthors prove
-  direct insertion of an editable citation, reopening the document, changing
-  the citation's locator and refreshing the bibliography before choosing
-  how to distribute the integration.
-  [Google Docs trial (#2196)](https://github.com/ibiscite/ibis/issues/2196).
-- **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Word,
-  LibreOffice and Google Docs round trips; Zotero 10 ODF Scan with Ibis's own
-  LibreOffice readback.
+  with no Ibis account, storing citations as Zotero does where possible. In an
+  invented document, have two coauthors prove direct insertion of an editable
+  citation, reopening the document, changing the citation's locator and
+  refreshing the bibliography before choosing how to distribute the
+  integration. [Google Docs trial (#2196)](https://github.com/ibiscite/ibis/issues/2196).
+- **Qualification:** Pandoc, Quarto, Typst and LaTeX builds end to end; Zotero's
+  own plugin refreshes an Ibis-made document, and Ibis a Zotero-made one, on
+  Word for Mac and Windows and on LibreOffice; Google Docs round trips; Zotero
+  10 ODF Scan with Ibis's own LibreOffice readback.
 - **Foundations:** document parsers move from the CLI crate into
   `ibis-sources`, behind a feature only `ibis` enables, so no untrusted parser
   links into the app; one engine document module for `scan`, `check`, rendering
   and packs; `format` and DOI lookup re-land as rows, lookup as `resolve`'s
-  network tier.
+  network tier; Zotero attachments linked relative to its base directory
+  resolve.
 
-### D. 0.6 The place in the source
+### M4 Windows, then Linux, native
+
+**Payoff:** the same Ibis on every desktop.
+
+Native Windows and then Linux apps match the Mac's user-facing features and
+workflows, each with its system's controls, and prove the same journeys on that
+system. Tauri is deleted on each system when its parity ledger closes.
+
+- **Delivery:** automatic paste on Windows, X11, and GNOME and KDE on Wayland
+  after a one-time system consent. Sway and Hyprland copy and say so until
+  their desktops offer the portal. Wayland names no target app, so there paste
+  is one choice for all apps. A Linux trial (X11, then GNOME Wayland) settles
+  its delivery ticket.
+- **Windows:** tailored windows, focus and setup text; Windows 10 and 11
+  qualified with NVDA; the Microsoft Store, which signs its copy for free, and
+  winget.
+- **Linux:** tailored windows and setup text, the desktop accent, Orca; paste
+  qualified on X11, GNOME and KDE; Flathub.
+- **Every system:** ARM64 builds and declared oldest systems; non-US keyboard
+  layouts and input methods, sleep and wake, cloud and network-drive recovery;
+  LibreOffice readback on Mac and Windows.
+
+### M5 Depth, then 1.0
 
 **Payoff:** find a passage, quote it and cite its page without leaving Ibis,
-from any library or a folder of PDFs.
+from any library or a folder of PDFs, in every app and every agent.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
+| Beside Zotero | not applicable | ⌘K with Zotero in front: search, reveal, open at the page, copy, share; the selected collection | Zotero's selected items through Better BibTeX |
 | Cite a folder of PDFs | each PDF's own metadata or DOI, read locally; lookup only after asking; results kept in a small Ibis-owned `.bib` the person can see and take elsewhere | not needed | not needed |
 | Passage and page | text of PDFs linked from a `.bib` or in a folder, by the child extractor | Zotero's text cache; Zotero highlights, notes and comments with their page; open at the page in Zotero | the same |
 | Read and quote | the built-in read-only reader on all three systems; Copy Quote with Reference | the same, on Zotero attachments | the same |
 
-- **More of the library:** sources carry highlights and notes in the
-  whole-library read; Obsidian reference notes as the second adapter; EndNote
-  in the app; collections, tags, saved searches, filters and Zotero's selection;
+- **More of the library:** collections, tags, saved searches, filters and
+  Zotero's selection; sources carry highlights and notes in the whole-library
+  read; Obsidian reference notes as the second adapter; EndNote in the app;
   Chinese, Japanese and Korean names by romanized reading.
 - **Passages:** the Library groups matches under one row per source, with
   matching passages shown beneath it by default. Each passage keeps its own
-  anchor for opening and citing. Quotes stay distinct from notes, and physical
-  and printed pages stay distinct. A dropped PDF finds its reference; the
-  evidence brief is a pack of anchors; add a note instead of a citation;
-  `ibid` recall; opt-in agent access to passages per library.
+  anchor for opening and citing, through the whole Anchor type that replaces
+  the two page vocabularies. Quotes stay distinct from notes, and physical and
+  printed pages stay distinct. A dropped PDF finds its reference; the evidence
+  brief is a pack of anchors; add a note instead of a citation; `ibid` recall;
+  opt-in agent access to passages per library.
 - **Opening:** open at an anchor in the person's chosen viewer or editor, with
   a menu when a reference has several PDFs. Open actions are named by their
-  target, a failed open offers alternatives, and
-  an unknown printed page asks.
+  target, a failed open offers alternatives, and an unknown printed page asks.
 - **File organization trial:** start with a portable project folder whose
   PDFs have readable names and whose bibliography links still work after the
   folder is moved. Test whether people also need in-place renaming in folders
@@ -249,22 +282,10 @@ from any library or a folder of PDFs.
   [the reader boundary](docs/decisions/0036-reader-trust-boundary.md): PDF.js
   only paints in its own window, and the engine is the only source of text,
   page labels and anchors.
-
-### E. 0.7 Every system, every client
-
-**Payoff:** the same Ibis on every desktop and in every agent.
-
-macOS is the first native app. Native Windows and Linux apps match its
-user-facing features and workflows. Each uses its system's controls and proves
-the same journeys on that system.
-
-- **Windows:** tailored windows, focus and setup text; Windows 10 and 11
-  qualified with NVDA.
-- **Linux:** tailored windows and setup text, the desktop accent, Orca; paste
-  and the reader qualified on X11, GNOME and KDE.
-- **Every system:** ARM64 builds and declared oldest systems; non-US keyboard
-  layouts, sleep and wake, cloud and network-drive recovery; LibreOffice
-  readback on Mac and Windows; winget and Flathub.
+- **Agents:** MCP as a projection of the table, with argument renames recorded
+  once; a "May propose changes" switch in Settings › AI Apps beside the
+  `--allow-writes` flag, with its review sheet; a library on another computer
+  through `ssh HOST ibis mcp`; then the MCP Registry listing.
 - **Every client:** Claude, Cursor and Codex qualified, and one real outside
   client on the stable tier; VS Code Citation Picker for Zotero qualified
   against the editor endpoint. The Pandoc and Quarto filter and the Obsidian
@@ -272,10 +293,13 @@ the same journeys on that system.
   Quarto, RStudio and Obsidian; the plugin listed in Obsidian's community
   directory, which needs a repository of its own. On request: a same-user
   socket to the running app (no network listener) and thin editor clients.
+- **Also:** customizable shortcuts; accessibility with NVDA, Orca and input
+  methods across the whole product; published engine and CLI limits for start,
+  search, cite and memory in the performance checks.
 
-### F. 1.0 Stable
+### 1.0 Stable
 
-Everything in A to E qualified, then the maintainer promotes it. Paid signing
+Everything in M0 to M5 qualified, then the maintainer promotes it. Paid signing
 is decided near 1.0: Developer ID and notarization on macOS, Windows signing,
 then the official Homebrew cask and Windows App Actions. The documentation site
 is complete. From 1.0, an update keeps settings.
@@ -288,7 +312,7 @@ manuscript and its citations, and people in LaTeX, Typst, Pandoc and Markdown.
 Word qualifies direct editable citation insertion and bibliography refresh
 with both Zotero and BibTeX. Test reopening, locator edits and refresh across
 coauthors without a shared library. Google Docs must qualify the direct
-editable workflow in [the trial](#c-05-your-document). Word-to-Docs transfer
+editable workflow in [the trial](#m3-documents-by-the-standard). Word-to-Docs transfer
 is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/issues/2213) ·
 [Google Docs](https://github.com/ibiscite/ibis/issues/2196).
 

@@ -44,3 +44,6 @@ choice recorded in #2137.
    independent reviewers score the product, the fixes they agree on go into
    the backlog in order without a separate approval; disagreements about
    direction go to the maintainer.
+
+Ordered into milestones by [0073](0073-milestones-and-zotero-documents.md)
+(2026-12-01): new Mac features wait until one contract serves every shell.
