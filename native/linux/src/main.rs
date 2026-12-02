@@ -7,8 +7,9 @@ use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
+use ibis_core::contract::settings::SearchGlyph;
 use ibis_core::destination::PASTE_DEADLINE_MS;
-use ibis_engine::{catalogue, settings::SearchGlyph};
+use ibis_engine::catalogue;
 use ibis_native::shortcut_portal::Event;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -40,7 +41,7 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let preferred = glib::language_names();
-    catalogue::use_language(catalogue::Language::negotiate(
+    catalogue::use_language(ibis_core::contract::Language::negotiate(
         preferred.iter().map(|name| name.as_str()),
     ));
     let file = match arguments.as_slice() {

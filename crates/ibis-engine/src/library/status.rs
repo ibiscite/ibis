@@ -10,8 +10,8 @@ use serde::Serialize;
 
 use super::error::words;
 use super::{LoadError, Source, State};
-use crate::LibraryKind;
 use crate::settings::ZoteroLibrary;
+use ibis_core::contract::LibraryKind;
 
 /// Sent to the interface with the `library:changed` event.
 #[derive(Clone, Debug, Serialize, JsonSchema)]

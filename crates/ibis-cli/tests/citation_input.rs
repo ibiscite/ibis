@@ -33,7 +33,7 @@ fn canonical_citation_golden_cases_replay_through_the_cli() -> Result<(), Box<dy
             engine
                 .publish_library(&ibis_sources::LoadedLibrary::new(
                     library,
-                    ibis_engine::LibraryKind::Snapshot,
+                    ibis_core::contract::LibraryKind::Snapshot,
                     ibis_engine::SourceCapability::SNAPSHOT,
                     Snapshot::new(objects)?,
                 ))

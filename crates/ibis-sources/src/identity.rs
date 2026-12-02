@@ -6,8 +6,8 @@
 //! both name a library the same way across runs. Without a key file (a test, a
 //! read-only home) ids hold for this process only; they are never guessable, and
 //! an old id then finds nothing rather than something else.
-use crate::LibraryKind;
 use ibis_core::contract::LibraryId;
+use ibis_core::contract::LibraryKind;
 use ibis_os::atomic_file::AtomicFile;
 use std::{
     io::{self, Read},

@@ -910,3 +910,19 @@ mod tests {
         );
     }
 }
+
+/// What a library is. Front ends read this, never the library's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum LibraryKind {
+    /// A BibTeX, BibLaTeX, CSL-JSON, RIS or CSV file.
+    File,
+    Zotero,
+    /// Data handed to the engine whole, with no source behind it.
+    Snapshot,
+    /// A library a source adapter reads from a reference manager.
+    Adapter,
+    /// A folder of PDFs, whose records Ibis keeps in the folder's
+    /// `ibis-references.bib` (decision 0061).
+    Folder,
+}
