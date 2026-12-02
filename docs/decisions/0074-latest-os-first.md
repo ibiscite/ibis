@@ -2,8 +2,8 @@
 
 **Decided** 2026-12-02 by the maintainer. It orders testing effort under
 [0072](0072-standards-and-reliability-first.md)'s reliability work and
-[0073](0073-milestones-and-zotero-documents.md)'s milestones, and replaces the
-macOS 15 minimum of [0065](0065-one-warm-engine-thin-shells.md) and
+[0073](0073-milestones-and-zotero-documents.md)'s milestones, and sets the
+macOS minimum in [0065](0065-one-warm-engine-thin-shells.md) and
 [0066](0066-native-shells-use-system-parts.md) point 5.
 
 ## The decision

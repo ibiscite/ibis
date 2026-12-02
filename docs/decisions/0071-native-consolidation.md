@@ -46,4 +46,5 @@ choice recorded in #2137.
    direction go to the maintainer.
 
 Ordered into milestones by [0073](0073-milestones-and-zotero-documents.md)
-(2026-12-01): new Mac features wait until one contract serves every shell.
+(2026-12-01): new Mac features wait for M1's contract steps, narrowed on
+2026-12-02 to the steps the Mac uses.

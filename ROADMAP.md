@@ -13,8 +13,9 @@ desktop app ([0056](docs/decisions/0056-open-layer-for-research-material.md)).
 
 The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now.
-The milestones below order the work. Nightly is the public beta while Ibis
-is being built. The native Mac app is the first numbered release, followed by
+The milestones below order the work. Nightly is public while Ibis is being
+built, and the beta is the native Mac Nightly given to a few named testers
+([M2](#m2-the-native-mac-app-the-first-numbered-release)). The native Mac app is the first numbered release, followed by
 native Windows and then Linux with the same workflows. The full public stable
 release is 1.0, after the product in milestones M0 to M5 is complete and
 qualified on real systems and apps (the maintainer, 2026-11-28).
@@ -91,9 +92,7 @@ compete, reliability of an existing flow wins over new breadth
 ([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order and what is in flight. On GitHub, the 0.4
-milestone holds M0 to M2 and 0.5 holds M3; M4's and M5's issues still sit
-under 0.7 and 0.6.
+tracking issue holds the order and what is in flight.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -110,15 +109,20 @@ reader and agents work the same at every rung, on whatever the engine can open.
   of installed packages report as Nightly qualification
   ([#2425](https://github.com/ibiscite/ibis/issues/2425)).
 - Nightly qualification and the installed-update test green.
-- The 0.4 milestone trimmed to what M0 to M2 need.
 - Then a merge queue on main, one group at a time, keeping the checks on
   pushes to main and the scheduled checks.
 
 ### M1 One contract for all shells
 
 **Payoff:** a field or action added in the engine reaches every app through
-generated code; no shell decodes or words anything by hand. New Mac features
-wait until these gates pass.
+generated code; no shell decodes or words anything by hand. Mac feature work
+waits only for steps 1 to 4 of [#2427](https://github.com/ibiscite/ibis/issues/2427) (wire types in core, one
+reply fixture per method, picker rows in the method table, the engine answering
+picker connections); the row features ([#2417](https://github.com/ibiscite/ibis/issues/2417),
+[#2423](https://github.com/ibiscite/ibis/issues/2423)) also wait for its finished rows (step 9). Mac
+reliability and proof work goes ahead now, and the WinUI, GTK and relay steps
+do not block the Mac
+([0073](docs/decisions/0073-milestones-and-zotero-documents.md#amended-2026-12-02)).
 
 - Native bindings generate without Tauri (done).
 - Picker, settings and screen wire types live in `ibis_core::contract`, and
@@ -140,6 +144,10 @@ wait until these gates pass.
 
 **Payoff:** a stranger installs Ibis on a Mac and cites in their own app, and
 every support claim has proof. Only the native Mac app is in this release.
+
+**Beta first.** Before this release, the native Mac Nightly on macOS 26 and 27
+goes to a few named testers once the beta gate in
+[#2443](https://github.com/ibiscite/ibis/issues/2443) passes.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
@@ -318,8 +326,9 @@ is a separate interoperability check. [Word](https://github.com/ibiscite/ibis/is
 Every row of the generated compatibility table has recorded evidence on the
 exact release.
 
-- **Systems:** Native releases for macOS 26 and later, Windows 10 and 11, and
-  Linux reach feature parity across the required workflows and follow current
+- **Systems:** Native releases for macOS, Windows and Linux, on the supported
+  versions ([0074](docs/decisions/0074-latest-os-first.md): macOS 26 and 27,
+  Windows 10 22H2 and the latest Windows 11, and Ubuntu 26.04 LTS), reach feature parity across the required workflows and follow current
   platform design guidance using system controls and conventions
   ([ADR 0066](docs/decisions/0066-native-shells-use-system-parts.md)). Linux
   supports automatic paste on X11 and on GNOME and KDE Wayland. ARM64 builds
