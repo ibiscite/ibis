@@ -14,9 +14,12 @@ if [ -n "${MACOS_BUDGET+set}" ]; then
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then printf '%s\n' "$budget" >> "$GITHUB_STEP_SUMMARY"; fi
 fi
 [ "${RESULT:-}" != success ] || exit 0
-if [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ] && [ "$(RUN_ID=$GITHUB_RUN_ID ATTEMPT=1 REPO=$GITHUB_REPOSITORY bash "$(dirname "$0")/ci-lost-runner.sh")" = retry ]; then
-  echo 'A runner was lost; the retried attempt reports.'
-  exit 0
+if [ "${GITHUB_RUN_ATTEMPT:-1}" = 1 ]; then
+  read -r verdict _ <<< "$(RUN_ID=$GITHUB_RUN_ID ATTEMPT=1 REPO=$GITHUB_REPOSITORY bash "$(dirname "$0")/ci-lost-runner.sh")"
+  if [ "$verdict" = retry ]; then
+    echo 'A runner was lost; the retried attempt reports.'
+    exit 0
+  fi
 fi
 number=$(TITLE=$TITLE gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 1000 --json number,title --jq 'map(select(.title == env.TITLE)) | .[0].number // empty')
 body=$(mktemp)

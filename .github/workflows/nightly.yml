@@ -156,7 +156,7 @@ jobs:
           REF: ${{ github.ref }}
           RESULT: ${{ needs.result.result }}
           TITLE: Nightly qualification failing on main
-          SUBJECT: Nightly ${{ needs.nightly.outputs.sha }}
+          SUBJECT: ${{ needs.nightly.outputs.sha && format('Nightly {0}', needs.nightly.outputs.sha) || 'The Nightly (its commit could not be read)' }}
           MACOS_BUDGET: ${{ needs.installed.outputs.macos-budget }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: bash scripts/ci-daily-report.sh

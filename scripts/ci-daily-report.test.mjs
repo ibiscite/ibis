@@ -74,19 +74,20 @@ test("a first attempt that only lost a runner leaves the report to its retry", {
   assert.match(failed.calls, /issue create/);
 });
 
-test("only a run whose every failure lost its runner is retried", { skip }, (t) => {
+test("only a run whose every failure lost its runner is retried, naming the lost jobs", { skip }, (t) => {
   const dir = stub(t), verdict = (env) => {
     const result = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1", ...env });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   };
   const notAcquired = "The job was not acquired by Runner of type hosted even after multiple attempts\\n";
-  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n12 CI result\\n", ANNOTATIONS: notAcquired }), "retry");
-  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n", ANNOTATIONS: "The self-hosted runner lost communication with the server.\\n" }), "retry");
-  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n", ANNOTATIONS: "Process completed with exit code 101.\\n" }), "keep");
+  // The stand-in gives every job the same annotations, so the result job reads as lost too.
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (xcode-27)\\n12 CI result\\n", ANNOTATIONS: notAcquired }), "retry 11 12");
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (xcode-27)\\n", ANNOTATIONS: "The self-hosted runner lost communication with the server.\\n" }), "retry 11");
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (xcode-27)\\n", ANNOTATIONS: "Process completed with exit code 101.\\n" }), "keep");
   assert.equal(verdict({ JOBS: "12 CI result\\n", ANNOTATIONS: "A CI job did not pass.\\n" }), "keep");
   assert.equal(verdict({ JOBS: "" }), "keep");
   const asked = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1", JOBS: "11 Fuzz\\n", ANNOTATIONS: notAcquired }).calls;
   assert.match(asked, /repos\/example\/ibis\/actions\/runs\/7\/attempts\/1\/jobs/);
-  assert.match(asked, /repos\/example\/ibis\/check-runs\/11\/annotations/);
+  assert.match(asked, /--paginate repos\/example\/ibis\/check-runs\/11\/annotations\?per_page=100/);
 });

@@ -280,7 +280,23 @@ class CiResultTest(unittest.TestCase):
         job = workflow["jobs"]["retry"]
         self.assertIn("github.event.workflow_run.run_attempt == 1", job["if"])
         self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
-        self.assertIn("bash scripts/ci-lost-runner.sh", job["steps"][-1]["run"])
+        run = job["steps"][-1]["run"]
+        self.assertIn("bash scripts/ci-lost-runner.sh", run)
+        # Lost jobs conclude cancelled; rerun them by id rather than as "failed".
+        self.assertIn('gh run rerun --job "${lost[0]}"', run)
+        self.assertNotIn("--failed", run)
+
+    def test_qualification_workflows_use_the_ci_runner_images(self):
+        # YAML anchors cannot cross files, so the images CI chooses are the one
+        # source the other workflows that qualify its systems are held to.
+        route = self.workflow["jobs"]["plan"]["steps"][0]["env"]
+        linux, macos, windows = (route[system] for system in ("LINUX", "MACOS", "WINDOWS"))
+        load = lambda name: yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
+        nightly = load("nightly.yml")
+        self.assertEqual([entry["os"] for entry in nightly["installed"]["strategy"]["matrix"]["include"]], [linux, macos, windows])
+        for name in ("nightly", "result", "report"):
+            self.assertEqual(nightly[name]["runs-on"], linux, name)
+        self.assertEqual(load("retry-lost-runners.yml")["retry"]["runs-on"], linux)
 
     def test_release_advisories_gate_publication(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))

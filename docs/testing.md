@@ -274,11 +274,13 @@ Which result gates what:
   updates the "Daily checks failing on main" issue.
 - **Nightly qualification result** judges the published Nightly; a failure
   updates the "Nightly qualification failing on main" issue. It never blocks a
-  merge or the next Nightly.
+  merge or the next Nightly. A manual run can start from any branch to try a
+  qualification change; only runs on main report.
 - A job GitHub never started, or whose runner it lost, says nothing about the
   code. When that is a first attempt's only failure,
   [Retry lost runners](../.github/workflows/retry-lost-runners.yml) reruns the
-  failed jobs once and that first attempt reports nothing. A job that ran and
+  lost job and the jobs that need it once (the whole run when several were
+  lost), and that first attempt reports nothing. A job that ran and
   failed is never retried.
 
 Run CI and Nightly qualification manually on main before a stable release.
