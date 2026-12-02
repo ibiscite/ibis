@@ -14,7 +14,8 @@ picker shows the reason and disables copying. Screen readers announce changed
 notices and the reason when Enter cannot copy, while keyboard focus stays in
 Search. Web results show the publication or access date when available. Long
 dates fit in the date column, with the full date available to screen readers
-and in a tooltip.
+and in a tooltip. The status line names the library when a search finds no
+matches or a file fails to open.
 
 Settings shows the opening shortcut, Library, and the Search field symbol.
 

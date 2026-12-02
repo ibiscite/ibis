@@ -175,8 +175,9 @@ final class PickerAnnouncementTests: XCTestCase {
                        query: String = "", count: String? = nil, canUndo: Bool = false, revision: UInt64 = 1) -> PickerState {
         PickerState(canKeepOrder: false, canUndo: canUndo, citation: entries, countLabel: count, format: nil,
                     formatHeld: false, formatScope: nil, forms: [], highlight: highlight?.id, keepOrder: false,
-                    notice: notice, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision,
-                    sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [])
+                    notice: notice, preview: nil, query: query, readsAs: nil, resumed: nil, revision: revision, screen: PickerScreen(actions: [], barShortTitle: "", barTitle: "", copyShortTitle: "",
+                    empty: nil, formatAccessibilityLabel: "", formatContext: nil, formatName: "", formatOwner: nil,
+                    paste: false, rememberedFormatOwner: nil, searchPrompt: ""), sections: [PickerSection(kind: .best, rows: [lantern, bridge])], status: [])
     }
 
     private func entry(_ row: PickerRow, added: Bool = true, note: String? = nil) -> PickerEntry {
@@ -184,7 +185,7 @@ final class PickerAnnouncementTests: XCTestCase {
     }
 
     private func notice(_ text: String, kind: PickerNoticeKind = .copy, opening: UInt64 = 1) -> PickerNotice {
-        PickerNotice(action: nil, dismissible: false, kind: kind, opening: opening, prompt: nil, status: nil, text: text)
+        PickerNotice(action: nil, actionLabel: nil, command: nil, dismissible: false, kind: kind, opening: opening, prompt: nil, status: nil, text: text)
     }
 
     private static func row(_ title: String) -> PickerRow {

@@ -8,7 +8,7 @@ import { bindings, derived, type } from "./gen.mjs";
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
   writeFileSync(join(folder, "tauri-settings.json"), '{"pages":[],"rows":[]}');
-  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{}}');
+  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish."}}');
   for (const schema of ["settings-schema.json", "settings-desktop-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }
@@ -139,6 +139,7 @@ test("headless generation needs no desktop contract and leaves desktop files out
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
     assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["test-setting-label"\] = "Windows label"/);
+    assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["requestFailed"\] = "The request could not finish\."/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

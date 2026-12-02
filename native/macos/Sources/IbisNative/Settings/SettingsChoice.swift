@@ -28,7 +28,7 @@ struct SettingsChoice: View {
 
     private var picker: some View {
         let selection = row.control.selection(value)
-        return Picker(SettingsDeclaration.text(row.label), selection: Binding(
+        return Picker(selection: Binding(
             get: { selection },
             set: { if let id = $0, id != selection { change(row.binding, id) } }
         )) {
@@ -38,6 +38,8 @@ struct SettingsChoice: View {
             ForEach(row.control.options, id: \.id) { option in
                 Text(SettingsDeclaration.text(option.label)).tag(option.id)
             }
+        } label: {
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
         }
         .help(SettingsDeclaration.text(row.help))
     }

@@ -1,14 +1,11 @@
 use adw::prelude::*;
 use gtk::{gio, glib};
-use std::cell::RefCell;
 
-use crate::engine::Format;
-use ibis_engine::catalogue;
+use crate::engine::{Format, Screen};
 
 pub struct Selector {
     pub button: gtk::MenuButton,
     action: gio::SimpleAction,
-    formats: RefCell<Vec<Format>>,
 }
 
 impl Selector {
@@ -21,11 +18,7 @@ impl Selector {
         let actions = gio::SimpleActionGroup::new();
         actions.add_action(&action);
         button.insert_action_group("format", Some(&actions));
-        Self {
-            button,
-            action,
-            formats: RefCell::new(Vec::new()),
-        }
+        Self { button, action }
     }
 
     pub fn connect_select(&self, select: impl Fn(String) + 'static) {
@@ -49,7 +42,7 @@ impl Selector {
         true
     }
 
-    pub fn load(&self, formats: Vec<Format>, search: &gtk::Entry) {
+    pub fn load(&self, formats: &[Format], search: &gtk::Entry) {
         let choices = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(6)
@@ -58,13 +51,9 @@ impl Selector {
             .margin_start(10)
             .margin_end(10)
             .build();
-        for (styles, label) in [(false, "picker-key-formats"), (true, "picker-formatted-styles")] {
-            let mut group = formats.iter().filter(|entry| entry.can_keep_order == styles).peekable();
-            if group.peek().is_none() {
-                continue;
-            }
+        for group in formats.chunk_by(|left, right| left.group == right.group) {
             let label = gtk::Label::builder()
-                .label(crate::word(label))
+                .label(group[0].group.as_str())
                 .xalign(0.0)
                 .css_classes(["heading"])
                 .build();
@@ -101,21 +90,15 @@ impl Selector {
             }
         ));
         self.button.set_popover(Some(&popover));
-        self.button.set_sensitive(!formats.is_empty());
-        self.formats.replace(formats);
     }
 
-    pub fn confirm(&self, id: Option<&str>) {
+    pub fn confirm(&self, id: Option<&str>, screen: &Screen) {
         self.action.set_state(&id.unwrap_or_default().to_variant());
-        let formats = self.formats.borrow();
-        let name = formats.iter().find(|entry| Some(entry.id.as_str()) == id);
-        let name = name.map(|entry| entry.name.as_str());
-        let default = crate::word("picker-native-format");
-        let accessible = name
-            .and_then(|name| catalogue::text("picker-native-format-value", None, &[("format", name)]))
-            .unwrap_or_else(|| default.clone());
-        self.button.set_label(name.unwrap_or(&default));
+        self.button.set_label(&screen.format_name);
         self.button
-            .update_property(&[gtk::accessible::Property::Label(&accessible)]);
+            .set_sensitive(screen.action("format").is_some_and(|action| action.enabled));
+        self.button.set_tooltip_text(screen.format_context.as_deref());
+        self.button
+            .update_property(&[gtk::accessible::Property::Label(&screen.format_accessibility_label)]);
     }
 }

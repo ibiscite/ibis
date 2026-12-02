@@ -145,6 +145,7 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-action-open"] = "من أي تطبيق",
             ["shortcuts-refusal-unavailable"] = "الاختصارات العامة غير متاحة على سطح المكتب هذا. افتح Ibis من مشغّل التطبيقات.",
             ["shortcuts-use-default"] = "استخدام الافتراضي",
+            ["requestFailed"] = "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
         },
         ["de"] = new() {
             ["palette-words-choose-source"] = "bibliothek datei bib zotero öffnen wechseln ändern",
@@ -169,6 +170,7 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-action-open"] = "Aus jeder App",
             ["shortcuts-refusal-unavailable"] = "Globale Tastenkürzel sind in dieser Arbeitsumgebung nicht verfügbar. Öffnen Sie Ibis über Ihren Programmstarter.",
             ["shortcuts-use-default"] = "Standard verwenden",
+            ["requestFailed"] = "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
         },
         ["en-US"] = new() {
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
@@ -193,6 +195,7 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-action-open"] = "From any app",
             ["shortcuts-refusal-unavailable"] = "Global shortcuts are unavailable on this desktop. Open Ibis from your application launcher.",
             ["shortcuts-use-default"] = "Use Default",
+            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
         },
     };
 }

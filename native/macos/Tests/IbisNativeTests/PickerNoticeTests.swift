@@ -7,13 +7,13 @@ final class PickerNoticeTests: XCTestCase {
     @MainActor
     func testActionsMenuAndKeysFollowTheCurrentNotice() async throws {
         func checkMenu(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
-            let key = try XCTUnwrap(command.key)
+            let key = try XCTUnwrap(store.key(for: command))
             let name = PickerWords.text(title)
             XCTAssertEqual(store.title(command), name)
             let item = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: name))
             XCTAssertEqual(item.keyEquivalent, key.key)
             XCTAssertEqual(item.keyEquivalentModifierMask, key.modifiers)
-            XCTAssertEqual(PickerCommand.matching(key.key, modifiers: key.modifiers), command)
+            XCTAssertEqual(store.matchingAction(key.key, modifiers: key.modifiers), command)
         }
 
         let cases: [(NoticePrompt, PickerWord, PickerWord, PickerCommand)] = [
@@ -36,8 +36,8 @@ final class PickerNoticeTests: XCTestCase {
             XCTAssertEqual(store.noticeCommands, [.respondToNotice, .dismissNotice])
             try checkMenu(.respondToNotice, title: response, in: store)
             try checkMenu(.dismissNotice, title: dismissal, in: store)
-            let key = try XCTUnwrap(command.key)
-            XCTAssertTrue(store.run(try XCTUnwrap(PickerCommand.matching(key.key, modifiers: key.modifiers)), repeating: true))
+            let key = try XCTUnwrap(store.key(for: command))
+            XCTAssertTrue(store.run(try XCTUnwrap(store.matchingAction(key.key, modifiers: key.modifiers)), repeating: true))
             XCTAssertEqual(store.engineNotice?.prompt, prompt)
             XCTAssertTrue(store.run(command))
             try await eventually { store.settled && store.engineNotice?.prompt != prompt }
@@ -75,7 +75,7 @@ final class PickerNoticeTests: XCTestCase {
         store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
         try await eventually { store.libraryReady && store.settled }
         store.type("lantern")
-        try await eventually { store.settled && store.canDeliver }
+        try await eventually { store.settled && store.canRun(.deliver) }
         let notice = try XCTUnwrap(store.engineNotice)
         XCTAssertEqual(notice.prompt, .openAtLogin)
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "Invented Writer"))

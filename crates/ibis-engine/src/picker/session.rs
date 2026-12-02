@@ -12,6 +12,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant, SystemTime};
 
+use super::actions::{PickerNoticeSurface, PickerPresentation, PickerScreen, ScreenInput};
+use super::{PickerOpening, PickerProblemKind};
+
 mod notice;
 use notice::{NoticeCandidates, NoticeOpening};
 pub use notice::{
@@ -91,14 +94,16 @@ pub enum PickerIntent {
     Undo,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
-    /// The operating system's current reason that Return would copy.
+    /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
-        copy: Option<PickerNoticeCopyReason>,
         offers: Vec<NoticePrompt>,
         tip: bool,
         /// Real deliveries observed by this shell. The engine decides when to offer.
         #[serde(default)]
         completed_deliveries: u64,
+    },
+    Presentation {
+        presentation: PickerPresentation,
     },
     NoticeFeedback {
         opening: u64,
@@ -116,6 +121,7 @@ pub struct PickerState {
     /// Rises with every reply, so a shell can drop one that arrives late.
     pub revision: u64,
     pub query: String,
+    pub screen: PickerScreen,
     pub resumed: Option<String>,
     pub notice: Option<PickerNotice>,
     pub sections: Vec<PickerSection>,
@@ -152,7 +158,9 @@ enum PickerUndo {
 #[derive(Default)]
 pub struct PickerSession {
     language: Language,
-    ready: bool,
+    opening: PickerOpening,
+    practice: bool,
+    presentation: PickerPresentation,
     recent: Vec<ItemRef>,
     scope: Option<PickerFormatScope>,
     held: Option<String>,
@@ -169,7 +177,6 @@ pub struct PickerSession {
     resumed: Option<String>,
     notice_opening: NoticeOpening,
     notice_memory: NoticeMemory,
-    copy_notice: Option<PickerNoticeCopyReason>,
     notice_offers: Vec<NoticePrompt>,
     notice_tip: bool,
     notice_completed_deliveries: u64,
@@ -183,7 +190,7 @@ impl PickerSession {
         // Practice has no format scope, so the normal preview cannot publish a ticket.
         let mut session = Self {
             language,
-            ready: true,
+            practice: true,
             ..Self::default()
         };
         let state = session.refresh(engine);
@@ -201,7 +208,7 @@ impl PickerSession {
     pub fn open(
         &mut self,
         engine: &Engine,
-        ready: bool,
+        opening: PickerOpening,
         scope: PickerFormatScope,
         recent: Vec<ItemRef>,
         language: Language,
@@ -221,9 +228,14 @@ impl PickerSession {
         let notice_memory = std::mem::take(&mut self.notice_memory);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
+        let ready = opening.ready();
         *self = Self {
             language,
-            ready,
+            presentation: PickerPresentation {
+                text_percent: opening.text_percent,
+                ..PickerPresentation::default()
+            },
+            opening,
             recent,
             scope: Some(scope),
             query,
@@ -359,15 +371,16 @@ impl PickerSession {
         use PickerIntent::*;
         match intent {
             NoticeContext {
-                copy,
                 offers,
                 tip,
                 completed_deliveries,
             } => {
-                self.copy_notice = copy;
                 self.notice_offers = offers;
                 self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;
+            }
+            Presentation { presentation } => {
+                self.presentation = presentation;
             }
             NoticeFeedback {
                 opening,
@@ -484,21 +497,24 @@ impl PickerSession {
 
     /// Search again and redraw, as after opening or a changed scope.
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
-        if let Err(error) = self.search(engine) {
+        if self.search(engine).is_err() {
             self.found = None;
-            self.problem = Some(PickerStatus {
-                kind: PickerStatusKind::Library,
-                text: super::problem_text(self.language, &error.into()),
-                fix: Some(PickerFix::ReloadLibrary),
-                item: None,
-            });
+            self.highlight = None;
+            self.problem = Some(PickerStatus::problem(
+                self.language,
+                PickerProblemKind::LibraryRefreshFailed,
+                "app-library-not-refreshed",
+                None,
+                Some(PickerFix::ReloadLibrary),
+                None,
+            ));
         }
         self.state(engine)
     }
 
     fn search(&mut self, engine: &Engine) -> Result<(), EngineError> {
         self.problem = None;
-        if !self.ready {
+        if !self.opening.ready() && !self.practice {
             self.found = None;
             self.highlight = None;
             return Ok(());
@@ -763,11 +779,15 @@ impl PickerSession {
             .as_ref()
             .filter(|scope| scope.requires_bibliography)
             .and_then(|scope| {
-                scope.project.as_ref().map(|project| PickerStatus {
-                    kind: PickerStatusKind::Citation,
-                    text: word(language, "picker-native-format-project-blocked", &[("name", project)]),
-                    fix: None,
-                    item: None,
+                scope.project.as_ref().map(|project| {
+                    PickerStatus::problem(
+                        language,
+                        PickerProblemKind::ProjectBibliographyRequired,
+                        "picker-native-format-project-blocked",
+                        Some(("name", project)),
+                        None,
+                        None,
+                    )
                 })
             })
             .or_else(|| preview.as_ref().and_then(|preview| preview.problem.clone()))
@@ -777,11 +797,33 @@ impl PickerSession {
                     .find(|status| status.kind == PickerStatusKind::Citation)
                     .cloned()
             });
-        let copy = preview
-            .as_ref()
-            .filter(|preview| preview.problem.is_none() && !preview.ticket.is_empty())
-            .and(self.copy_notice)
+        let can_deliver = preview.as_ref().is_some_and(|preview| {
+            preview.problem.is_none()
+                && !preview.ticket.is_empty()
+                && !preview.content_hash.is_empty()
+                && !preview.text.is_empty()
+        });
+        let copy = self
+            .presentation
+            .copy
+            .filter(|_| can_deliver)
             .map(|reason| reason.notice(language));
+        let reload = status
+            .iter()
+            .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
+            .cloned()
+            .map(PickerNotice::problem);
+        let copy = if self.presentation.notice_surface == PickerNoticeSurface::CopyOnlyStatus {
+            let library_warning = status
+                .iter()
+                .find(|status| status.cause == PickerProblemKind::LibraryWarnings);
+            reload
+                .clone()
+                .or_else(|| library_warning.cloned().map(PickerNotice::problem))
+                .or(copy)
+        } else {
+            copy
+        };
         let offers = self
             .notice_offers
             .iter()
@@ -808,34 +850,57 @@ impl PickerSession {
                 ))
             })
             .flatten();
-        let mut notice = self.notice_opening.choose(
-            NoticeCandidates {
-                problem: problem.map(PickerNotice::problem).or_else(|| {
-                    let (at, text) = self.removal_notice.as_ref()?;
-                    (at.elapsed() < Duration::from_secs(4)).then(|| PickerNotice::removal(text.clone()))
-                }),
-                copy,
-                resumed: self.resumed.clone().map(PickerNotice::resumed),
-                offers,
-                tip,
-            },
-            &self.query,
-            &self.notice_memory,
-        );
-        if notice.is_none() {
-            notice = status
-                .iter()
-                .find(|status| status.kind == PickerStatusKind::Library && status.fix == Some(PickerFix::ReloadLibrary))
-                .cloned()
-                .map(PickerNotice::problem);
-        }
+        let mut notice = self
+            .notice_opening
+            .choose(
+                NoticeCandidates {
+                    problem: problem.clone().map(PickerNotice::problem).or_else(|| {
+                        let (at, text) = self.removal_notice.as_ref()?;
+                        (at.elapsed() < Duration::from_secs(4)).then(|| PickerNotice::removal(text.clone()))
+                    }),
+                    copy,
+                    resumed: self.resumed.clone().map(PickerNotice::resumed),
+                    offers,
+                    tip,
+                },
+                &self.query,
+                &self.notice_memory,
+            )
+            .or(reload);
         if let Some(notice) = notice.as_mut() {
             notice.opening = self.notice_generation;
+            notice.resolve_action_label(language);
         }
+        let screen = ScreenInput {
+            language,
+            library: self.opening.library.as_ref(),
+            library_problem: self.opening.problem.as_ref().or(self.problem.as_ref()),
+            library_problem_detail: self.opening.problem_detail.as_deref(),
+            practice: self.practice,
+            presentation: &self.presentation,
+            paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
+                && self.presentation.copy.is_none(),
+            target_app: self.opening.target_app.as_deref(),
+            query: &self.query,
+            has_rows: self.rows().next().is_some(),
+            highlight: self.highlight.as_ref(),
+            entries: &entries,
+            can_keep_order: self.can_keep_order(),
+            can_undo: self.undo.is_some(),
+            resumed: self.resumed.is_some(),
+            scope: self.scope.as_ref(),
+            format: format.as_deref(),
+            held: self.held.is_some(),
+            can_deliver,
+            notice: notice.as_ref(),
+            citation_problem: problem.as_ref(),
+        }
+        .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         PickerState {
             revision: self.revision,
             query: self.query.clone(),
+            screen,
             resumed: self.resumed.clone(),
             notice,
             sections: self

@@ -285,25 +285,38 @@ if [[ "$mode" == shots ]]; then
 
   capture_shots() {
     local bundle=$1 library=$2 states=$3 destination=$4
-    local state _surface fixture capture _code _name appearance profile picture kind place
+    local state _surface fixture capture _code _name display appearance profile config_dir picture kind place
     local args=()
     mkdir -p "$destination"
-    while IFS=$'\t' read -r state _surface fixture capture _code _name; do
+    while IFS=$'\t' read -r state _surface fixture capture _code _name display; do
       for appearance in light dark; do
         # The picker takes keys without activating. Give the person time to stop typing.
         for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
         profile=$(mktemp -d "$config/shot.XXXXXX")
-        args=(--state "$state" --appearance "$appearance")
+        config_dir=$profile
+        # Keep OCR fixtures in English, including the mirrored layout.
+        args=(--state "$state" --appearance "$appearance" -AppleLanguages '(en)')
         case "$fixture" in
           library) args+=(--file "$library");;
           none) ;;
           missing) args+=(--file "$config/Missing.csljson");;
           unreadable) args+=(--file "$config/Unreadable.csljson");;
+          blockedProfile)
+            # A file in place of the profile directory makes the engine reject the read.
+            touch "$profile/blocked"
+            config_dir="$profile/blocked"
+            ;;
           *) printf 'Unknown fixture for %s: %s\n' "$state" "$fixture" >&2; exit 1;;
+        esac
+        case "${display:-standard}" in
+          standard) ;;
+          increase-contrast) args+=(-increaseContrast YES);;
+          right-to-left) args+=(-AppleTextDirection YES -NSForceRightToLeftWritingDirection YES);;
+          *) printf 'Unknown display variant for %s: %s\n' "$state" "$display" >&2; exit 1;;
         esac
         picture="$destination/$appearance-$state.png"
         rm -f -- "$picture"
-        IBIS_CONFIG_DIR="$profile" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        IBIS_CONFIG_DIR="$config_dir" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
         pid=$!
         for _ in $(seq 450); do
           grep -q '^ready ' "$profile/run.log" && break
@@ -348,7 +361,7 @@ if [[ "$mode" == shots ]]; then
   }
 
   gallery() {
-    local group name state surface _fixture _capture code _name missing
+    local group name state surface _fixture _capture code _name _display missing
     cat <<'HTML'
 <!doctype html>
 <html lang="en">
@@ -378,7 +391,7 @@ HTML
     printf '</nav>\n'
     while IFS=$'\t' read -r group name; do
       printf '<section id="%s"><h2>%s</h2>\n' "$group" "$name"
-      while IFS=$'\t' read -r state surface _fixture _capture code _name; do
+      while IFS=$'\t' read -r state surface _fixture _capture code _name _display; do
         [[ "$surface" == "$group" ]] || continue
         printf '<article id="%s"><h3><code>%s</code> · %s</h3><div class="row"><div class="shots">\n' "$state" "$code" "$state"
         if [[ -n "$before" ]]; then

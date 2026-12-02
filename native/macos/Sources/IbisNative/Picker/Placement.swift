@@ -1,5 +1,4 @@
 import AppKit
-import ApplicationServices
 
 /// The picker remembers the top-left corner relative to a display, so moving
 /// that display in System Settings does not change the saved position on it.
@@ -106,32 +105,12 @@ struct PickerPlacement {
 
     static func targetScreen(for app: NSRunningApplication?) -> NSScreen? {
         let screens = NSScreen.screens
-        if let app, let primary = screens.first, let window = focusedWindow(of: app) ?? visibleWindow(of: app) {
+        if let app, let primary = screens.first, let window = AccessibilityWindow.bounds(of: app) ?? visibleWindow(of: app) {
             let rect = CGRect(x: window.minX, y: primary.frame.maxY - window.maxY,
                               width: window.width, height: window.height)
             if let index = PanelPlacement.displayIndex(for: rect, in: screens.map(\.frame)) { return screens[index] }
         }
         return screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
-    }
-
-    private static func focusedWindow(of app: NSRunningApplication) -> CGRect? {
-        guard AXIsProcessTrusted() else { return nil }
-        let element = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetMessagingTimeout(element, 0.06)
-        var value: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &value) == .success,
-              let value, CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
-        let window = value as! AXUIElement
-        var position: CFTypeRef?
-        var size: CFTypeRef?
-        var point = CGPoint.zero
-        var extent = CGSize.zero
-        guard AXUIElementCopyAttributeValue(window, kAXPositionAttribute as CFString, &position) == .success,
-              AXUIElementCopyAttributeValue(window, kAXSizeAttribute as CFString, &size) == .success,
-              let position, let size, CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID(),
-              AXValueGetValue(position as! AXValue, .cgPoint, &point),
-              AXValueGetValue(size as! AXValue, .cgSize, &extent) else { return nil }
-        return CGRect(origin: point, size: extent)
     }
 
     private static func visibleWindow(of app: NSRunningApplication) -> CGRect? {

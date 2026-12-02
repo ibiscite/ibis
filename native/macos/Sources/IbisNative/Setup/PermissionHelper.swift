@@ -1,6 +1,5 @@
 import AppKit
 import CIbisNative
-import SwiftUI
 
 /// macOS lets no app switch on its own Accessibility access, so Ibis opens the
 /// list and waits beside it with instructions. The card follows the
@@ -12,13 +11,17 @@ final class PermissionHelper {
     private var panel: (window: NSPanel, naturalSize: NSSize)?
     private var watch: Task<Void, Never>?
 
-    func show(granted: @escaping @MainActor () -> Void = {}) {
-        guard !ibis_native_paste_granted() else { return granted() }
+    var isGranted: Bool { ibis_native_paste_granted() }
+    var secureInputEnabled: Bool { ibis_native_secure_input_enabled() }
+
+    func show(ifEnabled enabled: Bool = true, granted: @escaping @MainActor () -> Void = {}) {
+        guard enabled else { return }
+        guard !isGranted else { return granted() }
         ibis_native_request_paste_access()
         if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
-        let card = panel ?? makePanel()
+        let card = panel ?? PermissionCard.makePanel { [weak self] in self?.close() }
         panel = card
         place(card.window, naturalSize: card.naturalSize)
         card.window.orderFrontRegardless()
@@ -27,7 +30,7 @@ final class PermissionHelper {
             for _ in 0 ..< 600 {
                 try? await Task.sleep(for: .milliseconds(500))
                 guard let self, !Task.isCancelled else { return }
-                if ibis_native_paste_granted() {
+                if self.isGranted {
                     self.close()
                     NSHapticFeedbackManager.defaultPerformer.perform(.levelChange, performanceTime: .now)
                     granted()
@@ -54,32 +57,15 @@ final class PermissionHelper {
 
     /// Shows the real card for a review capture without requesting access.
     func showForReview(on screen: NSScreen) -> NSWindow {
-        let card = makePanel(appURL: URL(fileURLWithPath: "/Applications/Ibis.app"))
+        let card = PermissionCard.makePanel(appURL: URL(fileURLWithPath: "/Applications/Ibis.app")) { [weak self] in
+            self?.close()
+        }
         panel = card
         let area = screen.visibleFrame
         card.window.setFrameOrigin(NSPoint(x: area.midX - card.naturalSize.width / 2,
                                            y: area.midY - card.naturalSize.height / 2))
         card.window.orderFrontRegardless()
         return card.window
-    }
-
-    private func makePanel(appURL: URL = Bundle.main.bundleURL) -> (window: NSPanel, naturalSize: NSSize) {
-        let host = NSHostingView(rootView: PermissionCard(appURL: appURL, close: { [weak self] in self?.close() }))
-        host.safeAreaRegions = []
-        let size = host.fittingSize
-        let panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
-                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isMovableByWindowBackground = true
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.contentView = SystemGlass(content: host, corner: 22)
-        panel.setAccessibilityLabel(PickerWords.text(.accessTitle, PermissionCard.appName))
-        return (panel, size)
     }
 
     /// Beside the System Settings window when it is on screen, else the top
@@ -112,59 +98,4 @@ final class PermissionHelper {
         }
         return nil
     }
-}
-
-struct PermissionCard: View {
-    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String
-        ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
-        ?? PickerWords.text(.app)
-    var appURL = Bundle.main.bundleURL
-    var reveal: (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) }
-    let close: () -> Void
-
-    var appFile: String { appURL.lastPathComponent }
-
-    var displayFolderPath: String {
-        let path = appURL.deletingLastPathComponent().path
-        // Keep the slash-separated components in left-to-right order while each
-        // folder name follows its own writing direction.
-        let components = path.unicodeScalars.split(separator: "/", omittingEmptySubsequences: false)
-            .map { $0.isEmpty ? "" : "\u{2068}\(String($0))\u{2069}" }
-        return "\u{2066}\(components.joined(separator: "/"))\u{2069}"
-    }
-
-    var body: some View {
-        let path = displayFolderPath
-        let grid = PickerGrid(s: 1)
-        VStack(alignment: .leading, spacing: 10) {
-            Text(PickerWords.text(.accessTitle, Self.appName))
-                .pickerText(.panelTitle, grid)
-                .padding(.trailing, 20)
-            Text(PickerWords.text(.accessAdd, appFile))
-                .pickerText(.body, grid)
-            Text(verbatim: path)
-                .pickerText(.quiet, grid)
-                .monospaced()
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .help(path)
-            PickerTextAction(PickerWords.text(.showInFinder), grid: grid, perform: showAppInFinder)
-            Text(PickerWords.text(.accessWait, Self.appName))
-                .pickerText(.quiet, grid)
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(width: 252, alignment: .leading)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 18)
-        .overlay(alignment: .topTrailing) {
-            Button(action: close) { Image(systemName: "xmark") }
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .padding(10)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(PickerWords.text(.closeWindow))
-        }
-    }
-
-    func showAppInFinder() { reveal(appURL) }
 }

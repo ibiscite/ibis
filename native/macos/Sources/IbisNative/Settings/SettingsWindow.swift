@@ -117,6 +117,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
 
     var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.largerText }
 
+    var reviewReadFailed: Bool {
+        !preferences.busy && preferences.saved == nil && preferences.problem != nil
+    }
+
     func useLargerTextForReview() { preferences.change(largerText: true) }
 
     var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
@@ -359,7 +363,8 @@ final class NativePreferences: ObservableObject {
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
                 if revision == libraryRevision { saved = nil }
-                problem = PickerWords.text(matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed)
+                let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
+                problem = PickerWords.text(wording)
             }
         }
     }
@@ -470,7 +475,7 @@ private struct SettingsSidebar: View {
         List {
             if preferences.search.matches.isEmpty {
                 Text(PickerWords.text(.settingsNoResults, preferences.search.query))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(NativeInk.quietText)
             }
             ForEach(preferences.search.matches) { row in
                 SearchResultRow(row: row, highlighted: row == preferences.search.highlighted) { reveal(row) }
@@ -529,6 +534,21 @@ private struct NativeSettingsForm: View {
     private var settingsForm: some View {
         Form {
             let saved = preferences.saved
+            if let problem = preferences.problem {
+                Section {
+                    if saved == nil {
+                        LabeledContent {
+                            Button(PickerWords.text(.tryAgain)) { preferences.read() }
+                        } label: {
+                            Text(problem).foregroundStyle(NativeInk.labelText)
+                        }
+                    } else {
+                        Text(problem).foregroundStyle(NativeInk.labelText)
+                    }
+                }
+            } else if preferences.busy && saved == nil {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            }
             ForEach(preferences.pane.page.groups, id: \.id) { group in
                 let rows = group.rows.filter { saved != nil || $0.binding == .native(key: .loginItem) }
                 if !rows.isEmpty {
@@ -544,7 +564,9 @@ private struct NativeSettingsForm: View {
                             }
                         }
                     } header: {
-                        if let title = group.title { Text(SettingsDeclaration.text(title)) }
+                        if let title = group.title {
+                            Text(SettingsDeclaration.text(title)).foregroundStyle(NativeInk.labelText)
+                        }
                     }
                 }
             }
@@ -556,22 +578,6 @@ private struct NativeSettingsForm: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                 }
-            }
-
-            if let problem = preferences.problem {
-                Section {
-                    if saved == nil {
-                        LabeledContent {
-                            Button(PickerWords.text(.tryAgain)) { preferences.read() }
-                        } label: {
-                            Text(problem).foregroundStyle(.secondary)
-                        }
-                    } else {
-                        Text(problem).foregroundStyle(.secondary)
-                    }
-                }
-            } else if preferences.busy && saved == nil {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
         }
         .formStyle(.grouped)
@@ -605,14 +611,18 @@ private struct NativeSettingsForm: View {
     }
 
     private func preferenceSwitch(_ row: SettingsRow, state: Binding<Bool>) -> some View {
-        control(row.id, switching: state) { Text(SettingsDeclaration.text(row.label)) }
-            .help(SettingsDeclaration.text(row.help))
+        control(row.id, switching: state) {
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+        }
+        .help(SettingsDeclaration.text(row.help))
     }
 
     @ViewBuilder private func loginRow(_ row: SettingsRow) -> some View {
         control(row.id, switching: Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)) {
-            Text(SettingsDeclaration.text(row.label))
-            Text(SettingsDeclaration.text(row.help))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+                Text(SettingsDeclaration.text(row.help)).font(.callout).foregroundStyle(NativeInk.quietText)
+            }
         }
         .disabled(!loginItem.status.canToggle)
         LoginItemNotice(item: loginItem)
@@ -683,8 +693,10 @@ private struct NativeSettingsForm: View {
                 }
             }
         } label: {
-            Text(title)
-            if let issue = shortcuts.issue { Text(PickerWords.text(issue)) }
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if let issue = shortcuts.issue {
+                Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
+            }
         }
         .help(SettingsDeclaration.text(row.help))
     }
@@ -699,14 +711,14 @@ private struct NativeSettingsForm: View {
             .settingsPasteReady
         }
         let status = VStack(alignment: .leading, spacing: 8) {
-            Text(SettingsDeclaration.text(row.label))
-            Text(PickerWords.text(wording)).foregroundStyle(.secondary)
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+            Text(PickerWords.text(wording)).font(.callout).foregroundStyle(NativeInk.quietText)
         }
         return VStack(alignment: .leading, spacing: 8) {
             if needsAccess {
                 status
-                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(.secondary)
-                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(.secondary)
+                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(NativeInk.quietText)
+                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(NativeInk.quietText)
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
                 }
@@ -737,7 +749,7 @@ private struct SearchResultRow: View {
             .listRowBackground(background)
     }
 
-    private var ink: Color { highlighted ? Color(nsColor: .alternateSelectedControlTextColor) : .primary }
+    private var ink: Color { highlighted ? Color(nsColor: .alternateSelectedControlTextColor) : NativeInk.labelText }
 
     private var label: some View {
         HStack(spacing: 8) {
@@ -745,7 +757,8 @@ private struct SearchResultRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(row.title)
                 if row.title != row.pane.title {
-                    Text(row.pane.title).font(.caption).opacity(0.7)
+                    Text(row.pane.title).font(.caption)
+                        .foregroundStyle(highlighted ? ink : NativeInk.quietText)
                 }
             }
         }

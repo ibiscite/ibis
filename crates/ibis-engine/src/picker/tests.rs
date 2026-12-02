@@ -27,9 +27,28 @@ pub(super) fn scope(format: &str) -> PickerFormatScope {
     }
 }
 
+pub(super) fn ready_library() -> PickerOpening {
+    PickerOpening {
+        library: Some(PickerLibrary {
+            name: "references.bib".into(),
+            kind: LibraryKind::File,
+            condition: PickerLibraryCondition::Ready,
+            file: None,
+        }),
+        ..PickerOpening::default()
+    }
+}
+
 pub(super) fn session(engine: &Engine, format: &str) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope(format), Vec::new(), Language::English, None);
+    session.open(
+        engine,
+        ready_library(),
+        scope(format),
+        Vec::new(),
+        Language::English,
+        None,
+    );
     session
 }
 
@@ -439,7 +458,14 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
     );
     let german = {
         let mut picker = PickerSession::default();
-        picker.open(&engine, true, scope("apa"), Vec::new(), Language::German, None);
+        picker.open(
+            &engine,
+            ready_library(),
+            scope("apa"),
+            Vec::new(),
+            Language::German,
+            None,
+        );
         act(
             &mut picker,
             &engine,
@@ -496,7 +522,14 @@ fn tab_adds_and_the_citation_keeps_its_own_order_with_undo() {
     assert!(state.revision > first);
     picker.delivered();
     let resume = picker.take_resume(false);
-    let state = picker.open(&engine, true, scope("apa"), Vec::new(), Language::English, resume);
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
     assert!(state.citation.len() <= 1 && state.citation.iter().all(|entry| !entry.added));
 }
 
@@ -560,7 +593,7 @@ fn ids(engine: &Engine) -> (ItemRef, ItemRef) {
 
 fn with_recent(engine: &Engine, recent: Vec<ItemRef>) -> PickerSession {
     let mut session = PickerSession::default();
-    session.open(engine, true, scope("apa"), recent, Language::English, None);
+    session.open(engine, ready_library(), scope("apa"), recent, Language::English, None);
     session
 }
 
@@ -656,4 +689,187 @@ fn a_pasted_list_cites_every_key_in_order() {
     );
     assert!(state.preview.is_none(), "a missing key is never dropped silently");
     assert!(!state.status.is_empty());
+}
+
+#[test]
+fn picker_screen_distinguishes_an_empty_library_from_first_run() {
+    let (_dir, engine) = library(Vec::new());
+    let mut picker = PickerSession::default();
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
+    assert!(empty.primary.is_none());
+
+    let state = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    let empty = state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Choose));
+    assert!(empty.return_runs_primary);
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+
+    let practice = act(
+        &mut picker,
+        &engine,
+        json!({
+            "intent":"presentation",
+            "presentation": {"zotero_presence":"absent","text_percent":100}
+        }),
+    );
+    let empty = practice.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::PracticeOffer));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::Practice));
+}
+
+#[test]
+fn picker_screen_does_not_offer_paste_without_a_citation() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(
+        &mut picker,
+        &engine,
+        json!({
+            "intent":"presentation",
+            "presentation": {"target_name":"TextEdit","text_percent":100}
+        }),
+    );
+    let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    assert!(found.screen.paste);
+    assert_eq!(found.screen.bar_title, "Paste into TextEdit");
+    assert!(found.screen.empty.is_none());
+
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"zzznevermatched"}));
+    assert!(!missed.screen.paste);
+    assert_eq!(missed.screen.bar_title, "Copy Citation");
+    let empty = missed.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::NoMatches));
+    assert_eq!(empty.title, "No matches in references.bib");
+    assert!(!empty.return_runs_primary);
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ClearSearch));
+    let deliver = missed
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::Deliver)
+        .unwrap();
+    assert!(!deliver.enabled);
+    assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
+}
+
+#[test]
+fn picker_open_names_the_library_and_offers_its_fix() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("references.bib");
+    let source = settings::LibrarySetting::Bibtex(path.clone());
+    let engine = Engine::new().unwrap();
+    let open = |source, error| {
+        open_result(
+            &dir.path().join("settings.json"),
+            None,
+            None,
+            source,
+            error,
+            Language::English,
+            |scope, opening| {
+                PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
+            },
+        )
+    };
+    let unchosen = open(None, None);
+    assert!(unchosen.state.screen.search_prompt.is_none());
+    assert!(matches!(
+        unchosen.state.screen.empty.unwrap().kind,
+        PickerEmptyKind::Choose
+    ));
+
+    let error = Some(ErrorCode::BadInput.into());
+    let unreadable = open(Some(&source), error);
+    assert!(unreadable.state.screen.search_prompt.is_none());
+    let empty = unreadable.state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    assert_eq!(empty.title, "Ibis couldn’t read references.bib");
+    assert_eq!(
+        empty.detail.as_deref(),
+        Some("The library file does not contain valid reference data.")
+    );
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::ChooseLibrary));
+    let locate = empty.secondary.unwrap();
+    assert_eq!(locate.label, "Find File…");
+    assert!(matches!(locate.id, PickerActionId::LocateLibrary) && locate.enabled);
+    assert_eq!(unreadable.status[0].cause, PickerProblemKind::LibraryUnreadable);
+    assert_eq!(unreadable.status[0].subject.as_deref(), Some("references.bib"));
+
+    let error = EngineError {
+        reason: Some(ErrorReason::MissingFile),
+        ..EngineError::new(ErrorCode::NotFound)
+    };
+    let missing = open(Some(&source), Some(error));
+    assert!(missing.state.screen.search_prompt.is_none());
+    let empty = missing.state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Missing));
+    assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));
+    assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ChooseLibrary));
+}
+
+#[test]
+fn picker_notice_order_follows_the_shell_surface() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+
+    for (notice_surface, expected_kind, expected_text) in [
+        (
+            "delivery",
+            "copy",
+            word(Language::English, "picker-native-paste-copy-only", &[]),
+        ),
+        ("copy-only-status", "problem", "1 entry to check".to_owned()),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({
+                "intent":"presentation",
+                "presentation":{"copy":"copy-only","notice_surface":notice_surface,"text_percent":100},
+            }),
+        );
+        assert!(
+            state
+                .screen
+                .actions
+                .iter()
+                .any(|action| action.id == PickerActionId::Copy && action.enabled)
+        );
+        let notice = serde_json::to_value(state.notice.unwrap()).unwrap();
+        assert_eq!(notice["kind"], expected_kind);
+        assert_eq!(notice["text"], expected_text);
+    }
+}
+
+#[test]
+fn picker_words_reject_transport_diagnostics() {
+    assert!(
+        native_message(
+            Language::English,
+            &EngineError::new(ErrorCode::BadInput).recovery_info().message
+        )
+        .is_none()
+    );
+    for language in [Language::English, Language::German, Language::Arabic] {
+        assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
+    }
 }

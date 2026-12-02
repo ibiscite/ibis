@@ -1,6 +1,5 @@
 import AppKit
 import Carbon
-import CIbisNative
 import Combine
 import UniformTypeIdentifiers
 
@@ -46,7 +45,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private let engineBinary = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ibis")
     private lazy var engine = EngineClient(binary: engineBinary)
     private lazy var loginItem = LoginItem()
-    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem))
+    private lazy var store = PickerStore(engine: engine, file: launch.file, loginOffer: LoginOffer(loginItem: loginItem),
+                                         openPicker: ReviewState.pickerOpen(using: engine))
     private lazy var panel: PickerPanel = {
         let panel = PickerPanel(store: store, chooseLibrary: { [weak self] missing in
             self?.chooseLibrary(missing: missing, fromPicker: true)
@@ -79,19 +79,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         settingsWindow = window
         return window
     }
-    #if canImport(Sparkle)
-    private lazy var updater = NightlyUpdater.make { [weak self] in
-        guard let self else { return false }
-        return !panel.pickerIsOpen && store.canRestartForUpdate
-    }
-    #endif
-
-    private var restartingForUpdate: Bool {
-        #if canImport(Sparkle)
-        updater?.restarting == true
-        #else
-        false
-        #endif
+    private lazy var updates = AppUpdates { [weak self] in
+        guard let self else { return nil }
+        return (panel, store)
     }
 
     private var libraryWindow: LibraryWindow?
@@ -101,15 +91,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private lazy var menuState = StatusItemMenu.State(libraries: libraries)
     private var menuCatalog: AnyCancellable?
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
-        .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: ibis_native_secure_input_enabled(),
+        .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
-              pasteGranted: ibis_native_paste_granted())
+              pasteGranted: PermissionHelper.shared.isGranted)
     }, restartItem: { [weak self] in
-        #if canImport(Sparkle)
-        self?.updater?.restartItem
-        #else
-        nil
-        #endif
+        self?.updates.restartItem
     }, perform: { [weak self] action in self?.runStatusAction(action) })
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
@@ -119,7 +105,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var layoutObserver: NSObjectProtocol?
     private var windowObserver: NSObjectProtocol?
     // AppKit may send a file-open event before the app finishes launching.
-    private var launchToggleRequests: [OpaquePointer]? = []
+    private var launchToggleRequests: [OpeningToggle]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
@@ -164,9 +150,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                                     afterUpdate: afterUpdate, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }
-        #if canImport(Sparkle)
-        updater?.start()
-        #endif
+        updates.start()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -176,12 +160,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     private func showPicker(for request: PickerOpening) {
-        guard request.shouldShow, !restartingForUpdate, !panel.pickerIsOpen else { return }
+        guard request.shouldShow, !updates.restarting, !panel.pickerIsOpen else { return }
         panel.summon()
     }
 
     func application(_ application: NSApplication, openFile filename: String) -> Bool {
-        guard let receipt = filename.withCString({ ibis_native_open_toggle($0) }) else { return false }
+        guard let receipt = OpeningToggle(file: filename) else { return false }
         if launchToggleRequests != nil {
             launchToggleRequests?.append(receipt)
             // AppKit accepts the file now. The CLI waits for the actual toggle.
@@ -190,17 +174,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         return answerToggle(receipt)
     }
 
-    private func answerToggle(_ receipt: OpaquePointer) -> Bool {
-        let toggled = ibis_native_toggle_is_current(receipt) && !restartingForUpdate
-        if toggled { toggle() }
-        return ibis_native_answer_toggle(receipt, toggled)
+    private func answerToggle(_ receipt: OpeningToggle) -> Bool {
+        receipt.answer(when: !updates.restarting, toggle: toggle)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        #if canImport(Sparkle)
-        if updater?.canTerminate == false { return .terminateCancel }
-        #endif
-        return .terminateNow
+        updates.canTerminate ? .terminateNow : .terminateCancel
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -281,7 +260,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         case .recover(.choose): chooseLibrary(missing: nil)
         case let .recover(.locate(_, file)): chooseLibrary(missing: file)
         case .allowPaste:
-            if menuState.pasteEnabled { PermissionHelper.shared.show() }
+            PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
         case .settings: showSettings()
         case .about: showAbout()
         case .quit: quit()
@@ -293,9 +272,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             let saved = try? await engine.readSettings()
             var options: [NSApplication.AboutPanelOptionKey: Any] = [.applicationName: PickerWords.text(.app)]
             if let saved { options[.applicationVersion] = saved.version }
-            #if canImport(Sparkle)
-            if let notes = updater?.releaseNotes { options[.credits] = notes }
-            #endif
+            if let notes = updates.releaseNotes { options[.credits] = notes }
             activateAppWindow()
             NSApp.orderFrontStandardAboutPanel(options: options)
         }
@@ -308,12 +285,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     }
 
     @objc private func toggle() {
-        guard !restartingForUpdate else { return }
+        guard !updates.restarting else { return }
         if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
-        guard !restartingForUpdate, !panel.choosingLibrary, !store.isDelivering else { return }
+        guard !updates.restarting, !panel.choosingLibrary, !store.isDelivering else { return }
         panel.choosingLibrary = true
         if let missing {
             chooseLibraryFile(missing: missing, in: window)
@@ -407,7 +384,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
 
     /// The engine validates a chosen source before saving it.
     private func useLibrary(_ choice: LibraryChoice, fromSettings: Bool) {
-        guard !restartingForUpdate else { return }
+        guard !updates.restarting else { return }
         panel.choosingLibrary = true
         libraries.beginReplacement()
         Task {

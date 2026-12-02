@@ -54,7 +54,8 @@ nothing that macOS already draws.
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
 - **Type on glass:** named styles in `PickerGrid` set the font and ink for
   the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
-  notices use a quiet colour derived from the system label. On the selection,
+  notices use quiet ink derived from the system label and kept opaque over
+  glass. Settings blends its quiet ink against the Settings card. On the selection,
   the system accent determines which ink has stronger contrast. Inline text
   actions use medium-weight label ink with an underline. Filled buttons and
   menu controls keep their native cues.
@@ -64,18 +65,27 @@ nothing that macOS already draws.
   the ↩ key cap. A click opens Details for one reference and the references
   menu for several. The delivery button falls back to one word ("Paste",
   "Copy") rather than clip, reads "Copy Citation ⌥↩" while Option is held, and
-  sits beside a labelled "Actions ⌘K". A removal says "Removed Vale · Undo ⌘Z"
+  sits beside a labelled "Actions ⌘K". Without a citation, the bar shows a
+  disabled Copy Citation action. A removal says "Removed Vale · Undo ⌘Z"
   for four seconds.
 - **Empty states:** a search that misses keeps the previous results height and
   offers Clear Search and Open Library. Before a library is chosen, the search
-  field says “Choose a library to search” and typing opens the chooser. A
-  library file dropped from Finder opens as the chooser would open it. Peek
+  field says “Choose a library to search” and typing opens the chooser. When
+  the saved file is unreadable, the picker names it and offers Choose Library.
+  When the file is missing, Find File opens the file chooser for the saved
+  library. A library file dropped from Finder opens as the chooser would open it. Peek
   follows ↑ and ↓.
 - **Review:** `scripts/native-macos.sh shots --before origin/main` makes one
   offline [gallery](../../native/macos/README.md) with light and dark captures
-  of the picker, Settings and first run. The captures use invented data.
-  The command checks column alignment and measures text from the composited
-  PNGs against a 4.5:1 floor for picker and Peek text.
+  of the picker, Settings and first run, including Settings at Larger Text,
+  with Increase Contrast, in a right-to-left layout and after a failed engine
+  read. The captures use invented data. The command checks column alignment
+  and measures text from every composited PNG against a 4.5:1 floor. In
+  General it also checks that the Open at login supporting text reaches
+  4.5:1 and stays at or below 70% of its label’s contrast, including with
+  Increase Contrast. See the
+  [departures table](../design.md#where-ibis-departs-from-macos) for any
+  system-drawn text the checker excludes.
 
 ### Native app direction
 

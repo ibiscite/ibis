@@ -41,27 +41,7 @@ extension PickerGrid {
         Color(nsColor: selected ? Self.selectedInk : fieldColor(style))
     }
 
-    func fieldColor(_ style: TextStyle) -> NSColor { style.isQuiet ? Self.quietInk : Self.labelInk }
-
-    // Resolve the system label at full opacity before drawing over glass.
-    // SecondaryLabelColor can let the wallpaper dominate small glyphs.
-    private static let labelInk = NSColor(name: nil) { appearance in
-        var color = NSColor.labelColor
-        appearance.performAsCurrentDrawingAppearance {
-            color = NSColor.labelColor.usingColorSpace(.sRGB)?.withAlphaComponent(1) ?? .labelColor
-        }
-        return color
-    }
-
-    private static let quietInk = NSColor(name: nil) { appearance in
-        var color = labelInk
-        appearance.performAsCurrentDrawingAppearance {
-            let label = labelInk.usingColorSpace(.sRGB) ?? labelInk
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            color = label.blended(withFraction: dark ? 0.13 : 0.2, of: .windowBackgroundColor) ?? label
-        }
-        return color
-    }
+    func fieldColor(_ style: TextStyle) -> NSColor { style.isQuiet ? NativeInk.glassQuiet : NativeInk.glassLabel }
 
     // The person's system accent determines which ink reads on the selection.
     // 0.179 is the relative luminance where black and white have equal contrast.

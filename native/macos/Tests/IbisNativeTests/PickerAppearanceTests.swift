@@ -12,6 +12,44 @@ final class PickerAppearanceTests: XCTestCase {
         }
     }
 
+    func testSettingsQuietInkHasReadableContrastAndHierarchy() throws {
+        func luminance(_ srgb: NSColor, over background: NSColor) -> CGFloat {
+            let alpha = srgb.alphaComponent
+            func composite(_ ink: CGFloat, _ surface: CGFloat) -> CGFloat {
+                ink * alpha + surface * (1 - alpha)
+            }
+            func linear(_ channel: CGFloat) -> CGFloat {
+                channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * linear(composite(srgb.redComponent, background.redComponent))
+                + 0.7152 * linear(composite(srgb.greenComponent, background.greenComponent))
+                + 0.0722 * linear(composite(srgb.blueComponent, background.blueComponent))
+        }
+
+        let appearances: [NSAppearance.Name] = [.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua]
+        for name in appearances {
+            let appearance = try XCTUnwrap(NSAppearance(named: name))
+            appearance.performAsCurrentDrawingAppearance {
+                do {
+                    let background = try XCTUnwrap(NSColor.controlBackgroundColor.usingColorSpace(.sRGB))
+                    let surface = luminance(background, over: background)
+                    func contrast(_ ink: NSColor) throws -> CGFloat {
+                        let color = try XCTUnwrap(ink.usingColorSpace(.sRGB))
+                        let foreground = luminance(color, over: background)
+                        return (max(foreground, surface) + 0.05) / (min(foreground, surface) + 0.05)
+                    }
+
+                    let label = try contrast(NativeInk.label)
+                    let quiet = try contrast(NativeInk.quiet)
+                    XCTAssertLessThanOrEqual(quiet, 0.7 * label, name.rawValue)
+                    XCTAssertGreaterThanOrEqual(quiet, 4.5, name.rawValue)
+                } catch {
+                    XCTFail("Could not resolve the colours in \(name): \(error)")
+                }
+            }
+        }
+    }
+
     @MainActor
     func testTitleFrameStaysSteadyWhenRowActionsAppear() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -71,9 +109,9 @@ final class PickerAppearanceTests: XCTestCase {
         let height = store.resultsLayout(in: size, grid: grid).viewport.height
 
         store.type("zzqxv")
-        try await eventually { store.settled && store.emptyState == .noMatches }
+        try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
         XCTAssertTrue(store.showsFooter)
-        XCTAssertFalse(store.canDeliver)
+        XCTAssertFalse(store.canRun(.deliver))
         XCTAssertEqual(store.emptyViewport(.noMatches, in: size, grid: grid), height)
     }
 

@@ -299,7 +299,6 @@ struct Picker {
     pending: RefCell<VecDeque<Input>>,
     search_revision: Cell<u64>,
     ticket: RefCell<Option<Preview>>,
-    library_status: RefCell<String>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
     presentation: Cell<u64>,
@@ -425,7 +424,6 @@ impl Picker {
             pending: RefCell::new(VecDeque::new()),
             search_revision: Cell::new(0),
             ticket: RefCell::new(None),
-            library_status: RefCell::new(String::new()),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
             presentation: Cell::new(0),
@@ -770,7 +768,7 @@ impl Picker {
                     }
                     picker.search.set_sensitive(true);
                     picker.library_extensions.replace(opened.library_extensions);
-                    picker.format.load(opened.formats, &picker.search);
+                    picker.format.load(&opened.formats, &picker.search);
                     picker.choose_library.set_visible(needs_library);
                     picker.choose_library.set_sensitive(true);
                     if picker.settings.get().is_none_or(|view| !view.is_visible()) {
@@ -780,13 +778,6 @@ impl Picker {
                             picker.search.grab_focus();
                         }
                     }
-                    picker.library_status.replace(
-                        opened
-                            .status
-                            .into_iter()
-                            .next()
-                            .map_or_else(String::new, |status| status.text),
-                    );
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),
@@ -834,8 +825,8 @@ impl Picker {
             return;
         }
 
-        self.format.confirm(state.format.as_deref());
-        let notice = state.notice_text().map(str::to_owned);
+        self.format.confirm(state.format.as_deref(), &state.screen);
+        let notice = state.notice.map(|notice| notice.text);
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -866,27 +857,21 @@ impl Picker {
         }
 
         let announce = notice.as_deref().is_some_and(|text| self.status.text() != text);
-        let status = notice.unwrap_or_else(|| {
-            let library_status = self.library_status.borrow();
-            if !library_status.is_empty() {
-                library_status.clone()
-            } else if self.rows.borrow().is_empty() {
-                word(if state.query.is_empty() {
-                    "picker-type-to-find"
-                } else {
-                    "picker-no-matches"
-                })
-            } else {
-                String::new()
-            }
-        });
-        self.set_status(&status);
+        let status = notice
+            .as_deref()
+            .or_else(|| state.screen.empty_text())
+            .unwrap_or_default();
+        self.set_status(status);
         if announce {
             self.announce_status();
         }
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
-        let ticket = state.preview.and_then(Preview::checked);
+        let copy = state.screen.action("copy");
+        if let Some(copy) = copy {
+            self.copy.set_label(&copy.label);
+        }
+        let ticket = state.preview.filter(|_| copy.is_some_and(|copy| copy.enabled));
         self.copy.set_sensitive(ticket.is_some());
         if results_changed && let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() {
             // GTK retains the last window height. Fit the new list without

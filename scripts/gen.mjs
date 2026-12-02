@@ -51,11 +51,19 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       pickerWords[language][id] = value;
     }
   }
+  const windowsWords = settingsWords("windows");
+  for (const [language, words] of Object.entries(windowsWords)) {
+    const requestFailed = pickerWords[language]?.requestFailed;
+    if (typeof requestFailed !== "string" || Object.hasOwn(words, "requestFailed")) {
+      throw new Error(`expected one picker request failure message for ${language}`);
+    }
+    words.requestFailed = requestFailed;
+  }
   const native = {
     "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(JSON.parse(made("picker-schema.json"))),
     "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
     "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settingsPages.macos, macWords),
-    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, settingsWords("windows"), true),
+    "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
   };
   if (target === "native") return native;
 

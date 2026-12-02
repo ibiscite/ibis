@@ -1,5 +1,6 @@
 use super::{PickerStatus, word};
 use crate::catalogue::Language;
+use crate::picker::{PickerActionId, PickerFix};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -10,6 +11,8 @@ pub struct PickerNotice {
     pub text: String,
     pub kind: PickerNoticeKind,
     pub action: Option<PickerNoticeAction>,
+    pub action_label: Option<String>,
+    pub command: Option<PickerActionId>,
     pub status: Option<PickerStatus>,
     pub dismissible: bool,
     pub prompt: Option<NoticePrompt>,
@@ -36,11 +39,44 @@ pub enum PickerNoticeAction {
 }
 
 impl PickerNotice {
+    pub(super) fn resolve_action_label(&mut self, language: Language) {
+        let id = match self.action {
+            Some(PickerNoticeAction::Fix) => self
+                .status
+                .as_ref()
+                .and_then(|status| status.fix)
+                .map(|fix| fix.label_id()),
+            Some(PickerNoticeAction::StartOver) => Some("picker-native-start-over"),
+            Some(PickerNoticeAction::Respond) => match self.prompt {
+                Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
+                Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
+                _ => None,
+            },
+            None => None,
+        };
+        self.command = match self.action {
+            Some(PickerNoticeAction::StartOver) => Some(PickerActionId::StartOver),
+            Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
+            Some(PickerNoticeAction::Fix) => self.status.as_ref().and_then(|status| status.fix).map(|fix| match fix {
+                PickerFix::ChooseLibrary => PickerActionId::ChooseLibrary,
+                PickerFix::LocateLibrary => PickerActionId::LocateLibrary,
+                PickerFix::ReloadLibrary => PickerActionId::Reload,
+                PickerFix::ClearSearch => PickerActionId::ClearSearch,
+                PickerFix::ChooseFormat => PickerActionId::Format,
+                PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
+            }),
+            None => None,
+        };
+        self.action_label = id.map(|id| word(language, id, &[]));
+    }
+
     pub(super) fn problem(status: PickerStatus) -> Self {
         Self {
             text: status.text.clone(),
             kind: PickerNoticeKind::Problem,
             action: status.fix.is_some().then_some(PickerNoticeAction::Fix),
+            action_label: None,
+            command: None,
             status: Some(status),
             dismissible: false,
             prompt: None,
@@ -53,6 +89,8 @@ impl PickerNotice {
             text,
             kind: PickerNoticeKind::Removal,
             action: None,
+            action_label: None,
+            command: None,
             status: None,
             dismissible: false,
             prompt: None,
@@ -70,6 +108,8 @@ impl PickerNotice {
                 PickerNoticeKind::Offer
             },
             action: (!tip).then_some(PickerNoticeAction::Respond),
+            action_label: None,
+            command: None,
             status: None,
             dismissible: true,
             prompt: Some(prompt),
@@ -82,6 +122,8 @@ impl PickerNotice {
             text,
             kind: PickerNoticeKind::ResumedDraft,
             action: Some(PickerNoticeAction::StartOver),
+            action_label: None,
+            command: None,
             status: None,
             dismissible: false,
             prompt: None,
@@ -124,6 +166,8 @@ impl PickerNoticeCopyReason {
             text: word(language, key, &[]),
             kind: PickerNoticeKind::Copy,
             action: None,
+            action_label: None,
+            command: None,
             status: None,
             dismissible: false,
             prompt: None,

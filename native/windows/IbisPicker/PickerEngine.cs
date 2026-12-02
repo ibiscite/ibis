@@ -9,25 +9,27 @@ namespace IbisPicker;
 
 // These projections consume the existing picker method table. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
-internal sealed record PickerOpen(PickerLibrary? Library, PickerStatus[] Status, PickerFormat[] Formats,
+internal sealed record PickerOpen(PickerLibrary? Library, PickerFormat[] Formats,
     string SearchGlyph, bool PasteEnabled, string CopyConfirmation, PickerState State);
 internal sealed record PickerLibrary(string Condition, string Name);
 internal sealed record PickerSettings(string SearchGlyph, string PickerSearchGlyph, string? Version, string[] LibraryExtensions, JsonElement? Library);
 internal sealed record SettingsPatch(string SearchGlyph);
-internal sealed record PickerStatus(string Text);
 internal sealed record PickerNotice(string Kind, string Text);
 internal enum PickerNoticeCopyReason { CopyOnly, PasteOff }
+internal enum PickerNoticeSurface { CopyOnlyStatus }
 internal sealed record PickerFormat(string Id, string Name);
 internal sealed record PickerSection(PickerRow[] Rows);
-internal sealed record PickerPreview(string Ticket, string ContentHash, string Text,
-    [property: JsonPropertyName("problem")] PickerStatus? Problem)
+internal sealed record PickerPreview(string Ticket, string ContentHash, string Text);
+internal sealed record PickerAction(string Id, string Label, bool Enabled);
+internal sealed record PickerEmpty(string Title);
+internal sealed record PickerScreen(PickerAction[] Actions, PickerEmpty? Empty, string FormatName,
+    string? FormatContext, string FormatAccessibilityLabel)
 {
-    public bool IsReady => Problem is null &&
-        !string.IsNullOrEmpty(Ticket) && !string.IsNullOrEmpty(ContentHash) && !string.IsNullOrEmpty(Text);
+    public PickerAction Action(string id) => Actions.First(action => action.Id == id);
 }
 internal sealed record PickerState(
     string Query, string? Format, bool FormatHeld, PickerSection[] Sections, JsonElement Highlight,
-    PickerPreview? Preview, PickerStatus[] Status, string? CountLabel, PickerNotice? Notice)
+    PickerPreview? Preview, string? CountLabel, PickerNotice? Notice, PickerScreen Screen)
 {
     public PickerRow[] Rows => Sections.SelectMany(section => section.Rows).ToArray();
 }
@@ -46,7 +48,7 @@ public sealed partial record PickerRow(JsonElement Id, string? Title, string[] B
         item.ValueKind == Id.ValueKind && item.GetRawText() == Id.GetRawText();
 }
 
-internal sealed class PickerRequestException(string message) : IOException(message);
+internal sealed class PickerRequestException : IOException { }
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
@@ -55,7 +57,11 @@ internal sealed class PickerEngine : IDisposable
     private static readonly JsonSerializerOptions Wire = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
-        Converters = { new JsonStringEnumConverter<PickerNoticeCopyReason>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false) },
+        Converters =
+        {
+            new JsonStringEnumConverter<PickerNoticeCopyReason>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
+            new JsonStringEnumConverter<PickerNoticeSurface>(JsonNamingPolicy.KebabCaseLower, allowIntegerValues: false),
+        },
     };
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
@@ -86,8 +92,12 @@ internal sealed class PickerEngine : IDisposable
     public Task<PickerState> ActAsync(object intent, CancellationToken cancellation) =>
         CallAsync<PickerState>("picker/act", intent, cancellation);
 
-    public Task<PickerState> SetCopyNoticeContextAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new { intent = "notice-context", copy, offers = Array.Empty<string>(), tip = false }, cancellation);
+    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
+        ActAsync(new
+        {
+            intent = "presentation",
+            presentation = new { copy, notice_surface = PickerNoticeSurface.CopyOnlyStatus, text_percent = 100 },
+        }, cancellation);
 
     public Task<PickerSettings> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync<PickerSettings>("settings/read", new { operation = "read" }, cancellation);
@@ -136,8 +146,8 @@ internal sealed class PickerEngine : IDisposable
         if (!response.RootElement.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt32(out int receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
-        if (response.RootElement.TryGetProperty("error", out var error))
-            throw new PickerRequestException(error.GetProperty("message").GetString() ?? "Ibis rejected the request.");
+        if (response.RootElement.TryGetProperty("error", out _))
+            throw new PickerRequestException();
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 

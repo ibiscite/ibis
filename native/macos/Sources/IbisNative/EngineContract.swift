@@ -235,6 +235,48 @@ struct PasteChoice: Codable, Hashable, Sendable {
     let preference: AppPaste?
 }
 
+struct PickerAction: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let group: String?
+    let id: PickerActionId
+    let label: String
+    let macosKey: String?
+    let refusal: PickerStatus?
+
+    enum CodingKeys: String, CodingKey {
+        case enabled = "enabled"
+        case group = "group"
+        case id = "id"
+        case label = "label"
+        case macosKey = "macos_key"
+        case refusal = "refusal"
+    }
+}
+
+enum PickerActionId: String, Codable, Hashable, Sendable {
+    case respondToNotice = "respond-to-notice"
+    case dismissNotice = "dismiss-notice"
+    case toggle = "toggle"
+    case page = "page"
+    case peek = "peek"
+    case format = "format"
+    case keepOrder = "keep-order"
+    case undo = "undo"
+    case startOver = "start-over"
+    case library = "library"
+    case openSource = "open-source"
+    case locateLibrary = "locate-library"
+    case chooseLibrary = "choose-library"
+    case reload = "reload"
+    case largerText = "larger-text"
+    case smallerText = "smaller-text"
+    case settings = "settings"
+    case copy = "copy"
+    case deliver = "deliver"
+    case clearSearch = "clear-search"
+    case practice = "practice"
+}
+
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let app: String
     let identity: String?
@@ -274,6 +316,34 @@ struct PickerDetails: Codable, Hashable, Sendable {
     let suffix: String?
 }
 
+struct PickerEmpty: Codable, Hashable, Sendable {
+    let detail: String?
+    let kind: PickerEmptyKind
+    let primary: PickerAction?
+    let returnRunsPrimary: Bool
+    let secondary: PickerAction?
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case detail = "detail"
+        case kind = "kind"
+        case primary = "primary"
+        case returnRunsPrimary = "return_runs_primary"
+        case secondary = "secondary"
+        case title = "title"
+    }
+}
+
+enum PickerEmptyKind: String, Codable, Hashable, Sendable {
+    case newLibrary = "new-library"
+    case noMatches = "no-matches"
+    case choose = "choose"
+    case practiceOffer = "practice-offer"
+    case practiceSearch = "practice-search"
+    case missing = "missing"
+    case unreadable = "unreadable"
+}
+
 struct PickerEntry: Codable, Hashable, Sendable {
     let added: Bool
     let details: PickerDetails
@@ -297,17 +367,10 @@ struct PickerForm: Codable, Hashable, Sendable {
 }
 
 struct PickerFormat: Codable, Hashable, Sendable {
-    let canKeepOrder: Bool
     let forms: [CitationForm]
+    let group: String
     let id: String
     let name: String
-
-    enum CodingKeys: String, CodingKey {
-        case canKeepOrder = "can_keep_order"
-        case forms = "forms"
-        case id = "id"
-        case name = "name"
-    }
 }
 
 struct PickerFormatScope: Codable, Hashable, Sendable {
@@ -355,7 +418,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case useFormat(id: String?)
     case undo
     case clearSearch
-    case noticeContext(completedDeliveries: UInt64?, copy: PickerNoticeCopyReason?, offers: [NoticePrompt], tip: Bool)
+    case noticeContext(completedDeliveries: UInt64?, offers: [NoticePrompt], tip: Bool)
+    case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case dismiss
     case startOver
@@ -369,9 +433,9 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case on = "on"
         case id = "id"
         case completedDeliveries = "completed_deliveries"
-        case copy = "copy"
         case offers = "offers"
         case tip = "tip"
+        case presentation = "presentation"
         case feedback = "feedback"
         case opening = "opening"
         case prompt = "prompt"
@@ -415,12 +479,14 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("undo", forKey: .intent)
         case .clearSearch:
             try container.encode("clear-search", forKey: .intent)
-        case let .noticeContext(completedDeliveries, copy, offers, tip):
+        case let .noticeContext(completedDeliveries, offers, tip):
             try container.encode("notice-context", forKey: .intent)
             try container.encodeIfPresent(completedDeliveries, forKey: .completedDeliveries)
-            try container.encodeIfPresent(copy, forKey: .copy)
             try container.encode(offers, forKey: .offers)
             try container.encode(tip, forKey: .tip)
+        case let .presentation(presentation):
+            try container.encode("presentation", forKey: .intent)
+            try container.encode(presentation, forKey: .presentation)
         case let .noticeFeedback(feedback, opening, prompt):
             try container.encode("notice-feedback", forKey: .intent)
             try container.encode(feedback, forKey: .feedback)
@@ -461,12 +527,26 @@ struct PickerLocator: Codable, Hashable, Sendable {
 
 struct PickerNotice: Codable, Hashable, Sendable {
     let action: PickerNoticeAction?
+    let actionLabel: String?
+    let command: PickerActionId?
     let dismissible: Bool
     let kind: PickerNoticeKind
     let opening: UInt64
     let prompt: NoticePrompt?
     let status: PickerStatus?
     let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case actionLabel = "action_label"
+        case command = "command"
+        case dismissible = "dismissible"
+        case kind = "kind"
+        case opening = "opening"
+        case prompt = "prompt"
+        case status = "status"
+        case text = "text"
+    }
 }
 
 enum PickerNoticeAction: String, Codable, Hashable, Sendable {
@@ -495,6 +575,11 @@ enum PickerNoticeKind: String, Codable, Hashable, Sendable {
     case resumedDraft = "resumed-draft"
     case offer = "offer"
     case tip = "tip"
+}
+
+enum PickerNoticeSurface: String, Codable, Hashable, Sendable {
+    case delivery = "delivery"
+    case copyOnlyStatus = "copy-only-status"
 }
 
 struct PickerOpenRequest: Codable, Hashable, Sendable {
@@ -588,6 +673,24 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
     let state: PickerState
 }
 
+struct PickerPresentation: Codable, Hashable, Sendable {
+    let copy: PickerNoticeCopyReason?
+    let hasPreviousZotero: Bool?
+    let noticeSurface: PickerNoticeSurface?
+    let targetName: String?
+    let textPercent: UInt64
+    let zoteroPresence: ZoteroPresence?
+
+    enum CodingKeys: String, CodingKey {
+        case copy = "copy"
+        case hasPreviousZotero = "has_previous_zotero"
+        case noticeSurface = "notice_surface"
+        case targetName = "target_name"
+        case textPercent = "text_percent"
+        case zoteroPresence = "zotero_presence"
+    }
+}
+
 struct PickerPreviewResult: Codable, Hashable, Sendable {
     let contentHash: String
     let display: DisplayTree
@@ -604,6 +707,27 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
         case ticket = "ticket"
         case warnings = "warnings"
     }
+}
+
+enum PickerProblemKind: String, Codable, Hashable, Sendable {
+    case noLibrary = "no-library"
+    case libraryMissing = "library-missing"
+    case libraryUnreadable = "library-unreadable"
+    case libraryRefreshFailed = "library-refresh-failed"
+    case libraryWarnings = "library-warnings"
+    case unmatchedReference = "unmatched-reference"
+    case projectBibliographyRequired = "project-bibliography-required"
+    case formatUnavailable = "format-unavailable"
+    case invalidLocator = "invalid-locator"
+    case invalidCitation = "invalid-citation"
+    case noSelection = "no-selection"
+    case orderUnavailable = "order-unavailable"
+    case nothingToUndo = "nothing-to-undo"
+    case noDraft = "no-draft"
+    case noMissingFile = "no-missing-file"
+    case textSizeLimit = "text-size-limit"
+    case noSearch = "no-search"
+    case noNotice = "no-notice"
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
@@ -654,6 +778,36 @@ enum PickerRowKind: String, Codable, Hashable, Sendable {
     case other = "other"
 }
 
+struct PickerScreen: Codable, Hashable, Sendable {
+    let actions: [PickerAction]
+    let barShortTitle: String
+    let barTitle: String
+    let copyShortTitle: String
+    let empty: PickerEmpty?
+    let formatAccessibilityLabel: String
+    let formatContext: String?
+    let formatName: String
+    let formatOwner: String?
+    let paste: Bool
+    let rememberedFormatOwner: String?
+    let searchPrompt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case actions = "actions"
+        case barShortTitle = "bar_short_title"
+        case barTitle = "bar_title"
+        case copyShortTitle = "copy_short_title"
+        case empty = "empty"
+        case formatAccessibilityLabel = "format_accessibility_label"
+        case formatContext = "format_context"
+        case formatName = "format_name"
+        case formatOwner = "format_owner"
+        case paste = "paste"
+        case rememberedFormatOwner = "remembered_format_owner"
+        case searchPrompt = "search_prompt"
+    }
+}
+
 struct PickerSection: Codable, Hashable, Sendable {
     let kind: PickerSectionKind
     let rows: [PickerRow]
@@ -684,6 +838,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let readsAs: String?
     let resumed: String?
     let revision: UInt64
+    let screen: PickerScreen
     let sections: [PickerSection]
     let status: [PickerStatus]
 
@@ -704,15 +859,18 @@ struct PickerState: Codable, Hashable, Sendable {
         case readsAs = "reads_as"
         case resumed = "resumed"
         case revision = "revision"
+        case screen = "screen"
         case sections = "sections"
         case status = "status"
     }
 }
 
 struct PickerStatus: Codable, Hashable, Sendable {
+    let cause: PickerProblemKind
     let fix: PickerFix?
     let item: ItemRef?
     let kind: PickerStatusKind
+    let subject: String?
     let text: String
 }
 

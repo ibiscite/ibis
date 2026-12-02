@@ -373,7 +373,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true
         }
-        guard let command = PickerCommand.matching(character, modifiers: modifiers) else { return false }
+        guard let command = store.matchingAction(character, modifiers: modifiers) else { return false }
         return store.run(command, repeating: event.isARepeat)
     }
 }

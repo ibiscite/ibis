@@ -295,9 +295,9 @@ final class EngineClient: @unchecked Sendable {
         }
 
         let code: Int
-        let message: String
         let data: Details?
-        var errorDescription: String? { message }
+
+        var errorDescription: String? { zoteroDescription ?? PickerWords.text(.requestFailed) }
 
         var zoteroDescription: String? {
             switch data?.reason {

@@ -39,7 +39,7 @@ struct PickerNoticeLine: View {
         return actionButton(command, title: title)
             .focused(focus, equals: .notice(command))
             .help(title)
-            .accessibilityHint(command.keyGlyph ?? "")
+            .accessibilityHint(store.key(for: command)?.glyph ?? "")
             .layoutPriority(1)
     }
 
@@ -56,7 +56,7 @@ struct PickerNoticeLine: View {
             .pickerKeyboardFocus(activate: perform)
             .accessibilityLabel(title)
         } else {
-            PickerTextAction(title, grid: grid, key: command.keyGlyph, perform: perform)
+            PickerTextAction(title, grid: grid, key: store.key(for: command)?.glyph, perform: perform)
                 .pickerKeyboardFocus()
         }
     }
