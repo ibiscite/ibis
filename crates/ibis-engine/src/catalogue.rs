@@ -23,21 +23,15 @@ pub enum Language {
     #[default]
     #[serde(rename = "en-US")]
     English,
-    #[serde(rename = "de")]
-    German,
-    #[serde(rename = "ar")]
-    Arabic,
 }
 
 impl Language {
-    pub const ALL: [Self; 3] = [Self::English, Self::German, Self::Arabic];
+    pub const ALL: [Self; 1] = [Self::English];
 
     /// Its BCP 47 tag, as the catalogue file and the app's `lang` use it.
     pub const fn tag(self) -> &'static str {
         match self {
             Self::English => "en-US",
-            Self::German => "de",
-            Self::Arabic => "ar",
         }
     }
 
@@ -45,8 +39,6 @@ impl Language {
     pub const fn source(self) -> &'static str {
         match self {
             Self::English => SOURCE,
-            Self::German => include_str!("../../../locales/de.ftl"),
-            Self::Arabic => include_str!("../../../locales/ar.ftl"),
         }
     }
 
@@ -123,7 +115,8 @@ pub const GROUPS: [&str; 10] = [
 ];
 
 fn bundle_in(language: Language) -> &'static FluentBundle<FluentResource> {
-    static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
+    static BUNDLES: [OnceLock<FluentBundle<FluentResource>>; Language::ALL.len()] =
+        [const { OnceLock::new() }; Language::ALL.len()];
     let index = Language::ALL
         .iter()
         .position(|each| *each == language)
@@ -467,9 +460,8 @@ mod tests {
 
     #[test]
     fn the_system_language_picks_the_first_one_ibis_speaks() {
-        assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::German);
-        assert_eq!(Language::negotiate(["ar_EG.UTF-8"]), Language::Arabic);
-        assert_eq!(Language::negotiate(["en-GB", "ar"]), Language::English);
+        assert_eq!(Language::negotiate(["fr-FR", "de-AT", "en-GB"]), Language::English);
+        assert_eq!(Language::negotiate(["ar_EG.UTF-8"]), Language::English);
         assert_eq!(Language::negotiate(["fr", "C", ""]), Language::English);
     }
 }

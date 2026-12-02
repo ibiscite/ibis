@@ -230,11 +230,6 @@ if __name__ == "__main__":
                 lambda frame, citation: format_once(frame, citation, "Search references", "Key formats", "Pandoc without brackets"),
                 "Escape",
             )
-            exercise(
-                build, "website/sample.bib",
-                lambda frame, citation: format_once(frame, citation, "Referenzen suchen", "Schlüsselformate", "Pandoc ohne Klammern"),
-                "ctrl+q", language="de", search_label="Referenzen suchen",
-            )
             print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
         finally:
             wm.terminate()

@@ -353,8 +353,9 @@ older stamps, whose updates then never run. There is no setter and no way to
 ask whether work is still current.
 
 `locales/en-US.ftl` supplies interface text and messages for the CLI, MCP and
-native app; `de.ftl` and `ar.ftl` hold the same messages for the app, which
-speaks one language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
+native app. Until the wording is frozen it is the only catalogue; a
+translation is another file with the same messages, and the app speaks one
+language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
 do not maintain separate output vocabularies.
 
 `ibis_engine::settings::Owner` serializes settings changes; engine settings hold

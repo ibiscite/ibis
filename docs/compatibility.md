@@ -6,10 +6,10 @@ copies; paste it yourself. Clipboard managers may retain copied text.
 
 ## Interface languages
 
-The app speaks English, German and Arabic: the choice in Settings › General ›
-Language, else the first of the system’s preferred languages it speaks. Arabic
-mirrors the window. Citations keep their style’s language. The command line and
-MCP answer in English.
+Ibis speaks English only until the interface wording is frozen for the first
+release; German and Arabic return then
+([0073](decisions/0073-milestones-and-zotero-documents.md)). Citations keep their
+style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
 

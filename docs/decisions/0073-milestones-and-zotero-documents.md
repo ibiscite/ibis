@@ -48,3 +48,11 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
    ([0071](0071-native-consolidation.md) point 5). "Tested on all three
    systems" applies to existing shared flows (the engine, the command line and
    documents), not to screens a shell does not have yet.
+6. **English only until the string freeze** (amended 2026-12-02). Until M2's
+   string freeze, Ibis ships in English only: every wording change otherwise
+   had to be made three times. The rule against literal interface text, Fluent
+   and mixed-direction text in citations stay. German and Arabic return after
+   the freeze (#1368): restoring them adds back `locales/de.ftl` and
+   `locales/ar.ftl`, their `catalogue::Language` entries, and the Tauri app's
+   Language row, preference and translation tests, as removed in one pull
+   request.

@@ -37,7 +37,7 @@ import "../src/ui/CopiedNotice.css";
 // Picker root rules must not leak into the separate Settings window.
 import pickerStyles from "../src/ui/Window.css?inline";
 import { fixtureDestination, formatAnswer, noFormatChosen } from "../src/testing/format";
-import { sceneOf, scenarios, type Scenario } from "./scenarios";
+import { scenarios, type Scenario } from "./scenarios";
 export { scenarios };
 
 type Theme = "light" | "dark";
@@ -434,12 +434,11 @@ export const parameters = ["--unit", "--radius", "--type-base", "--ibis", "--ibi
 
 export function mount(host: HTMLElement, options: { scenario?: string; theme?: string; params?: Partial<Record<typeof parameters[number], string>>; textZoom?: number } = {}): () => void {
   const params = new URLSearchParams(window.location.search);
-  const named = options.scenario ?? (host.dataset.ibisCanvas || params.get("scenario") || "results");
+  const scenario = options.scenario ?? (host.dataset.ibisCanvas || params.get("scenario") || "results");
   const theme = options.theme ?? host.dataset.theme ?? params.get("theme") ?? "light";
-  if (!scenarios.includes(named as Scenario)) throw new Error(`Unknown canvas scenario: ${named}`);
-  // A language scene is its scenario, speaking that language: words, `lang` and direction.
-  const { base: scenario, language } = sceneOf(named);
-  const messages = setInterfaceLanguage(language);
+  if (!scenarios.includes(scenario as Scenario)) throw new Error(`Unknown canvas scenario: ${scenario}`);
+  // Each scene starts from the interface language's `lang` and direction.
+  const messages = setInterfaceLanguage("en-US");
   if (theme !== "light" && theme !== "dark") throw new Error(`Unknown canvas theme: ${theme}`);
   mounts.get(host)?.();
   setPlatform();

@@ -182,7 +182,7 @@ export function swiftWords(languages) {
     "enum PickerWords {",
     "    static let language: Language = Locale.preferredLanguages.lazy.compactMap { tag in",
     '        let primary = tag.split(whereSeparator: { "-_".contains($0) }).first?.lowercased()',
-    '        return ["en": .enUS, "de": .de, "ar": .ar][primary ?? ""]',
+    `        return [${Object.keys(languages).map((tag) => `${JSON.stringify(tag.split("-")[0].toLowerCase())}: .${fieldName(tag)}`).join(", ")}][primary ?? ""]`,
     "    }.first ?? .enUS",
     "",
     "    static func text(_ key: PickerWord, _ value: String? = nil) -> String {",
