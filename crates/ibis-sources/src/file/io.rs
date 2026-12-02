@@ -404,9 +404,10 @@ mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             let size = buffer.len().min(64 * 1024).min(usize::try_from(self.left).unwrap_or(usize::MAX));
             buffer[..size].fill(b' ');
+            let delivered = MAX_LIBRARY_BYTES - self.left;
             self.left -= size as u64;
-            // Charged per full step, before the data that completes it.
-            if (self.left + size as u64) / PROGRESS_STEP != self.left / PROGRESS_STEP {
+            // Each step's time passes before the read that completes it returns.
+            if delivered / PROGRESS_STEP != (delivered + size as u64) / PROGRESS_STEP {
                 *self.time.lock().unwrap_or_else(|e| e.into_inner()) += self.per_step;
             }
             Ok(size)

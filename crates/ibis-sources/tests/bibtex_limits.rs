@@ -8,7 +8,7 @@ mod subprocess_watchdog;
 
 use std::time::Instant;
 
-use bib::{find, keys, load, records, text, warned_at, year};
+use bib::{find, load, records, text, warned_at, year};
 use ibis_sources::WarningCode;
 
 // --- ordinary libraries load completely -------------------------------------------
