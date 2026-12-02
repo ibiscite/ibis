@@ -961,13 +961,13 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
     [property: JsonPropertyName("forms"), JsonRequired] PickerForm[] Forms,
     [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("libraries"), JsonRequired] PickerLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
     [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
-    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
-    [property: JsonPropertyName("library")] PickerLibrary? Library = null);
+    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -1233,6 +1233,31 @@ public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("item")] ulong? Item = null);
 
+[JsonConverter(typeof(PreferenceValueConverter))]
+public abstract partial record PreferenceValue;
+public sealed partial record PreferenceValueBoolean(bool Value) : PreferenceValue;
+public sealed partial record PreferenceValueString(string Value) : PreferenceValue;
+
+internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
+{
+    public override PreferenceValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch
+    {
+        JsonTokenType.True or JsonTokenType.False => new PreferenceValueBoolean(reader.GetBoolean()),
+        JsonTokenType.String => new PreferenceValueString(reader.GetString()!),
+        _ => throw new JsonException("Unknown PreferenceValue"),
+    };
+
+    public override void Write(Utf8JsonWriter writer, PreferenceValue value, JsonSerializerOptions options)
+    {
+        switch (value)
+        {
+            case PreferenceValueBoolean item: writer.WriteBooleanValue(item.Value); break;
+            case PreferenceValueString item: writer.WriteStringValue(item.Value); break;
+            default: throw new JsonException("Unknown PreferenceValue");
+        }
+    }
+}
+
 [JsonConverter(typeof(PreviousNightlyZoteroConverter))]
 public enum PreviousNightlyZotero { Available, Unreadable }
 
@@ -1316,13 +1341,17 @@ internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(SettingsChangeRequestApply), "apply")]
+[JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 public abstract partial record SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestApply(
-    [property: JsonPropertyName("patch"), JsonRequired] SettingsPatch Patch) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSet(
+    [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
+    [property: JsonPropertyName("value"), JsonRequired] PreferenceValue Value) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetShortcut(
+    [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
@@ -1333,13 +1362,44 @@ public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("file")] string? File = null);
 
-public sealed partial record SettingsPatch(
-    [property: JsonPropertyName("appearance")] Appearance? Appearance = null,
-    [property: JsonPropertyName("density")] Density? Density = null,
-    [property: JsonPropertyName("larger_text")] bool? LargerText = null,
-    [property: JsonPropertyName("paste")] bool? Paste = null,
-    [property: JsonPropertyName("search_glyph")] SearchGlyph? SearchGlyph = null,
-    [property: JsonPropertyName("shortcut")] ShortcutSetting? Shortcut = null);
+[JsonConverter(typeof(SettingsPreferenceConverter))]
+public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste }
+
+internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
+{
+    internal static SettingsPreference? Parse(string? wire) => wire switch
+    {
+        "search_glyph" => SettingsPreference.SearchGlyph,
+        "appearance" => SettingsPreference.Appearance,
+        "density" => SettingsPreference.Density,
+        "larger_text" => SettingsPreference.LargerText,
+        "paste" => SettingsPreference.Paste,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsPreference value) => value switch
+    {
+        SettingsPreference.SearchGlyph => "search_glyph",
+        SettingsPreference.Appearance => "appearance",
+        SettingsPreference.Density => "density",
+        SettingsPreference.LargerText => "larger_text",
+        SettingsPreference.Paste => "paste",
+        _ => throw new JsonException($"Unknown SettingsPreference {value}"),
+    };
+
+    public override SettingsPreference Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsPreference");
+
+    public override void Write(Utf8JsonWriter writer, SettingsPreference value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsPreferences(
+    [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
+    [property: JsonPropertyName("density"), JsonRequired] Density Density,
+    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]
@@ -1349,21 +1409,13 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
-    [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
-    [property: JsonPropertyName("density"), JsonRequired] Density Density,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
-    [property: JsonPropertyName("picker_search_glyph"), JsonRequired] SearchGlyph PickerSearchGlyph,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] string SearchGlyph,
+    [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
-    [property: JsonPropertyName("library")] SettingsLibrary? Library = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
-
-public sealed partial record ShortcutSetting(
-    [property: JsonPropertyName("binding")] string? Binding = null);
 
 [JsonConverter(typeof(ZoteroPresenceConverter))]
 public enum ZoteroPresence { Available, AccessOff, Absent, Closed }
