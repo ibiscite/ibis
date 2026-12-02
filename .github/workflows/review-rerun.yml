@@ -1,8 +1,8 @@
 name: Rerun the review check
 
 # The required Review gate check reads the maintainer's review markers. A
-# marker posted, edited or deleted later reruns that check at the pull
-# request's head. This runs main's copy, checks out nothing, and runs no
+# marker posted, edited, edited out or deleted later reruns that check at the
+# pull request's head. This runs main's copy, checks out nothing, and runs no
 # pull request code; actions: write is what a rerun needs.
 on:
   issue_comment:
@@ -21,7 +21,8 @@ jobs:
     if: >-
       github.event.issue.pull_request &&
       github.event.comment.user.login == 'diyanko' &&
-      contains(github.event.comment.body, 'Independent review: no P1 or P2 at ')
+      (contains(github.event.comment.body, 'Independent review: no P1 or P2 at ') ||
+      contains(github.event.changes.body.from, 'Independent review: no P1 or P2 at '))
     name: Rerun the review check
     runs-on: ubuntu-26.04
     timeout-minutes: 15

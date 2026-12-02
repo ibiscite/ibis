@@ -1,8 +1,9 @@
 # Paths whose changes need an independent review before they merge.
 # One shell glob per line, matched like a bash case pattern (* also matches /).
 # A line starting with ! exempts a path. The first matching line decides; a path
-# no line matches is not guarded. scripts/review-check.mjs reads this file for the
-# required Pull request conventions check and for scripts/land.sh.
+# no line matches is not guarded. scripts/review-check.mjs reads main's copy and
+# the pull request's for the required Review gate check, and this copy for
+# scripts/land.sh.
 
 # Every script is guarded: check.sh, CI and release jobs run them, often through
 # globs or other scripts. gen.mjs and the generators it calls are not: any

@@ -2,7 +2,7 @@
 // Decides whether an independent review covers a pull request's guarded changes
 // (decision 0073). The required Review gate check (review-gate.yml) runs main's
 // copy in a checkout of main that holds the pull request's commits as data,
-// with REPO, PR, HEAD_SHA and BASE_SHA set:
+// with REPO, PR, AUTHOR, HEAD_SHA and BASE_SHA set:
 //   node scripts/review-check.mjs
 // land.sh prints the guarded paths among NUL-separated paths on stdin:
 //   node scripts/review-check.mjs --guarded
@@ -13,6 +13,20 @@ import { fileURLToPath } from "node:url";
 export const PATHS_FILE = ".github/review-paths";
 export const REVIEWER = "diyanko";
 const MARKER = /^Independent review: no P1 or P2 at ([0-9a-f]{40})$/;
+
+/**
+ * The release app opens release pull requests, which Protect main lets no one
+ * bypass. Their release-managed files need no review: the version files
+ * release-please-config.json names, its manifest, the changelog and version.txt.
+ * Any other guarded change in such a pull request still needs one.
+ */
+export const RELEASE_APP = "ibis-release[bot]";
+export const RELEASE_FILES = Object.freeze([
+  ".release-please-manifest.json", "CHANGELOG.md", "version.txt",
+  "Cargo.toml", "Cargo.lock", "apps/desktop/package.json",
+  "plugins/ibis/plugin.json", "plugins/ibis/.claude-plugin/plugin.json",
+  "plugins/obsidian/manifest.json", "plugins/pandoc/_extensions/ibis/_extension.yml",
+]);
 
 /** The rules of a review-paths file, in order. */
 export function parseRules(text) {
@@ -105,7 +119,7 @@ export function rulesAt(git, commit) {
  */
 export function checkPullRequest({ cwd, env, comments }) {
   const git = gitIn(cwd);
-  const { HEAD_SHA, BASE_SHA } = env;
+  const { HEAD_SHA, BASE_SHA, AUTHOR } = env;
   if (!HEAD_SHA || !BASE_SHA) throw new Error("set HEAD_SHA and BASE_SHA");
   for (const sha of [HEAD_SHA, BASE_SHA]) {
     if (!hasCommit(git, sha)) throw new Error(`${sha} is not fetched`);
@@ -117,7 +131,8 @@ export function checkPullRequest({ cwd, env, comments }) {
     .filter((comment) => comment.user?.login === REVIEWER).map((comment) => comment.body ?? "");
   return review({
     base: BASE_SHA, head: HEAD_SHA, markers: markersIn(bodies), git,
-    guarded: (path) => isGuarded(path, ...ruleSets),
+    // AUTHOR is the pull request's opener from the event, which only the app itself can be.
+    guarded: (path) => isGuarded(path, ...ruleSets) && !(AUTHOR === RELEASE_APP && RELEASE_FILES.includes(path)),
   });
 }
 

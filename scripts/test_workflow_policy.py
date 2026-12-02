@@ -144,14 +144,22 @@ class CiResultTest(unittest.TestCase):
     def test_the_review_gate_runs_only_mains_code(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/review-gate.yml").read_text(encoding="utf-8"))
         events = workflow.get("on", workflow.get(True))
-        self.assertEqual(set(events), {"pull_request_target"})
+        self.assertEqual(set(events), {"pull_request_target", "merge_group"})
         self.assertEqual(set(events["pull_request_target"]["types"]), {"opened", "synchronize", "reopened", "edited"})
+        self.assertEqual(events["merge_group"]["types"], ["checks_requested"])
         self.assertEqual(workflow["permissions"], {"contents": "read", "issues": "read", "pull-requests": "read"})
         self.assertEqual(list(workflow["jobs"]), ["review"])
         job = workflow["jobs"]["review"]
         self.assertEqual(job["name"], "Review gate")
         self.assertNotIn("if", job)
         self.assertNotIn("secrets.", json.dumps(workflow))
+        # A merge group passes without checking anything out; every other step
+        # runs only for pull_request_target, which runs main's code.
+        group, *steps = job["steps"]
+        self.assertEqual(group["if"], "github.event_name == 'merge_group'")
+        self.assertEqual(set(group), {"name", "if", "run"})
+        for step in steps:
+            self.assertEqual(step["if"], "github.event_name == 'pull_request_target'", step["name"])
         checkout = [step for step in job["steps"] if "actions/checkout@" in step.get("uses", "")]
         self.assertEqual(len(checkout), 1)
         # The default ref is main's commit; naming another could check out the pull request.
@@ -188,6 +196,8 @@ class CiResultTest(unittest.TestCase):
             self.assertNotIn("github.event.comment.body", step.get("run", ""))
         self.assertIn("gh run rerun", job["steps"][-1]["run"])
         self.assertIn("review-gate.yml", job["steps"][-1]["run"])
+        # Editing a marker out reruns the gate too, so it turns red.
+        self.assertIn("contains(github.event.changes.body.from, 'Independent review: no P1 or P2 at ')", job["if"])
 
     def test_the_plan_selects_jobs_and_ci_result_checks_each_selection(self):
         jobs = self.workflow["jobs"]

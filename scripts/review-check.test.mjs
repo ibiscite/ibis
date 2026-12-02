@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { checkPullRequest, gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
+import { RELEASE_APP, RELEASE_FILES, checkPullRequest, gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
 
 const rules = parseRules(readFileSync(new URL("../.github/review-paths", import.meta.url), "utf8"));
 
@@ -204,17 +204,33 @@ test("a pull request without guarded changes needs no review", (t) => {
   assert.equal(repo.check(repo.commit("unguarded only"), []).needed, false);
 });
 
-test("the gate scripts load only Node's modules and guarded code", () => {
+/** Every module a source file names: static imports, re-exports, bare imports and literal import() calls. */
+function importsOf(source) {
+  const named = [...source.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']\s*\)/gm)]
+    .map((match) => match[1] ?? match[2] ?? match[3]);
+  const computed = [...source.matchAll(/\bimport\s*\(\s*(?!["'][^"']*["']\s*\))/g)].length;
+  return { named, computed };
+}
+
+test("the import reader sees every form of import", () => {
+  const source = 'import a from "./a.mjs";\nimport "./b.mjs";\nexport { c } from "./c.mjs";\nimport {\n  d,\n} from "./d.mjs";\nawait import("./e.mjs");\nawait import(url);\n';
+  assert.deepEqual(importsOf(source), { named: ["./a.mjs", "./b.mjs", "./c.mjs", "./d.mjs", "./e.mjs"], computed: 1 });
+});
+
+test("the CI planner and the review gate load only Node's modules and guarded code", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
-  const imports = (file) => [...readFileSync(join(root, file), "utf8")
-    .matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)]
-    .map((match) => match[1] ?? match[2]);
+  // Known exception (decision 0073): the planner's one computed import loads
+  // Vite from apps/desktop to find canvas inputs, and so runs the desktop's
+  // unguarded Vite configuration inside Plan the checks.
+  const computedAllowed = { "scripts/ci-plan.mjs": 1 };
   const seen = new Set();
   const visit = (file) => {
     if (seen.has(file)) return;
     seen.add(file);
     assert.equal(isGuarded(file, rules), true, `${file} decides CI but is not guarded`);
-    for (const name of imports(file)) {
+    const { named, computed } = importsOf(readFileSync(join(root, file), "utf8"));
+    assert.equal(computed, computedAllowed[file] ?? 0, `${file} has an import() this test cannot follow`);
+    for (const name of named) {
       if (name.startsWith("node:")) continue;
       assert.ok(name.startsWith("."), `${file} imports ${name}`);
       visit(relative(root, join(root, dirname(file), name)).replaceAll("\\", "/"));
@@ -228,7 +244,7 @@ const marker = (sha) => `Independent review: no P1 or P2 at ${sha}`;
 const comment = (body, login = "diyanko") => ({ user: { login }, body });
 
 /** Main checked out with a pull request's commits fetched beside it, as the Review gate sees them. */
-function pullRequest(t, { list = "guarded*\n", prList = list ?? "guarded*\n" } = {}) {
+function pullRequest(t, { list = "guarded*\nversion.txt\n", prList = list ?? "guarded*\nversion.txt\n", change = { "guarded.txt": "two\n" } } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-review-pr-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const raw = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
@@ -241,11 +257,12 @@ function pullRequest(t, { list = "guarded*\n", prList = list ?? "guarded*\n" } =
   if (list !== null) write(".github/review-paths", list);
   write("guarded.txt", "one\n");
   write("free.txt", "one\n");
+  write("version.txt", "0.1.0\n");
   const base = commit("base");
   raw("checkout", "-q", "-b", "pr");
   write(".github/review-paths", prList);
-  write("guarded.txt", "two\n");
-  const head = commit("guarded change");
+  for (const [path, text] of Object.entries(change)) write(path, text);
+  const head = commit("pull request change");
   raw("checkout", "-q", "main");
   const check = (pages, env = {}) => checkPullRequest({
     cwd: dir, env: { HEAD_SHA: head, BASE_SHA: base, ...env }, comments: () => JSON.stringify(pages),
@@ -281,4 +298,20 @@ test("the gate refuses a head it has not fetched, and runs without checking it o
   assert.throws(() => pr.check([], { HEAD_SHA: "f".repeat(40) }), /is not fetched/);
   assert.throws(() => pr.check([], { BASE_SHA: "" }), /set HEAD_SHA and BASE_SHA/);
   assert.equal(pr.raw("rev-parse", "HEAD"), pr.base);
+});
+
+test("the release app's release files need no review; its other guarded changes do", (t) => {
+  const release = pullRequest(t, { change: { "version.txt": "0.2.0\n" } });
+  assert.equal(release.check([], { AUTHOR: RELEASE_APP }).needed, false);
+  assert.deepEqual(release.check([], { AUTHOR: "someone-else" }).paths, ["version.txt"]);
+  const mixed = pullRequest(t, { change: { "version.txt": "0.2.0\n", "guarded.txt": "two\n" } });
+  assert.deepEqual(mixed.check([], { AUTHOR: RELEASE_APP }).paths, ["guarded.txt"]);
+});
+
+test("the release files are the ones release-please writes", () => {
+  const config = JSON.parse(readFileSync(new URL("../release-please-config.json", import.meta.url), "utf8"));
+  const { "release-type": type, packages: { ".": root } } = config;
+  assert.equal(type, "simple", "simple releases write version.txt and CHANGELOG.md");
+  const written = [".release-please-manifest.json", "CHANGELOG.md", "version.txt", ...root["extra-files"].map((file) => file.path ?? file)];
+  assert.deepEqual([...RELEASE_FILES].sort(), [...new Set(written)].sort());
 });
