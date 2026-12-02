@@ -379,6 +379,13 @@ jobs:
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
+      # Every shell reply fixture decodes with the generated C# contract; the probe links the same client.
+      - name: Test the WinUI engine contract (Windows)
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
+        run: |
+          dotnet run --project native/windows/ContractTests
+          dotnet build native/windows/Probe
+
       - name: Paste into Notepad (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.desktop == 'true'
         run: cargo test -p ibis-desktop --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
@@ -688,7 +695,25 @@ jobs:
           for installer in "${installers[@]}"; do
             gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$sha" --signer-workflow "$REPO/.github/workflows/preview.yml"
           done
-          echo "Installed journey uses nightly $sha" >> "$GITHUB_STEP_SUMMARY"
+          # The journey's evidence names the commit the packages were built from.
+          echo "ARTIFACT_REVISION=$sha" >> "$GITHUB_ENV"
+          echo "Installed journey uses nightly $sha with the qualification tools at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      # A slow mirror once took the whole job's time to download the test tools.
+      - name: Choose Ubuntu package cache (installed)
+        if: runner.os == 'Linux'
+        id: apt
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
+          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
+          bash scripts/ci-ubuntu-deps.sh cache-key installed >> "$GITHUB_OUTPUT"
+
+      - name: Cache Ubuntu package downloads (installed)
+        if: runner.os == 'Linux'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-${{ steps.apt.outputs.os }}-installed-${{ steps.apt.outputs.key }}
 
       - name: Install, exercise and remove the packages
         id: install

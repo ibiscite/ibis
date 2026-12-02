@@ -592,6 +592,59 @@ fn a_trailing_semicolon_cites_only_what_was_typed() {
     assert_eq!(added, [vale], "Tab adds what was typed, not the recent row beside it");
 }
 
+/// An early Return may deliver only a citation the person could expect.
+#[test]
+fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"book",
+            "author":[{"family":"Vale"}], "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"fen", "citation-key":"fen2024", "title":"Imaginary bridges", "type":"book",
+            "author":[{"family":"Fen"}], "issued":{"date-parts":[[2024]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let decided = |state: &PickerState| {
+        assert_eq!(state.citation.len(), 1, "the highlighted row is cited");
+        state.citation_decided
+    };
+    for (query, expected, case) in [
+        ("lanterns", true, "a best match"),
+        ("imaginary", false, "a tie"),
+        ("lanterms", false, "a typo match"),
+        ("lanterns zzqxv", false, "a closest match"),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert_eq!(decided(&state), expected, "{case}");
+    }
+
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+    let second = state.sections[0].rows[1].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_eq!(state.highlight.as_ref(), Some(&second));
+    assert!(decided(&state), "the person moved the highlight");
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary "}));
+    assert!(decided(&state), "a chosen row stays chosen while it is listed");
+    let first = state.sections[0].rows[0].id.clone();
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":first}));
+    assert!(decided(&state), "the person picked the first row");
+
+    let bridges = state.sections[0]
+        .rows
+        .iter()
+        .find(|row| row.title.as_deref() == Some("Imaginary bridges"));
+    let bridges = bridges.unwrap().id.clone();
+    act(&mut picker, &engine, json!({"intent":"highlight","item":bridges}));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));
+    assert_ne!(state.highlight.as_ref(), Some(&bridges), "the chosen row dropped out");
+    assert!(!decided(&state), "and the row in its place was not chosen");
+
+    let mut picker = with_recent(&engine, vec![bridges.clone()]);
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let state = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert_eq!(state.highlight.as_ref(), Some(&bridges), "a recent row is highlighted");
+    assert!(state.citation.iter().all(|entry| entry.added));
+    assert!(decided(&state), "an added citation cites no guessed row");
+}
+
 #[test]
 fn tab_adds_a_second_reference_from_the_recent_list() {
     let (_dir, engine) = two_books();

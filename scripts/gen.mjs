@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { csharpBindings } from "./gen-csharp.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings, swiftWords } from "./gen-swift.mjs";
 import { readLedger, renderLedger } from "./native-parity.mjs";
@@ -62,10 +63,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     }
     words.requestFailed = requestFailed;
   }
+  const pickerSchema = JSON.parse(made("picker-schema.json"));
   const native = {
-    "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(JSON.parse(made("picker-schema.json"))),
+    "native/macos/Sources/IbisNative/EngineContract.swift": swiftBindings(pickerSchema),
     "native/macos/Sources/IbisNative/PickerWords.swift": swiftWords(pickerWords),
     "native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift": nativeSettings(settingsSchema, settingsPages.macos, macWords),
+    "native/windows/IbisPicker/EngineContract.g.cs": csharpBindings(pickerSchema),
     "native/windows/IbisPicker/SettingsContract.g.cs": nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
   };
   if (target === "native") return native;

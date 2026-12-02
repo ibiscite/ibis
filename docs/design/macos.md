@@ -265,6 +265,13 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   settles. VoiceOver reads the result count after typing, new notices and
   changes to the citation, including Undo and Start Over. Tab reads the
   reference it added.
+- **Updates apply when nobody is using Ibis.** Sparkle downloads and verifies
+  an update in the background. Ibis installs it and relaunches, quietly, once
+  the picker is hidden with no citation in progress and no Settings, Library or
+  About window, shortcut recording or permission card is open. **Restart to
+  Update** in the menu bar applies it at once when no citation is in progress.
+  If macOS dropped the paste permission during the update, the permission card
+  opens after the relaunch. See [0019](../decisions/0019-updates.md).
 
 ## Platform building blocks
 

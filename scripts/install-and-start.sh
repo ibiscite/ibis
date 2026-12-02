@@ -5,7 +5,9 @@
 # start is never published. The app's name is read from what the package
 # installs, never assumed. A failed command and the end of its output become an
 # annotation, so the cause shows on the run summary.
-# RUNNER_OS, RUNNER_TEMP; IDENTIFIER: the app identity the build chose.
+# RUNNER_OS, RUNNER_TEMP; IDENTIFIER: the app identity the build chose;
+# ARTIFACT_REVISION (optional): the commit the packages' attestations name, which
+# the journey's evidence records instead of this checkout's.
 set -Eeo pipefail
 trap 'echo "::error::Failed at line $LINENO: $BASH_COMMAND"' ERR
 show() {
@@ -25,7 +27,9 @@ journey() {
   [ "${IBIS_INSTALLED_JOURNEY:-0}" = 1 ] || return 0
   local python=python3
   if [ "$RUNNER_OS" = Windows ]; then python=python; fi
-  bash scripts/ci-native-journey.sh "$python" scripts/smoke-native.py --journey --app "$1" --output "screenshots/journey-$RUNNER_OS" --identifier "$2"
+  local revision=()
+  if [ -n "${ARTIFACT_REVISION:-}" ]; then revision=(--artifact-revision "$ARTIFACT_REVISION"); fi
+  bash scripts/ci-native-journey.sh "$python" scripts/smoke-native.py --journey --app "$1" --output "screenshots/journey-$RUNNER_OS" --identifier "$2" "${revision[@]}"
 }
 
 macos_budget() (
@@ -49,9 +53,10 @@ macos_budget() (
 )
 
 linux() {
-  sudo apt-get update
-  # Only test tools here; the .deb must bring its own runtime libraries.
-  sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox xterm python3-pyatspi xclip at-spi2-core fonts-noto-core fonts-noto-cjk
+  # Only test tools here, with CI's bounded retries; the .deb must bring its own
+  # runtime libraries.
+  bash scripts/ci-ubuntu-deps.sh installed
+  sudo chmod -R a+rX /var/cache/apt/archives
   show sudo apt-get install -y ./dist/Ibis-Linux.deb
   package=$(dpkg-deb --field dist/Ibis-Linux.deb Package)
   app=$(dpkg -L "$package" | grep -m1 '^/usr/bin/')
@@ -81,7 +86,8 @@ macos() {
   test -n "$bundle" || { echo "::error::The disk image holds no app"; exit 1; }
   installed="$apps/$(basename "$bundle")"
   ditto "$bundle" "$installed"
-  hdiutil detach "$mount"
+  # A system scan can still hold the read-only image after the copy.
+  hdiutil detach "$mount" || hdiutil detach -force "$mount"
   codesign --verify --deep --strict "$installed"
   local plist="$installed/Contents/Info.plist" executable
   executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
@@ -105,6 +111,11 @@ macos() {
     local bundled="$installed/Contents/MacOS/ibis"
     "$bundled" search garcia --file fixtures/bibtex/fidelity.bib
     "$bundled" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
+    # On a hosted runner nobody can answer the paste permission prompt, so
+    # grant it to the staged bundle the way a person would, and nowhere else.
+    if [ "${IBIS_INSTALLED_JOURNEY:-0}" = 1 ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ]; then
+      bash scripts/macos-grant-paste.sh "$installed"
+    fi
   fi
   local qualification=0
   journey "$journey_app" "$journey_identifier" || qualification=$?

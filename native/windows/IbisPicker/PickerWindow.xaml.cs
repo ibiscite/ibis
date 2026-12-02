@@ -27,12 +27,12 @@ public sealed partial class PickerWindow : Window
     private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
     private SettingsWindow? settingsWindow;
-    private PickerSettings? savedSettings;
+    private SettingsResult? savedSettings;
     private PickerLibrary? library;
     private string? libraryProblem;
     private string? copyConfirmation;
     private PickerNotice? notice;
-    private PickerPreview? preview;
+    private PickerPreviewResult? preview;
     private bool running;
     private bool applying;
     private bool active;
@@ -151,9 +151,9 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool initial, PickerSettings? confirmed = null)
+    private async Task OpenLibrary(PickerEngine client, bool initial, SettingsResult? confirmed = null)
     {
-        PickerOpen? opened = null;
+        PickerOpenResult? opened = null;
         PickerState? state = null;
         try
         {
@@ -170,7 +170,7 @@ public sealed partial class PickerWindow : Window
 
             // This shell always copies. Report the capability once per engine opening.
             var reason = opened.PasteEnabled ? PickerNoticeCopyReason.CopyOnly : PickerNoticeCopyReason.PasteOff;
-            state = opened.Library?.Condition == "ready"
+            state = opened.Library?.Condition == PickerLibraryCondition.Ready
                 ? await client.SetCopyPresentationAsync(reason, closing.Token)
                 : opened.State;
         }
@@ -182,7 +182,7 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested)
             return;
 
-        bool ready = opened?.Library?.Condition == "ready";
+        bool ready = opened?.Library?.Condition == PickerLibraryCondition.Ready;
         copyConfirmation = opened?.CopyConfirmation;
         if (opened is not null)
         {
@@ -261,7 +261,7 @@ public sealed partial class PickerWindow : Window
         queryRevision++;
         SetNotice(null);
         Preview.Text = "";
-        SubmitAct(new { intent = "type", query = inputQuery });
+        SubmitAct(new PickerIntentType(inputQuery));
     }
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
@@ -285,14 +285,14 @@ public sealed partial class PickerWindow : Window
         {
             args.Handled = true;
             int step = args.Key == VirtualKey.Up ? -1 : 1;
-            SubmitAct(new { intent = "move", step });
+            SubmitAct(new PickerIntentMove(step));
         }
     }
 
     private void ResultSelected(object sender, SelectionChangedEventArgs args)
     {
         if (!applying && shownQueryRevision == queryRevision && Results.SelectedItem is PickerRow row)
-            SubmitAct(new { intent = "highlight", item = row.Id });
+            SubmitAct(new PickerIntentHighlight(row.Id));
     }
 
     private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings(OpenSettingsButton);
@@ -310,7 +310,7 @@ public sealed partial class PickerWindow : Window
 
         initialFocusPending = false;
         var window = new SettingsWindow(
-            glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(glyph), closing.Token))),
+            glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(SearchGlyph: glyph), closing.Token))),
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
@@ -343,7 +343,7 @@ public sealed partial class PickerWindow : Window
             Enqueue(client => UpdateSettings(client, () => client.ReadSettingsAsync(closing.Token)));
     }
 
-    private async Task UpdateSettings(PickerEngine client, Func<Task<PickerSettings>> request, SettingsWindow? chooser = null)
+    private async Task UpdateSettings(PickerEngine client, Func<Task<SettingsResult>> request, SettingsWindow? chooser = null)
     {
         bool libraryRefused = false;
         try
@@ -379,11 +379,11 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private void ShowSearchGlyph(string glyph)
+    private void ShowSearchGlyph(SearchGlyph glyph)
     {
-        IbisSearchMark.Visibility = glyph == "bird" ? Visibility.Visible : Visibility.Collapsed;
-        MagnifyingGlass.Visibility = glyph == "magnifier" ? Visibility.Visible : Visibility.Collapsed;
-        Search.Padding = new Thickness(glyph == "none" ? 10 : 40, 6, 10, 6);
+        IbisSearchMark.Visibility = glyph == SearchGlyph.Bird ? Visibility.Visible : Visibility.Collapsed;
+        MagnifyingGlass.Visibility = glyph == SearchGlyph.Magnifier ? Visibility.Visible : Visibility.Collapsed;
+        Search.Padding = new Thickness(glyph == SearchGlyph.None ? 10 : 40, 6, 10, 6);
     }
 
     private void ShowFormats(PickerFormat[] choices)
@@ -415,7 +415,7 @@ public sealed partial class PickerWindow : Window
         {
             if (source != libraryRevision)
                 return;
-            var state = await engine.ActAsync(new { intent = "use-format", id }, closing.Token);
+            var state = await engine.ActAsync(new PickerIntentUseFormat(id), closing.Token);
             if (!closing.IsCancellationRequested && query == queryRevision && state.Query == Search.Text)
                 Show(state, input == inputRevision);
         });
@@ -423,7 +423,7 @@ public sealed partial class PickerWindow : Window
 
     private void CopyClicked(object sender, RoutedEventArgs args) => SubmitCopy();
 
-    private void SubmitAct(object intent)
+    private void SubmitAct(PickerIntent intent)
     {
         long query = queryRevision;
         long input = ++inputRevision;
@@ -431,7 +431,7 @@ public sealed partial class PickerWindow : Window
         Enqueue(engine => Act(engine, intent, query, input));
     }
 
-    private async Task Act(PickerEngine engine, object intent, long query, long input)
+    private async Task Act(PickerEngine engine, PickerIntent intent, long query, long input)
     {
         if (query != queryRevision)
             return;
@@ -490,13 +490,13 @@ public sealed partial class PickerWindow : Window
         if (!copied)
         {
             // The engine spent the ticket even though the clipboard refused it.
-            await Act(engine, new { intent = "move", step = 0 }, queryRevision, input);
+            await Act(engine, new PickerIntentMove(0), queryRevision, input);
             if (!closing.IsCancellationRequested && input == inputRevision)
                 Status.Text = "Nothing was copied. Try again.";
             return;
         }
 
-        await Act(engine, new { intent = "type", query = inputQuery }, queryRevision, input);
+        await Act(engine, new PickerIntentType(inputQuery), queryRevision, input);
         if (!closing.IsCancellationRequested && input == inputRevision && active)
         {
             SetNoticeBar(copyConfirmation, InfoBarSeverity.Success);
@@ -551,7 +551,7 @@ public sealed partial class PickerWindow : Window
             }
 
             var rows = (PickerRow[])Results.ItemsSource;
-            int selected = Array.FindIndex(rows, row => row.Matches(state.Highlight));
+            int selected = Array.FindIndex(rows, row => row.Id == state.Highlight);
             Results.SelectedIndex = selected;
             if (selected >= 0)
                 Results.ScrollIntoView(rows[selected]);
@@ -561,17 +561,17 @@ public sealed partial class PickerWindow : Window
                 if (state.Format is { } id && formats.TryGetValue(id, out var format))
                     format.IsChecked = true;
                 FormatLabel.Text = state.Screen.FormatName;
-                FormatChooser.IsEnabled = state.Screen.Action("format").Enabled;
+                FormatChooser.IsEnabled = state.Screen.Action(PickerActionId.Format).Enabled;
                 ToolTipService.SetToolTip(FormatChooser, state.Screen.FormatContext);
                 AutomationProperties.SetName(FormatChooser, state.Screen.FormatAccessibilityLabel);
-                CopyCitation.Content = state.Screen.Action("copy").Label;
+                CopyCitation.Content = state.Screen.Action(PickerActionId.Copy).Label;
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
                 Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
             }
 
-            preview = currentInput && state.Screen.Action("copy").Enabled ? state.Preview : null;
+            preview = currentInput && state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
             CopyCitation.IsEnabled = preview is not null;
         }
         finally
@@ -594,7 +594,7 @@ public sealed partial class PickerWindow : Window
     }
 
     private void ShowNotice() => SetNoticeBar(notice?.Text,
-        notice?.Kind == "problem" ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
+        notice?.Kind == PickerNoticeKind.Problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
 
     private void ClearCopyConfirmation()
     {

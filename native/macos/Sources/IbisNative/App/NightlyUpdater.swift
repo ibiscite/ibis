@@ -2,29 +2,27 @@
 import AppKit
 import Sparkle
 
-/// Sparkle owns verification and replacement. The app decides whether replacing
-/// the running process would interrupt a citation.
+/// Sparkle owns verification and replacement. The app decides when replacing
+/// the running process interrupts nobody (`StagedUpdate`).
 @MainActor
 final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     private let bundle: Bundle
     private let feed: String
-    private let canRestart: () -> Bool
-    private var stagedInstall: (() -> Void)?
-    private(set) var restarting = false
+    private let staged: StagedUpdate
     private lazy var updater = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: self, delegate: self)
     private lazy var command: NSMenuItem = {
-        let item = NSMenuItem(title: "Restart to Update", action: #selector(restart), keyEquivalent: "")
+        let item = NSMenuItem(title: PickerWords.text(.noticeRestartAction), action: #selector(restart), keyEquivalent: "")
         item.target = self
         return item
     }()
 
-    private init(bundle: Bundle, feed: String, canRestart: @escaping () -> Bool) {
+    private init(bundle: Bundle, feed: String, staged: StagedUpdate) {
         self.bundle = bundle
         self.feed = feed
-        self.canRestart = canRestart
+        self.staged = staged
     }
 
-    static func make(bundle: Bundle = .main, canRestart: @escaping () -> Bool) -> NightlyUpdater? {
+    static func make(bundle: Bundle = .main, staged: StagedUpdate) -> NightlyUpdater? {
         let framework = Bundle(for: SPUUpdater.self)
         guard framework.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String == "2.10.1",
               bundle.bundleIdentifier == "com.ibiscite.ibis.native",
@@ -39,19 +37,21 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
               bundle.object(forInfoDictionaryKey: "SUAllowsAutomaticUpdates") as? Bool == true,
               bundle.object(forInfoDictionaryKey: "SUAutomaticallyUpdate") as? Bool == true,
               bundle.object(forInfoDictionaryKey: "SUShowReleaseNotes") as? Bool == false else { return nil }
-        return NightlyUpdater(bundle: bundle, feed: feed, canRestart: canRestart)
+        return NightlyUpdater(bundle: bundle, feed: feed, staged: staged)
     }
 
+    var restarting: Bool { staged.restarting }
+
     var restartItem: NSMenuItem? {
-        guard stagedInstall != nil, !restarting else { return nil }
-        command.isEnabled = canRestart()
+        guard staged.isStaged, !staged.restarting else { return nil }
+        command.isEnabled = staged.canRestart
         return command
     }
 
     var canTerminate: Bool {
         // Sparkle can replace the bundle on ordinary Quit before it delivers
         // the staged callback. Guard the entire update session.
-        restarting || (stagedInstall == nil && !updater.sessionInProgress) || canRestart()
+        staged.restarting || (!staged.isStaged && !updater.sessionInProgress) || staged.canRestart
     }
 
     var releaseNotes: NSAttributedString? {
@@ -70,10 +70,8 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     @objc private func restart() {
-        guard let stagedInstall, !restarting, canRestart() else { return }
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return }
-        restarting = true
-        stagedInstall()
+        staged.restartNow()
     }
 
     func feedURLString(for updater: SPUUpdater) -> String? { feed }
@@ -94,7 +92,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                  immediateInstallationBlock install: @escaping () -> Void) -> Bool {
-        stagedInstall = install
+        staged.stage(install)
         return true
     }
 
@@ -122,13 +120,19 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func showUpdateReleaseNotes(with downloadData: SPUDownloadData) {}
     func showUpdateReleaseNotesFailedToDownloadWithError(_ error: any Error) {}
     func showUpdateNotFoundWithError(_ error: any Error, acknowledgement: @escaping () -> Void) { acknowledgement() }
-    func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) { acknowledgement() }
+    func showUpdaterError(_ error: any Error, acknowledgement: @escaping () -> Void) {
+        staged.failed(error)
+        acknowledgement()
+    }
 
     func dismissUpdateInstallation() {}
 
+    func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        staged.failed(error)
+    }
+
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
-        stagedInstall = nil
-        restarting = false
+        staged.finished(error: error)
     }
 }
 #endif

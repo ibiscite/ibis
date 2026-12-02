@@ -17,6 +17,7 @@ node_modules/
 
 # Agent worktrees
 /.claude/worktrees/
+/.worktrees/
 __pycache__/
 
 # Public website build output

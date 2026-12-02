@@ -1,6 +1,5 @@
-// The picker contract uses named structs, string enums, internally tagged
-// request enums and scalar/array properties. Fail on any other schema shape
-// rather than guessing its ABI.
+import { contractShapes } from "./gen-contract.mjs";
+
 const camel = (name) => name.replace(/[-_]([a-zA-Z])/g, (_, letter) => letter.toUpperCase());
 const identifier = /^[a-zA-Z_]\w*$/;
 const keywords = new Set(["case", "default", "enum", "let", "protocol", "repeat", "self", "struct", "subscript", "switch", "typealias", "var"]);
@@ -10,64 +9,28 @@ export function fieldName(wire) {
   return keywords.has(name) ? `\`${name}\`` : name;
 }
 
-export function swiftBindings(methods) {
-  const definitions = new Map();
-  function define(name, schema) {
-    const previous = definitions.get(name);
-    if (previous && JSON.stringify(previous) !== JSON.stringify(schema)) {
-      throw new Error(`conflicting picker schemas for ${name}`);
-    }
-    definitions.set(name, schema);
+function type(shape) {
+  switch (shape.kind) {
+    case "ref": return shape.name;
+    case "optional": return `${type(shape.inner)}?`;
+    case "string": return "String";
+    case "boolean": return "Bool";
+    case "integer": return shape.unsigned ? "UInt64" : "Int64";
+    case "array": return `[${type(shape.inner)}]`;
+    default: throw new Error(`unsupported picker property ${shape.kind}`);
   }
+}
 
-  function root(schema) {
-    const { $defs, $schema, title, ...body } = schema;
-    if (!identifier.test(title ?? "")) throw new Error(`picker schema needs a named root`);
-    for (const [name, definition] of Object.entries($defs ?? {})) define(name, definition);
-    define(title, body);
-    return title;
-  }
-
-  function type(schema) {
-    if (schema.$ref) {
-      const name = schema.$ref.split("/").at(-1);
-      if (!definitions.has(name)) throw new Error(`unknown picker schema ${name}`);
-      return name;
-    }
-    if (Array.isArray(schema.type) && schema.type.length === 2 && schema.type.includes("null")) {
-      return `${type({ ...schema, type: schema.type.find((kind) => kind !== "null") })}?`;
-    }
-    if (schema.anyOf?.length === 2 && schema.anyOf.some((part) => part.type === "null")) {
-      return `${type(schema.anyOf.find((part) => part.type !== "null"))}?`;
-    }
-    switch (schema.type) {
-      case "string": return "String";
-      case "boolean": return "Bool";
-      case "integer": return schema.minimum >= 0 ? "UInt64" : "Int64";
-      case "array": return `[${type(schema.items)}]`;
-      default: throw new Error(`unsupported picker property ${JSON.stringify(schema)}`);
-    }
-  }
-
-  function declaration(name, schema) {
-    const strings = (part) => part.type === "string" && (part.enum
-      ?? (typeof part.const === "string" ? [part.const] : undefined));
-    const variants = strings(schema)
-      || (schema.oneOf?.every(strings) ? schema.oneOf.flatMap(strings) : undefined);
-    if (variants) {
-      const cases = variants.map((wire) => `    case ${fieldName(wire)} = ${JSON.stringify(wire)}`);
+function declaration(name, shape) {
+  switch (shape.kind) {
+    case "enum": {
+      const cases = shape.values.map((wire) => `    case ${fieldName(wire)} = ${JSON.stringify(wire)}`);
       return `enum ${name}: String, Codable, Hashable, Sendable {\n${cases.join("\n")}\n}`;
     }
-    const tag = tagOf(schema);
-    if (tag) return taggedUnion(name, schema, tag);
-    if (schema.type === "object" && schema.properties) {
-      const required = new Set(schema.required ?? []);
-      const fields = Object.entries(schema.properties).map(([wire, value]) => {
-        const name = fieldName(wire);
-        const base = type(value);
-        const optional = required.has(wire) || base.endsWith("?") ? "" : "?";
-        return { wire, name, line: `    let ${name}: ${base}${optional}` };
-      });
+    case "union": return taggedUnion(name, shape);
+    case "record": {
+      const fields = shape.fields.map(({ wire, type: field }) =>
+        ({ wire, name: fieldName(wire), line: `    let ${fieldName(wire)}: ${type(field)}` }));
       const codingKeys = fields.some(({ wire, name }) => wire !== name) ? [
         "",
         "    enum CodingKeys: String, CodingKey {",
@@ -76,69 +39,56 @@ export function swiftBindings(methods) {
       ] : [];
       return [`struct ${name}: Codable, Hashable, Sendable {`, ...fields.map(({ line }) => line), ...codingKeys, "}"].join("\n");
     }
-    return `typealias ${name} = ${type(schema)}`;
+    case "alias": return `typealias ${name} = ${type(shape.type)}`;
+    default: throw new Error(`unsupported picker type ${shape.kind}`);
   }
+}
 
-  // An internally tagged enum (`#[serde(tag = "...")]`): every variant is an
-  // object whose tag property is one constant string. Requests only, so encode.
-  function tagOf(schema) {
-    const parts = schema.oneOf;
-    if (!parts?.every((part) => part.type === "object" && part.properties)) return undefined;
-    const tags = Object.keys(parts[0].properties).filter((key) =>
-      parts.every((part) => typeof part.properties[key]?.const === "string"));
-    return tags.length === 1 ? tags[0] : undefined;
-  }
+// An internally tagged enum: requests only, so encode.
+function taggedUnion(name, { tag, variants }) {
+  const keys = new Map([[tag, fieldName(tag)]]);
+  const cases = variants.map(({ wire, fields }) => {
+    for (const field of fields) keys.set(field.wire, fieldName(field.wire));
+    return { wire, name: fieldName(wire), fields: fields.map((field) => ({ name: fieldName(field.wire), type: type(field.type) })) };
+  });
+  const lines = cases.map(({ name, fields }) => fields.length
+    ? `    case ${name}(${fields.map((field) => `${field.name}: ${field.type}`).join(", ")})`
+    : `    case ${name}`);
+  const encodes = cases.map(({ wire, name, fields }) => [
+    fields.length ? `        case let .${name}(${fields.map((field) => field.name).join(", ")}):` : `        case .${name}:`,
+    `            try container.encode(${JSON.stringify(wire)}, forKey: .${fieldName(tag)})`,
+    ...fields.map((field) => field.type.endsWith("?")
+      ? `            try container.encodeIfPresent(${field.name}, forKey: .${field.name})`
+      : `            try container.encode(${field.name}, forKey: .${field.name})`),
+  ].join("\n"));
+  return [
+    `enum ${name}: Encodable, Hashable, Sendable {`,
+    ...lines,
+    "",
+    "    private enum CodingKeys: String, CodingKey {",
+    ...[...keys].map(([wire, key]) => `        case ${key} = ${JSON.stringify(wire)}`),
+    "    }",
+    "",
+    "    func encode(to encoder: Encoder) throws {",
+    "        var container = encoder.container(keyedBy: CodingKeys.self)",
+    "        switch self {",
+    ...encodes,
+    "        }",
+    "    }",
+    "}",
+  ].join("\n");
+}
 
-  function taggedUnion(name, schema, tag) {
-    const keys = new Map([[tag, fieldName(tag)]]);
-    const variants = schema.oneOf.map((part) => {
-      const required = new Set(part.required ?? []);
-      const fields = Object.entries(part.properties).filter(([wire]) => wire !== tag).map(([wire, value]) => {
-        const base = type(value);
-        const optional = required.has(wire) || base.endsWith("?") ? "" : "?";
-        keys.set(wire, fieldName(wire));
-        return { wire, name: fieldName(wire), type: `${base}${optional}` };
-      });
-      return { wire: part.properties[tag].const, name: fieldName(part.properties[tag].const), fields };
-    });
-    const cases = variants.map(({ name, fields }) => fields.length
-      ? `    case ${name}(${fields.map((field) => `${field.name}: ${field.type}`).join(", ")})`
-      : `    case ${name}`);
-    const encodes = variants.map(({ wire, name, fields }) => [
-      fields.length ? `        case let .${name}(${fields.map((field) => field.name).join(", ")}):` : `        case .${name}:`,
-      `            try container.encode(${JSON.stringify(wire)}, forKey: .${fieldName(tag)})`,
-      ...fields.map((field) => field.type.endsWith("?")
-        ? `            try container.encodeIfPresent(${field.name}, forKey: .${field.name})`
-        : `            try container.encode(${field.name}, forKey: .${field.name})`),
-    ].join("\n"));
-    return [
-      `enum ${name}: Encodable, Hashable, Sendable {`,
-      ...cases,
-      "",
-      "    private enum CodingKeys: String, CodingKey {",
-      ...[...keys].map(([wire, key]) => `        case ${key} = ${JSON.stringify(wire)}`),
-      "    }",
-      "",
-      "    func encode(to encoder: Encoder) throws {",
-      "        var container = encoder.container(keyedBy: CodingKeys.self)",
-      "        switch self {",
-      ...encodes,
-      "        }",
-      "    }",
-      "}",
-    ].join("\n");
-  }
-
+export function swiftBindings(schemas) {
+  const { methods, types } = contractShapes(schemas);
   const calls = methods.map(({ method, params, result }) => {
-    const request = root(params);
-    const reply = root(result);
     // Named for the method, so a request type can be named for what it holds.
     const name = `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
     return [
       `enum ${name}: PickerRPC {`,
       `    static let name = ${JSON.stringify(method)}`,
-      `    typealias Parameters = ${request}`,
-      `    typealias Reply = ${reply}`,
+      `    typealias Parameters = ${params}`,
+      `    typealias Reply = ${result}`,
       "}",
     ].join("\n");
   });
@@ -146,8 +96,7 @@ export function swiftBindings(methods) {
     "// Generated by node scripts/gen.mjs from the engine's picker method schemas. Do not edit.",
     "protocol PickerRPC {\n    static var name: String { get }\n    associatedtype Parameters: Encodable\n    associatedtype Reply: Decodable\n}",
     ...calls,
-    ...[...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-      .map(([name, schema]) => declaration(name, schema)),
+    ...types.map(({ name, shape }) => declaration(name, shape)),
     "",
   ].join("\n\n");
 }

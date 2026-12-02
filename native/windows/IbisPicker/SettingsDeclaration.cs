@@ -4,10 +4,10 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    /// The catalogue that matches the system's language, else English. A
-    /// property, not a field: Words is set in the generated part of this class.
-    public static string Language => Words.Keys.FirstOrDefault(tag =>
-        tag.Split('-')[0] == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) ?? "en-US";
+    /// The contract language that matches the system's, else English. Follows
+    /// the generated Language, so a catalogue added there is offered here.
+    public static Language Language { get; } = Enum.GetValues<Language>().FirstOrDefault(language =>
+        LanguageConverter.Wire(language).Split('-')[0] == CultureInfo.CurrentUICulture.TwoLetterISOLanguageName, Language.EnUS);
 
-    internal static string Text(string id) => Words[Language][id];
+    internal static string Text(string id) => Words[LanguageConverter.Wire(Language)][id];
 }

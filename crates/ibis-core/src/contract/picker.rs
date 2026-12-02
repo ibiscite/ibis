@@ -461,6 +461,10 @@ pub struct PickerState {
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.
     pub citation: Vec<PickerEntry>,
+    /// Return may deliver this citation before the person has seen it: it
+    /// cites no highlighted row the engine only guessed (a closest or typo
+    /// match, or one tied with the next) that the person did not choose.
+    pub citation_decided: bool,
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
