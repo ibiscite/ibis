@@ -678,6 +678,8 @@ final class PickerTests: XCTestCase {
         defer { panel.dismiss() }
         try await eventually { store.libraryReady && store.settled }
         let search = try XCTUnwrap(panel.searchField)
+        let trail = FocusTrail.record(panel)
+        defer { trail.stop(panel) }
 
         // A late reply can remove or disable the focused control: no match leaves no citation to deliver.
         func typed(_ query: String) async throws {
@@ -696,9 +698,12 @@ final class PickerTests: XCTestCase {
 
             // The control returns without taking focus back from search.
             try await typed("north")
+            try await panel.waitForFocus("search holds the keyboard after \(control) returns") {
+                search.hasFocus && panel.keyboardFocus?.wrappedValue == nil
+            }
             try send("e", key: UInt16(kVK_ANSI_E), to: panel)
-            try await panel.waitForFocus("search keeps typing after \(control) returns") {
-                store.settled && store.query == "northe" && search.hasFocus
+            try await panel.waitForFocus("the key typed after \(control) returns reaches search") {
+                store.settled && store.query == "northe"
             }
             try await typed("")
         }
@@ -753,6 +758,7 @@ final class PickerTests: XCTestCase {
 
     @MainActor
     private func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
+        if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
         window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
     }
 

@@ -118,17 +118,28 @@ extension NSWindow {
 
 @MainActor
 extension PickerPanel {
+    /// Where keys go and what search holds, in one line.
+    var keyboardState: String {
+        let editor = searchField?.currentEditor()
+        let selection = editor.map { "\($0.selectedRange.location)+\($0.selectedRange.length)" } ?? "none"
+        return "responder=\(firstResponder.map { "\(type(of: $0))" } ?? "nil"), "
+            + "keyboardFocus=\(keyboardFocus.map { String(describing: $0.wrappedValue) } ?? "unbound"), "
+            + "searchFocus=\(searchField?.hasFocus == true), query=\(store.query.debugDescription), "
+            + "editor=\((editor?.string).debugDescription), selection=\(selection)"
+    }
+
     /// Everything that decides where the next key goes.
     var keyboardSnapshot: String {
-        focusSnapshot + ", keyboardFocus=\(keyboardFocus.map { String(describing: $0.wrappedValue) } ?? "unbound"), "
-            + "searchFocus=\(searchField?.hasFocus == true), pickerOpen=\(pickerIsOpen), settled=\(store.settled), "
+        focusSnapshot + ", " + keyboardState + ", pickerOpen=\(pickerIsOpen), settled=\(store.settled), "
             + "opening=\(store.isOpening), editing=\(store.editing != nil)"
     }
 
-    /// Waits for one named focus transition. An expired wait reports the window, responder and picker state.
+    /// Waits for one named focus transition. An expired wait reports the window, responder,
+    /// picker state and the recent focus trail.
     func waitForFocus(_ transition: String, file: StaticString = #filePath, line: UInt = #line,
                       _ condition: () -> Bool) async throws {
-        try await eventually(details: "Keyboard focus: \(transition)", observed: keyboardSnapshot, condition,
+        try await eventually(details: "Keyboard focus: \(transition)",
+                             observed: keyboardSnapshot + FocusTrail.report(for: self), condition,
                              file: file, line: line)
     }
 
@@ -138,6 +149,50 @@ extension PickerPanel {
         try await waitForFocus("\(control) takes focus from search", file: file, line: line) {
             keyboardFocus?.wrappedValue == control && searchField?.hasFocus == false
         }
+    }
+}
+
+/// Records each change in where keys go, and each key a test sends, so an expired focus
+/// wait shows the order of events rather than only the final state.
+@MainActor
+final class FocusTrail {
+    private static var trails: [ObjectIdentifier: FocusTrail] = [:]
+    private var entries: [(ContinuousClock.Instant, String)] = []
+    private var watcher: Task<Void, Never>?
+    private let start = ContinuousClock.now
+
+    /// Starts recording for `panel` until `stop`.
+    static func record(_ panel: PickerPanel) -> FocusTrail {
+        let trail = FocusTrail()
+        trails[ObjectIdentifier(panel)] = trail
+        trail.watcher = Task { @MainActor [weak panel, weak trail] in
+            while !Task.isCancelled, let panel, let trail {
+                trail.note(panel.keyboardState)
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
+        return trail
+    }
+
+    static func note(_ entry: String, for panel: PickerPanel) { trails[ObjectIdentifier(panel)]?.note(entry) }
+
+    static func report(for panel: PickerPanel) -> String {
+        guard let trail = trails[ObjectIdentifier(panel)] else { return "" }
+        let lines = trail.entries.suffix(16).map { at, entry in
+            "  +\((at - trail.start).components.seconds)s\((at - trail.start).components.attoseconds / 1_000_000_000_000_000)ms \(entry)"
+        }
+        return "\nFocus trail (oldest first):\n" + lines.joined(separator: "\n")
+    }
+
+    func stop(_ panel: PickerPanel) {
+        watcher?.cancel()
+        Self.trails[ObjectIdentifier(panel)] = nil
+    }
+
+    private func note(_ entry: String) {
+        guard entries.last?.1 != entry else { return }
+        entries.append((.now, entry))
+        if entries.count > 64 { entries.removeFirst() }
     }
 }
 
