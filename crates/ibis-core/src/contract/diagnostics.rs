@@ -6,7 +6,6 @@ use super::{ErrorCode, ErrorReason, LibraryKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
-#[path = "diagnostics_text.rs"]
 mod text;
 pub use text::{code_name, render, render_unreachable, render_unreachable_json};
 
