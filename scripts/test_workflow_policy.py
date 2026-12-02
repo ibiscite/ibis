@@ -3,8 +3,9 @@ parser, never with regular expressions.
 
 "CI result" is the required merge check and confirms main before publication.
 Main and daily/manual runs test every platform. Pull requests select checks by
-changed paths. Daily/manual runs every qualifier. The reporter is outside the
-result.
+changed paths. Daily/manual runs add the source's WebKit and fuzzing checks.
+Installed packages are qualified apart, by Nightly qualification, whose result
+names the Nightly it installed. Reporters are outside the results.
 """
 
 import json
@@ -60,7 +61,7 @@ class CiResultTest(unittest.TestCase):
         key, jobs = result_job(self.workflow)
         needs = jobs[key].get("needs", [])
         needs = [needs] if isinstance(needs, str) else list(needs)
-        self.assertEqual(sorted(needs), sorted(name for name in jobs if name not in {key, "nightly-report"}))
+        self.assertEqual(sorted(needs), sorted(name for name in jobs if name not in {key, "daily-report"}))
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "contract report runs on Linux")
     def test_contract_report_failure_only_writes_an_advisory_notice(self):
@@ -162,7 +163,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "web", "dependencies"]))
         # Every job the result needs is either always required, planned or qualification.
         planned = {"rust", "interface", "pictures", "conformance", "release-checks"}
-        qualification = {"webkit", "fuzz", "installed"}
+        qualification = {"webkit", "fuzz"}
         self.assertEqual(set(jobs["result"]["needs"]), {"plan", "web", "dependencies"} | planned | qualification)
         for name, job in jobs.items():
             if "needs.plan.outputs" in str(job.get("if", "")):
@@ -243,13 +244,41 @@ class CiResultTest(unittest.TestCase):
         reporter = next(step for step in jobs["dependencies"]["steps"] if step.get("name") == "Report advisory failure")
         self.assertEqual(reporter["env"]["SCHEDULE"], "${{ github.event.schedule }}")
 
-    def test_daily_qualification_and_failure_reporting_remain_required(self):
+    def test_daily_source_checks_and_failure_reporting_remain_required(self):
         jobs = self.workflow["jobs"]
         self.assertIn("release-checks", jobs["result"]["needs"])
-        for name in ["webkit", "installed", "fuzz"]:
+        for name in ["webkit", "fuzz"]:
             self.assertEqual(jobs[name]["if"], "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'")
             self.assertIn(name, jobs["result"]["needs"])
-        self.assertEqual(jobs["nightly-report"]["needs"], ["result", "installed"])
+        self.assertEqual(jobs["daily-report"]["needs"], "result")
+        # No CI job installs a published package: that is Nightly qualification.
+        self.assertFalse(any("install-and-start.sh" in step.get("run", "")
+                             for job in jobs.values() for step in job.get("steps", [])))
+
+    def test_nightly_qualification_names_the_nightly_and_reports_apart(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertIn("needs.nightly.outputs.short", jobs["installed"]["name"])
+        self.assertEqual(jobs["installed"]["needs"], "nightly")
+        for step in jobs["installed"]["steps"]:
+            if "run" in step:
+                self.assertNotIn("git/ref/tags/nightly", step["run"])  # one tag read for every system
+        install = next(step for step in jobs["installed"]["steps"] if step.get("id") == "install")
+        self.assertEqual(install["env"]["ARTIFACT_REVISION"], "${{ needs.nightly.outputs.sha }}")
+        self.assertEqual(jobs["result"]["name"], "Nightly qualification result")
+        self.assertEqual(jobs["result"]["needs"], ["nightly", "installed"])
+        self.assertEqual(jobs["report"]["needs"], ["nightly", "installed", "result"])
+        self.assertEqual(jobs["report"]["permissions"]["issues"], "write")
+
+    def test_only_lost_runners_on_main_are_retried(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/retry-lost-runners.yml").read_text(encoding="utf-8"))
+        events = workflow.get("on", workflow.get(True))
+        self.assertEqual(events, {"workflow_run": {"workflows": ["CI", "Nightly qualification"], "types": ["completed"], "branches": ["main"]}})
+        self.assertEqual(workflow["permissions"], {})
+        job = workflow["jobs"]["retry"]
+        self.assertIn("github.event.workflow_run.run_attempt == 1", job["if"])
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
+        self.assertIn("bash scripts/ci-lost-runner.sh", job["steps"][-1]["run"])
 
     def test_release_advisories_gate_publication(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))

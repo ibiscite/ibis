@@ -1,0 +1,49 @@
+name: Retry lost runners
+
+# A job GitHub never started, or whose runner it lost, says nothing about the
+# code. When that is the only failure in a first attempt of CI or Nightly
+# qualification on main (scripts/ci-lost-runner.sh), the failed jobs and the
+# jobs that need them run once more. Any other failure stands.
+on:
+  workflow_run:
+    workflows: [CI, Nightly qualification]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Rerun a run that lost a runner
+    if: >-
+      github.event.workflow_run.run_attempt == 1
+      && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled')
+      && github.event.workflow_run.event != 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # Rerun the failed jobs.
+      checks: read # Read why each job failed.
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
+      - name: Rerun only when every failure lost its runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          ATTEMPT: '1'
+        run: |
+          if [ "$(bash scripts/ci-lost-runner.sh)" = retry ]; then
+            gh run rerun "$RUN_ID" --failed --repo "$REPO"
+            echo "Reran the failed jobs of $RUN_URL: a runner was lost." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Kept $RUN_URL as it is: a job ran and failed, or nothing was lost." >> "$GITHUB_STEP_SUMMARY"
+          fi

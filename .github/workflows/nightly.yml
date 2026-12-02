@@ -1,0 +1,161 @@
+name: Nightly qualification
+
+# Qualifies the published Nightly packages, installed as a person would, apart
+# from CI, which judges source commits. Its result names the Nightly's commit
+# (the one its attestations name), never this workflow's, and failures update
+# one issue. The qualification tools come from this workflow's commit, so a
+# tooling fix applies without waiting for the next Nightly.
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: nightly-qualification-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Read the Nightly tag once, so every system installs the same packages.
+  nightly:
+    name: Choose the Nightly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.tag.outputs.sha }}
+      short: ${{ steps.tag.outputs.short }}
+    steps:
+      - name: Read the Nightly tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "short=${sha:0:8}" >> "$GITHUB_OUTPUT"
+          echo "Qualifies Nightly $sha with the qualification tools at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+
+  installed:
+    needs: nightly
+    name: Installed journey (${{ matrix.os }}) of Nightly ${{ needs.nightly.outputs.short }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 27 || 20 }}
+    outputs:
+      macos-budget: ${{ steps.install.outputs.macos-budget }}
+    permissions:
+      contents: read
+      attestations: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
+          - { os: macos-15, packages: Ibis-macOS-Apple-silicon.dmg }
+          - { os: windows-2025, packages: Ibis-Windows-setup.exe }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout qualification tools
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A Nightly published after the tag was read fails verification here.
+      - name: Download and verify the Nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PACKAGES: ${{ matrix.packages }}
+          ARTIFACT_REVISION: ${{ needs.nightly.outputs.sha }}
+        run: |
+          read -r -a installers <<< "$PACKAGES"
+          patterns=()
+          for installer in "${installers[@]}"; do
+            patterns+=(--pattern "$installer")
+          done
+          gh release download nightly --repo "$REPO" "${patterns[@]}" --dir dist
+          for installer in "${installers[@]}"; do
+            gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$ARTIFACT_REVISION" --signer-workflow "$REPO/.github/workflows/preview.yml"
+          done
+
+      # A slow mirror once took the whole job's time to download the test tools.
+      - name: Choose Ubuntu package cache (installed)
+        if: runner.os == 'Linux'
+        id: apt
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
+          bash scripts/ci-ubuntu-deps.sh cache-key installed >> "$GITHUB_OUTPUT"
+
+      - name: Cache Ubuntu package downloads (installed)
+        if: runner.os == 'Linux'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: /var/cache/apt/archives
+          key: apt-ubuntu-24.04-installed-${{ steps.apt.outputs.key }}
+
+      - name: Install, exercise and remove the packages
+        id: install
+        env:
+          IDENTIFIER: com.ibiscite.ibis.nightly
+          IBIS_INSTALLED_JOURNEY: '1'
+          IBIS_NIGHTLY_BUDGET: ${{ matrix.os == 'macos-15' && '1' || '0' }}
+          ARTIFACT_REVISION: ${{ needs.nightly.outputs.sha }}
+        run: bash scripts/install-and-start.sh
+
+      - name: Keep journey evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-journey-${{ matrix.os }}-${{ needs.nightly.outputs.short }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: screenshots/*
+          if-no-files-found: warn
+          retention-days: 14
+
+  result:
+    name: Nightly qualification result
+    needs: [nightly, installed]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every installed journey to pass
+        env:
+          SHA: ${{ needs.nightly.outputs.sha }}
+          RESULTS: ${{ needs.nightly.result }} ${{ needs.installed.result }}
+        run: |
+          echo "Nightly ${SHA:-unknown}: $RESULTS"
+          [ "$RESULTS" = 'success success' ] || { echo "::error::Nightly ${SHA:-unknown} did not qualify."; exit 1; }
+
+  report:
+    name: Report Nightly qualification
+    needs: [nightly, installed, result]
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # Whether a lost runner's retry will report instead.
+      checks: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Update the qualification report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          RESULT: ${{ needs.result.result }}
+          TITLE: Nightly qualification failing on main
+          SUBJECT: Nightly ${{ needs.nightly.outputs.sha }}
+          MACOS_BUDGET: ${{ needs.installed.outputs.macos-budget }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash scripts/ci-daily-report.sh

@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const skip = process.platform === "win32";
+
+// A gh stand-in: records every call, answers issue lists with $ISSUE, job lists
+// with $JOBS and annotation reads with $ANNOTATIONS.
+function stub(t) {
+  const dir = mkdtempSync(join(tmpdir(), "ibis-daily-report-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "gh"), `#!/bin/sh
+printf "%s\\n" "$*" >> "$CALLS"
+[ "$GH_STATUS" = 0 ] || exit "$GH_STATUS"
+case "$*" in
+  "issue list"*) echo "$ISSUE";;
+  *"/attempts/"*) printf "%b" "$JOBS";;
+  *"/annotations"*) printf "%b" "$ANNOTATIONS";;
+esac
+while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$BODY"; fi; shift; done
+`, { mode: 0o755 });
+  return dir;
+}
+
+function run(dir, script, env = {}) {
+  const calls = join(dir, "calls"), summary = join(dir, "summary");
+  writeFileSync(calls, "");
+  writeFileSync(summary, "");
+  const result = spawnSync("bash", [fileURLToPath(new URL(script, import.meta.url))], { encoding: "utf8", env: { ...process.env,
+    PATH: `${dir}${delimiter}${process.env.PATH}`, CALLS: calls, BODY: join(dir, "body"), EVENT: "schedule", REF: "refs/heads/main",
+    RESULT: "failure", ISSUE: "", GH_STATUS: "0", GITHUB_REPOSITORY: "example/ibis", GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "2",
+    RUN_URL: "https://example.invalid/runs/7", GITHUB_STEP_SUMMARY: summary, TITLE: "Nightly qualification failing on main",
+    SUBJECT: "Nightly 0123456789abcdef0123456789abcdef01234567", JOBS: "", ANNOTATIONS: "", ...env } });
+  return { ...result, calls: readFileSync(calls, "utf8"), summary: readFileSync(summary, "utf8"), body: () => readFileSync(join(dir, "body"), "utf8") };
+}
+
+test("a failed daily check creates or updates its one issue, naming what it checked; ordinary runs never post", { skip }, (t) => {
+  const dir = stub(t), report = (env) => run(dir, "./ci-daily-report.sh", env);
+  const created = report({ MACOS_BUDGET: "" });
+  assert.match(created.calls, /issue create .*--title Nightly qualification failing on main/);
+  assert.match(created.body(), /^Nightly 0123456789abcdef0123456789abcdef01234567 did not pass on main\..*runs\/7/);
+  assert.match(created.body(), /Unavailable.*did not publish a sample/);
+  const budget = "255.0 MiB physical footprint across 5 processes (over, 200 MiB budget, footprint). 0.50 idle wake-ups/s.";
+  const updated = report({ ISSUE: "42", MACOS_BUDGET: budget });
+  assert.match(updated.calls, /issue edit 42/);
+  assert.match(updated.calls, /issue reopen 42/);
+  assert.doesNotMatch(updated.calls, /issue create|issue comment/);
+  assert.ok(updated.body().includes(budget));
+  // A check that samples no budget leaves it out of the summary and the issue.
+  const source = report({ TITLE: "Daily checks failing on main", SUBJECT: "Commit abc" });
+  assert.doesNotMatch(source.body(), /budget/);
+  assert.equal(source.summary, "");
+  const passed = report({ RESULT: "success", MACOS_BUDGET: budget });
+  assert.equal(passed.calls, "");
+  assert.ok(passed.summary.includes(budget));
+  assert.equal(report({ GH_STATUS: "17" }).status, 17);
+  for (const env of [{ EVENT: "pull_request" }, { EVENT: "push" }, { REF: "refs/heads/feature" }]) {
+    const skipped = report({ ...env, MACOS_BUDGET: budget });
+    assert.equal(skipped.calls, "");
+    assert.equal(skipped.summary, "");
+  }
+});
+
+test("a first attempt that only lost a runner leaves the report to its retry", { skip }, (t) => {
+  const dir = stub(t), report = (env) => run(dir, "./ci-daily-report.sh", { GITHUB_RUN_ATTEMPT: "1", ...env });
+  const lost = report({ JOBS: "11 Installed journey (macos-15)\\n12 Nightly qualification result\\n", ANNOTATIONS: "The job was not acquired by Runner of type hosted even after multiple attempts\\n" });
+  assert.equal(lost.status, 0, lost.stderr);
+  assert.doesNotMatch(lost.calls, /issue/);
+  const failed = report({ JOBS: "11 Installed journey (macos-15)\\n", ANNOTATIONS: "Process completed with exit code 1.\\n" });
+  assert.match(failed.calls, /issue create/);
+});
+
+test("only a run whose every failure lost its runner is retried", { skip }, (t) => {
+  const dir = stub(t), verdict = (env) => {
+    const result = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1", ...env });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const notAcquired = "The job was not acquired by Runner of type hosted even after multiple attempts\\n";
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n12 CI result\\n", ANNOTATIONS: notAcquired }), "retry");
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n", ANNOTATIONS: "The self-hosted runner lost communication with the server.\\n" }), "retry");
+  assert.equal(verdict({ JOBS: "11 Rust and desktop (macos-15)\\n", ANNOTATIONS: "Process completed with exit code 101.\\n" }), "keep");
+  assert.equal(verdict({ JOBS: "12 CI result\\n", ANNOTATIONS: "A CI job did not pass.\\n" }), "keep");
+  assert.equal(verdict({ JOBS: "" }), "keep");
+  const asked = run(dir, "./ci-lost-runner.sh", { REPO: "example/ibis", RUN_ID: "7", ATTEMPT: "1", JOBS: "11 Fuzz\\n", ANNOTATIONS: notAcquired }).calls;
+  assert.match(asked, /repos\/example\/ibis\/actions\/runs\/7\/attempts\/1\/jobs/);
+  assert.match(asked, /repos\/example\/ibis\/check-runs\/11\/annotations/);
+});

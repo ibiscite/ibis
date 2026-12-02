@@ -633,85 +633,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  installed:
-    name: Installed journey (${{ matrix.os }})
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.os == 'macos-15' && 27 || 20 }}
-    outputs:
-      macos-budget: ${{ steps.install.outputs.macos-budget }}
-    permissions:
-      contents: read
-      attestations: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
-          - { os: macos-15, packages: Ibis-macOS-Apple-silicon.dmg }
-          - { os: windows-2025, packages: Ibis-Windows-setup.exe }
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Checkout qualification tools
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download and verify the published nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PACKAGES: ${{ matrix.packages }}
-        run: |
-          sha=$(gh api "repos/$REPO/git/ref/tags/nightly" --jq .object.sha)
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
-          read -r -a installers <<< "$PACKAGES"
-          patterns=()
-          for installer in "${installers[@]}"; do
-            patterns+=(--pattern "$installer")
-          done
-          gh release download nightly --repo "$REPO" "${patterns[@]}" --dir dist
-          for installer in "${installers[@]}"; do
-            gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$sha" --signer-workflow "$REPO/.github/workflows/preview.yml"
-          done
-          # The journey's evidence names the commit the packages were built from.
-          echo "ARTIFACT_REVISION=$sha" >> "$GITHUB_ENV"
-          echo "Installed journey uses nightly $sha with the qualification tools at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-      # A slow mirror once took the whole job's time to download the test tools.
-      - name: Choose Ubuntu package cache (installed)
-        if: runner.os == 'Linux'
-        id: apt
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
-          bash scripts/ci-ubuntu-deps.sh cache-key installed >> "$GITHUB_OUTPUT"
-
-      - name: Cache Ubuntu package downloads (installed)
-        if: runner.os == 'Linux'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: /var/cache/apt/archives
-          key: apt-ubuntu-24.04-installed-${{ steps.apt.outputs.key }}
-
-      - name: Install, exercise and remove the packages
-        id: install
-        env:
-          IDENTIFIER: com.ibiscite.ibis.nightly
-          IBIS_INSTALLED_JOURNEY: '1'
-          IBIS_NIGHTLY_BUDGET: ${{ matrix.os == 'macos-15' && '1' || '0' }}
-        run: bash scripts/install-and-start.sh
-
-      - name: Keep journey evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: installed-journey-${{ matrix.os }}-${{ github.run_id }}
-          path: screenshots/*
-          if-no-files-found: warn
-          retention-days: 14
-
   conformance:
     needs: plan
     if: needs.plan.outputs.csl == 'true'
@@ -733,12 +654,14 @@ jobs:
       - name: Fetch the pinned CSL test suite and run it through the shipped formatter
         run: bash scripts/check.sh csl
 
-  # The required merge check and publication evidence; daily/manual runs add
-  # qualification. A fork's PR skips every job above, so its result fails.
+  # The required merge check and publication evidence; daily/manual runs add the
+  # WebKit and fuzzing checks of the same source. Installed packages are
+  # qualified apart (nightly.yml). A fork's PR skips every job above, so its
+  # result fails.
   result:
     name: CI result
     if: always()
-    needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, installed, conformance]
+    needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, conformance]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -760,18 +683,20 @@ jobs:
             release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }}
             interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}
           WORKSPACE: ${{ needs.plan.outputs.workspace }}
-          QUALIFICATION: ${{ needs.webkit.result }} ${{ needs.fuzz.result }} ${{ needs.installed.result }}
+          QUALIFICATION: ${{ needs.webkit.result }} ${{ needs.fuzz.result }}
           EVENT: ${{ github.event_name }}
         run: scripts/ci-result.sh
 
-  nightly-report:
-    name: Report nightly qualification
-    needs: [result, installed]
+  daily-report:
+    name: Report daily checks
+    needs: result
     if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read # Whether a lost runner's retry will report instead.
+      checks: read
       issues: write
     steps:
       - name: Checkout
@@ -779,12 +704,13 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: scripts
-      - name: Update the qualification report
+      - name: Update the daily report
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           RESULT: ${{ needs.result.result }}
-          MACOS_BUDGET: ${{ needs.installed.outputs.macos-budget }}
+          TITLE: Daily checks failing on main
+          SUBJECT: Commit ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash scripts/ci-nightly-report.sh
+        run: bash scripts/ci-daily-report.sh
