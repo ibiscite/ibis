@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -82,7 +82,7 @@ struct Commit {
     bytes: Vec<u8>,
 }
 thread_local! { static COMMITTED: RefCell<Option<Vec<Commit>>> = const { RefCell::new(None) }; }
-thread_local! { static WRITING: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) }; }
+thread_local! { static WRITING: RefCell<Option<Arc<AtomicU64>>> = const { RefCell::new(None) }; }
 pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
     COMMITTED.with(|slot| {
         if let Some(written) = slot.borrow_mut().as_mut() {
@@ -93,24 +93,24 @@ pub(super) fn committed(before: settings::Snapshot, bytes: Vec<u8>) {
 /// A durable write in this turn. Turns waiting behind it keep waiting while it
 /// runs, however slow the disk is: the write is progress, not a stall.
 pub(super) fn writing<T>(write: impl FnOnce() -> T) -> T {
-    struct Done(Option<Arc<AtomicBool>>);
+    struct Done(Option<Arc<AtomicU64>>);
     impl Drop for Done {
         fn drop(&mut self) {
-            if let Some(flag) = &self.0 {
-                flag.store(false, Ordering::Release);
+            if let Some(writes) = &self.0 {
+                writes.fetch_add(1, Ordering::Release);
             }
         }
     }
     let done = Done(WRITING.with(|slot| slot.borrow().clone()));
-    if let Some(flag) = &done.0 {
-        flag.store(true, Ordering::Release);
+    if let Some(writes) = &done.0 {
+        writes.fetch_add(1, Ordering::Release);
     }
     #[cfg(test)]
     tests::during_write();
     write()
 }
-fn tracking<T>(writing: &Arc<AtomicBool>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
-    struct Restore(Option<Vec<Commit>>, Option<Arc<AtomicBool>>);
+fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
+    struct Restore(Option<Vec<Commit>>, Option<Arc<AtomicU64>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             COMMITTED.with(|slot| {
@@ -123,7 +123,7 @@ fn tracking<T>(writing: &Arc<AtomicBool>, work: impl FnOnce() -> T) -> (T, Vec<C
     }
     let restore = Restore(
         COMMITTED.with(|slot| slot.replace(Some(Vec::new()))),
-        WRITING.with(|slot| slot.replace(Some(Arc::clone(writing)))),
+        WRITING.with(|slot| slot.replace(Some(Arc::clone(writes)))),
     );
     let result = work();
     let written = COMMITTED.with(|slot| slot.borrow_mut().as_mut().map(std::mem::take).unwrap_or_default());
@@ -137,8 +137,8 @@ pub struct Owner {
     jobs: Arc<Mutex<Queue>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     watch: Arc<Mutex<WatchState>>,
-    /// Whether the turn being served is in a durable write; see [`writing`].
-    writing: Arc<AtomicBool>,
+    /// Durable writes' starts and ends, so odd while one runs; see [`writing`].
+    writes: Arc<AtomicU64>,
 }
 
 /// Dropping this guard or closing its owner stops native watching.
@@ -276,7 +276,7 @@ impl Owner {
             })),
             worker: Mutex::new(worker),
             watch,
-            writing: Arc::default(),
+            writes: Arc::default(),
         }
     }
 
@@ -380,11 +380,11 @@ impl Owner {
         U: Send + 'static,
     {
         let (reply, outcome) = mpsc::channel();
-        let writing = Arc::clone(&self.writing);
+        let writes = Arc::clone(&self.writes);
         let receipt = enqueue(
             &self.jobs,
             Box::new(move |path, receipt| {
-                let (result, written) = tracking(&writing, || settings::transaction(path, change));
+                let (result, written) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
                     written,
                     publish: Some(Box::new(move || {
@@ -437,7 +437,9 @@ impl Owner {
     /// Run `work` in its own turn. One that has not started within
     /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
     /// its work never runs, so nothing it would have written lands later. A
-    /// turn still waits while the one before it is writing to a slow disk.
+    /// turn still waits while a turn before it is writing to a slow disk or
+    /// finished a write since the last check. A write that never returns
+    /// holds later turns, as the disk would hold their own writes.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -459,15 +461,21 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
+        let mut seen = self.writes.load(Ordering::Acquire);
         loop {
             match turn.recv_timeout(TURN_LIMIT) {
                 Ok(()) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) if self.writing.load(Ordering::Acquire) => {}
-                Err(mpsc::RecvTimeoutError::Timeout) => return work(Err(busy())),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let writes = self.writes.load(Ordering::Acquire);
+                    if writes % 2 == 0 && writes == seen {
+                        return work(Err(busy()));
+                    }
+                    seen = writes;
+                }
                 Err(mpsc::RecvTimeoutError::Disconnected) => return work(Err(closed())),
             }
         }
-        let (result, written) = tracking(&self.writing, || work(Ok(&self.path)));
+        let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
         let _ = finished.send(written);
         let _ = completion.recv();
         result
