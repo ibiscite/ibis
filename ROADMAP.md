@@ -180,8 +180,7 @@ every support claim has proof. Only the native Mac app is in this release.
   kept current.
 - **Last,** once screens stop changing: the design-system pass, VoiceOver on
   the cite path, and translations refreshed after a string freeze.
-- **Out:** the Library window, Peek extras, the reader, sharing, and Shortcuts
-  and Spotlight.
+- **Out:** the Library window, Peek extras and the reader.
 - **Then** a user study of the whole experience; its results reorder M3 to M5.
 
 ### M3 Documents by the standard
