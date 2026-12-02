@@ -8,6 +8,7 @@ use std::path::Path;
 /// (`0002`), which every child inherits. Every run then checks that Ibis gives
 /// its own runtime files explicit modes, whatever umask the runner has.
 pub fn private_home(parent: &Path) -> tempfile::TempDir {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
