@@ -301,23 +301,19 @@ public sealed partial record ItemRef(
     [property: JsonPropertyName("library"), JsonRequired] string Library);
 
 [JsonConverter(typeof(LanguageConverter))]
-public enum Language { EnUS, De, Ar }
+public enum Language { EnUS }
 
 internal sealed class LanguageConverter : JsonConverter<Language>
 {
     internal static Language? Parse(string? wire) => wire switch
     {
         "en-US" => Language.EnUS,
-        "de" => Language.De,
-        "ar" => Language.Ar,
         _ => null,
     };
 
     internal static string Wire(Language value) => value switch
     {
         Language.EnUS => "en-US",
-        Language.De => "de",
-        Language.Ar => "ar",
         _ => throw new JsonException($"Unknown Language {value}"),
     };
 
@@ -1181,6 +1177,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("can_keep_order"), JsonRequired] bool CanKeepOrder,
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
+    [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,
     [property: JsonPropertyName("format_held"), JsonRequired] bool FormatHeld,
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
