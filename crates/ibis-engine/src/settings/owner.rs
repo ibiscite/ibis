@@ -105,8 +105,6 @@ pub(super) fn writing<T>(write: impl FnOnce() -> T) -> T {
     if let Some(writes) = &done.0 {
         writes.fetch_add(1, Ordering::Release);
     }
-    #[cfg(test)]
-    tests::during_write();
     write()
 }
 fn tracking<T>(writes: &Arc<AtomicU64>, work: impl FnOnce() -> T) -> (T, Vec<Commit>) {
@@ -568,15 +566,25 @@ mod tests {
 
     const CHANNEL_LIMIT: Duration = Duration::from_secs(5);
 
-    thread_local! {
-        /// Hold this thread's next durable write, as a busy disk's flush does.
-        static SLOW_WRITE: std::cell::Cell<Option<(mpsc::Sender<()>, Duration)>> = const { std::cell::Cell::new(None) };
-    }
-    pub(super) fn during_write() {
-        if let Some((started, delay)) = SLOW_WRITE.take() {
-            let _ = started.send(());
-            std::thread::sleep(delay);
-        }
+    /// Hold a turn in a durable write for `delay`, as a flush to a busy disk
+    /// does, without a real save: that would hold every owner's writer lock.
+    fn hold_write(owner: &Arc<Owner>, delay: Duration) -> std::thread::JoinHandle<Option<()>> {
+        let (started, starting) = mpsc::channel();
+        let holder = std::thread::spawn({
+            let owner = Arc::clone(owner);
+            move || {
+                owner.read_with(|_| {
+                    writing(|| {
+                        let _ = started.send(());
+                        std::thread::sleep(delay);
+                    });
+                })
+            }
+        });
+        starting
+            .recv_timeout(CHANNEL_LIMIT)
+            .unwrap_or_else(|error| panic!("the write never started: {error}"));
+        holder
     }
 
     fn owner() -> (tempfile::TempDir, Owner) {
@@ -609,55 +617,38 @@ mod tests {
     #[test]
     fn a_choice_behind_a_slow_save_waits_for_it_and_lands() {
         let (directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
         let owner = Arc::new(owner);
-        // A save whose flush outlasts the turn limit holds its turn.
-        let (started, starting) = mpsc::channel();
-        let slow = std::thread::spawn({
-            let owner = Arc::clone(&owner);
-            move || {
-                SLOW_WRITE.set(Some((started, TURN_LIMIT + Duration::from_secs(1))));
-                density(&owner, settings::Density::Comfortable).is_ok()
-            }
-        });
-        starting
-            .recv_timeout(CHANNEL_LIMIT)
-            .unwrap_or_else(|error| panic!("the save never started: {error}"));
+        // A save marks its durable writes, so turns behind it can see them.
+        density(&owner, settings::Density::Comfortable).unwrap_or_else(|error| panic!("{error}"));
+        let writes = owner.writes.load(Ordering::Acquire);
+        assert!(writes > 0 && writes.is_multiple_of(2), "{writes}");
 
-        // A choice made meanwhile waits for it instead of failing, then lands.
+        // A choice made behind a write that outlasts the turn limit waits, then lands.
+        let holder = hold_write(&owner, TURN_LIMIT + Duration::from_secs(1));
         density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
-        assert!(slow.join().is_ok_and(|saved| saved), "the slow save failed");
+        assert!(
+            holder.join().is_ok_and(|held| held.is_some()),
+            "the write's turn failed"
+        );
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, Some(settings::Density::Compact));
     }
 
     #[test]
     fn a_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
-        let (_directory, owner) = owner();
-        density(&owner, settings::Density::Compact).unwrap_or_else(|error| panic!("{error}"));
+        let (directory, owner) = owner();
         let owner = Arc::new(owner);
-        // A save whose flush outlasts every limit, as on a stuck network folder.
-        let (started, starting) = mpsc::channel();
-        let stuck = std::thread::spawn({
-            let owner = Arc::clone(&owner);
-            move || {
-                SLOW_WRITE.set(Some((started, WAIT_LIMIT + Duration::from_secs(3))));
-                density(&owner, settings::Density::Comfortable).is_ok()
-            }
-        });
-        starting
-            .recv_timeout(CHANNEL_LIMIT)
-            .unwrap_or_else(|error| panic!("the save never started: {error}"));
-
+        // A write that outlasts every limit, as on a stuck network folder.
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
         let waited = Instant::now();
         let refused = density(&owner, settings::Density::Compact);
         let waited = waited.elapsed();
         assert!(refused.is_err(), "the choice ran behind a write that never returned");
         assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
-        assert!(
-            stuck.join().is_ok_and(|saved| saved),
-            "the stuck save failed once it returned"
-        );
+        assert!(holder.join().is_ok());
+        // The refused choice never lands later.
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
     }
 
     #[test]
