@@ -1,16 +1,18 @@
 //! The on-demand engine is a separate process and shares its method contract with stdio.
 #![cfg(test)]
 
+mod readiness;
+
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::{Cancellation, Engine, Method};
+use readiness::{READINESS_TIMEOUT, wait_for};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const WAIT: Duration = Duration::from_secs(12);
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 
 struct Home(tempfile::TempDir);
@@ -77,14 +79,10 @@ impl Home {
     #[track_caller]
     fn connect(&self, program: &Path) -> Connection {
         let endpoint = self.endpoint();
-        let deadline = Instant::now() + WAIT;
-        loop {
-            match endpoint.connect(program) {
-                Ok(connection) => return connection,
-                Err(error) => assert!(Instant::now() < deadline, "daemon unavailable: {error}"),
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        wait_for("the daemon socket to accept a connection", READINESS_TIMEOUT, || {
+            endpoint.connect(program)
+        })
+        .unwrap()
     }
 
     fn library(&self) -> PathBuf {
@@ -277,14 +275,14 @@ fn a_listening_daemon_in_transition_is_not_replaced_at_the_connection_deadline()
     let socket = home.socket_path();
     let listener = UnixListener::bind(&socket).unwrap();
     let inode = std::fs::metadata(&socket).unwrap().ino();
-    let started = Instant::now();
+    let started = std::time::Instant::now();
     let output = search(search_cli(&home, &path));
     let after = std::fs::metadata(&socket).unwrap().ino();
     drop(listener);
     std::fs::remove_file(socket).unwrap();
     assert_eq!(after, inode, "the client must not replace a listening socket");
     assert_eq!(output["hits"].as_array().unwrap().len(), 1);
-    assert!(started.elapsed() < WAIT);
+    assert!(started.elapsed() < Duration::from_secs(12));
 }
 
 #[cfg(unix)]
@@ -503,17 +501,15 @@ fn a_newer_client_drains_the_older_build_and_starts_one_replacement() {
 }
 
 fn spawn_copy(command: &mut Command) -> Child {
-    let deadline = Instant::now() + WAIT;
-    loop {
+    wait_for("the copied build to be executable", READINESS_TIMEOUT, || {
         match command.spawn() {
-            Ok(child) => return child,
+            Ok(child) => Ok(child),
             // A simultaneous fork can still hold the fd from copying the binary.
-            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy && Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(10));
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => Err(error),
             Err(error) => panic!("could not run the copied build: {error}"),
         }
-    }
+    })
+    .unwrap()
 }
 
 #[test]
@@ -553,11 +549,16 @@ fn check_mcp_reconnect(upgrade: bool) {
     writeln!(input, "{}", json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
         "protocolVersion":ibis::mcp::INITIALIZE_VERSIONS[0],"capabilities":{},"clientInfo":{"name":"invented","version":"1"}
     }})).unwrap();
-    let initialized = receive.recv_timeout(WAIT).unwrap();
+    let receive_reply = |condition| {
+        receive
+            .recv_timeout(READINESS_TIMEOUT)
+            .unwrap_or_else(|error| panic!("waiting up to {READINESS_TIMEOUT:?} for {condition}: {error}"))
+    };
+    let initialized = receive_reply("the MCP initialize reply");
     assert!(initialized.get("result").is_some());
     let tool = |id| json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":"search","arguments":{"query":"lantern"}}});
     writeln!(input, "{}", tool(2)).unwrap();
-    let first = receive.recv_timeout(WAIT).unwrap();
+    let first = receive_reply("the first MCP search reply");
     assert!(
         first["result"]["structuredContent"]
             .to_string()
@@ -573,18 +574,21 @@ fn check_mcp_reconnect(upgrade: bool) {
         daemon.0.wait().unwrap();
     }
     writeln!(input, "{}", tool(3)).unwrap();
-    let mut after = receive.recv_timeout(WAIT).unwrap();
+    let mut after = receive_reply("the MCP search reply after reconnect");
     if after.get("error").is_some() {
         // A write racing the disconnect has an uncertain outcome. A fresh
         // request reconnects without replaying that write.
         writeln!(input, "{}", tool(4)).unwrap();
-        after = receive.recv_timeout(WAIT).unwrap();
+        after = receive_reply("the retried MCP search reply after reconnect");
     }
     assert_eq!(after["result"], first["result"], "{after}");
     assert_ne!(home.connect(Path::new(IBIS)).status().pid, before.status().pid);
     if upgrade {
         writeln!(input, "{}", tool(5)).unwrap();
-        assert_eq!(receive.recv_timeout(WAIT).unwrap()["result"], first["result"]);
+        assert_eq!(
+            receive_reply("the older MCP client's final search reply")["result"],
+            first["result"]
+        );
         let output = home
             .program(program)
             .args(["search", "lantern", "--json", "--file"])
@@ -659,11 +663,15 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
     let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
     let daemon = home.connect(Path::new(IBIS));
     std::fs::write(&settings, r#"{"schema_version":2,"recent_citations":false}"#).unwrap();
-    let deadline = Instant::now() + WAIT;
-    while std::fs::read_to_string(&history).unwrap() != "[]" {
-        assert!(Instant::now() < deadline, "the daemon did not observe the hand edit");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    wait_for(
+        "the daemon to clear history after the settings edit",
+        READINESS_TIMEOUT,
+        || {
+            let history = std::fs::read_to_string(&history).unwrap();
+            if history == "[]" { Ok(()) } else { Err(history) }
+        },
+    )
+    .unwrap();
     std::fs::write(&settings, original.to_string()).unwrap();
     std::fs::write(&history, r#"[["invented-app",[]]]"#).unwrap();
     let backup = home.0.path().join("invented-backup.json");
@@ -677,14 +685,16 @@ fn restoring_settings_honors_the_apps_writer_lock_and_clears_disabled_history() 
     )
     .unwrap();
     let file = ibis_os::atomic_file::open_private(&settings.with_extension("json.lock")).unwrap();
-    let deadline = Instant::now() + WAIT;
-    while let Err(error) = file.try_lock() {
-        assert!(
-            matches!(error, std::fs::TryLockError::WouldBlock) && Instant::now() < deadline,
-            "{error}"
-        );
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_for(
+        "the settings writer lock to be acquired",
+        READINESS_TIMEOUT,
+        || match file.try_lock() {
+            Ok(()) => Ok(()),
+            Err(error @ std::fs::TryLockError::WouldBlock) => Err(error),
+            Err(error) => panic!("could not acquire the settings writer lock: {error}"),
+        },
+    )
+    .unwrap();
     let restore = || {
         home.command()
             .args(["settings", "import", "--json"])
@@ -758,7 +768,7 @@ fn picker_releases_a_delivery_whose_acknowledgement_stops_mid_frame() {
         }),
     );
     assert_eq!(grant["text"], preview["text"]);
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     wire.write_all(b"Content-Length: 4\r\n\r\nt").unwrap();
     assert!(read_response_frame(&mut reader).unwrap().is_none());
     assert!(start.elapsed() >= std::time::Duration::from_millis(ibis_core::destination::PASTE_DEADLINE_MS));
@@ -923,9 +933,13 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
             Value::Null
         };
         let before = saved_files();
-        assert_eq!(before[0].is_some(), saved_library);
-        assert_eq!(before[1].is_some(), saved_library);
-        assert_eq!(before[2].is_some(), saved_library);
+        for (name, contents) in paths[..3].iter().zip(&before) {
+            assert_eq!(
+                contents.is_some(),
+                saved_library,
+                "{name} existence before opening picker practice (saved_library={saved_library})"
+            );
+        }
 
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
@@ -1371,7 +1385,9 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
         started.send(()).unwrap();
         grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
     });
-    running.recv_timeout(Duration::from_secs(1)).unwrap();
+    running
+        .recv_timeout(READINESS_TIMEOUT)
+        .expect("the app grants writer should signal startup");
     assert!(
         !writer.is_finished(),
         "the writer cannot commit ahead of the native effect"

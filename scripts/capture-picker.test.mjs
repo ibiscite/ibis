@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -13,7 +14,8 @@ import { nightlyConfig } from "./update-feed.mjs";
 const stubs = {
   python3: `printf 'python %s %s\\n' "$OBSERVER_ELEVATED" "$*" >> "$CALLS"
 if [[ "$*" == *--pid* ]]; then
-  cat "$APP_STARTED" >> "$CALLS" # Waits until the app has started.
+  printf 'waiting for the app start signal\\n' >> "$CALLS"
+  cat "$APP_STARTED" >> "$CALLS"
   [[ "$RUNNER_OS" != Linux || "$OBSERVER_ELEVATED" == 1 ]] || exit 41
   exit "$SAMPLE_STATUS"
 fi`,
@@ -30,7 +32,41 @@ shift; exec "$@"`,
   screencapture: `printf 'screenshot %s\\n' "$*" >> "$CALLS"`,
 };
 
-test("only the Linux offline observer is elevated, and capture keeps failures", { skip: process.platform === "win32" }, (t) => {
+const captureTimeout = 30_000;
+
+async function capture(options, calls, scenario) {
+  const started = performance.now();
+  const child = spawn(fileURLToPath(new URL("./capture-picker.sh", import.meta.url)), [], {
+    ...options, detached: true, stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (text) => { stderr += text; });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    // Kill the whole process group so neither end of the fixture FIFO is left blocked.
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  }, captureTimeout);
+  try {
+    const [status, signal] = await once(child, "close");
+    const log = readFileSync(calls, "utf8");
+    if (timedOut) {
+      const elapsed = Math.round(performance.now() - started);
+      const lastStep = log.trim().split("\n").at(-1) || "script has not reached a stub";
+      assert.fail(`${scenario}: timed out after ${elapsed} ms waiting for capture-picker.sh to exit; last step: ${lastStep}\n${stderr}\n${log}`);
+    }
+    return { status, signal, stderr, log };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+test("only the Linux offline observer is elevated, and capture keeps failures", { skip: process.platform === "win32" }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "ibis-capture-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "bin"));
@@ -52,12 +88,12 @@ test("only the Linux offline observer is elevated, and capture keeps failures", 
   for (const [index, [system, sample, sudo, expected]] of cases.entries()) {
     const calls = join(dir, `calls-${index}`);
     writeFileSync(calls, "");
-    const result = spawnSync(fileURLToPath(new URL("./capture-picker.sh", import.meta.url)), [], {
-      cwd: dir, encoding: "utf8", timeout: 5000,
+    const scenario = `${system} (observer exit ${sample}, sudo exit ${sudo})`;
+    const { status, signal, stderr, log } = await capture({
+      cwd: dir,
       env: { ...process.env, PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, TARGET: runs[index].target, CONFIG: system === "Linux" ? config : "", RUNNER_OS: system, CALLS: calls, APP_STARTED: runs[index].started, OBSERVER_ELEVATED: "0", SAMPLE_STATUS: String(sample), SUDO_STATUS: String(sudo) },
-    });
-    const log = readFileSync(calls, "utf8");
-    assert.equal(result.status, expected, `${system}: ${result.stderr}\n${log}`);
+    }, calls, scenario);
+    assert.equal(status, expected, `${scenario}: exit ${status}, signal ${signal}\n${stderr}\n${log}`);
     const lines = log.trim().split("\n");
     assert.equal(lines[0], system === "Linux" ? "display" : `python 0 scripts/check-offline.py --record-baseline screenshots/offline-${system}.json`);
     assert.ok(lines.includes(`python 0 scripts/check-offline.py --record-baseline screenshots/offline-${system}.json`));

@@ -13,6 +13,7 @@
 //! It runs where TeX Live (pdfLaTeX, biblatex, biblatex-apa, Biber) and
 //! Poppler's `pdftotext` are installed; `IBIS_REQUIRE_TEX=1` makes them required.
 mod corpus;
+mod readiness;
 use corpus::{Reader, TestResult, csl_json_reader, zotero_reader};
 use ibis_core::contract::{CitationRequest, ItemOutcome};
 use ibis_engine::Cancellation;
@@ -20,7 +21,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const FIXTURE: &str = "../../fixtures/latex";
 
@@ -40,8 +41,8 @@ fn tex_available() -> bool {
     available
 }
 
-/// Runs `program` in `dir`; false when it had not finished after `limit`.
-fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<bool> {
+/// Runs `program` in `dir`; a timeout reports which program was still running.
+fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<()> {
     let mut child = Command::new(program)
         .args(args)
         .current_dir(dir)
@@ -49,16 +50,14 @@ fn run(dir: &Path, program: &str, args: &[&str], limit: Duration) -> TestResult<
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    let start = Instant::now();
-    while child.try_wait()?.is_none() {
-        if start.elapsed() > limit {
-            child.kill()?;
-            child.wait()?;
-            return Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    Ok(true)
+    readiness::wait_for(&format!("{program} to exit"), limit, || {
+        child.try_wait().transpose().ok_or("process is still running")
+    })
+    .inspect_err(|_| {
+        let _ = child.kill();
+        let _ = child.wait();
+    })??;
+    Ok(())
 }
 
 /// A title as letters and digits only, so case, punctuation and markup
@@ -127,13 +126,9 @@ fn compile(reader: &Reader, cases: &BTreeMap<String, Value>, style: &str, dir: &
     std::fs::write(dir.join("refs.bib"), bib)?;
     std::fs::write(dir.join("main.tex"), manuscript(style))?;
     let limit = Duration::from_secs(300);
-    assert!(run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?);
-    assert!(
-        run(dir, "biber", &["main"], limit)?,
-        "{style}, {}: Biber did not finish",
-        reader.name
-    );
-    assert!(run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?);
+    run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?;
+    run(dir, "biber", &["main"], limit)?;
+    run(dir, "pdflatex", &["-interaction=nonstopmode", "main"], limit)?;
     let name_of = |text: &str| -> Option<String> {
         names
             .iter()
@@ -215,7 +210,9 @@ fn check(style: &str) -> TestResult {
         let here = dir.path().join(format!("{style}-{}", reader.name));
         std::fs::create_dir(&here)?;
         entries.insert(reader.name, reader.items.len());
-        findings.extend(compile(reader, &by_name, style, &here)?);
+        let compiled =
+            compile(reader, &by_name, style, &here).map_err(|error| format!("{style}, {}: {error}", reader.name))?;
+        findings.extend(compiled);
     }
     let report = format!(
         "{{\"style\":{style:?},\"entries\":{},\"findings\":[\n{}\n]}}\n",

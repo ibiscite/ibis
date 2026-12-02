@@ -2,6 +2,9 @@
 //! read-only, and stop with the reason when those settings cannot be used.
 #![cfg(test)]
 
+#[cfg(unix)]
+mod readiness;
+
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -315,17 +318,14 @@ fn a_named_pipe_is_refused_without_waiting_for_a_writer() {
         .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    let status = loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            break status;
-        }
-        if std::time::Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("ibis waited on a named pipe");
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    };
+    let status = readiness::wait_for("Ibis to refuse the named pipe", readiness::READINESS_TIMEOUT, || {
+        child.try_wait().unwrap().ok_or("Ibis is still running")
+    })
+    .unwrap_or_else(|error| {
+        let _ = child.kill();
+        let _ = child.wait();
+        panic!("{error}");
+    });
     assert!(!status.success());
 }
 
