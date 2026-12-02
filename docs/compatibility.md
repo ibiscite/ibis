@@ -69,9 +69,9 @@ Operating-system signing and updater signatures are separate; see
   **+** below the app list, choose the file and folder shown on the Ibis card,
   and click **Open**. **Show in Finder** locates the same copy. If Ibis still
   asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
-  Ibis copies citations for Command-V. After a Nightly update, macOS may ask
-  for the grant again: if Ibis copies instead of pasting, remove Ibis from the
-  Accessibility list with **−**, add it again with **+** and switch it on.
+  Ibis copies citations for Command-V. If macOS turns off the grant during a
+  Nightly update, Ibis opens Accessibility and its card after the restart;
+  turn Ibis Nightly on again.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.

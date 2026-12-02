@@ -29,9 +29,11 @@ or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS
    list. Until then Ibis copies the citation for ⌘V.
 
 Updates download in the background, with no switch. A downloaded update
-installs when you choose **Restart to Update** in the menu bar or quit Ibis
-Nightly. If Ibis copies instead of pasting after an update, turn it on again
-in [Accessibility](docs/compatibility.md#installation-blocks).
+installs by itself and restarts Ibis Nightly while you are not using it, or
+at once when you choose **Restart to Update** in the menu bar. If macOS turned
+off paste permission during the update, Ibis opens Accessibility after the
+restart; turn Ibis Nightly on again
+([installation help](docs/compatibility.md#installation-blocks)).
 
 ### Numbered release and other systems
 
