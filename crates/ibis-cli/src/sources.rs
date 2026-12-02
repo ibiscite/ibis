@@ -11,8 +11,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use clap::{Arg, ArgMatches, Command};
+use ibis_core::contract::LibraryKind;
 use ibis_core::contract::{ErrorCode, ExitCode, LibraryId, LibraryObject};
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, LibraryKind, SourceCapability};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, SourceCapability};
 use serde_json::{Value, json};
 
 use crate::Failure;

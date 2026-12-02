@@ -1,14 +1,12 @@
 //! Projections for the native picker. The shell measures and presents them.
-use crate::catalogue::{self, Audience, Language};
+use crate::catalogue::{self, Audience};
 use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
+use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
-use ibis_sources::LibraryKind;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -18,16 +16,10 @@ mod format_scope;
 mod practice;
 mod session;
 mod words;
-pub use actions::{
-    PickerAction, PickerActionId, PickerEmpty, PickerEmptyKind, PickerNoticeSurface, PickerPresentation, PickerScreen,
-};
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
-pub use format_scope::{PickerChangeFormatRequest, PickerFormatScope};
-pub use practice::{PickerPractice, PickerPracticeRequest, PickerPracticeResult};
-pub use session::{
-    NoticeFeedback, NoticeMemory, NoticePrompt, PickerDetails, PickerEntry, PickerIntent, PickerNotice,
-    PickerNoticeAction, PickerNoticeCopyReason, PickerNoticeKind, PickerSession, PickerState,
-};
+pub use format_scope::{change_format, scope_is_current};
+pub use practice::PickerPractice;
+pub use session::{NoticeMemory, PickerSession};
 pub use words::shell_words;
 
 fn native_destination(id: &str) -> AppId {
@@ -37,111 +29,49 @@ fn native_destination(id: &str) -> AppId {
     }
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerCapturePolicyRequest {
-    pub app: String,
-    pub identity: Option<String>,
-}
-
-impl PickerCapturePolicyRequest {
-    /// Read policy before the shell takes focus. Only the app identifier
-    /// and a digest of the verified program location travel to the daemon.
-    pub fn answer(&self, settings: &Path) -> Result<crate::grants::PasteChoice, EngineError> {
-        if self.app.is_empty() || self.app.chars().any(char::is_control) {
-            return Err(ErrorCode::BadInput.into());
-        }
-        let app = native_destination(&self.app);
-        crate::grants::paste_choice(settings, &app, self.identity.as_deref())
-            .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+/// Read policy before the shell takes focus. Only the app identifier
+/// and a digest of the verified program location travel to the daemon.
+pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> Result<PasteChoice, EngineError> {
+    if request.app.is_empty() || request.app.chars().any(char::is_control) {
+        return Err(ErrorCode::BadInput.into());
     }
+    let app = native_destination(&request.app);
+    crate::grants::paste_choice(settings, &app, request.identity.as_deref())
+        .ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerOpenRequest {
-    pub file: Option<String>,
-    pub app: Option<String>,
-    /// A digest of the program proved by the native capture.
-    pub identity: Option<String>,
-    pub site: Option<String>,
-    pub language: Language,
-    #[serde(default)]
-    pub reload: bool,
-    /// Continue an existing opening, including recovery on a new connection.
-    /// A regular summon can resume a recently dismissed picker.
-    #[serde(default)]
-    pub resume: bool,
-}
-
-impl PickerOpenRequest {
-    pub fn library(&self, path: &Path) -> Result<Option<settings::LibrarySetting>, EngineError> {
-        let library = self
-            .file
-            .as_ref()
-            .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
-            .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
-        if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
-            return Err(ErrorCode::BadInput.into());
-        }
-        Ok(library)
+/// The library an opening reads: the file it names, else the saved one.
+pub fn open_library_setting(
+    request: &PickerOpenRequest,
+    path: &Path,
+) -> Result<Option<settings::LibrarySetting>, EngineError> {
+    let library = request
+        .file
+        .as_ref()
+        .map(|file| settings::LibrarySetting::Bibtex(PathBuf::from(file)))
+        .or_else(|| settings::load(path).cites().ok()?.portable.library.clone());
+    if matches!(&library, Some(settings::LibrarySetting::Bibtex(file)) if !file.is_absolute()) {
+        return Err(ErrorCode::BadInput.into());
     }
-
-    pub fn destination(&self) -> Option<AppId> {
-        self.app.as_deref().filter(|id| !id.is_empty()).map(native_destination)
-    }
-
-    pub fn site(&self) -> Option<AppId> {
-        let shown = self.site.as_deref()?;
-        self.destination()
-            .as_ref()
-            .filter(|app| ibis_core::destination::is_browser(app))?;
-        ibis_core::destination::site(shown).filter(|site| site.id == shown)
-    }
+    Ok(library)
 }
 
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerOpenResult {
-    pub library: Option<PickerLibrary>,
-    pub status: Vec<PickerStatus>,
-    pub format_scope: PickerFormatScope,
-    pub formats: Vec<PickerFormat>,
-    pub forms: Vec<PickerForm>,
-    pub locators: Vec<PickerLocator>,
-    pub library_extensions: Vec<String>,
-    pub paste_enabled: bool,
-    pub copy_confirmation: String,
-    pub appearance: settings::Appearance,
-    pub density: settings::Density,
-    pub larger_text: bool,
-    pub search_glyph: settings::SearchGlyph,
-    /// The session as it opens, drawn before the first key.
-    pub state: PickerState,
+/// The app an opening delivers to.
+pub fn open_destination(request: &PickerOpenRequest) -> Option<AppId> {
+    request
+        .app
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .map(native_destination)
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerLibrary {
-    pub name: String,
-    pub kind: LibraryKind,
-    pub condition: PickerLibraryCondition,
-    pub file: Option<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerLibraryCondition {
-    Ready,
-    Missing,
-    Unreadable,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerFormat {
-    pub id: String,
-    pub name: String,
-    pub forms: Vec<CitationForm>,
-    /// The heading for this format in the menu.
-    pub group: String,
+/// The website an opening delivers to, when its app is a browser.
+pub fn open_site(request: &PickerOpenRequest) -> Option<AppId> {
+    let shown = request.site.as_deref()?;
+    open_destination(request)
+        .as_ref()
+        .filter(|app| ibis_core::destination::is_browser(app))?;
+    ibis_core::destination::site(shown).filter(|site| site.id == shown)
 }
 
 /// Load the same source for a picker opening or a proposed settings choice.
@@ -158,19 +88,6 @@ pub fn open_library(
             .prepare_zotero_reload(reload, Some(libraries.libraries()), None, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
     }
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerForm {
-    pub form: CitationForm,
-    pub name: String,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerLocator {
-    pub term: LocatorTerm,
-    pub name: String,
-    pub short_name: String,
 }
 
 pub fn open_result(
@@ -224,7 +141,7 @@ pub fn open_result(
                 PickerFix::ChooseLibrary,
             ),
         };
-        Some(PickerStatus::problem(
+        Some(problem_status(
             language,
             cause,
             message,
@@ -251,7 +168,7 @@ pub fn open_result(
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = PickerFormatScope::for_destination(settings, app, site);
+    let format_scope = format_scope::for_destination(settings, app, site);
     let state = session(
         &format_scope,
         PickerOpening {
@@ -351,22 +268,6 @@ pub(crate) struct PickerSearchResult {
     pub segments: Vec<PickerSegment>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerSectionKind {
-    Best,
-    Closest,
-    CitedHere,
-    RecentlyAdded,
-    Pasted,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerSection {
-    pub kind: PickerSectionKind,
-    pub rows: Vec<PickerRow>,
-}
-
 /// Facts captured when opening a library. The session keeps them for later replies.
 #[derive(Default)]
 pub struct PickerOpening {
@@ -385,104 +286,22 @@ impl PickerOpening {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerStatus {
-    pub kind: PickerStatusKind,
-    pub cause: PickerProblemKind,
-    pub subject: Option<String>,
-    pub text: String,
-    pub fix: Option<PickerFix>,
-    pub item: Option<ItemRef>,
-}
-
-impl PickerStatus {
-    fn problem(
-        language: Language,
-        cause: PickerProblemKind,
-        message: &str,
-        subject: Option<(&str, &str)>,
-        fix: Option<PickerFix>,
-        item: Option<ItemRef>,
-    ) -> Self {
-        let args = subject.as_slice();
-        Self {
-            kind: cause.kind(),
-            cause,
-            subject: subject.map(|(_, value)| value.to_owned()),
-            text: word(language, message, args),
-            fix,
-            item,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerProblemKind {
-    NoLibrary,
-    LibraryMissing,
-    LibraryUnreadable,
-    LibraryRefreshFailed,
-    LibraryWarnings,
-    UnmatchedReference,
-    ProjectBibliographyRequired,
-    FormatUnavailable,
-    InvalidLocator,
-    InvalidCitation,
-    NoSelection,
-    OrderUnavailable,
-    NothingToUndo,
-    NoDraft,
-    NoMissingFile,
-    TextSizeLimit,
-    NoSearch,
-    NoNotice,
-}
-
-impl PickerProblemKind {
-    fn kind(self) -> PickerStatusKind {
-        match self {
-            Self::NoLibrary
-            | Self::LibraryMissing
-            | Self::LibraryUnreadable
-            | Self::LibraryRefreshFailed
-            | Self::LibraryWarnings
-            | Self::NoMissingFile => PickerStatusKind::Library,
-            _ => PickerStatusKind::Citation,
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerStatusKind {
-    Library,
-    Citation,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerFix {
-    ChooseLibrary,
-    LocateLibrary,
-    ReloadLibrary,
-    ClearSearch,
-    ChooseFormat,
-    EditLocator,
-    EditCitation,
-}
-
-impl PickerFix {
-    fn label_id(self) -> &'static str {
-        match self {
-            Self::ChooseLibrary => "picker-choose-library-menu",
-            Self::LocateLibrary => "picker-native-locate-file",
-            Self::ReloadLibrary => "picker-reload-library",
-            Self::ClearSearch => "picker-clear-search",
-            Self::ChooseFormat => "picker-change-format",
-            Self::EditLocator => "locator-page",
-            Self::EditCitation => "picker-citation-details",
-        }
+fn problem_status(
+    language: Language,
+    cause: PickerProblemKind,
+    message: &str,
+    subject: Option<(&str, &str)>,
+    fix: Option<PickerFix>,
+    item: Option<ItemRef>,
+) -> PickerStatus {
+    let args = subject.as_slice();
+    PickerStatus {
+        kind: cause.kind(),
+        cause,
+        subject: subject.map(|(_, value)| value.to_owned()),
+        text: word(language, message, args),
+        fix,
+        item,
     }
 }
 
@@ -498,42 +317,6 @@ pub(crate) struct PickerSegment {
     pub list: Option<Vec<PickerRow>>,
     /// Something typed that names no reference: the citation waits for a choice.
     pub unresolved: bool,
-}
-
-#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PickerRow {
-    pub id: ItemRef,
-    #[schemars(with = "String")]
-    pub cite: Fingerprint,
-    pub title: Option<String>,
-    pub authors: Vec<String>,
-    pub first_author: Option<String>,
-    pub author_count: usize,
-    pub year: Option<String>,
-    /// Text for the native date column, including the date precision and read label of a web page.
-    pub date_text: Option<String>,
-    pub journal: Option<String>,
-    pub item_type: Option<String>,
-    pub kind: PickerRowKind,
-    pub kind_label: String,
-    pub citation_key: Option<String>,
-    pub full_byline: String,
-    /// Author and venue alternatives, best first. The date has its own column.
-    pub bylines: Vec<String>,
-    /// Localized explanations of the current query match, most important first.
-    pub match_reasons: Vec<String>,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerRowKind {
-    Article,
-    Book,
-    Chapter,
-    Thesis,
-    Web,
-    Report,
-    Other,
 }
 
 fn kind(item_type: &str) -> PickerRowKind {
@@ -870,7 +653,7 @@ pub(crate) fn search(
             .unwrap_or_else(|| typed.to_owned())
     };
     let blocking = |query: &str| {
-        PickerStatus::problem(
+        problem_status(
             language,
             PickerProblemKind::UnmatchedReference,
             "picker-native-unmatched-segment",
@@ -928,23 +711,6 @@ pub(crate) fn search(
         status,
         segments,
     })
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerPreviewResult {
-    pub ticket: String,
-    pub content_hash: String,
-    pub text: String,
-    /// Ordered spans owned by request entries, including the rich text runs.
-    pub display: DisplayTree,
-    pub warnings: Vec<PickerWarning>,
-    pub problem: Option<PickerStatus>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct PickerWarning {
-    pub item: Option<usize>,
-    pub text: String,
 }
 
 /// Render the citation the person would deliver, as one ticket.
@@ -1035,14 +801,6 @@ pub(crate) fn preview(
     }
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerFormsRequest {
-    pub ticket: String,
-    pub content_hash: String,
-    pub item: usize,
-}
-
 pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation) -> Result<FormDetails, SessionError> {
     engine
         .citations()
@@ -1054,25 +812,6 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
             cancel,
         )?
         .run()
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct PickerDeliverRequest {
-    pub ticket: String,
-    pub content_hash: String,
-    pub paste: bool,
-    /// New for each Return and kept when the shell asks again after a lost
-    /// reply: only its first claim may paste ([`crate::delivered`]).
-    pub delivery: crate::delivered::DeliveryId,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerDeliverResult {
-    pub text: String,
-    pub html: Option<String>,
-    pub rtf: Option<String>,
-    pub paste: bool,
 }
 
 /// The transport keeps this turn until the native writer finishes. The

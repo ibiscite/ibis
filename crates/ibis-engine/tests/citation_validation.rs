@@ -1,7 +1,8 @@
 //! Shared eligibility and precedence, observed through both output families.
 #![cfg(test)]
+use ibis_core::contract::LibraryKind;
 use ibis_core::contract::*;
-use ibis_engine::{Cancellation, CitationCommitError, Engine, LibraryKind, SourceCapability};
+use ibis_engine::{Cancellation, CitationCommitError, Engine, SourceCapability};
 use serde_json::json;
 use std::sync::Arc;
 

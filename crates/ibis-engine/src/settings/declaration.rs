@@ -1,8 +1,10 @@
 //! The settings rows that shells render and index.
 use super::DEFAULTS;
-use crate::catalogue::{self, Language};
+use crate::catalogue;
+use ibis_core::contract::Language;
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, SearchGlyph};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 pub mod tauri;
@@ -59,13 +61,6 @@ pub enum Control {
 pub enum ChoiceStyle {
     Menu,
     Segmented,
-}
-
-#[derive(Serialize, JsonSchema)]
-#[schemars(rename = "SettingsOption")]
-pub struct OptionLabel {
-    pub id: &'static str,
-    pub label: &'static str,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -136,63 +131,6 @@ pub enum Native {
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
     ChooseLibrary,
-}
-
-// The same variants define validation, storage ids and the labels in Settings.
-macro_rules! declared_choice {
-    ($name:ident,$first:ident => ($first_id:literal, $first_label:literal),
-     $($variant:ident => ($id:literal, $label:literal)),+ $(,)?) => {
-        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-        pub enum $name {
-            #[default]
-            #[serde(rename = $first_id)]
-            $first,
-            $(#[serde(rename = $id)] $variant,)+
-        }
-
-        impl $name {
-            const DEFAULT: Self = Self::$first;
-            const OPTIONS: &'static [OptionLabel] = &[
-                OptionLabel { id: $first_id, label: $first_label },
-                $(OptionLabel { id: $id, label: $label },)+
-            ];
-
-            pub const fn id(self) -> &'static str {
-                match self {
-                    Self::$first => $first_id,
-                    $(Self::$variant => $id,)+
-                }
-            }
-
-            pub fn from_id(id: &str) -> Option<Self> {
-                match id {
-                    $first_id => Some(Self::$first),
-                    $($id => Some(Self::$variant),)+
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-declared_choice! {
-    SearchGlyph,
-    Bird => ("bird", "picker-native-search-glyph-bird"),
-    Magnifier => ("magnifier", "picker-native-search-glyph-magnifier"),
-    None => ("none", "picker-native-search-glyph-none"),
-}
-
-declared_choice! {
-    Appearance,
-    System => ("system", "look-system"),
-    Light => ("light", "look-light"),
-    Dark => ("dark", "look-dark"),
-}
-
-declared_choice! {
-    Density,
-    Compact => ("compact", "general-density-compact"),
-    Comfortable => ("comfortable", "general-density-comfortable"),
 }
 
 impl Preference {

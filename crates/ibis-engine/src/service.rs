@@ -11,7 +11,7 @@ pub use ibis_csl::{
 };
 use ibis_os::sync::MutexExt;
 pub use ibis_sources::FileLoads;
-pub use ibis_sources::{LibraryKind, SourceCapability, SourceWarning, WarningCause, WarningCode};
+pub use ibis_sources::{SourceCapability, SourceWarning, WarningCause, WarningCode};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
