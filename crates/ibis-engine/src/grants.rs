@@ -73,7 +73,7 @@ pub(crate) struct PasteLease {
 }
 
 /// The current user policy for one app, before an operating-system capture.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PasteChoice {
     pub enabled: bool,
     pub preference: Option<AppPaste>,
