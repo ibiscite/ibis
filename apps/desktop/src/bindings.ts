@@ -943,8 +943,8 @@ export type PickerPreferences = {
 	recent_citations?: boolean | null;
 	small_surprises?: boolean | null;
 	/**
-	 * The language Ibis speaks until it next opens: the choice it opened
-	 * with, or the system's. Windows read it before they draw.
+	 * The language Ibis speaks until it next opens, resolved from the
+	 * system's preferred languages. Windows read it before they draw.
 	 */
 	speaking: Language;
 };
@@ -1006,8 +1006,8 @@ export type PreferenceChange = {
 	revision: number;
 	small_surprises?: boolean | null;
 	/**
-	 * The language Ibis speaks until it next opens: the choice it opened
-	 * with, or the system's. Windows read it before they draw.
+	 * The language Ibis speaks until it next opens, resolved from the
+	 * system's preferred languages. Windows read it before they draw.
 	 */
 	speaking: Language;
 };
