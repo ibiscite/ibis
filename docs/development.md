@@ -81,7 +81,7 @@ order.
 
 | Files | Rule |
 | --- | --- |
-| Generated: `fixtures/engine-contract.schema.json`, `fixtures/cli-schema.json`, `fixtures/cli-surface.json`, `fixtures/mcp-tools.json`, `EngineContract.swift`, `PickerWords.swift`, `apps/desktop/src/bindings.ts`, the generated sections of `docs/cli.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
+| Generated: `fixtures/engine-contract.schema.json`, `fixtures/cli-schema.json`, `fixtures/cli-surface.json`, `fixtures/mcp-tools.json`, `EngineContract.swift`, `PickerWords.swift`, `EngineContract.g.cs`, `SettingsContract.g.cs`, `apps/desktop/src/bindings.ts`, the generated sections of `docs/cli.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
 | `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
 | `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
 | `docs/decisions.md` and `docs/decisions/` | A new decision takes the next free number when it merges; the later of two pull requests renumbers. |

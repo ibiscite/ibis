@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../IbisPicker/PickerEngine.cs" Link="PickerEngine.cs" />
+    <Compile Include="../IbisPicker/EngineContract.g.cs" Link="EngineContract.g.cs" />
   </ItemGroup>
 </Project>

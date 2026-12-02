@@ -379,6 +379,13 @@ jobs:
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
+      # Every shell reply fixture decodes with the generated C# contract; the probe links the same client.
+      - name: Test the WinUI engine contract (Windows)
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
+        run: |
+          dotnet run --project native/windows/ContractTests
+          dotnet build native/windows/Probe
+
       - name: Paste into Notepad (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.desktop == 'true'
         run: cargo test -p ibis-desktop --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
