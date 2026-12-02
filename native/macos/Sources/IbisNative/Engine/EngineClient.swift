@@ -209,8 +209,8 @@ final class EngineClient: @unchecked Sendable {
 
     typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery
 
-    /// Every paste receipt reaches native, which settles the clipboard the
-    /// write replaced: given back after a paste, the citation kept after a copy.
+    /// Every paste receipt reaches native, so a paste that becomes a copy
+    /// leaves an ordinary copy that clipboard managers record.
     static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste) -> IbisDelivery {
         // Without a live engine native only copies.
         guard socket.peerIsOpen else { return native(receipt, nil, nil) }

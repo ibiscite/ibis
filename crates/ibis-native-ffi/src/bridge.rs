@@ -1,5 +1,5 @@
-use crate::clipboard::{self, GIVE_BACK_AFTER, Owed};
-use dispatch2::{DispatchQueue, DispatchTime};
+use crate::clipboard::{self, Marked};
+use dispatch2::DispatchQueue;
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
@@ -30,8 +30,8 @@ thread_local! {
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
-    /// The clipboard a paste replaced, until that paste settles.
-    static WAITING: RefCell<Option<Owed>> = const { RefCell::new(None) };
+    /// The pasted citation, until its paste settles.
+    static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone)]
@@ -314,32 +314,22 @@ unsafe extern "C" fn ibis_native_write(
     }) else {
         return 0;
     };
-    let readable = paste && clipboard::readable_without_asking(&board);
     let content = ClipboardContent { text, html, rtf };
-    let (receipt, owed) = clipboard::write_citation(&board, WAITING.take(), content, paste, readable, |publish| {
+    let (receipt, marked) = clipboard::write_citation(&board, MARKED.take(), content, paste, |publish| {
         TARGET
             .write_copy(paste.then_some(attempt), || {
                 Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
             })
             .unwrap_or(0)
     });
-    WAITING.set(owed);
+    MARKED.set(marked);
     receipt
 }
 
-/// Main thread: the paste of `receipt` settled. A landed paste gives the
-/// clipboard back once the destination has had time to read the citation.
+/// Main thread: the paste of `receipt` settled.
 fn settled(receipt: u32, pasted: bool) {
-    if pasted && let Ok(when) = DispatchTime::try_from(GIVE_BACK_AFTER) {
-        let _ = DispatchQueue::main().after(when, move || settle_clipboard(receipt, true));
-        return;
-    }
-    settle_clipboard(receipt, false);
-}
-
-fn settle_clipboard(receipt: u32, pasted: bool) {
     let board = NSPasteboard::generalPasteboard();
-    let Some((written, count)) = WAITING.with_borrow_mut(|owed| clipboard::settle(&board, owed, receipt, pasted))
+    let Some((written, count)) = MARKED.with_borrow_mut(|marked| clipboard::settle(&board, marked, receipt, pasted))
     else {
         return;
     };

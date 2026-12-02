@@ -7,10 +7,7 @@ endpoints, updates and extensions. Report a gap through [SECURITY.md](../SECURIT
 ## What is protected
 
 - The person's library, documents and clipboard: Ibis reads libraries and
-  writes only a citation where the person asked, or a file they chose. To give
-  the clipboard back after a Mac paste it holds the earlier contents in memory
-  for about a second, never logged or sent, and only where macOS lets it read
-  them without asking.
+  writes only a citation where the person asked, or a file they chose.
 - Their computer: no input may run code, read files outside what the person
   chose, hang the app or exhaust its memory.
 - Trust in the citation itself: what is pasted is what the picker showed, from

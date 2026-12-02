@@ -61,7 +61,7 @@ void ibis_native_request_paste_access(void);
 // Worker thread, after the panel has been hidden. Consumes the write receipt.
 // The nonblocking liveness callback is borrowed through the final native post.
 // Call it for every nonzero receipt of a paste write, with a NULL callback when
-// the engine is gone: it settles the clipboard that write replaced.
+// the engine is gone: a paste that becomes a copy loses its transient marker.
 IbisDelivery ibis_native_paste(uint32_t token, void *peer, bool (*peer_open)(void *));
 
 #endif
