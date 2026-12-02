@@ -680,25 +680,27 @@ final class PickerTests: XCTestCase {
         let search = try XCTUnwrap(panel.searchField)
 
         // A late reply can remove or disable the focused control: no match leaves no citation to deliver.
+        func typed(_ query: String) async throws {
+            store.type(query)
+            try await eventually { store.settled && search.stringValue == query }
+        }
         for control in [PickerControl.citation, .delivery] {
-            store.type("north")
-            try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.citation] != nil }
+            try await typed("north")
+            XCTAssertTrue(store.canHoldFocus(control, focused: nil))
             try await panel.focus(control)
-            store.type("zzqx")
-            try await eventually { store.settled && !store.canRun(.deliver) }
+            try await typed("zzqx")
+            XCTAssertFalse(store.canHoldFocus(control, focused: control))
             try await panel.waitForFocus("search returns when \(control) leaves") { search.hasFocus }
             try send("v", key: UInt16(kVK_ANSI_V), to: panel)
             try await eventually { store.settled && store.query == "zzqxv" }
 
             // The control returns without taking focus back from search.
-            store.type("north")
-            try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.citation] != nil }
+            try await typed("north")
             try send("e", key: UInt16(kVK_ANSI_E), to: panel)
             try await panel.waitForFocus("search keeps typing after \(control) returns") {
                 store.settled && store.query == "northe" && search.hasFocus
             }
-            store.type("")
-            try await eventually { store.settled && store.query.isEmpty }
+            try await typed("")
         }
     }
 

@@ -22,15 +22,12 @@ extension PickerStore {
         }
     }
 
-    /// The panel runs this after every state change. SwiftUI may clear its focus binding as the
-    /// focused control leaves, or keep naming a control that has left; either way search
-    /// takes the keyboard back.
+    /// The panel runs this after every state change. SwiftUI can keep naming a control
+    /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {
-        guard let focus = panel?.keyboardFocus else { return }
-        if let control = focus.wrappedValue {
-            guard !canHoldFocus(control, focused: control) else { return }
-            focus.wrappedValue = nil
-        }
+        guard let focus = panel?.keyboardFocus, let control = focus.wrappedValue,
+              !canHoldFocus(control, focused: control) else { return }
+        focus.wrappedValue = nil
         restoreSearchFocus()
     }
 }

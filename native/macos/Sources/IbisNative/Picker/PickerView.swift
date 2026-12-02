@@ -91,6 +91,14 @@ struct PickerView: View {
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
+        .onChange(of: focusedControl) { previous, next in
+            guard previous != nil, next == nil else { return }
+            // SwiftUI can also clear the binding as the control leaves.
+            // Let any new focus settle before returning to the AppKit field.
+            Task { @MainActor in
+                if focusedControl == nil { store.restoreSearchFocus() }
+            }
+        }
     }
 }
 
