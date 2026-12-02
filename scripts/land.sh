@@ -27,7 +27,8 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
     esac
   done < <(git worktree list --porcelain -z)
   root=${checkouts[0]:?Git reported no primary checkout}
-  managed="${root%/*}/ibis-work"
+  # Managed worktrees live inside the primary checkout, ignored by Git.
+  managed="$root/.worktrees"
   if [ "$action" = start ]; then
     title="chore: ${name//-/ }"
     node "$root/scripts/pr-lint.mjs" --title "$title" --branch "$name"

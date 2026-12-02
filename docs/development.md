@@ -31,8 +31,9 @@ resume where another stopped.
    first, in the [task format](#task-format).
 2. **Claim.** One issue is one branch from `origin/main`, one worktree and one
    pull request, opened as a draft straight away with `Closes #N` in its body:
-   `bash scripts/land.sh start NAME N`. That link is the claim, and GitHub
-   shows it on the issue. Where the agent's app names the branch (cloud
+   `bash scripts/land.sh start NAME N`, which makes the worktree in
+   `.worktrees/NAME` inside the checkout, ignored by Git. That link is the
+   claim, and GitHub shows it on the issue. Where the agent's app names the branch (cloud
    sessions use `claude/…`), keep that name and open the draft with `gh api`.
    Titles are Conventional Commits.
 3. **Build** in the local-first loop below, inside the paths the issue names.
@@ -196,6 +197,13 @@ are in [testing](testing.md#local-commands).
   permissions and automation, the updater, the engine's local socket and pipe
   security boundary, and repository automation, supply-chain inputs, release
   signing and publishing, and release, CI and landing scripts.
+- Worktrees in `.worktrees/` sit inside the primary checkout, so tools that
+  look upward also read its files. Cargo merges the primary's
+  `.cargo/config.toml` into the worktree's (a key a branch removes still
+  applies, and arrays add up), and Claude Code loads the primary's
+  `CLAUDE.md` as well. Test a change to either from a checkout outside it. A
+  tool that scans the repository uses `git ls-files` or honours `.gitignore`,
+  never a bare walk from the root.
 - Unresolved review threads block the merge. Resolve each once it is addressed.
 - History was rewritten on 2026-10-25. Never push a branch from an older
   clone; clone again.
