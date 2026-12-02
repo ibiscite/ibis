@@ -189,7 +189,7 @@ final class StatusItemMenuTests: XCTestCase {
         XCTAssertEqual(actions, [.openLibrary(selection)])
 
         var zoteroReply = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(opened)) as? [String: Any])
-        zoteroReply["library"] = ["condition": "ready", "kind": "zotero", "name": "Zotero"]
+        zoteroReply["libraries"] = [["condition": "ready", "kind": "zotero", "name": "Zotero"]]
         let zotero = try JSONDecoder().decode(PickerOpenResult.self, from: JSONSerialization.data(withJSONObject: zoteroReply))
         state.opened(zotero)
         menu.performActionForItem(at: menu.index(of: open))
