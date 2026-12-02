@@ -34,7 +34,8 @@ One light pass over the final head. Report what is wrong; do not redesign.
 
 List the findings most severe first, each with the file, the line and the
 failure. Fix P1 and P2 without adding guards for anything else. For paths that
-`.github/review-paths` guards, the reviewer itself (a session or subagent that did not write
+`.github/review-paths` guards, which the required Review gate check enforces,
+the reviewer itself (a session or subagent that did not write
 the change) posts the verdict when none remain; the author never does:
 
 ```sh

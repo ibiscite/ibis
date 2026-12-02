@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
-import { gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
+import { fileURLToPath } from "node:url";
+import { checkPullRequest, gitIn, isGuarded, markersIn, parseRules, review } from "./review-check.mjs";
 
 const rules = parseRules(readFileSync(new URL("../.github/review-paths", import.meta.url), "utf8"));
 
@@ -32,6 +33,9 @@ test("review-paths guards release, CI, landing, transport and delivery paths", (
     "scripts/csl-suite.mjs",
     "scripts/native-parity.mjs",
     "scripts/a-future-gate.mjs",
+    ".github/workflows/review-gate.yml",
+    ".github/workflows/review-rerun.yml",
+    "scripts/generated-paths.mjs",
     "scripts/native-macos-contrast.swift",
     "scripts/native-macos-dmg/generate.py",
     "scripts/update-picture-baselines.sh",
@@ -82,6 +86,9 @@ test("review-paths guards release, CI, landing, transport and delivery paths", (
     "apps/desktop/pnpm-lock.yaml",
     "apps/desktop/src-tauri/icons/source/com.ibiscite.ibis.desktop",
     "scripts/a-future-gate.mjs",
+    ".github/workflows/review-gate.yml",
+    ".github/workflows/review-rerun.yml",
+    "scripts/generated-paths.mjs",
     ".claude/settings.json",
     ".agents/skills/review/SKILL.md",
     "AGENTS.md",
@@ -175,6 +182,15 @@ test("any guarded change after the marker needs a new review", (t) => {
     const head = repo.commit("later guarded change");
     assert.equal(repo.check(head, [repo.marked]).by, null, `${path}: ${JSON.stringify(to)}`);
   }
+  for (const [label, change] of [
+    ["delete", (repo) => repo.raw("rm", "-q", "guarded.bin")],
+    ["rename", (repo) => repo.raw("mv", "guarded.bin", "guarded-moved.bin")],
+  ]) {
+    const repo = repository(t);
+    change(repo);
+    repo.raw("commit", "-q", "-m", label);
+    assert.equal(repo.check(repo.raw("rev-parse", "HEAD"), [repo.marked]).by, null, label);
+  }
   const repo = repository(t);
   repo.raw("update-index", "--chmod=+x", "guarded.txt");
   repo.raw("commit", "-q", "-m", "mode change");
@@ -186,4 +202,83 @@ test("a pull request without guarded changes needs no review", (t) => {
   repo.raw("checkout", "-q", "-b", "plain", "main");
   repo.write("free.txt", "two\n");
   assert.equal(repo.check(repo.commit("unguarded only"), []).needed, false);
+});
+
+test("the gate scripts load only Node's modules and guarded code", () => {
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  const imports = (file) => [...readFileSync(join(root, file), "utf8")
+    .matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["']([^"']+)["']|\bimport\s*\(\s*["']([^"']+)["']/g)]
+    .map((match) => match[1] ?? match[2]);
+  const seen = new Set();
+  const visit = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    assert.equal(isGuarded(file, rules), true, `${file} decides CI but is not guarded`);
+    for (const name of imports(file)) {
+      if (name.startsWith("node:")) continue;
+      assert.ok(name.startsWith("."), `${file} imports ${name}`);
+      visit(relative(root, join(root, dirname(file), name)).replaceAll("\\", "/"));
+    }
+  };
+  for (const gate of ["scripts/ci-plan.mjs", "scripts/review-check.mjs"]) visit(gate);
+  assert.ok(seen.has("scripts/generated-paths.mjs"));
+});
+
+const marker = (sha) => `Independent review: no P1 or P2 at ${sha}`;
+const comment = (body, login = "diyanko") => ({ user: { login }, body });
+
+/** Main checked out with a pull request's commits fetched beside it, as the Review gate sees them. */
+function pullRequest(t, { list = "guarded*\n", prList = list ?? "guarded*\n" } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "ibis-review-pr-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const raw = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  const write = (path, text) => { mkdirSync(join(dir, dirname(path)), { recursive: true }); writeFileSync(join(dir, path), text); };
+  raw("init", "-q", "-b", "main");
+  raw("config", "user.email", "synthetic@example.org");
+  raw("config", "user.name", "Synthetic");
+  raw("config", "commit.gpgsign", "false");
+  const commit = (message) => { raw("add", "-A"); raw("commit", "-q", "-m", message); return raw("rev-parse", "HEAD"); };
+  if (list !== null) write(".github/review-paths", list);
+  write("guarded.txt", "one\n");
+  write("free.txt", "one\n");
+  const base = commit("base");
+  raw("checkout", "-q", "-b", "pr");
+  write(".github/review-paths", prList);
+  write("guarded.txt", "two\n");
+  const head = commit("guarded change");
+  raw("checkout", "-q", "main");
+  const check = (pages, env = {}) => checkPullRequest({
+    cwd: dir, env: { HEAD_SHA: head, BASE_SHA: base, ...env }, comments: () => JSON.stringify(pages),
+  });
+  return { dir, raw, base, head, check };
+}
+
+test("only the maintainer's marker covers the head, on any page of comments", (t) => {
+  const pr = pullRequest(t);
+  assert.equal(pr.check([[comment(marker(pr.head), "someone-else")]]).by, null);
+  const filler = Array.from({ length: 100 }, (_, i) => comment(`note ${i}`));
+  const result = pr.check([filler, [comment(marker(pr.head))]]);
+  assert.deepEqual([result.needed, result.by, result.paths], [true, pr.head, ["guarded.txt"]]);
+});
+
+test("a pull request that exempts a path in its own list still needs review", (t) => {
+  const pr = pullRequest(t, { prList: "!guarded.txt\nguarded*\n" });
+  const result = pr.check([]);
+  assert.deepEqual([result.needed, result.by, result.paths], [true, null, ["guarded.txt"]]);
+});
+
+test("main without a list uses the pull request's; an unreadable one fails the check", (t) => {
+  assert.deepEqual(pullRequest(t, { list: null }).check([]).paths, ["guarded.txt"]);
+  const pr = pullRequest(t);
+  const blob = pr.raw("rev-parse", `${pr.base}:.github/review-paths`);
+  unlinkSync(join(pr.dir, ".git/objects", blob.slice(0, 2), blob.slice(2)));
+  assert.throws(() => pr.check([]));
+});
+
+test("the gate refuses a head it has not fetched, and runs without checking it out", (t) => {
+  const pr = pullRequest(t);
+  assert.equal(pr.raw("rev-parse", "HEAD"), pr.base);
+  assert.throws(() => pr.check([], { HEAD_SHA: "f".repeat(40) }), /is not fetched/);
+  assert.throws(() => pr.check([], { BASE_SHA: "" }), /set HEAD_SHA and BASE_SHA/);
+  assert.equal(pr.raw("rev-parse", "HEAD"), pr.base);
 });

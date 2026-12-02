@@ -8,7 +8,7 @@ import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { OUTPUTS } from "./gen.mjs";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));

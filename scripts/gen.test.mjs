@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { OUTPUTS, bindings, derived, type } from "./gen.mjs";
+import { bindings, derived, type } from "./gen.mjs";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { canvasInputs, checkPortablePaths, crates, decide, plan, wantsFull } from "./ci-plan.mjs";
-import { OUTPUTS, PARITY_PAGE } from "./gen.mjs";
+import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 
 // The workspace's shape: core at the bottom, the desktop app and its macros apart.
 const metadata = {

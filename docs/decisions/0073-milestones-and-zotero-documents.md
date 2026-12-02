@@ -59,6 +59,18 @@ The maintainer decided:
    `main` or editing other files needs no new review. `.claude/`, `.agents/`
    and `AGENTS.md` become guarded paths. `scripts/land.sh` changes in a later
    pull request; until then a review covers the exact head.
+
+## Amended 2026-12-02: the review gate runs from main
+
+Approved by the maintainer on 2026-12-02. The required check **Review gate**
+(`.github/workflows/review-gate.yml`) enforces item 1. It runs on
+`pull_request_target`, so main's copy of the workflow, of
+`scripts/review-check.mjs` and of `.github/review-paths` decides, and a pull
+request cannot change or drop its own gate. It reads the pull request's
+commits only as data and runs nothing from them. A path either main's or the
+pull request's list guards needs review. Once the gate is on `main`, **Review
+gate** becomes a required check in the Protect main ruleset; the pull request
+that adds it lands with a marker at its exact head.
 2. **GitHub milestones are named M0 to M5**, with 1.0 kept for the stable
    release. Version numbers are chosen at release time.
 3. **The tracking issue drops its generated In flight section.** The list of

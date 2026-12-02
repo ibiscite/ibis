@@ -187,11 +187,13 @@ are in [testing](testing.md#local-commands).
   engine's local socket and pipe security boundary, repository automation,
   agent instructions, supply-chain inputs, release signing and publishing, and
   every file in `scripts/` except `gen.mjs` and the generators it calls, whose
-  output CI regenerates and compares. The required **Pull request conventions**
-  check fails until the maintainer's account comments `Independent review: no
-  P1 or P2 at <sha>` for the head, or for an earlier commit whose guarded
-  changes against the merge base are the same, so merging `main` or editing
-  other files keeps a review. Posting the comment reruns the check.
+  output CI regenerates and compares. The required **Review gate** check
+  (`.github/workflows/review-gate.yml`) runs main's copy of the workflow and of
+  `scripts/review-check.mjs`, reading the pull request's commits only as data.
+  It fails until the maintainer's account comments `Independent review: no P1
+  or P2 at <sha>` for the head, or for an earlier commit whose guarded changes
+  against the merge base are the same, so merging `main` or editing other
+  files keeps a review. Posting the comment reruns the check.
 - Worktrees in `.worktrees/` sit inside the primary checkout, so tools that
   look upward also read its files. Cargo merges the primary's
   `.cargo/config.toml` into the worktree's (a key a branch removes still
