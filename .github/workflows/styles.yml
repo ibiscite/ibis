@@ -24,7 +24,7 @@ jobs:
   sweep:
     name: Render every style
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: &linux ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -75,7 +75,7 @@ jobs:
     name: Open the styles pull request
     needs: sweep
     if: ${{ !cancelled() && needs.sweep.outputs.moved == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 10
     # The app pushes only styles/newest; agents review it and run land.sh.
     environment: release
@@ -152,7 +152,7 @@ jobs:
     name: Fail on new failures
     needs: sweep
     if: ${{ !cancelled() && needs.sweep.outputs.failed == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 2
     steps:
       - name: Report

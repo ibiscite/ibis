@@ -8,7 +8,7 @@ pub(crate) fn announce(app: &AppHandle) {
     crate::panel::activate_for_dialog(app);
     let handle = app.clone();
     app.dialog()
-        .message("Ibis Nightly is now a native Mac app for macOS 15 and later. Download the native app to keep getting Nightly updates.")
+        .message("Ibis Nightly is now a native Mac app for macOS 26 and later. Download the native app to keep getting Nightly updates.")
         .title("Ibis Nightly has moved")
         .buttons(MessageDialogButtons::OkCancelCustom("Get Ibis Nightly".into(), "Later".into()))
         .show(move |get_nightly| {

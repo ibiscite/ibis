@@ -14,7 +14,7 @@ export const columns = {
   bands: "[data-band]",
   outside: ".choice-screen, .inspector, .menu-popover, .ui-sheet-status, [inert], .ui-notice-line > :is(.notice-slot, .ui-line-notice) ~ .ui-line-notice",
   /** Hover plates on the window's leading edge: each starts on the window inset, as a row does. */
-  plates: ["#results [role=\"option\"]", ".library-bar:not([data-citation]) .library-status-trigger"],
+  plates: ["#results [role=\"option\"]", ".library-bar:has(> .bar-citation:empty) .library-status-trigger"],
   /** The last control of a band, on the window's trailing edge: its plate ends on
    * the window inset, as a row's fill and the shelf do (#1923). */
   ends: [".search-bar .toolbar-menu-button", ".library-bar .more-button", ".ui-view-foot > .ui-band-trailing > :last-child"],

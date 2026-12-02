@@ -8,7 +8,7 @@ import { say } from "../../i18n";
 import { currentPlatform } from "../../platform";
 import { Button } from "../../ui/Button";
 import { QuietStatus } from "../../ui/Delights";
-import { FrameCitationSlot, useFrameCitationShown } from "../../ui/Frame";
+import { FrameCitationSlot } from "../../ui/Frame";
 import { Icon } from "../../icons";
 import { Status } from "../../ui/Status";
 
@@ -34,7 +34,6 @@ export function PickerFooter({ library, groupName, hints, altHeld, actions, more
 }) {
   const reasonId = useId();
   const bar = useRef<HTMLElement>(null);
-  const citationShown = useFrameCitationShown();
   const hintsRow = useRef<HTMLElement>(null);
   const menu = useRef<HTMLSpanElement>(null);
   const statusSize = useRef<HTMLSpanElement>(null);
@@ -97,7 +96,7 @@ export function PickerFooter({ library, groupName, hints, altHeld, actions, more
     {refusal && <Status className="visually-hidden" role="alert">{refusedPresses > 0 && <span key={refusedPresses}>{say("picker-bar-refused", { reason: refusal })}</span>}</Status>}
     {/* The region includes More and Copy. Its name must stay distinct from
         the Library button, so native name lookup cannot activate the region. */}
-    <section ref={bar} aria-label={say("picker-picker-actions")} className="library-bar" data-citation={citationShown || undefined} data-empty-action={emptyAction || undefined}
+    <section ref={bar} aria-label={say("picker-picker-actions")} className="library-bar" data-empty-action={emptyAction || undefined}
       data-status-compact={fit.status || undefined} data-hints-compact={fit.labels || undefined} data-alt-compact={altHeld && fit.alt || undefined}>
       <span className="footer-fit-measure" aria-hidden="true" inert><span ref={statusSize} className="footer-status-size" /><span ref={statusMinimum} className="footer-status-minimum" /><span ref={labelMinimum} className="footer-label-minimum" /><span ref={citationMinimum} className="footer-citation-minimum" /></span>
       <FrameCitationSlot />

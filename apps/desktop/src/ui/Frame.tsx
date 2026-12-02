@@ -6,9 +6,9 @@ import "./Frame.css";
 import { Region } from "./region";
 import { Status } from "./Status";
 
-type FrameSlot = "heading" | "notice" | "host" | "inspector" | "reading" | "citation";
+type FrameSlot = "heading" | "notice" | "host" | "inspector" | "reading";
 type FrameSlots = {
-  heading: HTMLElement | null; drawer: HTMLElement | null; citation: HTMLElement | null; citationShown: boolean;
+  heading: HTMLElement | null; drawer: HTMLElement | null; citation: HTMLElement | null;
   setCitation: (node: HTMLElement | null) => void; register: (slot: FrameSlot, on: boolean) => void;
 };
 const Slots = createContext<FrameSlots | null>(null);
@@ -44,13 +44,13 @@ export function Frame({ search, notice, bar, children, ...main }: {
   const [drawer, setDrawer] = useState<HTMLElement | null>(null);
   const [citation, setCitation] = useState<HTMLElement | null>(null);
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const { counts, register } = usePresence({ heading: 0, notice: 0, host: 0, inspector: 0, reading: 0, citation: 0 });
+  const { counts, register } = usePresence({ heading: 0, notice: 0, host: 0, inspector: 0, reading: 0 });
   // The content's region ends where the bar begins: at the drawer slot's foot.
   const content = useCallback((own: HTMLElement) => {
     const box = own.getBoundingClientRect(), end = drawer?.isConnected ? drawer.getBoundingClientRect().bottom : box.bottom;
     return new DOMRect(box.left, box.top, box.width, Math.max(0, end - box.top));
   }, [drawer]);
-  return <Slots.Provider value={{ heading, drawer, citation, citationShown: counts.citation > 0, setCitation, register }}>
+  return <Slots.Provider value={{ heading, drawer, citation, setCitation, register }}>
     <main ref={setFrame} className="ui-frame" {...main} data-heading={counts.heading ? "" : undefined} data-notice={counts.notice ? "" : undefined}
       data-notice-room={counts.host ? "" : undefined} data-inspector={counts.inspector ? "" : undefined} data-reading={counts.reading ? "" : undefined}>
       <Region element={frame} floats={content} views>
@@ -85,18 +85,10 @@ export function FrameCitationSlot() {
   return <div className="bar-citation" ref={useContext(Slots)?.setCitation} />;
 }
 
-/** Whether the citation line is drawn in the bar's room for it. The bar lays
- * out from this, never from the room's own content: some WebKit versions
- * (macOS 15's) do not restyle `:has(:empty)` when a portal fills the room. */
-export function useFrameCitationShown() {
-  return useContext(Slots)?.citationShown ?? false;
-}
-
 /** The citation line, drawn in the delivery bar's room for it, wherever its
  * owner renders; without a frame it is drawn in place. */
 export function FrameCitation({ children }: { children: ReactNode }) {
   const slots = useContext(Slots);
-  useFrameSlot("citation");
   if (!slots) return children;
   return slots.citation ? createPortal(children, slots.citation) : null;
 }

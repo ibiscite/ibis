@@ -13,6 +13,16 @@ from time import monotonic, sleep
 
 
 ROOT = Path(__file__).resolve().parents[3]
+# The picker's keyboard order by AutomationId (the XAML x:Name). Tab walks it
+# from search round to search again; Shift+Tab walks it back.
+TAB_ORDER = (("Search", "the search field"), ("OpenSettingsButton", "the Settings button"),
+             ("Results", "the highlighted result"), ("FormatChooser", "the Format button"),
+             ("CopyCitation", "the Copy Citation button"))
+TAB, SHIFT = 0x09, 0x10
+
+
+class Refused(Exception):
+    """The check would have had to send keys to a window that is not Ibis's."""
 
 
 def load_driver():
@@ -80,8 +90,27 @@ def run_picker(executable, profile):
             sleep(.2)
         raise AssertionError(f"Timed out waiting for {description}. Last Ibis UIA result: {last}")
 
-    def foreground():
-        return driver.foreground() == window and driver.owner(window) == process.pid
+    def foreground(target=None):
+        front = driver.foreground()
+        return bool(front) and front == (target or window) and driver.owner(front) == process.pid
+
+    def bring_forward(target):
+        """Ask Windows to bring an Ibis window forward without sending any key,
+        which would reach whatever app is in front instead."""
+        driver.user32.SetForegroundWindow(target)
+        deadline = monotonic() + 5
+        while not foreground(target) and monotonic() < deadline:
+            live()
+            sleep(.2)
+        if not foreground(target):
+            raise Refused(f"{driver.title(target)} did not come to the front, so the check sent no keys. "
+                          "Run it on an unlocked desktop that nothing else is using")
+
+    def send(keys, target=None):
+        """Send keys only while the given Ibis window, else the picker, is in front."""
+        if not foreground(target):
+            raise Refused("Ibis left the foreground, so the check sent no more keys")
+        keys()
 
     def snapshot(handle=None, settings=False):
         nonlocal last
@@ -97,14 +126,33 @@ def run_picker(executable, profile):
             raise AssertionError(f"Ibis UIA helper failed: {last}")
         return last
 
-    def focused(state, query, control="search"):
+    def focused(state, query, control="Search"):
         return (foreground() and state.get("window") and state.get("search") and
                 state.get("focus") == control and state.get("query") == query)
 
-    def send_checked(keys, query):
-        if not focused(snapshot(), query) or not foreground():
-            raise AssertionError(f"Owned Ibis search lost keyboard focus: {last}")
-        keys()
+    def send_checked(keys, query, control="Search"):
+        if not focused(snapshot(), query, control):
+            raise AssertionError(f"Ibis lost keyboard focus before a key: {last}")
+        send(keys)
+
+    def name(control):
+        return dict(TAB_ORDER).get(control, f"an unexpected control ({(last or {}).get('other', control)})")
+
+    def walk(order, keys, label):
+        for control, expected in zip(order, order[1:]):
+            send_checked(lambda: driver.send(keys), "vale", control)
+            landed = wait(lambda: snapshot().get("focus") not in (control, "outside", None) and
+                          foreground() and last["focus"], f"{label} to move keyboard focus from {name(control)}")
+            if landed != expected:
+                sleep(.5)  # Fail only on where focus settles.
+                landed = snapshot().get("focus")
+            if landed != expected:
+                raise AssertionError(f"{label} from {name(control)} reached {name(landed)}, not {name(expected)}. "
+                                     "If the picker's order changed on purpose, update TAB_ORDER, the "
+                                     "known ids in check-picker.ps1 and the README")
+            if expected == "Results" and last.get("selected") != [titles[0]]:
+                raise AssertionError(f"Focusing the results changed the highlighted result: {last}")
+        print(f"UIA observed {label}: " + " -> ".join(name(control) for control in order), flush=True)
 
     def expect_selection(title, citation):
         def matches():
@@ -125,7 +173,7 @@ def run_picker(executable, profile):
         front = foreground()
         print(f"Foreground at the first visible observation: {front}", flush=True)
         if not front:
-            driver.activate(window)
+            bring_forward(window)
         wait(lambda: focused(snapshot(), ""), "foreground window and its empty search with UIA keyboard focus")
         print("UIA verified the picker opened ready to type", flush=True)
 
@@ -136,14 +184,10 @@ def run_picker(executable, profile):
         send_checked(lambda: driver.send([(0x26, False), (0x26, True)]), "vale")
         expect_selection(titles[0], "(Reed & Vale, 2025)")
 
-        send_checked(lambda: driver.send([(0x09, False), (0x09, True)]), "vale")
-        wait(lambda: focused(snapshot(), "vale", "results"), "Tab to put keyboard focus inside search results")
-        print("UIA observed Tab from search into results", flush=True)
-        if not focused(snapshot(), "vale", "results") or not foreground():
-            raise AssertionError("The owned results lost keyboard focus before Shift+Tab")
-        driver.send([(0x10, False), (0x09, False), (0x09, True), (0x10, True)])
-        wait(lambda: focused(snapshot(), "vale"), "Shift+Tab to return to the search field")
-        print("UIA observed Shift+Tab from results back to search", flush=True)
+        around = [control for control, _ in TAB_ORDER] + [TAB_ORDER[0][0]]
+        walk(around, [(TAB, False), (TAB, True)], "Tab")
+        walk(around[::-1], [(SHIFT, False), (TAB, False), (TAB, True), (SHIFT, True)], "Shift+Tab")
+        expect_selection(titles[0], "(Reed & Vale, 2025)")
 
         send_checked(lambda: driver.send([(0x11, False), (0xBC, False), (0xBC, True), (0x11, True)]), "vale")
         settings = wait(lambda: next((candidate for candidate in driver.windows()
@@ -152,10 +196,9 @@ def run_picker(executable, profile):
                         "the Settings window")
         wait(lambda: snapshot(settings, settings=True).get("settings"),
              "the opening shortcut, library action, and search symbol in Settings")
-        driver.activate(settings)
-        if driver.foreground() != settings or driver.owner(settings) != process.pid:
-            raise AssertionError("The Settings window lost focus before Escape")
-        driver.send([(0x1B, False), (0x1B, True)])
+        if not foreground(settings):
+            bring_forward(settings)
+        send(lambda: driver.send([(0x1B, False), (0x1B, True)]), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
         print("UIA verified Settings built all declared rows", flush=True)
         return 0
@@ -174,6 +217,9 @@ def run_picker(executable, profile):
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except Refused as error:
+        print(f"WinUI check refused: {error}.", file=sys.stderr)
+        sys.exit(2)
     except AssertionError as error:
         print(f"WinUI check failed: {error}", file=sys.stderr)
     except subprocess.TimeoutExpired:
