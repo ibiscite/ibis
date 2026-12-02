@@ -86,7 +86,8 @@ macos() {
   test -n "$bundle" || { echo "::error::The disk image holds no app"; exit 1; }
   installed="$apps/$(basename "$bundle")"
   ditto "$bundle" "$installed"
-  hdiutil detach "$mount"
+  # A system scan can still hold the read-only image after the copy.
+  hdiutil detach "$mount" || hdiutil detach -force "$mount"
   codesign --verify --deep --strict "$installed"
   local plist="$installed/Contents/Info.plist" executable
   executable=$(plutil -extract CFBundleExecutable raw -o - "$plist")
