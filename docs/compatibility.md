@@ -2,7 +2,8 @@
 
 On macOS and Windows, Enter attempts to paste into the previous app. If the
 target or permission cannot be verified, Ibis copies and says why. Linux
-copies; paste it yourself. Clipboard managers may retain copied text.
+copies; paste it yourself. Clipboard managers may retain copied text; on the
+Mac they skip a pasted citation, which stays on the clipboard.
 
 ## Interface languages
 
@@ -13,15 +14,21 @@ style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
 
-These are workflow targets, not certified minimum operating systems. A
-passing build does not establish keyboard, display or accessibility behaviour
-on another desktop.
+A passing build does not establish keyboard, display or accessibility
+behaviour on another desktop.
 
-| Platform | Packages | Automated native scope |
-| --- | --- | --- |
-| Windows | x64 | Windows Server 2025 hosted runner, installation and native journey. |
-| macOS | Apple silicon and Intel | macOS 15 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. Open at Login uses macOS 13+ APIs. |
-| Linux | x64, built on Ubuntu 22.04 | Ubuntu 24.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
+Ibis supports macOS 26 and 27, Windows 10 22H2 and the latest Windows 11, and
+Ubuntu 26.04 LTS. Other Linux distributions with Ubuntu 26.04's glibc or newer
+may work but are not tested. The window is deliberately narrow before the
+beta and will widen later ([0074](decisions/0074-latest-os-first.md)). The
+latest version of each comes first: macOS 27, Windows 11 and Ubuntu 26.04 with
+GNOME.
+
+| Platform | Packages | Primary version | Automated native scope |
+| --- | --- | --- | --- |
+| Windows | x64, Windows 10 22H2 and 11 | Windows 11, latest | Windows Server 2025 hosted runner (no Windows 11 hosted image exists), installation and native journey. |
+| macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
+| Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
 The [WinUI 3 development build](../native/windows/README.md) uses an
 invented library. Its [qualification record](../native/windows/qualification/README.md)

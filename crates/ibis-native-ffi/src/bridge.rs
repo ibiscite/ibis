@@ -1,4 +1,4 @@
-use crate::publish_macos;
+use crate::clipboard::{self, Marked};
 use dispatch2::DispatchQueue;
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
@@ -30,6 +30,8 @@ thread_local! {
     static PENDING: RefCell<Option<(u32, isize, CopyAttempt)>> = const { RefCell::new(None) };
     /// The short selection taken at the last capture, handed to the search once.
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The pasted citation, until its paste settles.
+    static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
 }
 
 #[derive(Clone)]
@@ -312,12 +314,33 @@ unsafe extern "C" fn ibis_native_write(
     }) else {
         return 0;
     };
-    TARGET
-        .write_copy(paste.then_some(attempt), || {
-            let count = publish_macos(&board, ClipboardContent { text, html, rtf })?;
-            Ok(count.and_then(|count| i64::try_from(count).ok()))
-        })
-        .unwrap_or(0)
+    let content = ClipboardContent { text, html, rtf };
+    let (receipt, marked) = clipboard::write_citation(&board, MARKED.take(), content, paste, |publish| {
+        TARGET
+            .write_copy(paste.then_some(attempt), || {
+                Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+            })
+            .unwrap_or(0)
+    });
+    MARKED.set(marked);
+    receipt
+}
+
+/// Main thread: the paste of `receipt` settled.
+fn settled(receipt: u32, pasted: bool) {
+    let board = NSPasteboard::generalPasteboard();
+    let Some((written, count)) = MARKED.with_borrow_mut(|marked| clipboard::settle(&board, marked, receipt, pasted))
+    else {
+        return;
+    };
+    // A picker that began over the citation now begins over what replaced it.
+    PENDING.with_borrow_mut(|pending| {
+        if let Some((_, mark, _)) = pending
+            && *mark == written
+        {
+            *mark = count;
+        }
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,6 +396,19 @@ extern "C" fn ibis_native_paste(
     context: *mut std::ffi::c_void,
     peer_open: Option<PeerOpen>,
 ) -> IbisDelivery {
+    let delivery = paste_receipt(token, context, peer_open);
+    if token != 0 {
+        let pasted = delivery == IbisDelivery::Pasted;
+        if MainThreadMarker::new().is_some() {
+            settled(token, pasted);
+        } else {
+            DispatchQueue::main().exec_async(move || settled(token, pasted));
+        }
+    }
+    delivery
+}
+
+fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<PeerOpen>) -> IbisDelivery {
     if token == 0 || MainThreadMarker::new().is_some() {
         return IbisDelivery::Copied;
     }

@@ -1,7 +1,11 @@
 # Architecture
 
-Ibis has a Rust engine, a command line and two desktop shells. This page
-describes this checkout. Plans live in [ROADMAP.md](../ROADMAP.md).
+Ibis has a Rust engine, a command line, native desktop shells for macOS
+(AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita), and
+the Tauri desktop app, which gets maintenance only until the native shell
+replaces it on each system
+([0065](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover)).
+This page describes this checkout. Plans live in [ROADMAP.md](../ROADMAP.md).
 
 ## Layers
 
@@ -16,7 +20,7 @@ uses it alone, and `cargo test` runs it.
 | Readers and formatter | `ibis-sources`, `ibis-csl` | A library file or Zotero read into a snapshot; a snapshot formatted with a CSL style |
 | Engine | `ibis-engine` | One `Engine` answering every method of the table and holding citation sessions, in process |
 | Transports and background engine | `ibis serve`, `ibis mcp` and `ibis daemon` in `ibis-cli` | The same methods over JSON-RPC, MCP and a same-user socket ([below](#warm-local-engine)) |
-| Apps | `ibis-cli`, the desktop app, `ibis-native` | The `ibis` command, the picker, native paste |
+| Apps | `ibis-cli`, the native shells, the Tauri app, `ibis-native` | The `ibis` command, the picker, native paste |
 
 `ibis-os` sits beside core under everything else: the operating system calls
 the layers share (private atomic writes, bounded filesystem work, contained
@@ -38,10 +42,13 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
 | `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
-| `apps/desktop/src-tauri` | Native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
-| `apps/desktop/src` | React interface, shared controls in `ui/`, tokens in `tokens.css`. |
+| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_stdio`, a child with its own engine, and speaks the framed picker stream over its pipes (`IbisPicker/PickerEngine.cs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio` the same way and reads its replies with the core and engine types (`src/engine.rs`). |
+| `apps/desktop/src-tauri` | The Tauri app, in maintenance: native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
+| `apps/desktop/src` | The Tauri app's React interface, shared controls in `ui/`, tokens in `tokens.css`. |
 
-The desktop manages `ibis_engine::library::Owner`: commands submit intents and
+**Tauri app lifecycle (maintenance).** The Tauri app runs the engine in its own
+process and manages `ibis_engine::library::Owner`: commands submit intents and
 read its current library or view. The owner publishes library status; the app
 adds its settings notice and schedules picker and tray effects on the main thread.
 Settings-dependent state is created after the plugins and before the event
@@ -53,7 +60,7 @@ Every command is `async` unless marked `#[command(main)]`, which answers at IPC
 receipt and never waits; settings reads use the owner's published view
 (`settings::Owner::view`), so the picker never waits behind a settings write.
 
-The desktop links the engine in process, with generated TypeScript bindings;
+The Tauri app links the engine in process, with generated TypeScript bindings;
 it is given no PDF reader, so PDF parsing never runs in the app ([0055](decisions/0055-agent-layers-full-text-writes-remote.md)).
 Documents (manuscripts for `check` and `export`) are parsed only in `ibis __document`, the
 command line's child; the readers sit behind the `documents` feature of `ibis-core` and
@@ -74,6 +81,9 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
+The WinUI and GTK pickers do not use the daemon yet: each starts its own
+`ibis __picker_stdio` child. [M1](../ROADMAP.md#m1-one-contract-for-all-shells)
+plans to move them to it.
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the

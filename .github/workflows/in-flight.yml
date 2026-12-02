@@ -18,7 +18,7 @@ jobs:
     # Only the maintainer's own branches; the script lists no one else's.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: In flight
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read

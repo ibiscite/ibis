@@ -2,8 +2,8 @@
 
 The native Mac app: the picker, Settings and delivery from
 [decision 0065](../../docs/decisions/0065-one-warm-engine-thin-shells.md).
-It targets macOS 15 and later, with Liquid Glass on macOS 26 ([decision 0066](../../docs/decisions/0066-native-shells-use-system-parts.md))
-and uses the workspace Rust toolchain and Xcode 26 or its Command Line Tools.
+It targets macOS 26 and later with Liquid Glass ([decision 0074](../../docs/decisions/0074-latest-os-first.md),
+[0066](../../docs/decisions/0066-native-shells-use-system-parts.md)) and uses the workspace Rust toolchain and Xcode 26 or its Command Line Tools.
 
 ```sh
 scripts/native-macos.sh install  # rebuild, replace /Applications/Ibis.app and open it
