@@ -91,9 +91,7 @@ compete, reliability of an existing flow wins over new breadth
 ([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order and what is in flight. On GitHub, the 0.4
-milestone holds M0 to M2 and 0.5 holds M3; M4's and M5's issues still sit
-under 0.7 and 0.6.
+tracking issue holds the order and what is in flight.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -110,7 +108,6 @@ reader and agents work the same at every rung, on whatever the engine can open.
   of installed packages report as Nightly qualification
   ([#2425](https://github.com/ibiscite/ibis/issues/2425)).
 - Nightly qualification and the installed-update test green.
-- The 0.4 milestone trimmed to what M0 to M2 need.
 - Then a merge queue on main, one group at a time, keeping the checks on
   pushes to main and the scheduled checks.
 

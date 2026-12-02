@@ -48,3 +48,22 @@ point 1 of the 2026-11-11 pipeline decisions (#1856).
    ([0071](0071-native-consolidation.md) point 5). "Tested on all three
    systems" applies to existing shared flows (the engine, the command line and
    documents), not to screens a shell does not have yet.
+
+## Amended 2026-12-02
+
+The maintainer decided four changes to how work lands and is tracked:
+
+1. **A review approval lasts while its guarded changes stand.** An
+   independent review stays valid while the pull request's own changes to
+   guarded paths, measured against the merge base, are unchanged, so merging
+   `main` or editing other files needs no new review. `.claude/`, `.agents/`
+   and `AGENTS.md` become guarded paths. `scripts/land.sh` changes in a later
+   pull request; until then a review covers the exact head.
+2. **GitHub milestones are named M0 to M5**, with 1.0 kept for the stable
+   release. Version numbers are chosen at release time.
+3. **The tracking issue drops its generated In flight section.** The list of
+   open pull requests is the live view. `scripts/land.sh` and
+   `scripts/inflight.mjs` change in a later pull request.
+4. **Force-pushes are blocked on every branch** by the repository ruleset "No
+   force-push on shared branches". Release Please and Dependabot branches are
+   excluded, because their tools rewrite them.
