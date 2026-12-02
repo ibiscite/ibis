@@ -23,8 +23,8 @@ footer.delivery-bar { display: flex; flex-direction: column; border-block-start:
    menu is open. On the leading edge (no citation) its words, or its glyph,
    start where the rows' do: the glyph centred on the lead column. */
 .library-bar .ui-button.library-status-trigger[data-variant] { max-width: 100%; justify-content: start; }
-.library-bar:not([data-citation]) .ui-button.library-status-trigger[data-variant] { padding-inline-start: calc(var(--row-pad) - var(--border-width)); }
-.library-bar:not([data-citation]) .library-glyph { margin-inline: calc((var(--tile) - var(--icon)) / 2); }
+.library-bar:has(> .bar-citation:empty) .ui-button.library-status-trigger[data-variant] { padding-inline-start: calc(var(--row-pad) - var(--border-width)); }
+.library-bar:has(> .bar-citation:empty) .library-glyph { margin-inline: calc((var(--tile) - var(--icon)) / 2); }
 .library-glyph { flex: none; color: var(--text-secondary); }
 .ui-button.library-status-trigger[data-variant]:is([data-pressed], [aria-expanded="true"]) > * { scale: none; }
 .library-words, .library-name { display: flex; min-width: 0; overflow: hidden; white-space: pre; }
@@ -55,7 +55,7 @@ footer.delivery-bar { display: flex; flex-direction: column; border-block-start:
 .library-bar[data-status-compact] { --footer-status-min: calc(var(--status-short) + var(--footer-fix, 0px)); }
 .library-bar > .bar-citation { grid-area: 1 / 1; min-width: 0; }
 .library-bar > :not(.bar-citation, .enter-hints, .more, .ui-quiet-status, .library-action-error) { grid-area: 1 / 2; min-width: 0; }
-.library-bar:not([data-citation]) > :not(.bar-citation, .enter-hints, .more, .ui-quiet-status, .library-action-error) { grid-column: 1 / 3; justify-self: start; }
+.library-bar:has(> .bar-citation:empty) > :not(.bar-citation, .enter-hints, .more, .ui-quiet-status, .library-action-error) { grid-column: 1 / 3; justify-self: start; }
 .library-bar .library-status-controls { min-width: 0; max-width: var(--footer-status-min); }
 .library-bar .library-status-controls:not([data-health="done"]) { min-width: min(calc(var(--status-short) + var(--footer-fix, 0px)), 100%); }
 /* One line always: the action truncates, and Alt's two actions fold to keys. */
