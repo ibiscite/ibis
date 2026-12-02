@@ -77,7 +77,10 @@ release app token, starting
 At 02:07 UTC, and again at 08:07, 14:07 and 20:07 (GitHub often starts these
 hours late), Preview builds the nightly from main's head if its push CI passed
 and the nightly lacks it, then verifies the packages and that CI again before
-replacing downloads; otherwise the preceding nightly stays.
+replacing downloads; otherwise the preceding nightly stays. GitHub refuses the
+workflow token a tag at a commit unless a branch holds all of its workflow files,
+which fails when main changes a workflow during the build. Publication checks this
+before uploading, stops with the preceding nightly whole, and the next run builds main's head.
 Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
 checks and bounded fuzzing of the source; Nightly qualification (`nightly.yml`) installs the
 published Nightly and runs the installed journeys. Each failure updates its own issue
