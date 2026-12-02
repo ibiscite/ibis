@@ -1,37 +1,12 @@
 //! One picker connection's practice exercise over the bundled invented records.
-use super::{PickerDetails, PickerEntry, PickerIntent, PickerRow, PickerSession, PickerState};
-use crate::{Cancellation, Engine, catalogue::Language};
+use super::PickerSession;
+use crate::{Cancellation, Engine};
+use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 // Keep the same records that the desktop app bundles and the website exercises.
 const SAMPLES: &str = include_str!("../../../../apps/desktop/src-tauri/resources/samples.csljson");
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum PickerPracticeRequest {
-    Open { language: Language },
-    Type { query: String },
-    Move { step: i32 },
-    Highlight { item: ItemRef },
-    Complete,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerPracticeResult {
-    pub state: PickerState,
-    pub preview: Option<PickerPracticePreview>,
-    /// Text for the in-app practice line after Return.
-    pub completed: Option<String>,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct PickerPracticePreview {
-    pub text: String,
-    pub display: DisplayTree,
-}
 
 /// An engine with no saved source or access to the normal picker's tickets.
 pub struct PickerPractice {

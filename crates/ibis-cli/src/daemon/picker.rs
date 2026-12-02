@@ -4,16 +4,16 @@
 //! connection closing.
 use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
+use ibis_core::contract::picker::{
+    PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
+    PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
+};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest};
 use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
-use ibis_engine::picker::{
-    self, Drafts, PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerDraft, PickerIntent,
-    PickerLibraryCondition, PickerOpenRequest, PickerPractice, PickerPracticeRequest, PickerPracticeResult,
-    PickerSession,
-};
+use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
 use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::settings::native::{SettingsChangeRequest, SettingsReadRequest};
 use ibis_engine::{Cancellation, Engine, PickerMethod, protocol, settings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -203,14 +203,14 @@ struct Picker<'a> {
 }
 
 impl Picker<'_> {
-    fn open(&mut self, request: PickerOpenRequest, full_access: bool) -> Result<picker::PickerOpenResult, EngineError> {
+    fn open(&mut self, request: PickerOpenRequest, full_access: bool) -> Result<PickerOpenResult, EngineError> {
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
-        self.site = request.site();
-        self.target = request.destination();
+        self.site = picker::open_site(&request);
+        self.target = picker::open_destination(&request);
         self.target_identity = request.identity.clone();
-        let source = request.library(&self.settings)?;
+        let source = picker::open_library_setting(&request, &self.settings)?;
         let drafts = self.drafts.as_ref();
         let resume = if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
@@ -384,12 +384,12 @@ pub(crate) fn serve(
         let params = request.params;
         let result = match request.method {
             PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
-                .and_then(|request| encode(request.answer(&picker.settings)?)),
+                .and_then(|request| encode(picker::capture_policy(&request, &picker.settings)?)),
             PickerMethod::Open => decode(params).and_then(|params| encode(picker.open(params, full_access)?)),
             PickerMethod::Practice => decode(params).and_then(|params| encode(picker.practice(params)?)),
             PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let scope = request.answer(&owner, picker.target.as_ref(), picker.site.as_ref())?;
+                let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
                 if picker.session.scope() != Some(&scope) {
                     picker.engine.citations().invalidate(SessionId::PICKER);
                 }
@@ -427,11 +427,11 @@ pub(crate) fn serve(
             }),
             PickerMethod::SettingsRead => decode::<SettingsReadRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                encode(request.answer(&owner)?)
+                encode(settings::native::read_settings(request, &owner)?)
             }),
             PickerMethod::SettingsChange => decode::<SettingsChangeRequest>(params).and_then(|request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = request.answer(&owner, |library| {
+                let saved = settings::native::change_settings(request, &owner, |library| {
                     // Validate a replacement off to the side so the current picker ticket stays usable.
                     picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;
@@ -475,7 +475,7 @@ pub(crate) fn serve(
                             .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
                             picker.session.scope().is_some_and(|scope| {
-                                scope.is_current(saved, picker.target.as_ref(), picker.site.as_ref())
+                                picker::scope_is_current(scope, saved, picker.target.as_ref(), picker.site.as_ref())
                             })
                         },
                         |grant| {

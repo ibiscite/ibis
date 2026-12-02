@@ -1,7 +1,7 @@
 //! The interface language: the person's choice in Settings, else the first of
 //! the system's preferred languages Ibis speaks, else English. Citation
 //! language is the style's or locale's own and never follows it.
-use ibis_engine::catalogue::Language;
+use ibis_core::contract::Language;
 
 /// The language to speak, from the saved choice (`None` follows the system).
 pub(crate) fn resolve(choice: Option<Language>) -> Language {
