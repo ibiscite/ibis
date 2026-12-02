@@ -307,13 +307,17 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(advisory["if"], "startsWith(github.ref, 'refs/tags/')")
         self.assertFalse(advisory.get("continue-on-error", False))
 
-    def test_one_nightly_a_day_from_a_green_head(self):
+    def test_scheduled_nightlies_build_only_a_green_head(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         events = workflow.get("on", workflow.get(True))
         self.assertEqual(events["push"], {"tags": ["v*"]})
-        self.assertEqual([entry["cron"] for entry in events["schedule"]], ["7 2 * * *", "37 4 * * *"])
+        # Every cron but the update test chooses a nightly; retries skip real Zotero.
+        update_test, retries = "37 4 * * *", "7 8,14,20 * * *"
+        self.assertEqual([entry["cron"] for entry in events["schedule"]], ["7 2 * * *", retries, update_test])
         jobs = workflow["jobs"]
-        self.assertEqual(jobs["nightly-commit"]["if"], "github.event.schedule == '7 2 * * *'")
+        self.assertEqual(jobs["nightly-commit"]["if"], f"github.event_name == 'schedule' && github.event.schedule != '{update_test}'")
+        self.assertIn(f"github.event.schedule == '{update_test}'", workflow["concurrency"]["group"])
+        self.assertEqual(jobs["zotero"]["if"], f"${{{{ !inputs.update_test && github.event.schedule != '{retries}' }}}}")
         choose = next(step for step in jobs["nightly-commit"]["steps"] if step.get("id") == "choose")
         self.assertEqual(choose["env"]["SHA"], "${{ github.sha }}")
         self.assertLess(choose["run"].index("node scripts/ci-main.mjs"), choose["run"].index("node scripts/publication-guard.mjs nightly"))
