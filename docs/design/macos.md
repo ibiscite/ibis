@@ -112,9 +112,11 @@ order; this page stays the design they follow.
   holds its format, paste and text rules, and a library's page holds its
   location and keys. Depth sits behind each row's **Details…**, and search
   finds every option.
-- **Your clipboard comes back:** after a paste Ibis restores what you had
-  copied, marks the citation as transient so clipboard managers skip it, and
-  leaves the clipboard alone if you copied something in between.
+- **Your clipboard comes back:** a pasted citation is marked transient so
+  clipboard managers skip it. Restoring what you had copied waits for a
+  setting, off by default: no signal says when the app has read the paste,
+  and restoring too early would paste the old contents
+  ([delivery](delivery.md)).
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
 - **Selected words start the search:** in a Mac app that can receive Paste,
