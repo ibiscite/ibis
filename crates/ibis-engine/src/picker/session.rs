@@ -131,6 +131,10 @@ pub struct PickerState {
     pub reads_as: Option<String>,
     /// The citation Return delivers, in order.
     pub citation: Vec<PickerEntry>,
+    /// Return may deliver this citation before the person has seen it: it
+    /// cites no highlighted row the engine only guessed (a closest or typo
+    /// match, or one tied with the next) that the person did not choose.
+    pub citation_decided: bool,
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
@@ -167,6 +171,8 @@ pub struct PickerSession {
     query: String,
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
+    /// The row the person highlighted, until a search moves the highlight.
+    chosen: Option<ItemRef>,
     added: Vec<(PickerRow, PickerDetails)>,
     keep_order: bool,
     undo: Option<PickerUndo>,
@@ -218,6 +224,7 @@ impl PickerSession {
             citation,
             query,
             highlight,
+            chosen,
             dismissed_for,
         } = resume.unwrap_or_default();
         let resumed = dismissed_for.and_then(|age| match age.as_secs() / 60 {
@@ -240,6 +247,7 @@ impl PickerSession {
             scope: Some(scope),
             query,
             highlight,
+            chosen,
             resumed,
             notice_opening,
             notice_memory,
@@ -291,6 +299,7 @@ impl PickerSession {
             citation: self.draft(),
             query: self.query.clone(),
             highlight: self.highlight.clone(),
+            chosen: self.chosen.clone(),
             dismissed_for,
         })
     }
@@ -344,6 +353,7 @@ impl PickerSession {
         self.rendered = None;
         self.query.clear();
         self.highlight = None;
+        self.chosen = None;
         self.keep_order = false;
         self.held = None;
         self.dismissed_at = None;
@@ -401,7 +411,8 @@ impl PickerSession {
             }
             Highlight { item } => {
                 if self.rows().any(|row| row.id == item) {
-                    self.highlight = Some(item);
+                    self.highlight = Some(item.clone());
+                    self.chosen = Some(item);
                 }
             }
             Move { step } => {
@@ -414,6 +425,7 @@ impl PickerSession {
                         .unwrap_or(0) as i64;
                     let next = (current + i64::from(step)).clamp(0, rows.len() as i64 - 1) as usize;
                     self.highlight = Some(rows[next].clone());
+                    self.chosen = self.highlight.clone();
                 }
             }
             Add => self.add_pending(engine, true)?,
@@ -533,6 +545,7 @@ impl PickerSession {
             .is_some_and(|id| rows.iter().any(|row| &row.id == id))
         {
             self.highlight = rows.first().map(|row| row.id.clone());
+            self.chosen = None;
         }
         self.found = Some(found);
         Ok(())
@@ -606,6 +619,13 @@ impl PickerSession {
     /// reference, then the highlighted one while a reference is being typed or
     /// the citation would otherwise be empty.
     fn pending(&self) -> Vec<(PickerRow, PickerDetails, bool)> {
+        self.pending_decided().0
+    }
+
+    /// The pending citation, and whether it is decided: a highlighted row it
+    /// cites is the person's choice or the engine's unambiguous best match for
+    /// what is being typed.
+    fn pending_decided(&self) -> (Vec<(PickerRow, PickerDetails, bool)>, bool) {
         let mut entries: Vec<_> = self
             .added
             .iter()
@@ -638,6 +658,7 @@ impl PickerSession {
             .as_ref()
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
+        let mut decided = true;
         if !self.blocked()
             && (typing || entries.is_empty())
             && let Some(row) = self
@@ -646,9 +667,16 @@ impl PickerSession {
                 .and_then(|id| self.rows().find(|row| &row.id == id))
             && !has(&entries, &row.id)
         {
+            let best = self
+                .found
+                .as_ref()
+                .and_then(|found| found.segments.last())
+                .filter(|segment| !segment.complete)
+                .and_then(|segment| segment.row.as_ref());
+            decided = self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id);
             entries.push((row.clone(), self.typed_details(&row.id), false));
         }
-        entries
+        (entries, decided)
     }
 
     /// Something typed names no reference: nothing is cited or added until it does.
@@ -737,8 +765,8 @@ impl PickerSession {
     fn state(&mut self, engine: &Engine) -> PickerState {
         self.revision += 1;
         let language = self.language;
-        let entries: Vec<PickerEntry> = self
-            .pending()
+        let (pending, citation_decided) = self.pending_decided();
+        let entries: Vec<PickerEntry> = pending
             .into_iter()
             .map(|(row, details, added)| PickerEntry {
                 note: details.locator.as_ref().map(|locator| {
@@ -912,6 +940,7 @@ impl PickerSession {
             highlight: self.highlight.clone(),
             reads_as: self.reads_as(),
             citation: entries,
+            citation_decided,
             keep_order,
             can_keep_order: self.can_keep_order(),
             can_undo: self.undo.is_some(),

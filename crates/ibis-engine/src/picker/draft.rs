@@ -106,6 +106,7 @@ pub struct PickerResume {
     pub(super) citation: PickerDraft,
     pub(super) query: String,
     pub(super) highlight: Option<ItemRef>,
+    pub(super) chosen: Option<ItemRef>,
     pub(super) dismissed_for: Option<Duration>,
 }
 
