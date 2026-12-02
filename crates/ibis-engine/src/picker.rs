@@ -311,7 +311,8 @@ pub(crate) struct PickerSegment {
     pub complete: bool,
     pub locator: Option<Locator>,
     pub prefix: Option<String>,
-    /// A finished segment counts only with a clear first match.
+    /// The unambiguous best match: every word matched as typed, with no typo,
+    /// ranked strictly ahead of the next. A finished segment cites only this.
     pub row: Option<PickerRow>,
     /// A pasted list of keys cites every reference it names, in its order.
     pub list: Option<Vec<PickerRow>>,
@@ -621,9 +622,10 @@ pub(crate) fn search(
     };
     let segment = |complete, result: &crate::service::SearchResult| {
         let read = result.shorthand.as_ref();
-        let best = result.hits.first().filter(|hit| {
-            complete && !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score)
-        });
+        let best = result
+            .hits
+            .first()
+            .filter(|hit| !hit.partial && !hit.typo && result.hits.get(1).is_none_or(|next| hit.score > next.score));
         let list = result.list.as_ref().map(|_| {
             result
                 .hits

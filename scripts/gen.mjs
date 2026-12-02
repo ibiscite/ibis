@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { csharpBindings } from "./gen-csharp.mjs";
 import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 import { nativeSettings } from "./gen-settings.mjs";
 import { swiftBindings, swiftWords } from "./gen-swift.mjs";
@@ -63,10 +64,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     }
     words.requestFailed = requestFailed;
   }
+  const pickerSchema = JSON.parse(made("picker-schema.json"));
   const native = {
-    [OUTPUTS.engineSwift]: swiftBindings(JSON.parse(made("picker-schema.json"))),
+    [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords),
+    [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
     [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true),
   };
   if (target === "native") return native;

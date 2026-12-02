@@ -81,7 +81,7 @@ order.
 
 | Files | Rule |
 | --- | --- |
-| Generated: every path in `OUTPUTS` in `scripts/gen.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
+| Generated: every path in `OUTPUTS` in `scripts/generated-paths.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
 | `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
 | `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
 | `docs/decisions.md` and `docs/decisions/` | A new decision takes the next free number when it merges; the later of two pull requests renumbers. |

@@ -102,8 +102,9 @@ final class PickerStore: ObservableObject {
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
     /// Return pressed before the engine caught up, bound to the query it was
-    /// pressed on. It runs once, when that query settles; any new input drops it.
-    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?)?
+    /// pressed on and the highlight on screen for that query, if any. It runs
+    /// once, when that query settles; any new input drops it.
+    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?, seen: ItemRef?)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -708,11 +709,17 @@ final class PickerStore: ObservableObject {
         consumePendingReturn()
     }
 
-    /// An early Return delivers once, and only the query it was pressed on.
+    /// An early Return delivers once, and only the query it was pressed on. It
+    /// never delivers a row the person has not seen: the citation must be the
+    /// engine's decided one or cite the highlight already on screen. Otherwise
+    /// the settled results stay up for the person to choose.
     private func consumePendingReturn() {
         guard let pending = pendingReturn, settled else { return }
         pendingReturn = nil
-        if pending.query == query { deliver(copyOnly: pending.copyOnly, shown: pending.shown) }
+        guard pending.query == query else { return }
+        if state?.citationDecided == true || (pending.seen != nil && pending.seen == highlight) {
+            deliver(copyOnly: pending.copyOnly, shown: pending.shown)
+        }
     }
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
@@ -883,7 +890,7 @@ final class PickerStore: ObservableObject {
         guard opening != nil, !isDelivering else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
-            pendingReturn = (copyOnly, query, shown)
+            pendingReturn = (copyOnly, query, shown, state?.query == query && !isOpening ? highlight : nil)
             return
         }
         if practicing { completePractice(); return }

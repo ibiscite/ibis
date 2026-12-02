@@ -4,12 +4,12 @@ namespace IbisPicker;
 
 internal static partial class SettingsDeclaration
 {
-    public static string Language { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
+    public static Language Language { get; } = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName switch
     {
-        "de" => "de",
-        "ar" => "ar",
-        _ => "en-US",
+        "de" => Language.De,
+        "ar" => Language.Ar,
+        _ => Language.EnUS,
     };
 
-    internal static string Text(string id) => Words[Language][id];
+    internal static string Text(string id) => Words[LanguageConverter.Wire(Language)][id];
 }

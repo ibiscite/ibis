@@ -10,6 +10,7 @@
 # a difference from the committed files and contract fixtures.
 # native-parity.mjs, which gen.mjs also imports, stays guarded as a gate.
 !scripts/gen.mjs
+!scripts/gen-csharp.mjs
 !scripts/gen-settings.mjs
 !scripts/gen-swift.mjs
 .github/*
