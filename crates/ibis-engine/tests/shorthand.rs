@@ -2,7 +2,7 @@
 //! read as a page, or its opening "See" read as a signal, is a citation that is
 //! silently wrong. Every entry here is invented.
 #![cfg(test)]
-use ibis_core::contract::*;
+use ibis_core::{contract::*, search::normalize};
 use ibis_engine::{Cancellation, Engine, Method};
 use proptest::prelude::*;
 use serde_json::{Value, json};
@@ -11,10 +11,61 @@ use std::sync::Arc;
 /// Title words that look like shorthand: numbers, years, ranges, locator
 /// labels, signals and Roman numerals, with plain and non-Latin words.
 const WORDS: &[&str] = &[
-    "Room", "Studies", "Field", "Notes", "Letters", "History", "of", "the", "in", "1984", "2021", "22", "2", "3",
-    "417", "12-14", "iv", "IV", "Part", "Chapter", "Volume", "vol.", "p.", "pp.", "Book", "Act", "Line", "Note",
-    "Time", "See", "see", "also", "cf.", "Compare", "e.g.", "p53", "v2", "ch4", "l2", "fig1", "Études", "Ørsted",
-    "naïve", "Nguyễn", "東京", "١٢", "Ⅻ", "§", "12:34",
+    "Room",
+    "Studies",
+    "Field",
+    "Notes",
+    "Letters",
+    "History",
+    "of",
+    "the",
+    "in",
+    "1984",
+    "2021",
+    "22",
+    "2",
+    "3",
+    "417",
+    "12-14",
+    "iv",
+    "IV",
+    "Part",
+    "Chapter",
+    "Volume",
+    "vol.",
+    "p.",
+    "pp.",
+    "Book",
+    "Act",
+    "Line",
+    "Note",
+    "Time",
+    "See",
+    "see",
+    "also",
+    "cf.",
+    "Compare",
+    "e.g.",
+    "p53",
+    "v2",
+    "ch4",
+    "l2",
+    "fig1",
+    "p53:",
+    "(2nd",
+    "ed.)",
+    "“Room”",
+    "No.",
+    "Vol.",
+    "Études",
+    "Ørsted",
+    "naïve",
+    "Nguyễn",
+    "東京",
+    "١٢",
+    "Ⅻ",
+    "§",
+    "12:34",
 ];
 const FAMILIES: &[&str] = &[
     "Okafor",
@@ -49,7 +100,11 @@ fn entry() -> impl Strategy<Value = Entry> {
     )
         .prop_map(|(words, family, year, kind)| {
             let title = words.join(" ").trim_end_matches(',').to_owned();
-            let key = format!("{}{year}{}", family.to_lowercase(), words[0].to_lowercase());
+            let key = format!(
+                "{}{year}{}",
+                family.to_lowercase(),
+                normalize(&words[0]).replace(' ', "")
+            );
             Entry {
                 title,
                 family: family.to_owned(),
@@ -112,7 +167,7 @@ fn typing(text: &str) -> impl Iterator<Item = &str> {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig { cases: 256, failure_persistence: None, ..ProptestConfig::default() })]
+    #![proptest_config(ProptestConfig::with_cases(256))]
 
     #[test]
     fn typing_a_reference_never_reads_its_words_as_shorthand(entry in entry()) {
@@ -121,7 +176,9 @@ proptest! {
         // A year is matched only whole, so a year still being typed ("Okafor 19")
         // reads as the page it also is; only the name and the whole year are typed.
         let name = entry.family.len();
-        for whole in [entry.title.as_str(), &author_year, &entry.key] {
+        // Typed as stored, and as a person types it: lower case, no accents or punctuation.
+        let folded = normalize(&entry.title);
+        for whole in [entry.title.as_str(), &folded, &author_year, &entry.key] {
             for typed in typing(whole).filter(|typed| whole != author_year || typed.len() <= name + 1 || *typed == whole) {
                 let data = read(&engine, typed);
                 prop_assert!(data.get("shorthand").is_none(), "{typed:?} in {entry:?}: {}", data["shorthand"]);
@@ -139,7 +196,11 @@ proptest! {
     #[test]
     fn a_page_after_a_title_is_only_a_page(entry in entry()) {
         let engine = engine(&entry);
-        for (typed, asked) in [(format!("{} 22", entry.title), false), (format!("{}, 22", entry.title), true)] {
+        let author_year = format!("{} {}", entry.family, entry.year);
+        let typed = [entry.title.as_str(), &author_year, &entry.key]
+            .into_iter()
+            .flat_map(|whole| [(format!("{whole} 22"), false), (format!("{whole}, 22"), true)]);
+        for (typed, asked) in typed {
             let data = read(&engine, &typed);
             let shorthand = &data["shorthand"];
             prop_assert!(shorthand.get("prefix").is_none(), "{typed:?} in {entry:?}: {shorthand}");
@@ -184,6 +245,8 @@ fn each_misreading_found_reads_as_the_person_meant() {
         ("book", "Room Part 3", "Aster"),
         ("book", "A Note on Time", "Nguyễn"),
         ("song", "See the Tide", "Ørsted"),
+        ("article-journal", "Regulation of p53: A Review", "Okafor"),
+        ("book", "Lanterns", "See"),
     ]);
     let parts = |query: &str| {
         let data = read(&engine, query);
@@ -211,6 +274,15 @@ fn each_misreading_found_reads_as_the_person_meant() {
         ("vale p53, 22", None, some("vale p53"), some("22")),
         ("Room Part 3, 22", None, some("Room Part 3"), some("22")),
         ("Essays, 2", None, None, None),
+        ("okafor p53, 22", None, some("okafor p53"), some("22")),
+        (
+            "see etudes de l'aube 22",
+            some("see"),
+            some("etudes de l'aube"),
+            some("22"),
+        ),
+        // An author named as a signal is: "See 2020, 22".
+        ("See 2020, 22", None, some("See 2020"), some("22")),
         // What the person asked for is still read.
         ("see okafor 22", some("see"), some("okafor"), some("22")),
         ("see you later, 22", None, some("see you later"), some("22")),

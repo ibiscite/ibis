@@ -15,7 +15,7 @@ use crate::{Cancellation, request::SearchRequest};
 use ibis_core::{
     contract::{LibraryObject, LocatorTerm},
     locator::TrailingLocator,
-    search::RecordHit,
+    search::{RecordHit, normalize},
     shorthand::{self, Shorthand},
     summary::RecordSummary,
 };
@@ -192,8 +192,8 @@ impl Library<'_> {
         let mut wanted = tokens(&typed[..lead]);
         if comma {
             // The title's own comma follows the word typed before it.
-            let last = tokens(words).pop().unwrap_or_default();
-            wanted.splice(0..0, [last, ",".to_owned()]);
+            wanted.insert(0, ",".to_owned());
+            wanted.splice(0..0, tokens(words).pop());
         }
         let Some((want, before)) = wanted.split_last() else {
             return Ok(None);
@@ -217,13 +217,22 @@ fn separates(c: char) -> bool {
     c.is_whitespace() || c == ','
 }
 
-/// Words as compared with a title: lower case, with each comma a word of its own.
+/// Words as compared with a title, folded as the index folds them, with each
+/// comma a word of its own.
 fn tokens(text: &str) -> Vec<String> {
-    text.to_lowercase()
-        .replace(',', " , ")
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
+    let mut tokens = Vec::new();
+    for (n, part) in text.split(',').enumerate() {
+        if n > 0 {
+            tokens.push(",".to_owned());
+        }
+        tokens.extend(
+            normalize(part)
+                .split(' ')
+                .filter(|word| !word.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    tokens
 }
 
 /// The words typed before a trailing locator, signal included, and whether a
