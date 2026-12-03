@@ -110,7 +110,7 @@ def prove():
                 window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
                 child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
                 args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-                invocation = [os.fsencode(engine), b"__picker_stdio"]
+                invocation = [os.fsencode(engine), b"__picker_gtk"]
                 if nightly:
                     invocation.append(b"--nightly")
                 assert args == [*invocation, b""]
@@ -155,7 +155,7 @@ def prove():
                 check.wait(lambda: clipboard() == copy_text, "clipboard did not match the expected UTF-8 bytes")
                 check.key("Alt+F4")
                 check.wait(lambda: executable(pid) != app and executable(child) != engine,
-                           "closing the window left an installed process running")
+                           "closing the window left the picker or its relay running")
             if saved_preferences:
                 print("The installed picker opened the saved Nightly library and Chicago author-date format without setup.")
             elif nightly:
@@ -163,10 +163,14 @@ def prove():
                 print("A missing library recovered without a stale warning. The former login flag exited before GTK startup.")
                 print("After recovery, Format switched to Pandoc and copied [@Example2026] byte for byte.")
             print(f"{entry} launched the installed picker and its adjacent ibis.")
-            print(f"Return copied {expected.decode()} byte for byte. Both processes exited.")
+            print(f"Return copied {expected.decode()} byte for byte. The picker and its relay exited.")
         finally:
             if pid and executable(pid) == app:
                 os.kill(pid, signal.SIGTERM)
+            runtime = os.environ["XDG_RUNTIME_DIR"]
+            if (daemon := check.daemon_pid(runtime)) and executable(daemon) == engine:
+                os.kill(daemon, signal.SIGTERM)
+                check.wait(lambda: executable(daemon) != engine, "the warm daemon did not exit")
             wm.terminate()
             wm.wait(timeout=5)
 

@@ -450,7 +450,7 @@ impl Picker {
                 self.process.replace(Some(process));
                 self.request(Turn::Open(self.file.borrow().clone()), stream);
             }
-            Err(_) => self.disconnected(),
+            Err(_) => self.disconnected("picker-native-engine-disconnected"),
         }
     }
 
@@ -786,6 +786,9 @@ impl Picker {
                             view.saved(&saved, picker.active_library.borrow().as_ref());
                         }
                     }
+                    if opening && picker.settings.get().is_some_and(|view| view.is_visible()) {
+                        picker.enqueue(Input::ReadSettings);
+                    }
                     picker.search.set_sensitive(true);
                     picker.library_extensions.replace(opened.library_extensions);
                     picker.format.load(&opened.formats, &picker.search);
@@ -804,7 +807,10 @@ impl Picker {
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),
-                Err(error) if error.kind() == io::ErrorKind::InvalidInput && !opening => {
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput && opening => {
+                    picker.disconnected("picker-native-request-failed");
+                }
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
                     if reading_settings {
                         if let Some(view) = picker.settings.get() {
@@ -920,14 +926,14 @@ impl Picker {
 
     fn connection_lost(self: &Rc<Self>, probing: bool) {
         let summoned = matches!(self.pending.borrow().front(), Some(Input::Probe));
-        self.disconnected();
+        self.disconnected("picker-native-engine-disconnected");
         if probing || summoned {
             // Reopen the library and search. Never replay a pending copy or write.
             self.start();
         }
     }
 
-    fn disconnected(&self) {
+    fn disconnected(&self, message: &str) {
         drop(self.stream.take());
         if let Some(process) = self.process.take() {
             process.close();
@@ -943,7 +949,7 @@ impl Picker {
         self.choose_library.set_sensitive(false);
         self.search.set_sensitive(false);
         self.format.button.set_sensitive(false);
-        self.set_status(&word("picker-native-engine-disconnected"));
+        self.set_status(&word(message));
     }
 }
 
