@@ -182,7 +182,7 @@ impl Turn {
     /// [`TURN_LIMIT`], as behind a read that stopped responding, fails. It
     /// still waits while a turn before it is writing to a slow disk or finished
     /// a write since the last check, up to [`WAIT_LIMIT`] from queueing in all.
-    fn started(mut self) -> Result<(), SettingsError> {
+    fn started(&mut self) -> Result<(), SettingsError> {
         loop {
             let left = WAIT_LIMIT.saturating_sub(self.queued_at.elapsed());
             match self.start.recv_timeout(TURN_LIMIT.min(left)) {
@@ -210,22 +210,51 @@ pub struct Pending<T> {
     turn: Turn,
     claim: Arc<AtomicU8>,
 }
+/// What [`Pending::wait`] learned within the limit.
+#[must_use = "a change still running has not been saved yet"]
+pub enum Waited<T> {
+    /// The change ran to the end; `T` says whether it was saved.
+    Done(T),
+    /// Nothing more comes of the change: settings are closing or its turn did
+    /// not start within the limits every settings turn has, so it never runs,
+    /// or it stopped without an outcome. Nothing it would write lands later.
+    NoOutcome,
+    /// The change is still running at the limit, as a write to a disk that
+    /// stopped answering is. It still saves or fails on its own; wait on it
+    /// again to learn which.
+    Running(Pending<T>),
+}
 impl<T> Pending<T> {
-    /// The change's outcome, or `None` when settings are closing or its turn
-    /// did not start within the limits every settings turn has. A change refused
-    /// that way never runs, so nothing it would have written lands later. Once
-    /// its turn has started, the change runs to the end and this waits for it.
-    /// A change nobody waits for is still saved when its turn comes.
-    pub fn wait(self) -> Option<T> {
-        if self.turn.started().is_err()
+    /// The change's outcome, within [`WAIT_LIMIT`] from queueing in all, so a
+    /// caller always gets an answer even when the change's own write stalls.
+    /// A change refused before its turn starts never runs. Once started, it
+    /// runs to the end whether or not anyone waits, so a later wait can still
+    /// learn how it ended; after the limit a wait only looks and answers at
+    /// once.
+    pub fn wait(mut self) -> Waited<T> {
+        if self.claim.load(Ordering::Acquire) == QUEUED
+            && self.turn.started().is_err()
             && self
                 .claim
                 .compare_exchange(QUEUED, ABANDONED, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok()
         {
-            return None;
+            return Waited::NoOutcome;
         }
-        self.outcome.recv().ok()
+        let left = WAIT_LIMIT.saturating_sub(self.turn.queued_at.elapsed());
+        let outcome = if left.is_zero() {
+            self.outcome.try_recv().map_err(|error| match error {
+                mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+            })
+        } else {
+            self.outcome.recv_timeout(left)
+        };
+        match outcome {
+            Ok(outcome) => Waited::Done(outcome),
+            Err(mpsc::RecvTimeoutError::Timeout) => Waited::Running(self),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Waited::NoOutcome,
+        }
     }
 }
 
@@ -659,6 +688,14 @@ mod tests {
         })
     }
 
+    /// A change's outcome, or `None` when nothing came of it within the limit.
+    fn done<T>(pending: Pending<T>) -> Option<T> {
+        match pending.wait() {
+            Waited::Done(outcome) => Some(outcome),
+            Waited::NoOutcome | Waited::Running(_) => None,
+        }
+    }
+
     /// The next edit the watch reports, within a bound so a lost event fails.
     fn next(edits: &mpsc::Receiver<Loaded>) -> Loaded {
         edits
@@ -720,7 +757,7 @@ mod tests {
             s.portable.density = Some(Density::Compact);
             Ok(())
         });
-        let refused = pending.wait().is_none();
+        let refused = matches!(pending.wait(), Waited::NoOutcome);
         let waited = waited.elapsed();
         assert!(refused, "the choice ran behind a write that never returned");
         assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
@@ -729,6 +766,47 @@ mod tests {
         assert_eq!(owner.read().settings.portable.density, None);
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_save_still_running_at_the_limit_answers_and_can_be_asked_again() {
+        let (directory, owner) = owner();
+        // Hold the save's turn after its write, as a flush that stopped
+        // answering would. A stall inside the write itself would hold the
+        // process's writer lock and stall other tests' saves too.
+        let (release, held) = mpsc::channel::<()>();
+        let waited = Instant::now();
+        let (_, pending) = owner.submit_with_receipt(
+            |s: &mut Settings| -> Result<(), SettingsError> {
+                s.portable.density = Some(Density::Compact);
+                Ok(())
+            },
+            move |_, saved| {
+                let _ = held.recv();
+                saved
+            },
+        );
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        let waited = waited.elapsed();
+        assert!(
+            waited >= WAIT_LIMIT && waited < WAIT_LIMIT + Duration::from_secs(2),
+            "waited {waited:?}"
+        );
+        // Past the limit, asking again answers at once.
+        let asked = Instant::now();
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        assert!(asked.elapsed() < Duration::from_secs(1), "waited {:?}", asked.elapsed());
+
+        let _ = release.send(());
+        // A read runs only once the save's whole turn has finished.
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
+        assert!(matches!(pending.wait(), Waited::Done(Ok(_))), "the saved outcome");
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
     }
 
     #[test]
@@ -791,10 +869,7 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("the temporary folder can be watched"));
         // Finish the opening comparison before simulating an editor's save.
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         replace(&path, b"{ invented half-typed");
         assert!(next(&edits).problem.is_some());
         assert!(density(&owner, Density::Comfortable).is_err());
@@ -902,10 +977,7 @@ mod tests {
                 let _ = sender.send(loaded);
             })
             .unwrap_or_else(|| panic!("watch"));
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
         replace(&first, br#"{"larger_text":true}"#);
         assert_eq!(next(&edits).settings.portable.larger_text, Some(true));
@@ -961,7 +1033,7 @@ mod tests {
             "a held write never blocks the view"
         );
         let _ = release.send(());
-        assert!(slow.wait().is_some_and(|saved| saved.is_ok()));
+        assert!(done(slow).is_some_and(|saved| saved.is_ok()));
         assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
@@ -1013,11 +1085,11 @@ mod tests {
                 (Some(Density::Compact), Some(Density::Comfortable))
             );
             assert_eq!(
-                later.wait().and_then(Result::ok).and_then(|(_, density)| density),
+                done(later).and_then(Result::ok).and_then(|(_, density)| density),
                 Some(Density::Comfortable)
             );
         });
-        assert!(earlier.wait().is_some_and(|saved| saved.is_ok()));
+        assert!(done(earlier).is_some_and(|saved| saved.is_ok()));
         // A turn that panics releases the queue.
         let unwound = std::panic::catch_unwind(AssertUnwindSafe(|| owner.in_turn(|_| panic!("a broken change"))));
         assert!(unwound.is_err());
@@ -1033,7 +1105,7 @@ mod tests {
         });
         owner.close();
         assert!(
-            pending.wait().is_some_and(|saved| saved.is_ok()),
+            done(pending).is_some_and(|saved| saved.is_ok()),
             "asked before closing, so saved"
         );
         assert!(
