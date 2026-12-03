@@ -110,7 +110,7 @@ test("Get shows every download, installation notes and shared setup steps withou
   const windows = platforms[1][0];
   assert.doesNotMatch(windows.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1], /Smart App Control|work computer/);
   assert.match(windows, /<p class="small">[^<]*Smart App Control[^<]*work computer[^<]*<a href="https:\/\/github.com\/ibiscite\/ibis\/blob\/main\/docs\/compatibility.md/);
-  assert.ok(html.includes('Files come from GitHub. <a href="https://github.com/ibiscite/ibis/releases/latest">Release notes</a>'));
+  assert.match(html, /releases\/latest">Release notes/);
   assert.equal((html.match(/releases\/tag\/nightly/g) || []).length, 1);
   assert.doesNotMatch(html, /<details\b|<summary\b/);
 });

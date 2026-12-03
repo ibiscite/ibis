@@ -136,7 +136,7 @@ and places the result in a separate `bundle-sparkle` directory.
   staging=$(mktemp -d)
   cd "$staging"
   ln -s "$checkout/target" target
-  TARGET="$target" CLI_TARGET="$target" RUNNER_OS=macOS NOTICES="$notices" \
+  TARGET="$target" NOTICES="$notices" \
     bash "$checkout/scripts/collect-packages.sh" "target/$target/release/bundle-sparkle"
   python3 "$checkout/scripts/verify-packages.py" dist "$target" "$notices" \
     --version "$version" --build "$version+$commit" \

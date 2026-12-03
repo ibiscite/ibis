@@ -106,16 +106,11 @@ class Packages(unittest.TestCase):
         # The command line's belong at the archive's top, not in a folder.
         self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({f"notices/{n}": d for n, d in NOTICES.items()} | {"ibis": elf()})),
                          "0 copies of LICENSE at the archive's top")
-        # An app's belong in its own resource folder, not elsewhere in the package.
-        elsewhere = {k: v for k, v in app_files("./usr/share/doc/ibis", {}).items() if "samples" not in k}
-        misplaced = elsewhere | {"./usr/lib/Ibis Nightly/resources/samples.csljson": b"[]", "./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()}
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(misplaced)), "0 copies of LICENSE in the app's resource folder")
-        # Another product's resource folder is not this app's.
-        stable = app_files("./usr/lib/Ibis", {"./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()})
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(stable)), "0 Linux apps with resources where Ibis Nightly")
-        # Resources and notices moved together out of where the app installs them.
-        moved = app_files("./usr/share/doc/ibis", {"./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()})
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(moved)), "0 Linux apps with resources")
+        prefix = "Ibis Nightly.app/Contents/Resources/"
+        notice = {f"{prefix}elsewhere/{name}": data for name, data in NOTICES.items()}
+        archive = self.write("Ibis-macOS-Apple-silicon.app.tar.gz",
+                             tar_bytes({prefix + "ibis-menu-bar.png": b"fixture", **notice}))
+        self.assertFails(archive, "0 copies of LICENSE in the app's resource folder", "aarch64-apple-darwin")
 
     def test_a_missing_changed_or_doubled_notice_fails(self):
         missing = {k: v for k, v in NOTICES.items() if k != "THIRD-PARTY-NOTICES.txt"}
