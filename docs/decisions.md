@@ -35,7 +35,7 @@ Read the record for the decision and its rationale. The linked guides own curren
 - [0027 Process until 1.0 (with 0011, 0015 and 0017)](decisions/0027-process-until-1-0.md)
 - [0047 Opening references, where the picker appears, and going back](decisions/0047-opening-references-placement-and-back.md)
 - [0048 Nix install](decisions/0048-nix-install.md)
-- [0049 Hosted CI gates merges, development is local first](decisions/0049-local-gate.md)
+- [0049 Hosted CI and the merge queue gate merges](decisions/0049-local-gate.md)
 - [0050 The menu bar menu](decisions/0050-menu-bar-menu.md)
 - [0051 References in and out](decisions/0051-references-in-and-out.md)
 - [0052 The engine owns the library and citations](decisions/0052-engine-owns-library-and-citations.md)

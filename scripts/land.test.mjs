@@ -14,15 +14,10 @@ function fixture(t) {
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "scripts/pr-lint.mjs"));
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "checkout/scripts/pr-lint.mjs"));
   writeFileSync(join(root, "supplied-body"), "Caller supplied body.\n");
-  writeFileSync(join(root, "checkout/scripts/check.sh"), `printf 'check %s\\n' "$*" >> "$CALLS"
-printf 'incremental %s\\n' "$CARGO_INCREMENTAL" >> "$CALLS"
-if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
-[ "$FAIL_CHECK" != check ]
-`);
   for (const [name, body] of Object.entries({
     git: `if [ "$1" = -C ]; then shift 2; fi
     case "$1" in
-      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; --git-path) echo "$ROOT/checked-head";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
+      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
       symbolic-ref) echo "refs/heads/$BRANCH";;
       merge-base) if [ -n "$BASE_SHA" ]; then echo "$BASE_SHA"; else echo "${baseSha}"; fi;;
       status) [ "$STATUS_ERROR" = 0 ] || exit "$STATUS_ERROR"; if [ "$DIRTY" = 1 ]; then echo ' M synthetic'; fi;;
@@ -46,6 +41,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     pnpm: `[ "$*" != "$FAIL_CHECK" ]`,
     node: `case "$1" in
       *pr-lint.mjs) exec "$REAL_NODE" "$@";;
+      *check-agent-identity.mjs) if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi;;
     esac
     [ "$*" != "$FAIL_CHECK" ]`,
     gh: `case "$1 $2" in
@@ -60,8 +56,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     esac`,
   })) writeFileSync(join(bin, name), `#!/usr/bin/env bash\nprintf '${name} %s\\n' "$*" >> "$CALLS"\n${body}\n`, { mode: 0o755 });
   return (overrides = {}, args = []) => {
-    for (const path of ["changed", "body", "stale-pr-head", "checked-head"]) rmSync(join(root, path), { force: true });
-    if (overrides.CHECKED_GATE) writeFileSync(join(root, "checked-head"), overrides.CHECKED_GATE);
+    for (const path of ["changed", "body", "stale-pr-head"]) rmSync(join(root, path), { force: true });
     writeFileSync(calls, "");
     const result = spawnSync("bash", [fileURLToPath(new URL("./land.sh", import.meta.url)), ...args], { cwd: root, encoding: "utf8", timeout: 15000,
       env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", PR_BODY: "Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
@@ -70,14 +65,16 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
   };
 }
 
-test("CI's local checks precede push and a new PR requests hosted auto-merge", posix, (t) => {
+test("cheap checks precede push and a new PR requests hosted auto-merge", posix, (t) => {
   const result = fixture(t)({ HAS_PR: "0" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.ok(result.calls.includes("check \n"), result.calls);
-  assert.ok(result.calls.indexOf("check \n") < result.calls.indexOf("git push"));
+  const identities = result.calls.indexOf("node scripts/check-agent-identity.mjs\n");
+  assert.ok(identities >= 0 && identities < result.calls.indexOf("git push"), result.calls);
+  assert.doesNotMatch(result.calls, /check\.sh|cargo /);
   assert.match(result.calls, new RegExp(`git push -q -u origin ${sha}:refs/heads/ci/synthetic`));
-  assert.match(result.calls, new RegExp(`gh pr merge .*--auto --squash --match-head-commit ${sha}\\n`));
-  assert.doesNotMatch(result.calls, /gh pr merge .*--body/);
+  // The merge queue sets the merge method.
+  assert.match(result.calls, new RegExp(`gh pr merge \\S+ --repo example/ibis --auto --match-head-commit ${sha}\\n`));
+  assert.doesNotMatch(result.calls, /gh pr merge .*(--body|--squash)/);
   assert.doesNotMatch(result.calls, /ssh |statuses\/|--admin|--delete-branch|cargo (clippy|test|deny)|vitest|pnpm .* install/);
   assert.match(result.body, /Synthetic change\.[\s\S]*Closes #7/);
   // The queue's squash commit is the PR body, so the trailers are written there.
@@ -87,13 +84,15 @@ test("CI's local checks precede push and a new PR requests hosted auto-merge", p
   assert.match(result.stdout, /Auto-merge requested/);
 });
 
-test("local landing disables incremental output unless explicitly enabled", posix, (t) => {
+test("Rust formatting is checked only when Rust files change", posix, (t) => {
   const run = fixture(t);
-  for (const [requested, expected] of [["", 0], ["0", 0], ["1", 1]]) {
-    const result = run({ CARGO_INCREMENTAL: requested });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.calls, new RegExp(`^incremental ${expected}$`, "m"));
-  }
+  const rust = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs" });
+  assert.equal(rust.status, 0, rust.stdout + rust.stderr);
+  assert.ok(rust.calls.indexOf("cargo fmt --all --check") < rust.calls.indexOf("git push"), rust.calls);
+  assert.doesNotMatch(run({ CHANGED_PATHS: "docs/testing.md" }).calls, /cargo /);
+  const unformatted = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs", FAIL_CHECK: "fmt --all --check" });
+  assert.notEqual(unformatted.status, 0);
+  assert.doesNotMatch(unformatted.calls, /git push|gh pr (create|edit|ready|merge)/);
 });
 
 test("invalid titles fail before checks or push start", posix, (t) => {
@@ -298,30 +297,17 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
 
 test("each failed local check stops before push or PR changes", posix, (t) => {
   const run = fixture(t);
-  const result = run({ FAIL_CHECK: "check" });
+  const result = run({ FAIL_CHECK: "scripts/check-agent-identity.mjs" });
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.calls, /git push|gh pr (create|edit|ready|merge)/);
   assert.equal(run({}, ["--skip", "mac"]).status, 2);
-});
-
-test("a checked head skips the local gate", posix, (t) => {
-  const run = fixture(t);
-  const system = execFileSync("uname", ["-s"], { encoding: "utf8" }).trim();
-  const options = { CHECKED_GATE: `${sha} ${baseSha} ${system}\n`, CHANGED_PATHS: "scripts/land.sh" };
-  const checked = run(options);
-  assert.equal(checked.status, 0, checked.stdout + checked.stderr);
-  assert.doesNotMatch(checked.calls, /^check /m);
-  assert.match(checked.calls, /--match-head-commit/);
-  assert.match(run({ ...options, CHECKED_GATE: `${"b".repeat(40)} ${baseSha} ${system}\n` }).calls, /^check /m);
-  assert.match(run({ ...options, BASE_SHA: "e".repeat(40) }).calls, /^check /m);
-  assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {
   const result = fixture(t)({ PR_TITLE: "feat(picker): add a shelf", CHANGED_PATHS: "apps/desktop/src/Picker.tsx" });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /Tauri is on life support/);
-  assert.doesNotMatch(result.calls, /^check |git push|gh pr merge/m);
+  assert.doesNotMatch(result.calls, /check-agent-identity|git push|gh pr merge/);
 });
 
 test("existing PR text survives caller overrides; drafts become ready for auto-merge", posix, (t) => {
