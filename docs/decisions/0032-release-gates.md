@@ -22,10 +22,6 @@ long author lists and mixed scripts:
 Release machines enforce timing and resource limits; shared runners report
 measurements with insufficient margin. A 50,000-record nightly check reports
 against the same limits as a nonblocking stretch goal. Current checks are in
-[architecture](../architecture.md#performance-checks).
+[testing](../testing.md#performance-checks).
 
-Each finished milestone becomes a numbered release with the maintainer's
-approval. Distributions use that release; Nightly carries daily testing.
-1.0 adds no features: people qualify the planned work, then the maintainer
-promotes it. macOS uses a stable self-signed identity and Windows installers
-are unsigned. Paid signing remains a 1.0 decision.
+See [the roadmap](../../ROADMAP.md#milestones) for release scope and promotion.

@@ -51,38 +51,11 @@ qualified on real systems and apps (the maintainer, 2026-11-28).
   behavior on the systems and apps the compatibility guide names. A support
   claim is a target row with recorded evidence.
 
-## The engine
+- **Fix at the owner.** If a fix would be copied, change the shared primitive.
+  Land root-cause changes in stages: add the primitive beside the old path,
+  move callers, then delete the old path.
 
-```
-inputs → model → operations → outputs → thin front ends
-```
-
-- **Inputs:** sources (Zotero, `.bib`, CSL-JSON, RIS, EndNote, adapters, a
-  folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
-  Untrusted parsers run in a child process of `ibis`.
-- **Model:** five nouns
-  ([0059](docs/decisions/0059-works-with-nothing-better-with-more.md)). A
-  **Source** is a snapshot with declared capabilities.
-  A **Selection** is ordered references with optional anchors, prefixes,
-  suffixes and forms. An **Anchor** is a place inside content; a locator is a
-  projection of it. A **Context** resolves optional facts (app, site, project,
-  explicit choice) to format, style, locale and bibliography. An **Output** is
-  written to a **Sink**: clipboard and paste, editor reply, file, standard
-  output, drag or open.
-- **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
-  format, export and share are compositions of `scan` and `render`.
-- **Four declared tables:** methods
-  ([0057](docs/decisions/0057-one-method-table.md)), sources, outputs and
-  targets. Rows say what they offer or `needs`, their `network` use and whether
-  they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
-  and the compatibility guide derive from them.
-- **Front ends** are projections with no handlers of their own. Settings have
-  one schema; everything Ibis says reaches people as a `Problem` in the notice
-  slot.
-
-Adding a manager costs one adapter and the conformance suite; a document type,
-one scanner and fixtures; an output, one row and one writer; an app, one target
-row with evidence; a front end, one projection.
+- Encode a lesson in structure first: a type, private visibility or generated code, so the wrong version cannot be written. A new check comes second and a prose rule last; a primitive that makes a check unnecessary deletes it.
 
 ## Milestones
 
@@ -92,7 +65,7 @@ compete, reliability of an existing flow wins over new breadth
 ([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order and what is in flight.
+tracking issue holds the order.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -205,8 +178,7 @@ co-authors on different managers working from one reference set.
 | Is this in my library | a pasted identifier, reference or dropped PDF resolves to candidates; a held DOI cites at once; online lookup only after asking | Zotero's records | the same |
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
 
-- **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)
-  point 2): fields carrying the CSL citation JSON and Zotero's document
+- **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)): fields carrying the CSL citation JSON and Zotero's document
   preferences, wherever the client can write them. Ibis content controls only
   where the Word add-in cannot write fields, which is checked first.
 - **The reference set:** cited records, keys and fingerprints in one artifact
