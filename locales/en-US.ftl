@@ -234,6 +234,12 @@ picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
+picker-native-edit-menu = Edit
+picker-native-redo = Redo
+picker-native-cut = Cut
+picker-native-copy = Copy
+picker-native-paste = Paste
+picker-native-select-all = Select All
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
