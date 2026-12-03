@@ -203,6 +203,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         let application = NSMenuItem()
         application.submenu = menu
         root.addItem(application)
+        // Text fields take Cut, Copy, Paste and Select All from these items; without
+        // them the keys do nothing. The picker routes its own keys, such as ⌘Z, first.
+        let edit = NSMenu(title: PickerWords.text(.editMenu))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.undo), action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: PickerWords.text(.editRedo), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editCut), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editCopy), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editPaste), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editSelectAll), action: #selector(NSText.selectAll(_:)),
+                                keyEquivalent: "a"))
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        root.addItem(editItem)
         let windows = NSMenu(title: PickerWords.text(.windowMenu))
         windows.addItem(NSMenuItem(title: PickerWords.text(.closeWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         let windowItem = NSMenuItem()

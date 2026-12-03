@@ -44,7 +44,13 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case editCopy
+    case editCut
+    case editMenu
     case editPage
+    case editPaste
+    case editRedo
+    case editSelectAll
     case findLibrary
     case findSource
     case format
@@ -261,7 +267,13 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .editCopy: "Copy",
+            .editCut: "Cut",
+            .editMenu: "Edit",
             .editPage: "Edit Page or Locator",
+            .editPaste: "Paste",
+            .editRedo: "Redo",
+            .editSelectAll: "Select All",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
             .format: "Format",
