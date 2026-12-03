@@ -77,7 +77,6 @@ export const SETTINGS_IDS = [
   "settings-choice-failed",
   "settings-startup-words",
   "settings-paste-words",
-  "settings-give-back-words",
   "settings-appearance-words",
   "look-appearance",
   "look-appearance-description",

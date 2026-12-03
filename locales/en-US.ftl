@@ -228,6 +228,9 @@ app-file-dialog-formats = { -library-formats }
 app-window-settings = Ibis Settings
 picker-native-settings-libraries = Libraries
 picker-native-settings-paste-access = Paste access
+picker-native-settings-give-back = Restore the clipboard after pasting
+picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.
+picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
 picker-native-settings-picker = Picker
 picker-native-login-item-remove = Remove Login Item
@@ -501,8 +504,6 @@ general-paste-key =
        *[other] Ctrl+V
     }
 general-paste-description = Otherwise Ibis copies and you press { general-paste-key }.
-general-give-back-label = Restore the clipboard after pasting
-general-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.
 # $list is the system’s permission-list name, not an interface message code.
 general-paste-allowed = Allowed in Privacy & Security › { $list }
 general-paste-allowed-note = Ibis presses ⌘V once, only in the app you opened it from.
@@ -668,7 +669,6 @@ settings-open-failed = Ibis could not open the settings file.
 settings-choice-failed = Ibis could not save this choice; the saved value is shown.
 settings-startup-words = startup launch restart login
 settings-paste-words = paste copy clipboard Enter
-settings-give-back-words = clipboard restore earlier history manager
 settings-appearance-words = dark mode light theme system
 look-appearance = Appearance
 look-appearance-description = Follow the system, or choose Light or Dark for Ibis.

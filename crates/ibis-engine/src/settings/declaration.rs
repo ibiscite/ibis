@@ -189,9 +189,9 @@ const fn row(preference: Preference) -> Row {
         ),
         Preference::GiveBackClipboard => (
             RowId::GiveBackClipboard,
-            "general-give-back-label",
-            "general-give-back-description",
-            &["settings-give-back-words"] as &[_],
+            "picker-native-settings-give-back",
+            "picker-native-settings-give-back-description",
+            &["picker-native-settings-give-back-words"] as &[_],
             Control::Switch {
                 default: DEFAULTS.give_back_clipboard,
             },
