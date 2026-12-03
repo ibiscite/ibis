@@ -17,7 +17,7 @@ requests a milestone version. Do not edit versions manually.
 | Ibis Nightly | `nightly` | Rolling pre-release. |
 
 Numbered releases and Nightly build the native Mac app for Apple silicon and
-Intel. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Intel. Nightly also builds the native Windows zip and Linux deb; the newest numbered release for Windows and Linux is [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).
 
 Each app and standalone CLI archive carries LICENSE, NOTICE.md and
 THIRD-PARTY-NOTICES.txt. The notices job generates them from Cargo.lock.

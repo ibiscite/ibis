@@ -29,10 +29,20 @@ GNOME.
 | Platform | Current scope | Automated native checks |
 | --- | --- | --- |
 | macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
-| Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
-| Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
+| Windows | [WinUI picker](../native/windows/README.md), Nightly `Ibis-Windows-x64.zip` | Build and engine contract checks on Windows Server 2025; the Nightly zip is unpacked and its picker driven there. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
+| Linux | [GTK picker](../native/linux/README.md), Nightly `Ibis-Linux-x64.deb` | GTK picker and clipboard checks on Ubuntu 26.04; the Nightly deb is installed and its picker driven there. |
 
-Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+Ibis Nightly ships the native app for each system: the Mac disk images,
+`Ibis-Windows-x64.zip` for Windows x64 and `Ibis-Linux-x64.deb` for Ubuntu
+26.04 x64. Each Nightly package is unpacked or installed, and its command line
+and picker are run, before it is published. Only the Mac Nightly updates
+itself; on Windows and Linux, download the newest file to update. Unpack the
+[Windows zip](../native/windows/package/README.md), keep the folder together
+and open `IbisPicker.exe`; `ibis.exe` beside it is the command line. Install
+the [Linux package](../native/linux/deb/README.md) with
+`sudo apt install ./Ibis-Linux-x64.deb`; its command line is
+`/usr/lib/ibis-nightly/ibis`. [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) is the newest numbered release for
+Windows and Linux.
 
 ## Installation blocks
 
