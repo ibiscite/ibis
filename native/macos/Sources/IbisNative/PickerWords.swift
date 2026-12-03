@@ -220,7 +220,7 @@ enum PickerWords {
             .accessDrag: "Not there? Drag this icon in.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
             .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
-            .accessWhy: "Ibis needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
+            .accessWhy: "{IBIS_VALUE} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
