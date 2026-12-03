@@ -38,7 +38,8 @@ acceptance, and NVDA speech separately. The Windows package row above refers
 to the released desktop app.
 
 On Windows 11 the same app is also built as a Microsoft Store package; it is
-not in the Store yet. That copy updates through the Store, starts at login
+not in the Store yet. The package identifies its edition as Ibis or Ibis Nightly
+and lists Ibiscite as the publisher. That copy updates through the Store, starts at login
 through Windows' startup task and puts `ibis` on PATH itself, so About says the
 updater is off. Both copies keep one settings folder, so switching keeps your
 choices. From Ibis 0.4.0, uninstalling the installer copy leaves that folder in
