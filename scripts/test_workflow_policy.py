@@ -445,8 +445,11 @@ class CiResultTest(unittest.TestCase):
         self.assertTrue(all("sbom-path" in step["with"] for step in attests))
         targets = [entry["target"] for name in ("sbom", "sbom-windows-linux") for entry in jobs[name]["strategy"]["matrix"]["include"]]
         self.assertEqual(sorted(targets), sorted(PREVIEW_TARGETS.values()))
-        for name in ["publish", "nightly"]:
-            for lane in ["sbom", "sbom-windows-linux"]:
+        for name, lanes, signer in [
+            ("publish", ["sbom", "sbom-windows-linux"], "Sign the update packages"),
+            ("nightly", ["sbom"], "Sign and verify the native Mac archives and appcasts"),
+        ]:
+            for lane in lanes:
                 self.assertIn(lane, jobs[name]["needs"], name)
                 self.assertIn(f"needs.{lane}.result == 'success'", jobs[name]["if"], name)
             runs = "\n".join(step.get("run", "") for step in jobs[name]["steps"])
@@ -454,7 +457,7 @@ class CiResultTest(unittest.TestCase):
             # Checked before anything is signed with the update key.
             steps = [step.get("name", "") for step in jobs[name]["steps"]]
             check = next(i for i, step in enumerate(jobs[name]["steps"]) if "verify-sboms" in step.get("run", ""))
-            self.assertLess(check, steps.index("Sign the update packages"), name)
+            self.assertLess(check, steps.index(signer), name)
         # No new tool or action reaches a job that holds a signing key.
         for name in PREVIEW_SIGNERS + ["publish", "nightly"]:
             uses = {str(step.get("uses", "")).split("@")[0] for step in jobs[name]["steps"] if step.get("uses")}
