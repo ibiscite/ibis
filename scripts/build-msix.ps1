@@ -35,6 +35,12 @@ if (-not ($Version -match '^(\d+)\.(\d+)\.(\d+)(-.*)?$')) { throw "Version $Vers
 $packageVersion = "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
 $name = if ($Product -eq 'Ibis') { $Identity.Name } else { "$($Identity.Name)Nightly" }
 
+$description = if ($Product -eq 'Ibis Nightly') {
+  'Preview upcoming Ibis features and cite from your library with a shortcut.'
+} else {
+  'Cite from your library with a shortcut in the stable edition of Ibis.'
+}
+
 $setup = Get-ChildItem "target/$Target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
 if (-not $setup) { throw "No NSIS installer in target/$Target/release/bundle/nsis." }
 $stage = Join-Path $env:RUNNER_TEMP 'msix'
@@ -56,7 +62,8 @@ $manifest = (Get-Content "$source/packaging/msix/AppxManifest.xml" -Raw).
   Replace('{{publisher}}', $Identity.Publisher).
   Replace('{{publisher_name}}', $Identity.PublisherName).
   Replace('{{version}}', $packageVersion).
-  Replace('{{product}}', $Product)
+  Replace('{{product}}', $Product).
+  Replace('{{description}}', $description)
 if ($manifest -match '\{\{') { throw 'The manifest still has a value to fill.' }
 Set-Content (Join-Path $stage 'AppxManifest.xml') $manifest -Encoding utf8NoBOM
 
