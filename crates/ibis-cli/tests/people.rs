@@ -2,6 +2,7 @@
 //! step must work when followed. Runs the program with an empty home folder.
 #![cfg(test)]
 use ibis_engine::test_support::TestHome;
+use std::path::Path;
 
 const BIB: &str = r"@article{vale2024lanterns,
   title = {Lanterns on the Tidal Marsh},
