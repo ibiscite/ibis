@@ -12,11 +12,15 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.requires_bibliography {
-        return false;
-    }
     let defaults = Settings::default();
     *scope == for_destination(saved.unwrap_or(&defaults), app, site)
+}
+
+pub(super) fn writing<'a>(
+    scope: &PickerFormatScope,
+    settings: &'a Settings,
+) -> Option<&'a super::settings::writings::Writing> {
+    super::settings::writings::find(settings, scope.project.as_deref()?).ok()
 }
 
 pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {

@@ -15,7 +15,7 @@ final class PickerTests: XCTestCase {
                                 fullByline: "Jon Aster, Lena Brook · Estuary Institute",
                                 id: ItemRef(key: "aster-report", library: "fixture"), itemType: "report",
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
-                                matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
+                                matchReasons: ["Matches the title"], searchRow: nil, title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
                                  note: nil, number: 1, density: .compact, grid: PickerGrid(s: 1.5))
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]

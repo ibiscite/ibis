@@ -59,6 +59,9 @@
                   "ref": {
                     "type": "string"
                   },
+                  "row": {
+                    "type": "object"
+                  },
                   "title": {},
                   "type": {},
                   "typo": {
@@ -69,7 +72,8 @@
                 "required": [
                   "ref",
                   "partial",
-                  "typo"
+                  "typo",
+                  "row"
                 ],
                 "type": "object"
               },
@@ -268,6 +272,14 @@
           "items": {
             "additionalProperties": false,
             "properties": {
+              "choice_revision": {
+                "description": "The revision returned with the library choices.",
+                "type": "string"
+              },
+              "choose_library": {
+                "description": "Show this row's candidate outputs even when a default is available.",
+                "type": "boolean"
+              },
               "locator": {
                 "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\".",
                 "type": "string"
@@ -278,6 +290,10 @@
               },
               "prefix": {
                 "description": "Such as \"see\".",
+                "type": "string"
+              },
+              "record_id": {
+                "description": "The chosen record ID from a choose-library outcome.",
                 "type": "string"
               },
               "ref": {
@@ -328,9 +344,32 @@
     "outputSchema": {
       "oneOf": [
         {
+          "anyOf": [
+            {
+              "required": [
+                "text",
+                "notices",
+                "losses",
+                "provenance",
+                "source_health"
+              ]
+            },
+            {
+              "required": [
+                "outcome",
+                "choices"
+              ]
+            }
+          ],
           "properties": {
             "bibliography": {
               "type": "object"
+            },
+            "choices": {
+              "items": {
+                "type": "object"
+              },
+              "type": "array"
             },
             "destination": {
               "type": "object"
@@ -350,6 +389,9 @@
             "notices": {
               "type": "array"
             },
+            "outcome": {
+              "const": "choose-library"
+            },
             "provenance": {
               "type": "string"
             },
@@ -365,14 +407,7 @@
             "warnings": {
               "type": "array"
             }
-          },
-          "required": [
-            "text",
-            "notices",
-            "losses",
-            "provenance",
-            "source_health"
-          ]
+          }
         },
         {
           "properties": {

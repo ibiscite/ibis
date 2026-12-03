@@ -396,10 +396,9 @@ pub(crate) fn serve(
             ChangeFormat => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
-                if picker.session.scope() != Some(&scope) {
-                    picker.engine.citations().invalidate(SessionId::PICKER);
-                }
-                let state = picker.session.set_scope(&picker.engine, scope);
+                let read = owner.read();
+                let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
+                let state = picker.session.set_scope(&picker.engine, scope, saved);
                 picker.keep();
                 Ok(state)
             },
@@ -498,9 +497,7 @@ pub(crate) fn serve(
                             .as_ref()
                             .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
-                            picker.session.scope().is_some_and(|scope| {
-                                picker::scope_is_current(scope, saved, picker.target.as_ref(), picker.site.as_ref())
-                            })
+                            picker.session.context_is_current(saved, picker.target.as_ref(), picker.site.as_ref())
                         },
                         |grant: <picker_methods::Deliver as PickerRow>::Result| {
                             pasting = grant.paste;

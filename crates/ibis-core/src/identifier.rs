@@ -192,6 +192,14 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
     ids
 }
 
+/// The work DOI declared in the record's DOI field.
+pub fn record_doi(record: &crate::contract::Record) -> Option<String> {
+    match parse_query(record.csl.get("DOI")?.as_str()?)? {
+        Identifier::Doi(doi) => Some(doi),
+        _ => None,
+    }
+}
+
 /// Normalised CSL fields and source-neutral search-only identifiers, without
 /// requiring knowledge of a particular source.
 pub fn of_record(record: &crate::contract::Record) -> Vec<Identifier> {

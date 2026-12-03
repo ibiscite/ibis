@@ -2298,6 +2298,5 @@ picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }
-picker-native-format-project-blocked = Open { $name } in the desktop picker to check its bibliography before citing.
 picker-native-use-usual = Use { $format } again
 picker-native-forget-format = Forget format for { $app }

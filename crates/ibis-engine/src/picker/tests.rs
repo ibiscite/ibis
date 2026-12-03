@@ -952,3 +952,90 @@ fn picker_words_reject_transport_diagnostics() {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
     }
 }
+
+#[test]
+fn a_doi_row_selection_previews_its_record_and_refresh_retires_the_ticket() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"first","type":"book","title":"Invented marsh lanterns","citation-key":"vale2021","DOI":"10.1234/vale"}),
+        json!({"id":"second","type":"book","title":"Invented marsh lanterns","citation-key":"ValeMarsh21","DOI":"10.1234/vale"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let state = picker
+        .act(
+            &engine,
+            PickerIntent::Type {
+                query: "vale2021".into(),
+            },
+        )
+        .unwrap();
+    assert!(state.preview.unwrap().alternative.is_some());
+    picker.act(&engine, PickerIntent::Add).unwrap();
+    let resume = picker.take_resume(true);
+    let state = picker.open(
+        &engine,
+        ready_library(),
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        resume,
+    );
+    let preview = state.preview.unwrap();
+    assert!(preview.ticket.is_empty());
+    let choice = &preview.alternative.unwrap().choices[0];
+    let selected = choice
+        .candidates
+        .iter()
+        .find(|output| output.candidate.key.as_deref() == Some("ValeMarsh21"))
+        .unwrap();
+    let selection = RowSelection {
+        record_id: selected.candidate.record_id.clone(),
+        revision: choice.revision.clone(),
+    };
+    let state = picker
+        .act(
+            &engine,
+            PickerIntent::SelectSource {
+                item: 0,
+                selection: selection.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(state.preview.as_ref().unwrap().text, "[@ValeMarsh21]");
+    let item = state.citation[0].row.id.clone();
+    let state = picker
+        .act(
+            &engine,
+            PickerIntent::Details {
+                item,
+                details: PickerDetails {
+                    locator: Some(Locator {
+                        term: LocatorTerm::Page,
+                        value: "12".into(),
+                    }),
+                    ..Default::default()
+                },
+            },
+        )
+        .unwrap();
+    let preview = state.preview.unwrap();
+    assert_eq!(preview.text, "[@ValeMarsh21, p. 12]");
+    assert!(
+        engine
+            .citations()
+            .commit(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+            .is_ok()
+    );
+    let state = picker.refresh(&engine);
+    assert!(state.preview.unwrap().alternative.is_some());
+    assert!(
+        engine
+            .citations()
+            .commit(SessionId::PICKER, &preview.ticket, &preview.content_hash)
+            .is_err()
+    );
+    assert!(
+        picker
+            .act(&engine, PickerIntent::SelectSource { item: 0, selection })
+            .is_err()
+    );
+}

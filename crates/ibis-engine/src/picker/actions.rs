@@ -280,14 +280,7 @@ impl ScreenInput<'_> {
             return Some(w("picker-format-held", &[("format", name)]));
         }
         if let Some(project) = scope.project.as_deref() {
-            return Some(w(
-                if scope.requires_bibliography {
-                    "picker-native-format-project-blocked"
-                } else {
-                    "picker-native-format-project"
-                },
-                &[("name", project)],
-            ));
+            return Some(w("picker-native-format-project", &[("name", project)]));
         }
         match scope.from {
             FormatFrom::App => remembered_owner.map(|name| w("picker-format-remembered", &[("app", name)])),

@@ -173,6 +173,7 @@ pub fn open_result(
         &format_scope,
         PickerOpening {
             library: library.clone(),
+            writing: format_scope::writing(&format_scope, settings).cloned(),
             problem: problem.clone(),
             problem_detail,
             target_app: app.map(|app| app.id.clone()),
@@ -271,6 +272,7 @@ pub(crate) struct PickerSearchResult {
 /// Facts captured when opening a library. The session keeps them for later replies.
 #[derive(Default)]
 pub struct PickerOpening {
+    writing: Option<settings::writings::Writing>,
     pub library: Option<PickerLibrary>,
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
@@ -488,6 +490,7 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
     };
     Some(PickerRow {
         id: record.id.clone(),
+        search_row: None,
         cite: item.fingerprints.cite.clone(),
         title: summary.title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
@@ -521,10 +524,16 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
     })
 }
 
+fn hit_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
+    let mut row = row(&hit.item, language)?;
+    row.search_row = (hit.row.candidates.len() > 1).then(|| hit.row.clone());
+    Some(row)
+}
+
 fn search_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
     use ibis_core::search::MatchField::*;
 
-    let mut row = row(&hit.item, language)?;
+    let mut row = hit_row(hit, language)?;
     if hit.partial {
         row.match_reasons.push(word(language, "picker-closest-match", &[]));
     } else if hit.typo {
@@ -630,10 +639,10 @@ pub(crate) fn search(
             result
                 .hits
                 .iter()
-                .filter_map(|hit| row(&hit.item, language))
+                .filter_map(|hit| hit_row(hit, language))
                 .collect::<Vec<_>>()
         });
-        let row = best.and_then(|hit| row(&hit.item, language));
+        let row = best.and_then(|hit| hit_row(hit, language));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
@@ -719,39 +728,51 @@ pub(crate) fn search(
 pub(crate) fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
-    format: &str,
+    format: OutputSpec,
     keep_order: bool,
     language: Language,
+    writing: Option<&settings::writings::Writing>,
+    choices: (u64, &std::collections::BTreeMap<String, Option<RowSelection>>),
 ) -> PickerPreviewResult {
-    let result = engine
-        .citations()
-        .preview(
-            SessionId::PICKER,
-            Draft {
-                items: entries
-                    .iter()
-                    .map(|entry| DraftItem {
-                        id: entry.row.id.clone(),
-                        cite: entry.row.cite.clone(),
-                        locator: entry.details.locator.clone(),
-                        locator_input: None,
-                        form: entry.details.form,
-                        prefix: entry.details.prefix.clone(),
-                        suffix: entry.details.suffix.clone(),
-                    })
-                    .collect(),
-                output: OutputSpec::Preset {
-                    name: format.to_owned(),
-                },
-                form: CitationForm::Normal,
-                keep_order,
-                input_language: None,
-                output_locale: None,
-                sample: false,
-            },
-            Cancellation::default(),
-        )
-        .and_then(|work| work.run());
+    let (opening, selections) = choices;
+    let rows = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(item, entry)| {
+            entry.row.search_row.as_ref().map(|row| CitationRow {
+                item,
+                reference: row.reference.clone(),
+                selection: selections.get(&row.reference).cloned().flatten(),
+                choose: selections.get(&row.reference).is_some_and(Option::is_none),
+            })
+        })
+        .collect::<Vec<_>>();
+    let result = engine.citations().picker_preview(
+        Draft {
+            items: entries
+                .iter()
+                .map(|entry| DraftItem {
+                    id: entry.row.id.clone(),
+                    cite: entry.row.cite.clone(),
+                    locator: entry.details.locator.clone(),
+                    locator_input: None,
+                    form: entry.details.form,
+                    prefix: entry.details.prefix.clone(),
+                    suffix: entry.details.suffix.clone(),
+                })
+                .collect(),
+            output: format,
+            keep_order,
+            form: CitationForm::Normal,
+            input_language: None,
+            output_locale: None,
+            sample: false,
+        },
+        &rows,
+        writing,
+        opening,
+        Cancellation::default(),
+    );
     let status = |problem: Problem| {
         use PickerProblemKind as P;
         let (cause, fix) = match problem.info.recovery() {
@@ -775,7 +796,8 @@ pub(crate) fn preview(
         }
     };
     match result {
-        Ok(result) => PickerPreviewResult {
+        Ok(Ok(result)) => PickerPreviewResult {
+            alternative: None,
             ticket: result.ticket,
             content_hash: result.content_hash,
             text: result.text,
@@ -792,7 +814,17 @@ pub(crate) fn preview(
                 .collect(),
             problem: result.failure.map(status),
         },
+        Ok(Err(alternative)) => PickerPreviewResult {
+            alternative: Some(alternative),
+            ticket: String::new(),
+            content_hash: String::new(),
+            text: String::new(),
+            display: DisplayTree::default(),
+            warnings: Vec::new(),
+            problem: None,
+        },
         Err(error) => PickerPreviewResult {
+            alternative: None,
             ticket: String::new(),
             content_hash: String::new(),
             text: String::new(),

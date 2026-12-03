@@ -192,7 +192,7 @@ final class PickerAnnouncementTests: XCTestCase {
         PickerRow(authorCount: 2, authors: ["Mira Vale", "Tavi Fen"], bylines: ["Vale and Fen"],
                   citationKey: "invented-key", cite: "Vale & Fen 2024",
                   dateText: "2024", firstAuthor: "Vale", fullByline: "Vale", id: ItemRef(key: title, library: "invented"),
-                  itemType: nil, journal: nil, kind: .article, kindLabel: "Article", matchReasons: ["Title match"],
+                  itemType: nil, journal: nil, kind: .article, kindLabel: "Article", matchReasons: ["Title match"], searchRow: nil,
                   title: title, year: "2024")
     }
 }
