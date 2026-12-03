@@ -349,6 +349,9 @@ Cross-client task-context plans are in [the roadmap](../ROADMAP.md#m2-the-native
 
 ## Desktop app
 
+UI changes go through the shared piece, never one screen alone: in the Tauri app `tokens.css`, a component in `apps/desktop/src/ui/` or the part's page under `design/`; in the native Mac app (`native/macos`) the system's own controls, colours and SF Symbols and the shared views there ([decision 0066](decisions/0066-native-shells-use-system-parts.md)). Logos and icons come only from `brand/`.
+
+
 The interface uses React, React Aria controls and a pure citation-session
 reducer read through `useSyncExternalStore`. A headless controller and native
 adapters own I/O with session and operation identities. Search and preview
@@ -439,162 +442,38 @@ The native bundle has its own settings profile and Accessibility grant.
 The Reader remains planned as a separate, isolated web view under
 [0036](decisions/0036-reader-trust-boundary.md).
 
-## Performance checks
+## Engine model
 
-`crates/ibis-engine/tests/perf.rs` measures what a person feels, on the engine
-path the desktop calls, with invented BibTeX libraries of 10,000 and 100,000
-references. Each case runs in a fresh release process:
-
-- `open_ms`: a new engine reads the file until it can search;
-- `first_search_ms` and `summon_ms`: the first query after summoning the
-  picker, and the recently added rows it shows first;
-- `typing_p50_ms` and `typing_p95_ms`: every prefix of five queries, 252
-  searches;
-- `first_cite_ms`: the first citation on a formatter warmed at startup, as the
-  app does it, and `format_p50_ms` over 30 warm two-reference citations;
-- `refresh_ms`: re-reading the edited file while copies keep committing;
-- `rss_mib` and `idle_cpu_percent`: resident memory after opening and
-  searching, and CPU over 10 s with the library open and watched.
-
-Window paint, the webview and the desktop command layer are outside it; read
-from the code, the desktop adds a few cloned library summaries and 50 row
-conversions per search.
-`scripts/picker-budget.mjs` limits the picker's entry JavaScript and CSS to
-400 KiB gzipped, and `ibis-engine/tests/library_memory.rs` counts heap bytes
-at 10,000 records.
-
-`scripts/perf.mjs` owns every limit:
-
-```sh
-node scripts/perf.mjs run                 # medians of three rounds
-node scripts/perf.mjs check windows       # this machine class's budgets
-node scripts/perf.mjs compare origin/main # head against a base, same machine
+```
+inputs → model → operations → outputs → thin front ends
 ```
 
-**What fails.** Release checks run on every pull request, push and nightly. A
-pull request runs `compare` against its base commit on the same runner: both
-sides build with the pull request's harness and run in alternating rounds. A
-metric fails when its median is more than 20% slower than the base **and**
-slower by more than a fixed floor (2–3 ms for searching, 10 ms for citing,
-30 ms for warming the formatter, 50–75 ms for opening and refreshing, 15 MiB
-of memory) in both the first comparison and a second comparison that starts
-with the opposite build. This reduces the effect of short bursts of shared
-runner load. When the build inputs are unchanged or the base cannot build or
-run the first comparison, the pull request is measured alone. A failure running
-the pull request's harness fails the check. Every measured batch must also
-meet the `shared` budgets, and pushes and nightlies `check shared`.
+- **Inputs:** sources (Zotero, `.bib`, CSL-JSON, RIS, EndNote, adapters, a
+  folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
+  Untrusted parsers run in a child process of `ibis`.
+- **Model:** five nouns
+  ([0059](decisions/0059-works-with-nothing-better-with-more.md)). A
+  **Source** is a snapshot with declared capabilities.
+  A **Selection** is ordered references with optional anchors, prefixes,
+  suffixes and forms. An **Anchor** is a place inside content; a locator is a
+  projection of it. A **Context** resolves optional facts (app, site, project,
+  explicit choice) to format, style, locale and bibliography. An **Output** is
+  written to a **Sink**: clipboard and paste, editor reply, file, standard
+  output, drag or open.
+- **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
+  format, export and share are compositions of `scan` and `render`.
+- **Four declared tables:** methods
+  ([0057](decisions/0057-one-method-table.md)), sources, outputs and
+  targets. Rows say what they offer or `needs`, their `network` use and whether
+  they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
+  and the compatibility guide derive from them.
+- **Front ends** are projections with no handlers of their own. Settings have
+  one schema; everything Ibis says reaches people as a `Problem` in the notice
+  slot.
 
-Budgets are 2× a fixed machine's median and at least 3 ms over it (a second
-session on the Windows laptop ran twice as slow with background work), memory
-1.2×, idle 0.5% of a core, and never above what a person notices: typing
-50 ms; first search, first citation and warm formatting 100 ms. Shared-runner
-budgets are 2.5× the hosted median and at least 5 ms over it, memory 1.2×,
-idle 1%. Run `check` on an idle machine; it prints the load average.
-
-Two runs of the same engine on the Windows laptop differed by at most 11% on
-the judged metrics; a build that sleeps 5 ms in each search fails `compare`.
-
-**Measured 2026-11-18**, medians of three rounds:
-
-| Metric | Windows 10k | Windows 100k | Hosted 10k | Hosted 100k | Linux desktop |
-| --- | --- | --- | --- | --- | --- |
-| Open | 586 ms | 5.83 s | 249 ms | 2.58 s | pending |
-| First search | 1.8 ms | 14.5 ms | 0.8 ms | 10.1 ms | pending |
-| Recent rows | 0.2 ms | 1.7 ms | 0.1 ms | 1.9 ms | pending |
-| Typing p50 / p95 | 1.3 / 2.0 ms | 15.5 / 22.2 ms | 0.7 / 1.1 ms | 5.6 / 9.6 ms | pending |
-| First citation (warmed) | 19 ms | 21 ms | 11 ms | 14 ms | pending |
-| Warm two-reference citation p50 | 51 ms | 55 ms | 30 ms | 32 ms | pending |
-| Formatter warm-up at startup | 205 ms | 199 ms | 115 ms | 113 ms | pending |
-| Refresh | 781 ms | 5.57 s | 459 ms | 2.40 s | pending |
-| Resident memory | 45 MiB | 374 MiB | 51 MiB | 433 MiB | 52 / 432 MiB |
-| Idle CPU | 0% | 0% | 0% | 0% | 0% / 0.1% |
-
-Windows is a 4-core i7-7700HQ laptop on Windows 10, quiet. Hosted is GitHub's
-`ubuntu-24.04` runner in a release check. The Linux desktop has 8 threads and
-was measured at load averages of 8–48, so only its memory is recorded. Both
-`check linux` and `check mac` fail with the list of pending budgets. Use `run`
-to collect measurements for either system.
-
-Two numbers miss earlier targets that nothing enforced: opening or refreshing
-100k references takes about 6 s on the Windows laptop against 3 s, and Linux
-memory at 100k is 433 MiB against 400 MB. The budgets stop both getting worse;
-they do not accept them. A profile of opening shows one thread doing the
-BibTeX work (converting entries about half, parsing a quarter, resolving
-crossrefs a sixth) and then the snapshot's per-record fingerprints. Converting
-entries on several threads gave the same records but no faster open on the
-Windows laptop. A two-reference citation takes 2.5× a single one: each of
-citeproc's text, HTML and RTF passes costs four to five times more with the
-second reference.
-
-### Daemon measurements
-
-Measured on arm64 macOS on 2026-11-26 with a release build and the 10,000
-invented references produced by `library` in `crates/ibis-engine/tests/perf.rs`.
-Times include the entire `ibis search avery --file … --json` invocation.
-Cold starts use a fresh daemon with the file already in the OS cache. Warm
-searches reuse its loaded library and index.
-
-| Measurement | Median | Samples |
-| --- | ---: | ---: |
-| Cold CLI search | 354.9 ms | 7 |
-| Warm CLI search | 93.7 ms | 35 |
-| One daemon RSS after searches | 64.1 MiB | 7 |
-| Three concurrent `ibis serve --stdio` processes, combined RSS | 221.9 MiB | 3 |
-
-RSS was sampled with `ps` after the same search and counts shared pages in
-each process. The daemon exited 60.1 seconds after its last client disconnected.
-
-### App measurements
-
-These are the Tauri app's numbers against
-[0032](decisions/0032-release-gates.md)'s budgets. Each native shell has to
-beat them on the same system.
-
-On Linux, the nightly from 2026-11-27 (`d03da33f`) ran with 10,000 references
-from the generator in
-[`macos-nightly-budget.swift`](../scripts/macos-nightly-budget.swift), so all
-three systems use the same library. It used a disposable profile with update
-checks off. The protocol is the same as on the Mac: start, wait 15 s, hide,
-then sample over 240 s.
-
-The installed native Mac Nightly report uses the same 10,000-reference fixture.
-It verifies a search in the picker, hides it with the bundled CLI, and measures
-the Swift shell and the Rust engine for its private socket together. The report
-names the verified disk image digest and bundle version. A sample is unavailable
-if either process cannot be identified or changes during measurement. This
-report is separate from the installed citation journey.
-
-The machine is a 4-core, 8-thread i7-4770 with 15 GiB of RAM, running Ubuntu
-26.04 and WebKitGTK 2.52. The app ran under Xvfb and Openbox on X11, with
-software rendering and the accessibility bridge on, at load averages below
-1.3. Memory is the summed PSS of the app and every child process, including
-the WebKit web, network and sandbox helpers. Wake-ups are context switches
-summed over all threads, so they are an upper bound.
-
-| Measurement | Linux 10k | Linux 50k | Budget |
-| --- | --- | --- | --- |
-| Hidden memory (PSS) | 413–425 MiB | 730 MiB | ≤ 200 MiB |
-| Hidden idle CPU | 0.27% of a core | 0.29% | ≤ 0.2% |
-| Hidden wake-ups | 24.7/s | 24.8/s | ≤ 1/s |
-| Shortcut to keyboard focus, p50 / p95 | 62 / 86 ms | p95 86 ms | p95 ≤ 100 ms |
-
-- **Memory:** at 10k, `ibis-desktop` uses 221 MiB, about 90 MiB of it for the
-  library. The WebKit page uses 167–180 MiB and the network process 19 MiB.
-- **Wake-ups:** about 20 a second are on the app's main thread, which matches
-  a 50 ms timer.
-- **Opening:** the figures time Ctrl+Shift+Y to the app holding X keyboard
-  focus and include up to 23 ms of probe overhead. "avery", typed at that
-  moment, arrived whole 5 times out of 5. A full accessibility check that
-  Search has focus adds an AT-SPI tree walk of 90–180 ms, which is too slow to
-  judge a 100 ms budget.
-- **100k:** not measured, because 100k generated references exceed the app's
-  64 MiB library file limit.
-- **Windows:** pending.
-
-On macOS, the installed nightly from 2026-11-26 used 255 MB of physical
-footprint after four hours hidden with a real library
-([0065](decisions/0065-one-warm-engine-thin-shells.md)), against the same
-200 MiB budget.
+Adding a manager costs one adapter and the conformance suite; a document type,
+one scanner and fixtures; an output, one row and one writer; an app, one target
+row with evidence; a front end, one projection.
 
 ## Vocabulary
 
