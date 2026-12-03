@@ -23,6 +23,8 @@ pub(crate) enum CommandError {
     BibliographyFormat,
     ClipboardUnavailable,
     SettingsUnavailable,
+    /// A settings change was still being saved when the time limit ended.
+    SettingsStillSaving,
     RecentHistoryNotSaved,
     ProjectConflict {
         keys: Vec<String>,
@@ -108,6 +110,15 @@ impl CommandError {
             Self::SettingsUnavailable => (
                 "settings-unreadable",
                 RecoveryInfo::new("app-settings-error-unreadable", R::Retry),
+            ),
+            Self::SettingsStillSaving => (
+                "settings-still-saving",
+                RecoveryInfo::new(
+                    "app-settings-error-still-saving",
+                    R::None {
+                        reason: NoRecoveryReason::InProgress,
+                    },
+                ),
             ),
             Self::RecentHistoryNotSaved => (
                 "recent-history-not-saved",

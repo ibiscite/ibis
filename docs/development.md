@@ -5,15 +5,16 @@ See [AGENTS.md](../AGENTS.md) for authority and privacy and [Testing](testing.md
 ## Set up once
 
 Use `rust-toolchain.toml`, Node 26 and the pnpm version in `apps/desktop/package.json`.
-Install [platform dependencies](../CONTRIBUTING.md#setup), then run `bash scripts/check.sh desktop-deps` for Tauri or `bash scripts/cloud-setup.sh` in Linux cloud sessions.
+Native builds need Xcode Command Line Tools on macOS, or MSVC build tools and WebView2 on Windows. Debian/Ubuntu needs `build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev patchelf`; other systems: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). The [native Mac app](../native/macos/README.md) has its own build and tests.
+Then run `bash scripts/check.sh desktop-deps` for Tauri or `bash scripts/cloud-setup.sh` in Linux cloud sessions.
 
 ## One way to work, everywhere
 
-1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. File an issue first for untracked work, with the outcome, acceptance criteria, paths, check, dependencies and design.
+1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. Start work only from the Backlog or a task the coordinator gives; never open new issues.
 2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
 3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft. Put the failing signal and next command in the Handoff.
 4. **Hand off** on every push or pause. Record what's left, the next command and blockers in the PR's Handoff. Keep resumption details in GitHub or the repo. Use Waiting for dependencies on the maintainer, a machine or review.
-5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. File leftover work in Backlog.
+5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Put findings and follow-ups as one line each on the running list in #2474.
 
 ## Working in parallel
 
@@ -91,7 +92,7 @@ Use the [repo skills](../.agents/skills/) for verification, review, audit and di
 ## Landing
 
 [`land.sh`](../scripts/land.sh) checks a clean named branch locally, pushes, marks the draft ready and requests squash auto-merge. It can reuse a passing local gate at the same clean head and merge base in the same worktree. Keep the worktree until merge.
-**CI result**, **Pull request conventions** and **Review gate** must pass on the PR. The merge queue runs CI on the combined tree.
+**CI result** and **Pull request conventions** must pass on the PR. The merge queue runs CI on the combined tree.
 Restore red main first with the smallest verified fix or revert and record the cause on its issue that day. `land.sh` blocks other titles while main's latest finished push CI is red. Repository rules forbid direct pushes to main and force-pushes, with force-push exceptions for Release Please and Dependabot.
 
 Public text states the result plainly and leaves out the conversation and maintainer quotes. Issue titles describe outcomes, with one `type:` label and a milestone. PR titles use Conventional Commits and become release notes. Use `Closes #N`, sign off and disclose AI assistance in commit trailers.
@@ -99,7 +100,7 @@ Public text states the result plainly and leaves out the conversation and mainta
 ## Landing pitfalls
 
 - Refresh a branch by merging `origin/main` only to resolve a conflict or fix a real integration failure. The merge queue tests the combined tree.
-- Main's **Review gate** uses the guarded paths from both versions of `.github/review-paths`. Fix every P1 and P2. The independent reviewer posts `Independent review: no P1 or P2 at <head sha>` through the maintainer's account. A changed PR head needs a new review marker. Resolve addressed threads before merge. Sol reviews major work only, with one fix round.
+- Risky changes (signing, publishing, the updater, paste and delivery, permissions, diagnostics privacy) get one independent model review before merge. Fix every P1 and P2. It is a habit, not a CI gate. Sol reviews major work only, with one fix round.
 - Cargo and Claude Code read configuration above nested worktrees. Test changes to `.cargo/config.toml` or `CLAUDE.md` in a checkout outside the primary one. Repository scans use `git ls-files` or respect `.gitignore`.
 
 ## Working with the maintainer
@@ -107,7 +108,8 @@ Public text states the result plainly and leaves out the conversation and mainta
 - Follow [AGENTS.md](../AGENTS.md#trust-and-authority) for decisions reserved for the maintainer. Record approved decisions and answers in the affected file that day and link it from the tracking issue.
 - Explain visible changes in the same PR. Update affected user docs and website copy, [compatibility](compatibility.md) for platform, app, setup or limit changes, [website status](../website/content/status.json) for availability, and [design docs](design/) for approved shared conventions. Put implementation details and fixes that restore documented behaviour in code and tests.
 - Show the running app or mockups for look and feel. Provide one command that sets up and automates hands-on checks and asks only for observations that need a person. Keep updates short and lead with the result or question.
-- Routine review is one pass. Fix its P1 and P2 findings.
+- Routine review is one pass. Fix its P1 and P2 findings. Model-review findings never enter the Backlog on their own.
+- A lesson becomes a type, a check or a one-line rule here or in AGENTS.md, not a decision record. Decision records are only for product or architecture choices that are expensive to reverse.
 
 ### Council brief for major direction or architecture
 

@@ -76,6 +76,14 @@ as a whole. This refines the shell part of
    and actions hold in light and dark, with larger text, high contrast and the
    native screen reader. Use the system integrations that help people cite,
    and measure each shell against the performance baseline linked in point 4.
+8. **The platform's own guidelines are the authority** (the maintainer,
+   2026-12-03). Apple's Human Interface Guidelines decide the Mac app and
+   Microsoft's Windows app design guidance (Fluent, WinUI) decide the Windows
+   app. When a guideline recommends a pattern, control or behaviour, use it.
+   Never tune hard-coded sizes, colours or timings to imitate a look: fix the
+   structure so the system part does the work. Features stay at full parity
+   and the design stays the same concept on each system; elegance comes from
+   doing it each platform's way.
 
 ## Consequences
 
