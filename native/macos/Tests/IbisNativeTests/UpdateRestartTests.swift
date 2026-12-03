@@ -8,13 +8,6 @@ import Sparkle
 #endif
 
 final class UpdateRestartTests: XCTestCase {
-    private let suite = "IbisUpdateRestartTests.\(UUID().uuidString)"
-
-    override func tearDown() {
-        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-        super.tearDown()
-    }
-
     @MainActor
     func testStagedUpdateInstallsOnlyWhenIbisIsIdle() {
         var citing = true, idle = false, installs = 0
@@ -70,7 +63,7 @@ final class UpdateRestartTests: XCTestCase {
 
     @MainActor
     func testUpdaterKeepsItsLastFailureWithoutTheMessage() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = try makeTestDefaults()
         let staged = StagedUpdate(canRestart: { true }, isIdle: { false }, defaults: defaults, interval: 3600)
         let then = Date(timeIntervalSince1970: 1_000), later = Date(timeIntervalSince1970: 2_000)
         staged.failed(nil, now: then)

@@ -4,13 +4,6 @@ import XCTest
 @testable import IbisNative
 
 final class PickerOpeningTests: XCTestCase {
-    private let suite = "IbisPickerOpeningTests.\(UUID().uuidString)"
-
-    override func tearDown() {
-        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-        super.tearDown()
-    }
-
     func testOpenApplicationEventShowsPicker() {
         XCTAssertTrue(PickerOpening.launch(event: launchEvent(), pendingToggle: false).shouldShow)
     }
@@ -35,7 +28,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testUpdateRelaunchStaysQuietOnce() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = try makeTestDefaults()
         let now = Date()
         UpdateRelaunch.mark(defaults: defaults, build: "1", now: now, granted: true)
         let afterUpdate = UpdateRelaunch.consume(defaults: defaults, build: "2", now: now, granted: true) != nil
@@ -45,7 +38,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testUpdateRelaunchComparesTheAccessibilityGrant() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = try makeTestDefaults()
         let now = Date()
         XCTAssertNil(UpdateRelaunch.lastGrantCheck(defaults: defaults))
 
@@ -72,7 +65,7 @@ final class PickerOpeningTests: XCTestCase {
     }
 
     func testFailedOrExpiredUpdateDoesNotHidePicker() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let defaults = try makeTestDefaults()
         let now = Date()
         UpdateRelaunch.mark(defaults: defaults, build: "1", now: now, granted: true)
         XCTAssertNil(UpdateRelaunch.consume(defaults: defaults, build: "1", now: now, granted: true))

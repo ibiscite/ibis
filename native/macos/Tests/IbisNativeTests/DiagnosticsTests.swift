@@ -83,10 +83,7 @@ final class DiagnosticsTests: XCTestCase {
 
     @MainActor
     func testTheUpdaterFactsComeFromWhatTheUpdaterRecorded() throws {
-        let suite = "DiagnosticsTests.updates"
-        UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try makeTestDefaults()
         XCTAssertEqual(UpdateFacts.current(staged: false, defaults: defaults),
                        UpdateFacts(lastFailure: nil, lastGrantCheck: nil, staged: false))
 
