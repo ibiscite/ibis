@@ -33,7 +33,7 @@ pub(super) fn rearm(
     let previous = target.lock().map_err(|_| SourceError::WatchUnavailable)?.clone();
     let (resolved, required, anchors) = io::bounded(move || {
         if io::path_needs_download(&selected).unwrap_or(false) {
-            return Err(SourceError::Unavailable);
+            return Err(SourceError::OnlineOnly);
         }
         let observed = canonical_path_sync(&selected).ok().or_else(|| {
             let linked = selected.parent()?.join(std::fs::read_link(&selected).ok()?);

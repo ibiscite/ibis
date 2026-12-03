@@ -205,7 +205,7 @@ mod probe_tests;
 pub(crate) fn read_library_file_sync(path: &Path, advance: &dyn Fn()) -> Result<String, SourceError> {
     let pause = || std::thread::sleep(Duration::from_millis(50));
     if path_needs_download(path)? {
-        return Err(SourceError::Unavailable);
+        return Err(SourceError::OnlineOnly);
     }
     let metadata = retry_io(|| std::fs::metadata(path), pause).map_err(file_io_error)?;
     if !metadata.is_file() {
@@ -254,6 +254,8 @@ pub(super) fn path_needs_download(path: &Path) -> Result<bool, SourceError> {
             winsafe::GetFileAttributes(path.to_str().ok_or(SourceError::Unavailable)?).map_err(|error| {
                 if error == winsafe::co::ERROR::FILE_NOT_FOUND || error == winsafe::co::ERROR::PATH_NOT_FOUND {
                     SourceError::Missing
+                } else if error == winsafe::co::ERROR::ACCESS_DENIED {
+                    SourceError::PermissionDenied
                 } else {
                     SourceError::Unavailable
                 }
@@ -282,11 +284,7 @@ pub(super) fn read_if_downloaded<T>(
     download: bool,
     read: impl FnOnce() -> Result<T, SourceError>,
 ) -> Result<T, SourceError> {
-    if download {
-        Err(SourceError::Unavailable)
-    } else {
-        read()
-    }
+    if download { Err(SourceError::OnlineOnly) } else { read() }
 }
 
 // Unknown and userspace filesystems are manual too: successful registration is
@@ -376,7 +374,7 @@ mod tests {
             let result = read_if_downloaded(placeholder(attributes, flags), || -> Result<(), SourceError> {
                 panic!("cloud data was opened before asking the person to download it")
             });
-            assert_eq!(result, Err(SourceError::Unavailable));
+            assert_eq!(result, Err(SourceError::OnlineOnly));
         }
         // A locally hydrated reparse point or sparse file remains readable.
         assert_eq!(
