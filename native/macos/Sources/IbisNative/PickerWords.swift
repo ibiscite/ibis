@@ -412,7 +412,7 @@ enum PickerWords {
             .pickerNativeSettingsSessionSource: "Library for this session",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsGeneral: "General",
-            .settingsGiveBackWords: "clipboard restore earlier copy history manager",
+            .settingsGiveBackWords: "clipboard restore earlier history manager",
             .settingsLook: "Appearance",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsShortcutWords: "keyboard hotkey keybinding",
