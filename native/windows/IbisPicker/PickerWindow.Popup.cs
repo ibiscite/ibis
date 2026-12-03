@@ -68,6 +68,12 @@ public sealed partial class PickerWindow
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
             ShowNotice();
+            if (!opening && engine is null)
+            {
+                initialFocusPending = true;
+                BeginLibraryOpen();
+                ConnectLibrary(initial: true);
+            }
         }
         else
             Activate();
