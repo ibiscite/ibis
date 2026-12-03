@@ -16,7 +16,7 @@ use serde_json::Value;
 /// `[build-dependencies]` are not part of what ships, so they are not read.
 ///
 /// Shared capabilities belong in engine methods; clients use core contract types.
-const LAYERS: [(&str, &[&str]); 11] = [
+const LAYERS: [(&str, &[&str]); 9] = [
     ("crates/ibis-core", &[]),
     // What the layers share of the operating system, so core stays pure.
     ("crates/ibis-os", &[]),
