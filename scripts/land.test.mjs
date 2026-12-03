@@ -12,9 +12,6 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   for (const path of ["bin", "scripts", "checkout/scripts"]) mkdirSync(join(root, path), { recursive: true });
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "scripts/pr-lint.mjs"));
-  copyFileSync(fileURLToPath(new URL("./review-check.mjs", import.meta.url)), join(root, "scripts/review-check.mjs"));
-  mkdirSync(join(root, ".github"));
-  copyFileSync(fileURLToPath(new URL("../.github/review-paths", import.meta.url)), join(root, ".github/review-paths"));
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "checkout/scripts/pr-lint.mjs"));
   writeFileSync(join(root, "supplied-body"), "Caller supplied body.\n");
   writeFileSync(join(root, "checkout/scripts/check.sh"), `printf 'check %s\\n' "$*" >> "$CALLS"
@@ -48,7 +45,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     cargo: `[ "$*" != "$FAIL_CHECK" ]`,
     pnpm: `[ "$*" != "$FAIL_CHECK" ]`,
     node: `case "$1" in
-      *pr-lint.mjs|*review-check.mjs) exec "$REAL_NODE" "$@";;
+      *pr-lint.mjs) exec "$REAL_NODE" "$@";;
     esac
     [ "$*" != "$FAIL_CHECK" ]`,
     gh: `case "$1 $2" in
@@ -56,7 +53,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       'repo view') echo example/ibis;;
       'api repos/example/ibis/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1') case "$MAIN_CI" in failure) echo https://example.invalid/actions/runs/9;; error) exit 1;; esac;;
       'pr list') if [[ "$*" == *'--state merged'* ]]; then [ "$MERGED" = 0 ] || echo "$SHA"; elif [ "$HAS_PR" = 1 ]; then printf '42\\t%s\\t%s\\t%s\\n' "$AUTHOR" "$FORK" "$DRAFT"; fi;;
-      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *--json\\ comments*) echo "$REVIEW_COMMENT";; *) echo https://example.invalid/pull/42;; esac;;
+      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
       'pr create'|'pr edit') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/body"; fi; shift; done; echo https://example.invalid/pull/42;;
       'pr ready') exit "$READY_STATUS";;
       'pr merge') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/merge-body"; fi; shift; done; exit "$MERGE_STATUS";;
@@ -316,18 +313,6 @@ test("a checked head skips the local gate", posix, (t) => {
   assert.match(run({ ...options, CHECKED_GATE: `${"b".repeat(40)} ${baseSha} ${system}\n` }).calls, /^check /m);
   assert.match(run({ ...options, BASE_SHA: "e".repeat(40) }).calls, /^check /m);
   assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
-});
-
-test("land.sh names the review a guarded change needs and still requests auto-merge", posix, (t) => {
-  const run = fixture(t);
-  const guarded = run({ CHANGED_PATHS: "scripts/land.sh" });
-  assert.equal(guarded.status, 0, guarded.stdout + guarded.stderr);
-  assert.ok(guarded.stdout.includes(`Independent review: no P1 or P2 at ${sha}`), guarded.stdout);
-  assert.match(guarded.calls, /gh pr merge/);
-  const plain = run({ CHANGED_PATHS: "native/macos/Sources/IbisNative/Picker/PickerView.swift" });
-  assert.equal(plain.status, 0, plain.stdout + plain.stderr);
-  assert.doesNotMatch(plain.stdout, /Independent review/);
-  for (const result of [guarded, plain]) assert.doesNotMatch(result.calls, /--json comments/);
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {
