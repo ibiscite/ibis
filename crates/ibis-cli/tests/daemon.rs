@@ -1400,6 +1400,15 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         } else {
             Value::Null
         };
+        if saved_library {
+            // The delivery acknowledgement queues a background write. Wait for
+            // its atomic publication before taking the pre-practice snapshot.
+            let history = profile.join("recents.json");
+            wait_for("the delivery to save recent citations", READINESS_TIMEOUT, || {
+                std::fs::metadata(&history).map(|_| ())
+            })
+            .unwrap();
+        }
         let before = saved_files();
         for (name, contents) in paths[..3].iter().zip(&before) {
             assert_eq!(
