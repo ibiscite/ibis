@@ -142,7 +142,7 @@ regression at the layer that owns the cause.
 
 [CI](../.github/workflows/ci.yml) runs for repository PRs and pushes to main. Push a testable draft and check its head's run before visual signoff or final review. After changing the PR base to main, push a commit to start builds for that base. Use `ci:full` before the next push to request full CI. A new push supersedes the previous build.
 
-**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules and manual runs get full CI. Forks receive read-only title feedback and cannot pass **CI result**. See [landing](development.md#landing) for the title, freeze and review gates.
+**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules and manual runs get full CI. Forks cannot pass **CI result**. See [landing](development.md#landing) for the title and freeze gates.
 
 For a new workspace crate, run:
 

@@ -20,6 +20,12 @@ Windows and Linux development proceeding in parallel. The full public stable
 release is 1.0, after the product in milestones M0 to M5 is complete and
 qualified on real systems and apps (the maintainer, 2026-11-28).
 
+Ibis is a solo project, tested on the maintainer's own Mac, Windows and Linux
+machines. The Mac comes first, and everything is built for Windows and Linux
+too. The engine, CLI and backend are built out and standardized first; design
+and interface work follows or runs alongside
+([0075](docs/decisions/0075-solo-project.md)).
+
 ## How we build
 
 - **Works with nothing, better with more.** Every capability is useful to
