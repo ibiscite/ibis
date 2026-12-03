@@ -8,7 +8,7 @@ The regions that unfold beside the list ([the model](../design.md#the-model), de
 
 ### Native macOS app
 
-The citation's page, text before, text after and Show as open in one popover from the footer (⌘L or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
+The citation's page, text before, text after and Show as open in one popover from the footer (⌘I or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
 
 ### Tauri picker
 
