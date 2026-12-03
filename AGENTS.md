@@ -6,6 +6,7 @@ scope in [ROADMAP.md](ROADMAP.md) (its "How we build" gives the engineering prin
 checks in [docs/testing.md](docs/testing.md), lasting decisions in [docs/decisions.md](docs/decisions.md),
 every command, machine and landing pitfall in [docs/development.md](docs/development.md).
 Start with the tracking issue (label `tracking`) and the [working and landing procedure](docs/development.md#one-way-to-work-everywhere).
+While working, run focused checks; hosted CI and the merge queue gate merges ([the local-first loop](docs/development.md#the-local-first-loop)).
 
 Before 1.0, break and rebuild correctly. Write no compatibility code, migrations or fallbacks for old formats or settings.
 

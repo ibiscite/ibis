@@ -10,7 +10,7 @@ Nix provides reproducible source packages maintained in this repository.
   preserves the matching lock.
 - A read-only workflow builds the CLI on Linux/macOS and checks desktop
   packages on Linux, on relevant main pushes, weekly and manually. It is
-  independent of [the local merge gate](0049-local-gate.md).
+  independent of [the merge gate](0049-local-gate.md).
 - `nix/pnpm-deps-hash` tracks desktop dependencies. A failed job prints the new
   hash and update command; lock and hash change together.
 
