@@ -403,7 +403,7 @@ enum PickerWords {
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
-            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords and other copies an app marks as private are not put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",

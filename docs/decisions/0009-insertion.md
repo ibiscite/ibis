@@ -13,7 +13,10 @@ second after the paste keys, the earlier items come back with every type,
 unless something was copied meanwhile or the paste became a copy. Where macOS
 would ask before Ibis reads the clipboard, nothing is read and the citation
 stays, as it does when the earlier clipboard cannot be read whole within a
-short budget. Native proof, timing and permission rules are in
+short budget. A clipboard its source marked to keep no copy (a password, a
+passing or a generated value, [nspasteboard.org](http://nspasteboard.org)) is
+never read or restored: restored under a new change count, a password would
+outlive the password manager that clears it. Native proof, timing and permission rules are in
 [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,
