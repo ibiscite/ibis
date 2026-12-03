@@ -16,8 +16,8 @@ stays, as it does when the earlier clipboard cannot be read whole within a
 short budget. A clipboard its source marked to keep no copy (a password, a
 passing or a generated value, [nspasteboard.org](http://nspasteboard.org)) is
 never read or restored: restored under a new change count, a password would
-outlive the password manager that clears it. Neither is something copied
-inside Ibis, which AppKit would have Ibis supply off the main thread. Native proof, timing and permission rules are in
+outlive the password manager that clears it. Neither is anything copied in
+Ibis, citations included. Native proof, timing and permission rules are in
 [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,

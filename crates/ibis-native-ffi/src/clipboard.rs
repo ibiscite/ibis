@@ -94,6 +94,32 @@ pub(crate) fn publish(
     Ok((owned_count == written_count).then_some(written_count))
 }
 
+/// The one way the Mac app writes the clipboard as Ibis: as [`publish`], and
+/// recorded through `saver` as Ibis's own, so no paste gives it back.
+pub(crate) fn publish_own(
+    board: &NSPasteboard,
+    saver: &Saver,
+    content: ClipboardContent<'_>,
+    transient: bool,
+) -> Result<Option<isize>, String> {
+    let count = publish(board, content, transient)?;
+    if let Some(count) = count {
+        saver.wrote(count, true);
+    }
+    Ok(count)
+}
+
+/// Ibis's own plain-text copy, such as Copy Diagnostics. Returns whether the
+/// clipboard holds it.
+pub(crate) fn copy_text(board: &NSPasteboard, saver: &Saver, text: &str) -> bool {
+    let content = ClipboardContent {
+        text,
+        html: None,
+        rtf: None,
+    };
+    publish_own(board, saver, content, false).is_ok_and(|count| count.is_some())
+}
+
 /// Whether the clipboard can be read without macOS asking the person. Since
 /// macOS 15.4 a read of another app's copy may ask first, unless the person
 /// set Ibis to Always Allow; before 15.4 there is no question.
@@ -111,18 +137,19 @@ struct Saved(Vec<Vec<(String, Vec<u8>)>>);
 /// (decision 0029). One read runs at a time: while a read outlives its
 /// paste, later pastes read nothing.
 ///
-/// A clipboard Ibis itself wrote is never read. AppKit answers a promise on
-/// the thread that asks, so a read of text copied in Ibis's own search field
-/// would run Ibis's text view off the main thread. macOS names no owner, but
-/// Ibis copies only while one of its windows is key, so a change count that
-/// moved while one was key is counted as Ibis's.
+/// A clipboard Ibis itself wrote is never read or given back. macOS names no
+/// owner, so the Saver keeps the record: Ibis's own writes go through
+/// [`publish_own`], which records their change count, and AppKit copies from
+/// Ibis's text fields only while one of its windows is key, so a count that
+/// moved meanwhile is Ibis's too. A read of the latter would also ask Ibis's
+/// own text view for promised data on the reading thread, off the main thread.
 pub(crate) struct Saver {
     busy: Arc<AtomicBool>,
     budget: Duration,
     limit: usize,
     /// The change count when an Ibis window became key, while one is.
     key_since: Cell<Option<isize>>,
-    /// The last change count that moved while an Ibis window was key.
+    /// The last change count Ibis wrote, or that moved while an Ibis window was key.
     own: Cell<Option<isize>>,
 }
 
@@ -152,17 +179,20 @@ impl Saver {
         self.key_since.set(key.then_some(count));
     }
 
-    /// Ibis wrote a citation, all its data at once, counted `count`: nothing
-    /// Ibis promised is left on the clipboard.
-    pub(crate) fn wrote(&self, count: isize) {
+    /// Ibis wrote the clipboard counted `count`: `own` when the copy is
+    /// Ibis's, or not when it put the person's earlier clipboard back. Either
+    /// way the write is not one a key window's text field made.
+    fn wrote(&self, count: isize, own: bool) {
         if self.key_since.get().is_some() {
             self.key_since.set(Some(count));
         }
-        self.own.set(None);
+        if own {
+            self.own.set(Some(count));
+        }
     }
 
-    /// Whether the clipboard counted `count` may hold data Ibis promised itself.
-    fn ibis_owns(&self, count: isize) -> bool {
+    /// Whether Ibis wrote the clipboard counted `count`.
+    pub(crate) fn ibis_owns(&self, count: isize) -> bool {
         self.own.get() == Some(count) || self.key_since.get().is_some_and(|since| since != count)
     }
 
@@ -260,7 +290,8 @@ fn read(board: &NSPasteboard, count: isize, limit: usize, stop: &AtomicBool) -> 
 
 /// Put `saved` back while the clipboard still holds the write counted
 /// `written`. Returns the new count, or nothing when someone wrote since.
-fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> Option<isize> {
+/// What comes back is the person's again, so a later paste may give it back.
+fn give_back(board: &NSPasteboard, saver: &Saver, saved: &Saved, written: isize) -> Option<isize> {
     if board.changeCount() != written {
         return None;
     }
@@ -279,6 +310,7 @@ fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> Option<isiz
         // A refused write leaves the clipboard empty; there is nothing better to put there.
         let _ = board.writeObjects(&NSArray::from_retained_slice(&items));
     }
+    saver.wrote(count, false);
     Some(count)
 }
 
@@ -326,7 +358,7 @@ pub(crate) fn write_citation(
     };
     let mut written = None;
     let receipt = commit(&mut || {
-        let count = publish(board, content, paste)?;
+        let count = publish_own(board, saver, content, paste)?;
         written = count;
         Ok(count)
     });
@@ -334,7 +366,6 @@ pub(crate) fn write_citation(
     let Some(written) = written else {
         return (receipt, marked);
     };
-    saver.wrote(written);
     let saved = if over_citation && give_back {
         marked.and_then(|marked| marked.saved)
     } else {
@@ -360,6 +391,7 @@ pub(crate) fn write_citation(
 /// rewrote it.
 pub(crate) fn settle(
     board: &NSPasteboard,
+    saver: &Saver,
     marked: &mut Option<Marked>,
     receipt: u32,
     pasted: bool,
@@ -371,7 +403,7 @@ pub(crate) fn settle(
     }
     let marked = marked.take()?;
     let count = match next {
-        Next::GiveBack => give_back(board, marked.saved.as_ref()?, marked.written),
+        Next::GiveBack => give_back(board, saver, marked.saved.as_ref()?, marked.written),
         Next::KeepCitation => {
             let (text, html, rtf) = &marked.citation;
             let content = ClipboardContent {
@@ -379,7 +411,7 @@ pub(crate) fn settle(
                 html: html.as_deref(),
                 rtf: rtf.as_deref(),
             };
-            publish(board, content, false).ok().flatten()
+            publish_own(board, saver, content, false).ok().flatten()
         }
         Next::Leave | Next::Forget => None,
     }?;
@@ -501,7 +533,7 @@ mod tests {
         assert!(took < Duration::from_millis(1500), "the paste waited {took:?}");
         assert_eq!(receipt, 7);
         assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
-        assert_eq!(settle(board, &mut marked, 7, true), None);
+        assert_eq!(settle(board, saver, &mut marked, 7, true), None);
         assert_eq!(text(board, "public.utf8-plain-text").as_deref(), Some(content().text));
     }
 
@@ -529,8 +561,9 @@ mod tests {
         assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
     }
 
-    /// An invented plain item, then one carrying `marker` and a type that
-    /// `provider` supplies only when read.
+    /// An invented unmarked item, then one carrying `marker`, each with a
+    /// type that `provider` supplies only when read: a check made item by
+    /// item, just before each is read, would still ask for the first.
     fn copy_marked(board: &NSPasteboard, provider: &Provider, marker: &str) {
         board.clearContents();
         let plain = NSPasteboardItem::new();
@@ -538,6 +571,8 @@ mod tests {
             &NSString::from_str("invented note"),
             &NSString::from_str("public.utf8-plain-text"),
         );
+        let kinds = NSArray::from_retained_slice(&[NSString::from_str("org.example.invented-note")]);
+        assert!(plain.setDataProvider_forTypes(ProtocolObject::from_ref(provider), &kinds));
         let marked = NSPasteboardItem::new();
         marked.setData_forType(&NSData::new(), &NSString::from_str(marker));
         let kinds = NSArray::from_retained_slice(&[NSString::from_str("org.example.invented-secret")]);
@@ -610,7 +645,7 @@ mod tests {
         assert_eq!(receipt, 7);
         assert_eq!(text(&board, TRANSIENT).as_deref(), Some(""));
         assert_eq!(
-            settle(&board, &mut marked, 7, true),
+            settle(&board, &Saver::new(), &mut marked, 7, true),
             None,
             "nothing is read or restored"
         );
@@ -633,11 +668,11 @@ mod tests {
         let (_turn, board) = private_board();
         let (_, mut marked) = write(&board, None, true, 7);
         assert!(
-            settle(&board, &mut marked, 8, false).is_none(),
+            settle(&board, &Saver::new(), &mut marked, 8, false).is_none(),
             "another write's outcome changes nothing"
         );
         assert!(marked.is_some());
-        let (written, count) = settle(&board, &mut marked, 7, false).unwrap_or_default();
+        let (written, count) = settle(&board, &Saver::new(), &mut marked, 7, false).unwrap_or_default();
         assert!(count > written);
         assert_eq!(count, board.changeCount());
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
@@ -649,7 +684,7 @@ mod tests {
         let (_turn, board) = private_board();
         let (_, mut marked) = write(&board, None, true, 7);
         copy(&board, "copied meanwhile");
-        assert_eq!(settle(&board, &mut marked, 7, false), None);
+        assert_eq!(settle(&board, &Saver::new(), &mut marked, 7, false), None);
         assert!(marked.is_none());
         assert_eq!(
             text(&board, "public.utf8-plain-text").as_deref(),
@@ -663,7 +698,7 @@ mod tests {
         let (_, marked) = write(&board, None, true, 7);
         let (receipt, mut marked) = write_citation(&board, &Saver::new(), marked, content(), false, false, |_| 0);
         assert_eq!(receipt, 0);
-        assert!(settle(&board, &mut marked, 7, false).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, false).is_some());
         assert_eq!(text(&board, TRANSIENT), None);
     }
 
@@ -673,7 +708,7 @@ mod tests {
         copy_two_items(&board);
         let (_, mut marked) = write(&board, None, true, 7);
         assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
-        assert_eq!(settle(&board, &mut marked, 7, true), None);
+        assert_eq!(settle(&board, &Saver::new(), &mut marked, 7, true), None);
         assert!(marked.is_none());
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
     }
@@ -741,7 +776,7 @@ mod tests {
             "clipboard managers skip it"
         );
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
-        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert!(marked.is_none());
         assert_eq!(flavors(&board), before, "every item and flavor comes back");
     }
@@ -776,10 +811,14 @@ mod tests {
         let (provider, _release) = Provider::new(Duration::ZERO, true);
         copy_marked(&board, &provider, "org.example.invented-marker");
         let before = flavors(&board);
-        assert_eq!(provider.asked(), 1, "reading the expected flavors asks once");
+        assert_eq!(
+            provider.asked(),
+            2,
+            "reading the expected flavors asks once for each item"
+        );
         let (_, mut marked) = write_with(&board, None, true, true, 7);
         assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(7)));
-        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
     }
 
@@ -830,22 +869,55 @@ mod tests {
         let before = flavors(&board);
         let (_, mut marked) = write_through(&board, &saver, None, true, true, 7);
         assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(7)));
-        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
     }
 
     #[test]
-    fn a_citation_ibis_copied_is_still_given_back() {
+    fn a_citation_ibis_copied_is_never_given_back() {
+        let (_turn, board) = private_board();
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        let (_, marked) = write_through(&board, &saver, None, false, true, 7);
+        let (_, marked) = write_through(&board, &saver, marked, true, true, 8);
+        assert!(marked.is_some_and(|marked| !marked.gives_back(8)));
+    }
+
+    #[test]
+    fn text_ibis_copied_is_never_given_back_whenever_it_lands() {
+        // Copy Diagnostics finishes on its own, after Ibis may have lost key.
         let (_turn, board) = private_board();
         let saver = Saver::with(PATIENT, SAVED_LIMIT);
         saver.key_changed(board.changeCount(), true);
-        let (_, marked) = write_through(&board, &saver, None, false, true, 7);
         saver.key_changed(board.changeCount(), false);
+        assert!(copy_text(&board, &saver, "invented report"));
+        paste_owes_nothing(&board, &saver);
+    }
+
+    #[test]
+    fn a_kept_citation_is_never_given_back() {
+        let (_turn, board) = private_board();
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        copy_two_items(&board);
+        let (_, mut marked) = write_through(&board, &saver, None, true, true, 7);
+        assert!(
+            settle(&board, &saver, &mut marked, 7, false).is_some(),
+            "the paste became a copy"
+        );
+        paste_owes_nothing(&board, &saver);
+    }
+
+    #[test]
+    fn a_clipboard_given_back_is_the_persons_again() {
+        let (_turn, board) = private_board();
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        copy_two_items(&board);
         let before = flavors(&board);
-        let (_, mut marked) = write_through(&board, &saver, marked, true, true, 8);
+        let (_, mut marked) = write_through(&board, &saver, None, true, true, 7);
+        assert!(settle(&board, &saver, &mut marked, 7, true).is_some());
+        let (_, mut marked) = write_through(&board, &saver, None, true, true, 8);
         assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(8)));
-        assert!(settle(&board, &mut marked, 8, true).is_some());
-        assert_eq!(flavors(&board), before, "the copied citation comes back");
+        assert!(settle(&board, &saver, &mut marked, 8, true).is_some());
+        assert_eq!(flavors(&board), before);
     }
 
     #[test]
@@ -854,7 +926,7 @@ mod tests {
         copy_two_items(&board);
         let (_, mut marked) = write_with(&board, None, true, true, 7);
         copy(&board, "copied meanwhile");
-        assert_eq!(settle(&board, &mut marked, 7, true), None);
+        assert_eq!(settle(&board, &Saver::new(), &mut marked, 7, true), None);
         assert!(marked.is_none(), "the saved clipboard is dropped");
         assert_eq!(
             text(&board, "public.utf8-plain-text").as_deref(),
@@ -867,7 +939,7 @@ mod tests {
         let (_turn, board) = private_board();
         board.clearContents();
         let (_, mut marked) = write_with(&board, None, true, true, 7);
-        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(board.pasteboardItems().map(|items| items.len()), Some(0));
     }
 
@@ -876,7 +948,7 @@ mod tests {
         let (_turn, board) = private_board();
         copy_two_items(&board);
         let (_, mut marked) = write_with(&board, None, true, true, 7);
-        assert!(settle(&board, &mut marked, 7, false).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, false).is_some());
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
         assert_eq!(text(&board, TRANSIENT), None);
         assert!(marked.is_none());
@@ -902,11 +974,11 @@ mod tests {
         let (_, marked) = write_with(&board, None, true, true, 7);
         let (_, mut marked) = write_with(&board, marked, true, true, 8);
         assert_eq!(
-            settle(&board, &mut marked, 7, true),
+            settle(&board, &Saver::new(), &mut marked, 7, true),
             None,
             "the first paste's give-back waits for the second"
         );
-        assert!(settle(&board, &mut marked, 8, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 8, true).is_some());
         assert_eq!(flavors(&board), before);
     }
 
@@ -935,7 +1007,7 @@ mod tests {
             |_| 0,
         );
         assert_eq!(receipt, 0);
-        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert!(settle(&board, &Saver::new(), &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
     }
 

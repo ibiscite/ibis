@@ -10,8 +10,9 @@ use objc2_app_kit::{NSApplication, NSEvent, NSPasteboard, NSWindow};
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGPreflightPostEventAccess, CGRequestPostEventAccess,
 };
-use objc2_foundation::{MainThreadMarker, NSNotificationCenter, NSString};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSString};
 use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
 use std::sync::LazyLock;
 
 #[unsafe(no_mangle)]
@@ -63,6 +64,8 @@ thread_local! {
     static SAVER: Saver = Saver::new();
     /// Whether Ibis's windows are followed for its own copies.
     static WATCHING: Cell<bool> = const { Cell::new(false) };
+    /// The Ibis window that is key, by address, while one is.
+    static KEY_WINDOW: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
 #[derive(Clone)]
@@ -363,33 +366,69 @@ unsafe extern "C" fn ibis_native_write(
 }
 
 /// Main thread, once at launch: follows Ibis's windows becoming and leaving
-/// key, so a paste never reads a clipboard Ibis itself wrote ([`Saver`]).
+/// key, so a paste never gives back what Ibis's text fields copied ([`Saver`]).
 // SAFETY: This unique symbol only installs process-local observers.
 #[unsafe(no_mangle)]
 extern "C" fn ibis_native_watch_own_copies() {
-    if MainThreadMarker::new().is_none() || WATCHING.replace(true) {
+    if MainThreadMarker::new().is_some() {
+        watch_own_copies();
+    }
+}
+
+const BECAME_KEY: &str = "NSWindowDidBecomeKeyNotification";
+const RESIGNED_KEY: &str = "NSWindowDidResignKeyNotification";
+
+/// Follows key windows on the thread that posts their notifications, which
+/// for AppKit's windows is the main thread, the one that pastes.
+fn watch_own_copies() {
+    if WATCHING.replace(true) {
         return;
     }
     let center = NSNotificationCenter::defaultCenter();
     let follow = |name: &str, became: bool| {
-        let block = RcBlock::new(move |_| {
-            if let Some(main) = MainThreadMarker::new() {
-                let count = NSPasteboard::generalPasteboard().changeCount();
-                let key = became || NSApplication::sharedApplication(main).keyWindow().is_some();
-                SAVER.with(|saver| saver.key_changed(count, key));
-            }
+        let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
+            // SAFETY: The center passes a live notification for this call.
+            let window = unsafe { notification.as_ref() }
+                .object()
+                .map(|window| Retained::as_ptr(&window).addr());
+            // Whichever order two windows trading key status are reported in.
+            let key = KEY_WINDOW.with(|key| {
+                if became {
+                    key.set(window);
+                } else if key.get() == window {
+                    key.set(None);
+                }
+                key.get().is_some()
+            });
+            let count = NSPasteboard::generalPasteboard().changeCount();
+            SAVER.with(|saver| saver.key_changed(count, key));
         });
-        // SAFETY: No object filter or operation queue, so AppKit calls the
-        // block on the main thread that posts window notifications; it reads
-        // only the change count. The center retains the copied block and
-        // observer for this process's lifetime.
+        // SAFETY: No object filter or operation queue, so the block runs on
+        // the posting thread and touches only that thread's state. The center
+        // retains the copied block and observer for this process's lifetime.
         let observer = unsafe {
             center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str(name)), None, None, &block)
         };
         std::mem::forget(observer);
     };
-    follow("NSWindowDidBecomeKeyNotification", true);
-    follow("NSWindowDidResignKeyNotification", false);
+    follow(BECAME_KEY, true);
+    follow(RESIGNED_KEY, false);
+}
+
+/// Main thread: Ibis's own plain-text copy, such as Copy Diagnostics,
+/// recorded so no paste gives it back. Returns whether the clipboard holds it.
+// SAFETY: This symbol is unique. The caller keeps `text` readable for its
+// specified length for the duration of the call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_copy_text(text: IbisUtf8) -> bool {
+    if MainThreadMarker::new().is_none() {
+        return false;
+    }
+    // SAFETY: The buffer outlives this call under the C ABI contract.
+    let Ok(Some(text)) = (unsafe { text.borrow() }) else {
+        return false;
+    };
+    SAVER.with(|saver| clipboard::copy_text(&NSPasteboard::generalPasteboard(), saver, text))
 }
 
 /// Main thread: the paste of `receipt` settled. A landed paste that owes the
@@ -410,11 +449,11 @@ fn settled(receipt: u32, pasted: bool) {
 
 fn settle_clipboard(receipt: u32, pasted: bool) {
     let board = NSPasteboard::generalPasteboard();
-    let Some((written, count)) = MARKED.with_borrow_mut(|marked| clipboard::settle(&board, marked, receipt, pasted))
+    let Some((written, count)) =
+        SAVER.with(|saver| MARKED.with_borrow_mut(|marked| clipboard::settle(&board, saver, marked, receipt, pasted)))
     else {
         return;
     };
-    SAVER.with(|saver| saver.wrote(count));
     // A picker that began over the citation now begins over what replaced it.
     PENDING.with_borrow_mut(|pending| {
         if let Some((_, mark, _)) = pending
@@ -594,6 +633,53 @@ extern "C" fn ibis_native_request_paste_access() {
 mod tests {
     use super::*;
     use ibis_native::paste::macos::Host as _;
+    use objc2::runtime::NSObject;
+
+    #[test]
+    fn window_notifications_mark_copies_made_while_ibis_is_key() {
+        watch_own_copies();
+        let center = NSNotificationCenter::defaultCenter();
+        let post = |name: &str, window: &NSObject| {
+            // SAFETY: An invented object stands for the window; observers read only its address.
+            unsafe { center.postNotificationName_object(&NSString::from_str(name), Some(window)) };
+        };
+        // A copy would move the clipboard to the next count; nothing is copied here.
+        let copied = || NSPasteboard::generalPasteboard().changeCount() + 1;
+        let owns = || SAVER.with(|saver| saver.ibis_owns(copied()));
+        let (first, second) = (NSObject::new(), NSObject::new());
+        assert!(!owns());
+        post(BECAME_KEY, &first);
+        assert!(owns(), "a copy while an Ibis window is key is Ibis's");
+        post(BECAME_KEY, &second);
+        post(RESIGNED_KEY, &first);
+        assert!(owns(), "the second window is still key");
+        post(RESIGNED_KEY, &second);
+        assert!(!owns(), "a copy made after Ibis left key is the person's");
+    }
+
+    #[test]
+    fn only_the_clipboard_module_writes_the_clipboard() {
+        for (file, source) in [
+            ("bridge.rs", include_str!("bridge.rs")),
+            ("toggle.rs", include_str!("toggle.rs")),
+            ("lib.rs", include_str!("lib.rs")),
+        ] {
+            for write in [
+                "clearContents",
+                "setString_forType",
+                "setData_forType",
+                "writeObjects",
+                "declareTypes",
+                "setPropertyList",
+            ] {
+                let call = format!("{write}(");
+                assert!(
+                    !source.contains(&format!(".{call}")),
+                    "{file} writes the clipboard directly with {write}; use clipboard::publish_own"
+                );
+            }
+        }
+    }
 
     #[test]
     fn native_opening_policy_is_bound_to_the_captured_app_and_location() {
