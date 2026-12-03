@@ -112,10 +112,10 @@ order; this page stays the design they follow.
   location and keys. Depth sits behind each row's **Details…**, and search
   finds every option.
 - **Your clipboard comes back:** a pasted citation is marked transient so
-  clipboard managers skip it. Restoring what you had copied waits for a
-  setting, off by default: no signal says when the app has read the paste,
-  and restoring too early would paste the old contents
-  ([delivery](delivery.md)).
+  clipboard managers skip it. **Restore the clipboard after pasting**, off by
+  default, puts back what you had copied a second after the paste: no signal
+  says when the app has read the paste, and restoring too early would paste
+  the old contents ([delivery](delivery.md)).
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
 - **Selected words start the search:** in a Mac app that can receive Paste,

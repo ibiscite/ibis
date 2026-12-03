@@ -1,5 +1,5 @@
-use crate::clipboard::{self, Marked};
-use dispatch2::DispatchQueue;
+use crate::clipboard::{self, GIVE_BACK_AFTER, Marked};
+use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
@@ -318,6 +318,7 @@ unsafe extern "C" fn ibis_native_write(
     html: IbisUtf8,
     rtf: IbisUtf8,
     paste: bool,
+    give_back: bool,
 ) -> u32 {
     if MainThreadMarker::new().is_none() {
         return 0;
@@ -341,7 +342,9 @@ unsafe extern "C" fn ibis_native_write(
         return 0;
     };
     let content = ClipboardContent { text, html, rtf };
-    let (receipt, marked) = clipboard::write_citation(&board, MARKED.take(), content, paste, |publish| {
+    // Nothing is read where macOS would ask the person first.
+    let give_back = paste && give_back && clipboard::readable_without_asking(&board);
+    let (receipt, marked) = clipboard::write_citation(&board, MARKED.take(), content, paste, give_back, |publish| {
         TARGET
             .write_copy(paste.then_some(attempt), || {
                 Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
@@ -352,8 +355,23 @@ unsafe extern "C" fn ibis_native_write(
     receipt
 }
 
-/// Main thread: the paste of `receipt` settled.
+/// Main thread: the paste of `receipt` settled. A landed paste that owes the
+/// clipboard back waits for the destination to read the citation first.
 fn settled(receipt: u32, pasted: bool) {
+    let owes = MARKED.with_borrow(|marked| marked.as_ref().is_some_and(|marked| marked.gives_back(receipt)));
+    if pasted && owes {
+        // Never early: without a timer the citation simply stays.
+        if let Ok(when) = DispatchTime::try_from(GIVE_BACK_AFTER) {
+            let _ = DispatchQueue::main().after(when, move || settle_clipboard(receipt, true));
+        } else {
+            MARKED.set(None);
+        }
+        return;
+    }
+    settle_clipboard(receipt, pasted);
+}
+
+fn settle_clipboard(receipt: u32, pasted: bool) {
     let board = NSPasteboard::generalPasteboard();
     let Some((written, count)) = MARKED.with_borrow_mut(|marked| clipboard::settle(&board, marked, receipt, pasted))
     else {

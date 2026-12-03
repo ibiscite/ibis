@@ -6,9 +6,13 @@ paste shortcut only while its one-use proof remains valid. A copy leaves the
 citation on the clipboard. A paste leaves it there too. On the Mac it carries
 `org.nspasteboard.TransientType`, so clipboard managers skip a citation the
 person never copied; a paste that turns into a copy is rewritten without it.
-Ibis does not restore the earlier clipboard: macOS reports no moment when a
-paste has been read, and restoring after a delay could paste the old contents
-into a slow app. Native proof, timing and permission rules are in
+macOS reports no moment when a paste has been read, so restoring the earlier
+clipboard after a delay could paste the old contents into a slow app. Restoring
+is therefore a Mac setting, off by default (Settings › General › Pasting): a
+second after the paste keys, the earlier items come back with every type,
+unless something was copied meanwhile or the paste became a copy. Where macOS
+would ask before Ibis reads the clipboard, nothing is read and the citation
+stays. Native proof, timing and permission rules are in
 [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,

@@ -109,7 +109,9 @@ changed identity refuses. No idle polling runs beyond pending delivery.
 
 The proof binds target, picker opening, write token, pasteboard change count
 and active/sleep-inclusive times. Every format must be published without a
-foreign write; no clipboard content is read back. Sleep, wake, lock and session
+foreign write; the proof reads back no clipboard content. The Mac's optional
+restore ([0009](0009-insertion.md)) reads the earlier clipboard before the
+write, into memory only. Sleep, wake, lock and session
 changes retire a lifecycle epoch, including synchronous notification fences.
 Clock brackets must be shorter than 500 µs and cannot widen retained evidence.
 Disjoint offsets expire; invalid, backwards or wider samples refuse.

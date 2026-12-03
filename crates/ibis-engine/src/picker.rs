@@ -838,6 +838,7 @@ pub fn deliver<T>(
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
+        let give_back = saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
@@ -871,6 +872,7 @@ pub fn deliver<T>(
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
+            give_back: paste && give_back,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
