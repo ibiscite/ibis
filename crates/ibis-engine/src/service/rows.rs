@@ -1,12 +1,19 @@
 use super::*;
 use crate::settings::writings::Writing;
-use ibis_core::{identifier::record_doi, search::RecordHit};
+use ibis_core::{citable::points_to_device, identifier::record_doi, search::RecordHit};
 use std::collections::BTreeSet;
 
 const ROW_PREFIX: &str = "row:";
 
 pub fn is_row_reference(reference: &str) -> bool {
     reference.starts_with("row:id:") && reference.contains('@')
+}
+
+/// The row's libraries hold different citation keys, so no one key names it.
+pub fn row_keys_differ(row: &SearchRow) -> bool {
+    row.candidates
+        .iter()
+        .any(|candidate| candidate.key != row.candidates[0].key)
 }
 
 fn record(item: &SnapshotObject) -> &Record {
@@ -89,7 +96,7 @@ fn source_label(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
         .filter(|&ch| !ibis_core::model::is_hidden(ch) && !ch.is_control())
         .take(120)
         .collect();
-    if label.trim().is_empty() {
+    if label.trim().is_empty() || points_to_device(&label) {
         fallback.to_owned()
     } else {
         label
@@ -114,7 +121,12 @@ fn candidate(item: &SnapshotObject, labels: &BTreeMap<LibraryId, String>) -> Sea
         record_id: record.id.opaque_reference(),
         library_id: record.id.library.clone(),
         source_label: labels[&record.id.library].clone(),
-        key: record.citation_key().ok().flatten().map(str::to_owned),
+        key: record
+            .citation_key()
+            .ok()
+            .flatten()
+            .filter(|key| !points_to_device(key))
+            .map(str::to_owned),
         fingerprint: item.fingerprints.cite.clone(),
     }
 }
@@ -190,7 +202,8 @@ impl Engine {
                     .min_by_key(|item| item.object.id())
                     .copied()
                     .unwrap_or(hit.item);
-                let summary = self::record(stable).summary();
+                let fields = CitableFields::new(self::record(stable).csl.to_map());
+                let summary = ibis_core::summary::RecordSummary::citable(&fields);
                 let row = search_row(state, hit.item, doi, &scope_text, members, &labels);
                 Ok(SearchHit {
                     row,
