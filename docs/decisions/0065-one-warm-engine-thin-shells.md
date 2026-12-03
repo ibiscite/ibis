@@ -158,21 +158,5 @@ Amended 2026-11-30.
   - Revoking paste is synchronous: the daemon tells shells to drop pending
     deliveries before it answers.
 
-## Order
-
-1. Build `ibisd` beside `ibis serve`. The same method table serves both. The
-   CLI, MCP and the native apps are clients.
-2. Grow the macOS native shell from the spike to parity:
-   1. picker;
-   2. delivery and paste;
-   3. Settings;
-   4. Sparkle;
-   5. signing.
-
-   The native app has replaced Tauri in the single Mac Nightly stream. The
-   complete writing workflows remain the parity target.
-3. Measure every shell against 0032 (memory, wake-ups, summon to typeable).
-4. Move the editor endpoint out of the Tauri app.
-5. Build the Windows app in WinUI 3, then the Linux app in GTK 4 with
-   libadwaita.
-6. Add system extensions as thin clients.
+See [the roadmap](../../ROADMAP.md#milestones) for the native rollout
+and [release checks](../testing.md) for evidence.

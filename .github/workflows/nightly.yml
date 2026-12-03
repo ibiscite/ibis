@@ -18,7 +18,9 @@ permissions:
   contents: read
 
 jobs:
-  # Read the Nightly tag once, so every system installs the same packages.
+  # Read the Nightly tag once, so every system installs the same packages, and
+  # whether that Nightly's run published Windows and Linux (NIGHTLY_TAURI in
+  # preview.yml at its commit; before that switch existed, it always did).
   nightly:
     name: Choose the Nightly
     runs-on: &linux ubuntu-26.04
@@ -26,6 +28,7 @@ jobs:
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
       short: ${{ steps.tag.outputs.short }}
+      tauri: ${{ steps.tag.outputs.tauri }}
     steps:
       - name: Read the Nightly tag
         id: tag
@@ -37,6 +40,11 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short=${sha:0:8}" >> "$GITHUB_OUTPUT"
+          tauri=$(gh api "repos/$REPO/contents/.github/workflows/preview.yml?ref=$sha" --jq .content | base64 --decode |
+            python3 -c 'import sys, yaml; print(str((yaml.safe_load(sys.stdin).get("env") or {}).get("NIGHTLY_TAURI", True)).lower())')
+          [[ "$tauri" =~ ^(true|false)$ ]]
+          echo "tauri=$tauri" >> "$GITHUB_OUTPUT"
+          if [ "$tauri" = false ]; then echo "Windows and Linux are paused in this Nightly; only the Mac is qualified." >> "$GITHUB_STEP_SUMMARY"; fi
           echo "Qualifies Nightly $sha with the qualification tools at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
 
   installed:
@@ -46,20 +54,18 @@ jobs:
     timeout-minutes: ${{ matrix.timeout }}
     outputs:
       macos-budget: ${{ steps.install.outputs.macos-budget }}
-    permissions:
+    permissions: &installed-permissions
       contents: read
       attestations: read
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: *linux, timeout: 20, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
           - { os: xcode-27, timeout: 27, packages: Ibis-macOS-Apple-silicon.dmg }
-          - { os: windows-2025, timeout: 20, packages: Ibis-Windows-setup.exe }
-    defaults:
+    defaults: &installed-defaults
       run:
         shell: bash
-    steps:
+    steps: &installed-steps
       - name: Checkout qualification tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,9 +123,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  installed-windows-linux:
+    needs: nightly
+    if: needs.nightly.outputs.tauri == 'true'
+    name: Installed journey (${{ matrix.os }}) of Nightly ${{ needs.nightly.outputs.short }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions: *installed-permissions
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: *linux, timeout: 20, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
+          - { os: windows-2025, timeout: 20, packages: Ibis-Windows-setup.exe }
+    defaults: *installed-defaults
+    steps: *installed-steps
+
   result:
     name: Nightly qualification result
-    needs: [nightly, installed]
+    needs: [nightly, installed, installed-windows-linux]
     if: always()
     runs-on: *linux
     timeout-minutes: 5
@@ -127,10 +149,14 @@ jobs:
       - name: Require every installed journey to pass
         env:
           SHA: ${{ needs.nightly.outputs.sha }}
-          RESULTS: ${{ needs.nightly.result }} ${{ needs.installed.result }}
+          TAURI: ${{ needs.nightly.outputs.tauri }}
+          RESULTS: ${{ needs.nightly.result }} ${{ needs.installed.result }} ${{ needs.installed-windows-linux.result }}
         run: |
           echo "Nightly ${SHA:-unknown}: $RESULTS"
-          [ "$RESULTS" = 'success success' ] || { echo "::error::Nightly ${SHA:-unknown} did not qualify."; exit 1; }
+          # Windows and Linux are skipped only when that Nightly paused them.
+          expected='success success success'
+          if [ "$TAURI" = false ]; then expected='success success skipped'; fi
+          [ "$RESULTS" = "$expected" ] || { echo "::error::Nightly ${SHA:-unknown} did not qualify."; exit 1; }
 
   report:
     name: Report Nightly qualification

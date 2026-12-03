@@ -9,11 +9,8 @@ choice recorded in #2137.
 ## The decision
 
 1. **Mac Nightly updates itself.** The native Mac app's Sparkle updater is
-   turned on with a signed update feed. Tauri Mac Nightly installs get one last
-   Tauri build whose only change is a notice that Ibis Nightly is now the
-   native app, with its download. Nightly updates are quiet and automatic,
-   with no switch; this replaces 0019's switch for Nightly, and the privacy
-   policy and website say so.
+   signed and automatic. This replaces the Nightly switch in
+   [0019](0019-updates.md). See [releasing](../../RELEASING.md).
 2. **Settings has five panes, added as each has content:** General,
    Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
    holds your usual style for documents and your usual format for plain text,
@@ -28,19 +25,14 @@ choice recorded in #2137.
    and ends by teaching the shortcut. macOS asks for paste permission at the
    first real paste. This replaces the native rule that offered practice only
    with no library.
-4. **Faster interface work.** The independent review guard covers paste,
-   delivery, permissions, the updater, and release, CI and landing scripts,
-   each moved into files of its own; pure interface code and developer-only
-   scripts land without it. A feature may land with English text and German
-   and Arabic entries marked pending; a translation pass per area fills them
-   in, and a numbered release still needs every translation (amends 0058 for
-   Nightly).
+4. **Faster interface work.** Separate guarded effects from ordinary UI work
+   so review can focus on the security boundary. See
+   [landing pitfalls](../development.md#landing-pitfalls) for the current guard
+   and [0073](0073-milestones-and-zotero-documents.md) for the string freeze.
 5. **Working order and checks (2026-12-01).** Every Mac screen reaches a
    score of 9 before the same outcomes move to Windows and Linux; engine work
-   stays shared. The signed native Nightly updater lands once its independent
-   review is clear, and its paste permission is confirmed on the first real
-   Nightly update, with the final Tauri Nightly as the fallback. The next
-   numbered release waits for the native Mac app to be the default. When
+   stays shared. See [installed update checks](../testing.md#native-journeys-and-installed-updates)
+   and [the release scope](../../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release). When
    independent reviewers score the product, the fixes they agree on go into
    the backlog in order without a separate approval; disagreements about
    direction go to the maintainer.
