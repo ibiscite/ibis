@@ -16,6 +16,8 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
     private var side: Side?
     private var observers: [NSObjectProtocol] = []
 
+    var isOpen: Bool { panel != nil }
+
     /// Shows the guide once Ibis's alert opens the list. It sits near the
     /// screen's edge until System Settings becomes active, then beside it.
     func start() {

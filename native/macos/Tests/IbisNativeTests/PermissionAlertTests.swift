@@ -43,4 +43,18 @@ final class PermissionAlertTests: XCTestCase {
         XCTAssertTrue(icon.acceptsFirstMouse(for: nil))
         XCTAssertGreaterThan(icon.frame.width, 0)
     }
+
+    @MainActor
+    func testIbisStaysBusyUntilTheGuideCloses() throws {
+        let helper = PermissionHelper()
+        XCTAssertFalse(helper.isShowing)
+
+        helper.showGuide()
+        XCTAssertTrue(helper.isShowing, "an update must not restart Ibis while the guide is open")
+
+        let guide = try XCTUnwrap(NSApp.windows.first { $0.isVisible && $0.isFloatingPanel })
+        guide.performClose(nil)
+        XCTAssertFalse(helper.isShowing)
+        XCTAssertFalse(guide.isVisible)
+    }
 }

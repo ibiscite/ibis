@@ -11,23 +11,31 @@ final class PermissionHelper {
     private var askedAtPaste = false
     private var watch: Task<Void, Never>?
     private let guide = PermissionGuide()
-    private(set) var isShowing = false
+    private var alertShowing = false
+    /// Busy from the alert until the guide closes: an update waits rather than
+    /// restart Ibis in the middle of setup.
+    var isShowing: Bool { alertShowing || guide.isOpen }
 
     var isGranted: Bool { ibis_native_paste_granted() }
     var secureInputEnabled: Bool { ibis_native_secure_input_enabled() }
 
     func show(ifEnabled enabled: Bool = true, granted: @escaping @MainActor () -> Void = {}) {
-        guard enabled, !isShowing else { return }
+        guard enabled, !alertShowing else { return }
         guard !isGranted else { return granted() }
         let alert = Self.alert()
-        isShowing = true
+        alertShowing = true
         NSApp.activate()
         let answer = alert.runModal()
-        isShowing = false
+        alertShowing = false
         guard answer == .alertFirstButtonReturn else { return }
         if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
+        showGuide(granted: granted)
+    }
+
+    /// The guide stays until access is granted, the wait ends or it is closed.
+    func showGuide(granted: @escaping @MainActor () -> Void = {}) {
         guide.start()
         watchGrant(granted)
     }
