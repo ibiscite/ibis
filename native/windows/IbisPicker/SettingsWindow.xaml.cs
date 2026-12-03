@@ -42,7 +42,8 @@ public sealed partial class SettingsWindow : Window
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
-                FocusScrollWhenReadOnly();
+                OfferRequestedLibraryChoice();
+        FocusScrollWhenReadOnly();
         };
         Closed += (_, _) => closed = true;
     }
@@ -113,7 +114,30 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private async void LibraryActionClicked(object sender, RoutedEventArgs args)
+    private bool chooseLibraryWhenReady;
+
+    internal void ChooseLibraryWhenReady()
+    {
+        chooseLibraryWhenReady = true;
+        OfferRequestedLibraryChoice();
+    }
+
+    private void OfferRequestedLibraryChoice()
+    {
+        if (!chooseLibraryWhenReady || !LibraryAction.IsEnabled || !connected)
+            return;
+        chooseLibraryWhenReady = false;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (!closed && LibraryAction.IsEnabled && connected)
+                _ = ChooseLibraryAsync();
+        });
+    }
+
+    private async void LibraryActionClicked(object sender, RoutedEventArgs args) =>
+        await ChooseLibraryAsync();
+
+    private async Task ChooseLibraryAsync()
     {
         if (!connected)
         {
