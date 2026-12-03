@@ -3,6 +3,7 @@
 
 mod private_home;
 mod readiness;
+mod shell_replies;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::protocol::{read_response_frame, write_frame};
@@ -832,14 +833,12 @@ impl PrivateEngine {
     }
 }
 
-/// The golden shell turns, one file each: a transcript of the frames the
-/// shell and the engine exchange, in order, with values that change between
-/// runs replaced by fixed invented ones.
-const SHELL_REPLIES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-replies");
-const FIXED_LIBRARY: &str = "/invented/library.bib";
-const FIXED_MISSING: &str = "/invented/missing.bib";
-const FIXED_HOME: &str = "/invented/home";
-const FIXED_VERSION: &str = "0.0.0-fixture";
+/// The invented library the shell turns run on.
+const LANTERN: &str = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
+const BRIDGE: &str = concat!(
+    "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
+    "journal={Invented Review},year={2024},pages={4--9}}\n",
+);
 
 /// One request and its reply, as transcript entries.
 fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
@@ -852,19 +851,14 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
 }
 
 /// Every shell turn a native app sends, and one refusal per method family,
-/// captured from a private engine on an invented library. Run with
-/// `IBIS_BLESS=1` to rewrite them after a reviewed contract change; review
-/// the fixture diff as a behaviour change.
+/// captured from a private engine on an invented library, checked against the
+/// engine's types and written to `target/shell-replies` for the shells'
+/// decoders. Nothing is committed: each run makes its own.
 #[test]
-fn shell_replies_match_their_fixtures() {
+fn shell_replies_are_captured_for_the_shells() {
     let home = Home::new();
     let library = home.0.path().join("invented.bib");
-    let lantern = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
-    let bridge = concat!(
-        "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
-        "journal={Invented Review},year={2024},pages={4--9}}\n",
-    );
-    std::fs::write(&library, format!("{lantern}{bridge}")).unwrap();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
     let mut private = PrivateEngine::start(&home);
     let engine = &mut private;
     let mut transcripts: Vec<(&str, Vec<Value>)> = Vec::new();
@@ -932,7 +926,7 @@ fn shell_replies_match_their_fixtures() {
     transcripts.push(("picker-deliver", held));
 
     // The library changes on disk after the preview was made.
-    std::fs::write(&library, format!("{}{bridge}", lantern.replace("2026", "2027"))).unwrap();
+    std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
     transcripts.push((
         "picker-deliver.refused",
         shell_turn(engine, "picker/deliver", deliver(&preview)),
@@ -958,8 +952,7 @@ fn shell_replies_match_their_fixtures() {
     ));
     private.close();
 
-    // The report on an engine of its own, before any library or refusal, so
-    // it is the same on every run.
+    // The report on an engine of its own, before any library or refusal.
     let report_home = Home::new();
     let mut reporting = PrivateEngine::start(&report_home);
     let shell = json!({
@@ -979,68 +972,32 @@ fn shell_replies_match_their_fixtures() {
     ));
     reporting.close();
 
-    // Values that change from run to run become fixed invented ones. Paths
-    // are replaced wherever they appear, the library before the folder it
-    // sits in. The version and the values a run derives (tickets, content
-    // hashes, the library id taken from its path and the fingerprints made
-    // with it) are replaced only as whole values, numbered as they appear.
-    let folders = [
-        (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
-        (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
-        (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
-        (report_home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
-        // The diagnostics report names the build and the system it runs on.
-        (ibis_core::VERSION.to_owned(), FIXED_VERSION),
-        (ibis_engine::diagnostics::platform(), "invented-platform"),
-    ];
-    let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
-    for frame in transcripts.iter().flat_map(|(_, frames)| frames) {
-        for key in ["ticket", "content_hash", "library", "cite", "copy_confirmation"] {
-            let mut found = Vec::new();
-            collect(&frame["engine"]["result"], key, &mut found);
-            for value in found {
-                let count = whole.len();
-                whole.entry(value).or_insert_with(|| match key {
-                    "ticket" => format!("ticket-{count}"),
-                    "library" => format!("lib_{count:032x}"),
-                    // It names the paste keys of the system the test runs on.
-                    "copy_confirmation" => "Copied. Press the paste keys to paste.".to_owned(),
-                    _ => format!("{count:064x}"),
-                });
+    shell_replies::check_and_write(&transcripts);
+}
+
+/// The hand-written wire examples, each on a private engine of its own: the
+/// refusals and the held delivery the shells rely on.
+#[test]
+fn shell_wire_examples_hold_on_a_private_engine() {
+    for (name, frames) in shell_replies::examples() {
+        let home = Home::new();
+        let library = home.0.path().join("invented.bib");
+        std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+        let mut aliases = std::collections::BTreeMap::from([
+            ("$library".to_owned(), json!(library)),
+            ("$missing".to_owned(), json!(home.0.path().join("missing.bib"))),
+        ]);
+        let mut engine = PrivateEngine::start(&home);
+        for (index, frame) in frames.iter().enumerate() {
+            let at = format!("{name} frame {index}");
+            if let Some(shell) = frame.get("shell") {
+                write_frame(&mut engine.input, &shell_replies::fill(shell, &aliases, &at)).unwrap();
+            } else {
+                let reply = read_response_frame(&mut engine.output).unwrap().unwrap();
+                shell_replies::expect(&frame["engine"], &reply, &mut aliases, &at);
             }
         }
-    }
-
-    let update = std::env::var_os("IBIS_BLESS").is_some();
-    let folder = Path::new(SHELL_REPLIES);
-    let mut expected = std::collections::BTreeSet::new();
-    let mut changed = Vec::new();
-    for (name, frames) in transcripts {
-        let file = folder.join(format!("{name}.json"));
-        let mut fixture = json!({"transcript":frames});
-        replace_strings(&mut fixture, &folders, &whole);
-        let mut bytes = ibis_engine::wire::encode(&fixture, ibis_engine::protocol::MAX_RESPONSE_BYTES).unwrap();
-        bytes.push(b'\n');
-        if update {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(&file, &bytes).unwrap();
-        } else if std::fs::read(&file).unwrap_or_default() != bytes {
-            changed.push(format!("{name}: {}", String::from_utf8_lossy(&bytes)));
-        }
-        expected.insert(file.file_name().unwrap().to_owned());
-    }
-    assert!(
-        changed.is_empty(),
-        "shell replies changed; review them, then rerun with IBIS_BLESS=1\n{}",
-        changed.join("\n")
-    );
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let name = entry.unwrap().file_name();
-        if update && !expected.contains(&name) {
-            std::fs::remove_file(folder.join(&name)).unwrap();
-        } else {
-            assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
-        }
+        engine.close();
     }
 }
 
@@ -1075,43 +1032,6 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
     let folder = serde_json::to_string(&home.0.path()).unwrap();
     for secret in ["zzq", "Zephyrine", "Quokka", "Wombat", folder.trim_matches('"')] {
         assert!(!raw.contains(secret), "{secret:?} reached the report: {raw}");
-    }
-}
-
-fn collect(value: &Value, key: &str, found: &mut Vec<String>) {
-    match value {
-        Value::Object(object) => {
-            for (name, value) in object {
-                match value.as_str() {
-                    Some(text) if name == key => found.push(text.to_owned()),
-                    _ => collect(value, key, found),
-                }
-            }
-        }
-        Value::Array(values) => values.iter().for_each(|value| collect(value, key, found)),
-        _ => {}
-    }
-}
-
-fn replace_strings(value: &mut Value, folders: &[(String, &str)], whole: &std::collections::BTreeMap<String, String>) {
-    match value {
-        Value::String(text) => {
-            if let Some(fixed) = whole.get(text.as_str()) {
-                fixed.clone_into(text);
-            }
-            for (from, to) in folders {
-                if text.contains(from.as_str()) {
-                    *text = text.replace(from.as_str(), to);
-                }
-            }
-        }
-        Value::Object(object) => object
-            .values_mut()
-            .for_each(|value| replace_strings(value, folders, whole)),
-        Value::Array(values) => values
-            .iter_mut()
-            .for_each(|value| replace_strings(value, folders, whole)),
-        _ => {}
     }
 }
 
