@@ -1,22 +1,9 @@
 import type { Problem } from "../bindings";
 import type { MessageId } from ".";
 
-export const SHORTCUT_ACTIONS = {
-  copyCitation: "shortcuts-action-copy-only",
-  chooseSource: "shortcuts-action-choose-source", revealSource: "shortcuts-action-reveal-source", source: "shortcuts-action-source", open: "shortcuts-action-open", changeLast: "shortcuts-action-change-last", copy: "shortcuts-action-copy",
-  add: "shortcuts-action-add", move: "shortcuts-action-move", pick: "shortcuts-action-pick", peek: "shortcuts-action-peek", escape: "shortcuts-action-escape",
-  format: "shortcuts-action-format", more: "shortcuts-action-more", pin: "shortcuts-action-pin",
-  keys: "shortcuts-action-keys", settings: "shortcuts-action-settings", quit: "shortcuts-action-quit",
-  undo: "shortcuts-action-undo", textSize: "shortcuts-action-text-size",
-  citationMove: "shortcuts-action-citation-move", citationRemove: "shortcuts-action-citation-remove",
-  citationReorder: "shortcuts-action-citation-reorder", citationOpen: "shortcuts-action-citation-open", citationFocus: "shortcuts-action-citation-focus", inspector: "shortcuts-action-inspector",
-  menuMove: "shortcuts-action-menu-move", menuEnds: "shortcuts-action-menu-ends",
-  menuChoose: "shortcuts-action-menu-choose", menuLeave: "shortcuts-action-menu-leave",
-} as const satisfies Record<string, MessageId>;
-export const SHORTCUT_REGIONS = {
-  search: "shortcuts-region-search", library: "shortcuts-region-library", picker: "shortcuts-region-picker",
-  menu: "shortcuts-region-menu", system: "shortcuts-region-system", citation: "shortcuts-region-citation",
-} as const satisfies Record<string, MessageId>;
+import { SHORTCUT_ACTIONS, SHORTCUT_REGIONS } from "../../../../website/shared/keys";
+
+export { SHORTCUT_ACTIONS, SHORTCUT_REGIONS };
 export type ShortcutProblem = Readonly<{ id: MessageId; args?: Record<string, string>; failure?: Problem }>;
 const REFUSAL_IDS = new Set<string>([
   "shortcuts-refusal-invalid", "shortcuts-refusal-needs-modifier", "shortcuts-refusal-app-shortcut",

@@ -1,7 +1,7 @@
 # Desktop app icons
 
 These are platform adaptations of the [final brand kit](../../../../../brand/README.md),
-not separate logo masters. `generate.py` reads `brand/master.svg`, `settings.json`
+not separate logo masters. `brand/desktop_icons.py` reads `brand/master.svg`, `settings.json`
 and the drawing helpers in `brand/build.py`. Never edit the generated SVGs,
 desktop templates or packaged images by hand.
 

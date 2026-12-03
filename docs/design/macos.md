@@ -307,7 +307,7 @@ These are Apple reference values, measured at 1× on macOS 27.2.1. AppKit
 values come from [`macos-metrics.swift`](../macos-metrics.swift) and
 [`macos-controls.swift`](../macos-controls.swift). Capture values come from
 System Settings. Ibis’s implemented values live in
-[`tokens.css`](../../apps/desktop/src/tokens.css). For native controls, let
+[`tokens.css`](../../website/shared/tokens.css). For native controls, let
 AppKit or SwiftUI supply the metrics for the running system.
 
 ### Type

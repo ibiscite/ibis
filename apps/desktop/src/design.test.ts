@@ -14,7 +14,11 @@ const { URL: FileURL } = await vi.importActual<{ URL: typeof URL }>("node:url");
 const root = new FileURL("./", import.meta.url);
 // Paths read with "/" on every system, so the allowlists below match on Windows too.
 const sources = () => readdirSync(root, { recursive: true }).map((name) => name.replaceAll("\\", "/"));
-const read = (name: string) => readFileSync(new FileURL(name, root), "utf8");
+const sharedSheets: Record<string, string> = {
+  "tokens.css": "../../../website/shared/tokens.css",
+  "ui/Icon.css": "../../../website/shared/Icon.css",
+};
+const read = (name: string) => readFileSync(new FileURL(sharedSheets[name] ?? name, root), "utf8");
 const sheets = [
   ...sources().filter((name) => name.endsWith(".css")).sort().map((name) => [name, read(name)] as const),
   ...["style.css", "demo.css"].map((name) => [`website/${name}`, readFileSync(new FileURL(`../../../website/${name}`, import.meta.url), "utf8")] as const),

@@ -197,5 +197,5 @@ CARGO_TARGET_DIR=target cargo test -p ibis --locked --test website_transcripts
 ```
 
 The typed-search example is a fixed input and its real APA result, not another
-parser. `DEFAULT_PICKER_SHORTCUT` in `apps/desktop/src/keys.ts` supplies setup
+parser. `DEFAULT_PICKER_SHORTCUT` in `website/shared/keys.ts` supplies setup
 shortcuts and the demo. No inline scripts or styles are published.

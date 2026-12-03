@@ -21,7 +21,7 @@ import { SettingsApp } from "../src/settings/SettingsApp";
 import { demoApi } from "../src/settings/demo";
 import type { SettingsApi } from "../src/settings/api";
 import "../src/tokens.css";
-import tokenSource from "../src/tokens.css?raw";
+import tokenSource from "../../../website/shared/tokens.css?raw";
 import "../src/ui/Foundation.css";
 import "./board.css";
 import { Parts } from "./parts";

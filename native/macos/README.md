@@ -12,7 +12,7 @@ scripts/native-macos.sh shots    # build the light and dark review gallery
 scripts/native-macos.sh shots --only settings-appearance-larger
 scripts/native-macos.sh shots --before origin/main
 scripts/native-macos.sh test
-scripts/native-macos.sh run --file apps/desktop/src-tauri/resources/samples.csljson --show
+scripts/native-macos.sh run --file crates/ibis-engine/resources/samples.csljson --show
 ```
 
 The interface is SwiftUI over the system's own parts, with AppKit for the

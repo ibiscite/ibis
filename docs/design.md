@@ -5,7 +5,7 @@ Each system gets its own native app built from that system's parts
 AppKit and SwiftUI ([macOS design guide](design/macos.md)), Windows uses WinUI,
 and Linux uses GTK with libadwaita ([Windows and Linux design guide](design/windows-and-linux.md)). The rest of this page also governs the
 Tauri app while it remains: there every value lives once in
-[`apps/desktop/src/tokens.css`](../apps/desktop/src/tokens.css), in three
+[`website/shared/tokens.css`](../website/shared/tokens.css), in three
 layers (primitives → semantic roles → component values), and every part lives
 once as a shared component in [`apps/desktop/src/ui/`](../apps/desktop/src/ui/);
 screens never restyle a part. Its design canvas is generated from the app

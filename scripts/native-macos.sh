@@ -154,7 +154,7 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
-cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
+cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then

@@ -4,12 +4,13 @@ from pathlib import Path
 import argparse
 import importlib.util
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
 
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("ibis_brand", ROOT.parents[3] / "brand/build.py")
+ROOT = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("ibis_brand", ROOT / "build.py")
 brand = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(brand)
 
@@ -90,7 +91,7 @@ def render(root, source, size, output):
     ], check=True, env=brand.RENDER_ENV)
 
 
-def main(root=ROOT):
+def main(root, mac_icon):
     (root / "source").mkdir(parents=True, exist_ok=True)
     for name, svg in sources().items():
         (root / "source" / name).write_text(svg, encoding="utf-8")
@@ -132,7 +133,10 @@ def main(root=ROOT):
             render(root, "macos-small.svg" if size <= 32 else "macos.svg", size, output)
             data = output.read_bytes()
             payload += kind.encode() + struct.pack(">I", len(data) + 8) + data
-        (root / "icon.icns").write_bytes(b"icns" + struct.pack(">I", len(payload) + 8) + payload)
+        mac_icon.parent.mkdir(parents=True, exist_ok=True)
+        mac_icon.write_bytes(b"icns" + struct.pack(">I", len(payload) + 8) + payload)
+
+        shutil.copyfile(mac_icon, root / "icon.icns")
 
         for size in [128, 256, 512]:
             for identifier in brand.SET["desktop_identifiers"].values():
@@ -143,5 +147,7 @@ def main(root=ROOT):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path, default=ROOT)
-    main(parser.parse_args().output)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--mac-icon", type=Path, required=True)
+    args = parser.parse_args()
+    main(args.output, args.mac_icon)

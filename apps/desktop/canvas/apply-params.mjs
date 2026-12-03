@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 
 const names = ["unit", "radius", "type-base", "ibis", "ibis-dark"];
-const tokensPath = new URL("../src/tokens.css", import.meta.url);
+const tokensPath = new URL("../../../website/shared/tokens.css", import.meta.url);
 const brandPath = new URL("../../../brand/settings.json", import.meta.url);
 const valid = /^(#[0-9a-fA-F]{6}|-?\d*\.?\d+(px|rem))$/;
 

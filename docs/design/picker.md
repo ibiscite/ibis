@@ -162,7 +162,7 @@ Built in `ibis-core` so every front end shares them (#1204).
 
 ## Keys
 
-`KEY_TABLE` and `DEFAULT_PICKER_SHORTCUT` in [`apps/desktop/src/keys.ts`](../../apps/desktop/src/keys.ts) define shortcut actions, platform bindings and the default shortcut to open Ibis.
+`KEY_TABLE` and `DEFAULT_PICKER_SHORTCUT` in [`website/shared/keys.ts`](../../website/shared/keys.ts) define shortcut actions, platform bindings and the default shortcut to open Ibis.
 
 - The shortcut to open Ibis follows the active layout’s letter.
 - Double-clicking a row or the bar's action pastes or copies what the citation shows; success hides an unpinned window. The tile’s + adds to the citation, in order.
