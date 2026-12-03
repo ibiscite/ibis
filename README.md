@@ -37,6 +37,8 @@ Accessibility after the restart, but only when the build it updated from had
 recorded the permission as on. If pasting stops after an update, open System
 Settings › Privacy & Security › Accessibility and turn Ibis Nightly on, or add
 it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
+To report a problem, open Settings and choose Help › **Copy Diagnostics**,
+then paste it into the report.
 
 ### Numbered release and other systems
 
