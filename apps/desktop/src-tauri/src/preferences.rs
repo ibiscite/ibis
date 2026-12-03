@@ -606,21 +606,18 @@ pub(crate) fn save_picker_preferences<R: tauri::Runtime>(
     Ok(receipt)
 }
 
-/// The saved preferences once a submitted change has run.
+/// The saved preferences once a submitted change has run, answered within the
+/// settings time limit. One still being saved then can be asked about again.
 #[tauri::command]
 #[ibis_desktop_macros::command]
 pub(crate) async fn picker_preferences_saved(
     receipt: u64,
     settings_file: State<'_, SettingsFile>,
 ) -> Result<PickerSave, CommandError> {
-    let submitted = settings_file.take_receipt(receipt)?;
+    let file = settings_file.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let saved = submitted
-            .outcome
-            .wait()
-            .unwrap_or(Err(CommandError::SettingsUnavailable))?;
         Ok(PickerSave {
-            preferences: PickerPreferences::from_settings(&saved),
+            preferences: PickerPreferences::from_settings(&file.saved(receipt)?),
         })
     })
     .await
@@ -633,6 +630,14 @@ pub(crate) async fn picker_preferences_saved(
 #[derive(Default)]
 struct Receipts {
     submitted: std::collections::BTreeMap<u64, Submitted>,
+}
+impl Receipts {
+    fn keep(&mut self, receipt: u64, submitted: Submitted) {
+        self.submitted.insert(receipt, submitted);
+        while self.submitted.len() > MAX_RECEIPTS {
+            self.submitted.pop_first();
+        }
+    }
 }
 
 const MAX_RECEIPTS: usize = 256;
@@ -669,19 +674,28 @@ impl SettingsFile {
             },
         );
         let receipt = receipt.ok_or(CommandError::SettingsUnavailable)?;
-        receipts.submitted.insert(receipt, Submitted { outcome });
-        while receipts.submitted.len() > MAX_RECEIPTS {
-            receipts.submitted.pop_first();
-        }
+        receipts.keep(receipt, Submitted { outcome });
         Ok(receipt)
     }
 
-    fn take_receipt(&self, receipt: u64) -> Result<Submitted, CommandError> {
-        self.receipts
+    /// How a submitted change went. One still being saved at the time limit
+    /// keeps its receipt, so asking again later learns how it ended.
+    fn saved(&self, receipt: u64) -> Result<settings::Settings, CommandError> {
+        let submitted = self
+            .receipts
             .lock()
             .ok()
             .and_then(|mut receipts| receipts.submitted.remove(&receipt))
-            .ok_or(CommandError::NotPrepared)
+            .ok_or(CommandError::NotPrepared)?;
+        match submitted.outcome.wait() {
+            settings::Waited::Running(outcome) => {
+                if let Ok(mut receipts) = self.receipts.lock() {
+                    receipts.keep(receipt, Submitted { outcome });
+                }
+                Err(CommandError::SettingsStillSaving)
+            }
+            waited => crate::errors::settings_answer(waited),
+        }
     }
 
     #[cfg(test)]
@@ -695,10 +709,7 @@ impl SettingsFile {
             preferences.output = Some(output::listed(id).ok_or(ibis_core::contract::CitationError::UnsupportedOutput)?);
         }
         let receipt = self.submit_preferences(preferences, |_, _| ())?;
-        self.take_receipt(receipt)?
-            .outcome
-            .wait()
-            .unwrap_or(Err(CommandError::SettingsUnavailable))
+        self.saved(receipt)
     }
 }
 

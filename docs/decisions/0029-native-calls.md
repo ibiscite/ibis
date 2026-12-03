@@ -61,6 +61,9 @@ A boundary with no safe binding gets one scoped module allowance, a crate-level
   blocking pool so `run_on_main_thread` enqueues rather than running inline.
 - `macos_notifications.rs` registers process-lifetime layout and appearance
   notifications, ignores payloads and requests fresh native-thread reads.
+- Test-only `ibis-native-ffi/src/clipboard.rs` defines an invented
+  pasteboard data provider, slow, hung or empty, to prove the restore's
+  budget on private pasteboards. No production code uses it.
 - Test-only `ibis-native/src/paste/windows/windows_bstr_test.rs` reads a VARIANT's checked VT_BSTR member
   while its immutable owner lives. SDK byte counts and bounded UTF-16 length
   must agree; malformed UTF-16 and odd byte counts refuse. No borrowed reference
@@ -109,7 +112,15 @@ changed identity refuses. No idle polling runs beyond pending delivery.
 
 The proof binds target, picker opening, write token, pasteboard change count
 and active/sleep-inclusive times. Every format must be published without a
-foreign write; no clipboard content is read back. Sleep, wake, lock and session
+foreign write; the proof reads back no clipboard content. The Mac's optional
+restore ([0009](0009-insertion.md)) reads the earlier clipboard before the
+write, into memory only, on its own thread with one query's 50 ms. A source
+app that supplies a type late, or never, holds up only that thread: past the
+budget or 64 MB, or with any type unreadable, the paste goes ahead and nothing
+comes back. AppKit tells no size before a read, so each type is measured as it
+arrives and reading stops at the limit; the type that crosses it is still read
+whole on that thread, then dropped. While a read outlives its paste, later
+pastes read nothing. Sleep, wake, lock and session
 changes retire a lifecycle epoch, including synchronous notification fences.
 Clock brackets must be shorter than 500 µs and cannot widen retained evidence.
 Disjoint offsets expire; invalid, backwards or wider samples refuse.

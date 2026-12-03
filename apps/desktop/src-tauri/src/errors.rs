@@ -12,6 +12,18 @@ impl From<ibis_engine::settings::SettingsError> for CommandError {
         Self::from(&error)
     }
 }
+/// A settings change's answer to the command that asked for it. One still
+/// running at the time limit keeps running and saves or fails on its own.
+pub(crate) fn settings_answer<T>(
+    waited: ibis_engine::settings::Waited<Result<T, CommandError>>,
+) -> Result<T, CommandError> {
+    use ibis_engine::settings::Waited;
+    match waited {
+        Waited::Done(answer) => answer,
+        Waited::NoOutcome => Err(CommandError::SettingsUnavailable),
+        Waited::Running(_) => Err(CommandError::SettingsStillSaving),
+    }
+}
 
 /// A native step failed. It carries no words: the command that ran it fails
 /// as its own [`NativeOperation`], whose code, message and recovery are fixed
@@ -377,6 +389,7 @@ pub(crate) fn every_problem() -> Vec<Problem> {
         CommandError::BibliographyFormat,
         CommandError::ClipboardUnavailable,
         CommandError::SettingsUnavailable,
+        CommandError::SettingsStillSaving,
         CommandError::RecentHistoryNotSaved,
         CommandError::ProjectConflict { keys: Vec::new() },
         CommandError::SourceNotOpened,
@@ -398,6 +411,7 @@ pub(crate) fn every_problem() -> Vec<Problem> {
         | CommandError::BibliographyFormat
         | CommandError::ClipboardUnavailable
         | CommandError::SettingsUnavailable
+        | CommandError::SettingsStillSaving
         | CommandError::RecentHistoryNotSaved
         | CommandError::ProjectConflict { .. }
         | CommandError::SourceNotOpened
