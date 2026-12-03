@@ -134,7 +134,7 @@ public sealed partial class PickerWindow
     {
         if (shortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup();
-        else
+        else if (notificationArea?.WasRegistered != true)
         {
             // A conflicting shortcut must not leave an unreachable window running.
             Close();
@@ -166,8 +166,15 @@ public sealed partial class PickerWindow
             return 0;
         }
 
-        if (notificationArea?.HandleMessage(message, key, data) == true)
-            return 0;
+        if (notificationArea is { } area)
+        {
+            bool hadIcon = area.IsRegistered;
+            bool handled = area.HandleMessage(message, key, data);
+            if (hadIcon && !area.IsRegistered && !shortcutRegistered)
+                ShowPopup();
+            if (handled)
+                return 0;
+        }
 
         return DefSubclassProc(hwnd, message, key, data);
     }

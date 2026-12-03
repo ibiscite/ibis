@@ -8,13 +8,15 @@ internal sealed class NotificationArea : IDisposable
     internal enum Command : uint { Open = 1, ChooseLibrary, Settings, Quit }
 
     private const uint Callback = 0x8001;
-    private const uint Add = 0, Delete = 2, SetVersion = 4;
+    private const uint Add = 0, Modify = 1, Delete = 2, SetFocus = 3, SetVersion = 4;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
     private readonly nint window;
     private readonly bool shortcutRegistered;
     private readonly Action<Command> invoke;
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
-    private readonly nint icon;
+    private nint icon;
+    private uint iconDpi;
+    internal bool WasRegistered { get; private set; }
     private bool version4;
 
     internal bool IsRegistered { get; private set; }
@@ -24,19 +26,34 @@ internal sealed class NotificationArea : IDisposable
         this.window = window;
         this.shortcutRegistered = shortcutRegistered;
         this.invoke = invoke;
-        icon = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"),
-            1, 0, 0, 0x0050); // IMAGE_ICON, LR_LOADFROMFILE | LR_DEFAULTSIZE
         Register();
     }
 
     private void Register()
     {
+        var taskbar = FindWindow("Shell_TrayWnd", null);
+        uint dpi = taskbar == 0 ? GetDpiForSystem() : GetDpiForWindow(taskbar);
+        if (dpi != 0 && dpi != iconDpi)
+        {
+            nint replacement = LoadImage(0, Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"),
+                1, GetSystemMetricsForDpi(49, dpi), GetSystemMetricsForDpi(50, dpi),
+                0x0010); // IMAGE_ICON, SM_CXSMICON, SM_CYSMICON, LR_LOADFROMFILE
+            if (replacement != 0)
+            {
+                if (icon != 0)
+                    DestroyIcon(icon);
+                icon = replacement;
+                iconDpi = dpi;
+            }
+        }
+
         var data = Data();
         data.Flags = 0x01 | 0x02 | 0x04 | 0x80; // Message, icon, tip, standard tooltip.
         data.CallbackMessage = Callback;
         data.Icon = icon;
         data.Tip = "Ibis";
-        IsRegistered = icon != 0 && ShellNotifyIcon(Add, ref data);
+        IsRegistered = icon != 0 && (ShellNotifyIcon(Modify, ref data) || ShellNotifyIcon(Add, ref data));
+        WasRegistered |= IsRegistered;
         data.Version = 4;
         version4 = IsRegistered && ShellNotifyIcon(SetVersion, ref data);
     }
@@ -55,6 +72,8 @@ internal sealed class NotificationArea : IDisposable
             Register();
             return true;
         }
+        if (message is 0x02E0 or 0x007E) // WM_DPICHANGED or WM_DISPLAYCHANGE
+            Register();
         if (message != Callback)
             return false;
 
@@ -90,10 +109,17 @@ internal sealed class NotificationArea : IDisposable
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
             AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR
             AppendMenu(menu, 0, (nuint)Command.Quit, SettingsDeclaration.Text("quit"));
+            nint previous = GetForegroundWindow();
             SetForegroundWindow(window);
             // Return the selected command and accept right-click selection.
             command = TrackPopupMenuEx(menu, 0x0102, x, y, window, 0);
             PostMessage(window, 0, 0, 0); // Let Explorer dismiss the menu on a click away.
+            if (command == 0 && GetForegroundWindow() == window)
+            {
+                var data = Data();
+                if (previous == 0 || previous == window || !SetForegroundWindow(previous))
+                    ShellNotifyIcon(SetFocus, ref data);
+            }
         }
         finally
         {
@@ -105,7 +131,7 @@ internal sealed class NotificationArea : IDisposable
 
     public void Dispose()
     {
-        if (IsRegistered)
+        if (WasRegistered)
         {
             var data = Data();
             ShellNotifyIcon(Delete, ref data);
@@ -145,6 +171,21 @@ internal sealed class NotificationArea : IDisposable
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint LoadImage(nint instance, string path, uint type, int width, int height, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint FindWindow(string className, string? windowName);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetricsForDpi(int index, uint dpi);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out Point point);

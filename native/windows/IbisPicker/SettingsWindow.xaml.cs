@@ -28,7 +28,7 @@ public sealed partial class SettingsWindow : Window
     private bool opening;
     private bool choosing;
     private bool closed;
-
+    private bool chooseLibraryWhenReady;
     internal SettingsWindow(Action<SearchGlyph> saveGlyph, Action<SettingsWindow, string> saveLibrary, Action reloadLibrary, bool shortcutRegistered)
     {
         this.saveGlyph = saveGlyph;
@@ -42,10 +42,13 @@ public sealed partial class SettingsWindow : Window
         Activated += (_, args) =>
         {
             if (args.WindowActivationState != WindowActivationState.Deactivated)
-                OfferRequestedLibraryChoice();
-        FocusScrollWhenReadOnly();
+                FocusScrollWhenReadOnly();
         };
-        Closed += (_, _) => closed = true;
+        Closed += (_, _) =>
+        {
+            closed = true;
+            chooseLibraryWhenReady = false;
+        };
     }
 
     private void BuildPanes(bool shortcutRegistered)
@@ -114,11 +117,9 @@ public sealed partial class SettingsWindow : Window
         }
     }
 
-    private bool chooseLibraryWhenReady;
-
     internal void ChooseLibraryWhenReady()
     {
-        chooseLibraryWhenReady = true;
+        chooseLibraryWhenReady = !closed && !choosing && (connected || opening);
         OfferRequestedLibraryChoice();
     }
 
@@ -198,6 +199,8 @@ public sealed partial class SettingsWindow : Window
         sourceProblem = problem;
         opening = isOpening;
         connected = isConnected;
+        if (!connected && !opening)
+            chooseLibraryWhenReady = false;
         UpdateLibraryView();
     }
 
@@ -222,6 +225,7 @@ public sealed partial class SettingsWindow : Window
             library?.Condition == PickerLibraryCondition.Missing ? "Find…" : "Choose Library…";
         LibraryAction.IsEnabled = !opening && !choosing && (!connected || (canEdit && libraryExtensions.Length > 0));
         FocusScrollWhenReadOnly();
+        OfferRequestedLibraryChoice();
     }
 
     private void FocusScrollWhenReadOnly()
@@ -249,6 +253,7 @@ public sealed partial class SettingsWindow : Window
         else
         {
             settingsProblem = message;
+            chooseLibraryWhenReady = false;
             UpdateLibraryView();
         }
     }
