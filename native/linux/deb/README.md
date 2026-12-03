@@ -29,19 +29,24 @@ and removes the package. It saves a screenshot of the invented citation.
 bash native/linux/deb/check.sh /tmp/ibis-gtk-dev.deb /tmp/ibis-gtk-evidence
 ```
 
-## Local Nightly candidate
+## Nightly package
 
-Build on Ubuntu 26.04 LTS; it needs GTK 4.14 and libadwaita 1.4 or newer. Use
-the same Nightly version and commit for the shell and the adjacent CLI. Build
-from the repository root after generating the notices above.
+The Nightly ships this package as `Ibis-Linux-x64.deb`. Build on Ubuntu 26.04
+LTS; it needs GTK 4.14 and libadwaita 1.4 or newer. Use the same Nightly
+version and commit for the shell and the adjacent CLI. Build from the
+repository root after generating the notices above.
 
 ```sh
 export IBIS_VERSION="$(node scripts/update-feed.mjs version)+$(git rev-parse --short=7 HEAD)"
-cargo build --locked -p ibis
-cargo build --locked --manifest-path native/linux/Cargo.toml --features nightly
-bash native/linux/deb/build.sh --nightly target/debug /tmp/ibis-gtk-notices /tmp/Ibis-Linux-native-Nightly.deb
-bash native/linux/deb/check.sh /tmp/Ibis-Linux-native-Nightly.deb /tmp/ibis-gtk-nightly-evidence
+cargo build --locked --release -p ibis
+cargo build --locked --release --manifest-path native/linux/Cargo.toml --features nightly
+bash native/linux/deb/build.sh --nightly target/release /tmp/ibis-gtk-notices /tmp/Ibis-Linux-x64.deb
+bash native/linux/deb/check.sh /tmp/Ibis-Linux-x64.deb /tmp/ibis-gtk-nightly-evidence "$IBIS_VERSION"
 ```
+
+With a version, the check also requires the bundled `ibis` to report exactly
+that build. Every check runs the bundled `ibis` and cites from an invented
+library before it launches the picker.
 
 The archive uses the `ibis-nightly` Debian package name. Test installation in
 a disposable machine to keep the currently installed package available. The
@@ -50,7 +55,9 @@ Nightly** opens the BibTeX library and default citation format already saved for
 Linux Nightly. On a new profile or when a library file is missing, use
 **Choose Library…** to select a BibTeX file. Choosing a replacement saves it in
 the same Nightly settings. The copy action writes the selected citation to the
-desktop clipboard.
+desktop clipboard. The command line installs as `/usr/lib/ibis-nightly/ibis`,
+off your PATH. There are no automatic updates yet: to update, install a newer
+download over this one.
 
 Start typing in the header search field. Use Up and Down to choose a result.
 The result shows its author and source when available, with the date at the
@@ -67,5 +74,4 @@ To qualify an upgrade, install the published Linux Nightly Debian package in
 the disposable environment and save an invented library and a non-default
 format. Install the candidate over it, then verify that opening Ibis Nightly
 uses both choices on the first launch. Compare the displayed and copied
-citation and verify that the settings file is unchanged. Open at Login and
-CLI toggle support are separate requirements for the public Nightly switch.
+citation and verify that the settings file is unchanged.

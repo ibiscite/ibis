@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [ "$#" -ne 2 ]; then
-  echo 'Usage: bash native/linux/deb/check.sh PACKAGE.deb EVIDENCE_DIR' >&2
+if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
+  echo 'Usage: bash native/linux/deb/check.sh PACKAGE.deb EVIDENCE_DIR [VERSION]' >&2
   exit 2
 fi
 
@@ -34,6 +34,17 @@ mapfile -t entries < <(dpkg-query --admindir="$database" -L "$package" |
 test "${#entries[@]}" -eq 1
 desktop="${entries[0]}"
 desktop-file-validate "$installed$desktop"
+
+# The bundled command line reports the package's build and cites on its own.
+engine="$installed/usr/lib/$package/ibis"
+reported=$("$engine" --version)
+test "${#}" -eq 2 || test "$reported" = "ibis $3"
+reported=${reported#ibis }
+test "${reported%%+*}" = "$(dpkg-deb --field "$archive" Version)"
+mkdir -m 700 "$scratch/cli-home" "$scratch/cli-profile"
+citation=$(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" \
+  "$engine" cite Example2026 --file "$root/fixtures/formatted/citation-review.bib" --style apa)
+test "$citation" = '(Taylor, 2026)'
 
 env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
   XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state" \
