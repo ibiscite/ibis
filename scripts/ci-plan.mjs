@@ -341,17 +341,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
 
 // Qualification on main and on scheduled or manual runs is independent of the
 // pull request and queue gates. Native shells and the desktop retain their OS.
+// Workspace Rust is linted and tested on a Mac from the merge queue on, since
+// `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
 export function hostedChecks(chosen, env) {
   const qualification = !["pull_request", "merge_group"].includes(env.EVENT);
+  const broad = env.EVENT !== "pull_request";
   const images = [
     chosen.rust && env.LINUX,
-    (chosen.macos || chosen.desktop || (qualification && chosen.workspace)) && env.MACOS,
+    (chosen.macos || chosen.desktop || (broad && chosen.workspace)) && env.MACOS,
     (chosen.winui || chosen.desktop || chosen.workspace) && env.WINDOWS,
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),
     release: qualification && chosen.workspace,
-    broad: qualification,
+    broad,
     policy: chosen.full,
   };
 }

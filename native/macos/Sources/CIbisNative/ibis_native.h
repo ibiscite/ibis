@@ -50,6 +50,11 @@ IbisUtf8 ibis_native_capture(intptr_t window_number, int32_t expected_pid, uint3
 size_t ibis_native_take_selection(uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
 uint32_t ibis_native_begin(void);
+// Main thread, once at launch: a paste never saves what Ibis's text fields copied.
+void ibis_native_watch_own_copies(void);
+// Main thread: Ibis's own plain-text copy, which no paste gives back. The one
+// way Swift writes the clipboard. Returns whether the clipboard holds it.
+bool ibis_native_copy_text(IbisUtf8 text);
 // Borrow UTF-8 for this call only. NULL with length 0 means absent.
 // A return value of 0 means no delivery receipt. With give_back, a paste saves
 // what the clipboard held, where macOS would not ask, to put back once it lands.

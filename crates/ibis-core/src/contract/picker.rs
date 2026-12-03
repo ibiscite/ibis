@@ -330,6 +330,7 @@ pub enum PickerActionId {
     Deliver,
     ClearSearch,
     Practice,
+    FocusFooter,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

@@ -433,7 +433,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -449,6 +449,9 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "missing-key" => ErrorReason.MissingKey,
         "missing-file" => ErrorReason.MissingFile,
         "file-read-timeout" => ErrorReason.FileReadTimeout,
+        "online-only-file" => ErrorReason.OnlineOnlyFile,
+        "file-changing" => ErrorReason.FileChanging,
+        "file-permission" => ErrorReason.FilePermission,
         "app-missing" => ErrorReason.AppMissing,
         "not-ibis" => ErrorReason.NotIbis,
         "no-answer" => ErrorReason.NoAnswer,
@@ -489,6 +492,9 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.MissingKey => "missing-key",
         ErrorReason.MissingFile => "missing-file",
         ErrorReason.FileReadTimeout => "file-read-timeout",
+        ErrorReason.OnlineOnlyFile => "online-only-file",
+        ErrorReason.FileChanging => "file-changing",
+        ErrorReason.FilePermission => "file-permission",
         ErrorReason.AppMissing => "app-missing",
         ErrorReason.NotIbis => "not-ibis",
         ErrorReason.NoAnswer => "no-answer",
@@ -808,7 +814,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -835,6 +841,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "deliver" => PickerActionId.Deliver,
         "clear-search" => PickerActionId.ClearSearch,
         "practice" => PickerActionId.Practice,
+        "focus-footer" => PickerActionId.FocusFooter,
         _ => null,
     };
 
@@ -861,6 +868,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Deliver => "deliver",
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.Practice => "practice",
+        PickerActionId.FocusFooter => "focus-footer",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 

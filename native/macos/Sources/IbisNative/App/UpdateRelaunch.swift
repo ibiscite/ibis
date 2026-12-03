@@ -18,7 +18,7 @@ enum UpdateRelaunch {
     private static let grantKey = "lastUpdateGrant"
     private static let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 
-    static func mark(defaults: UserDefaults = .standard, build: String? = currentBuild, now: Date = .now,
+    static func mark(defaults: PreferenceStore = UserDefaults.standard, build: String? = currentBuild, now: Date = .now,
                      granted: Bool = ibis_native_paste_granted()) {
         guard let build else { return }
         defaults.set(["previousBuild": build, "date": now, "granted": granted], forKey: markerKey)
@@ -27,7 +27,7 @@ enum UpdateRelaunch {
     }
 
     /// The grant check when this launch follows an update, otherwise nil.
-    static func consume(defaults: UserDefaults = .standard, build: String? = currentBuild, now: Date = .now,
+    static func consume(defaults: PreferenceStore = UserDefaults.standard, build: String? = currentBuild, now: Date = .now,
                         granted: @autoclosure () -> Bool = ibis_native_paste_granted()) -> GrantCheck? {
         guard let marker = defaults.dictionary(forKey: markerKey) else { return nil }
         defaults.removeObject(forKey: markerKey)
@@ -45,7 +45,7 @@ enum UpdateRelaunch {
         return check
     }
 
-    static func lastGrantCheck(defaults: UserDefaults = .standard) -> GrantCheck? {
+    static func lastGrantCheck(defaults: PreferenceStore = UserDefaults.standard) -> GrantCheck? {
         guard let record = defaults.dictionary(forKey: grantKey), let fromBuild = record["fromBuild"] as? String,
               let toBuild = record["toBuild"] as? String, let after = record["after"] as? Bool,
               let date = record["date"] as? Date else { return nil }

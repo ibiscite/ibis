@@ -180,6 +180,13 @@ pub(super) fn source_error(error: SourceError) -> EngineError {
         SourceError::TimedOut => {
             return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileReadTimeout);
         }
+        SourceError::OnlineOnly => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::OnlineOnlyFile);
+        }
+        SourceError::Changing => return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileChanging),
+        SourceError::PermissionDenied => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FilePermission);
+        }
         SourceError::UnknownFormat => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
         SourceError::CsvTemplate => return EngineError::because(ErrorCode::BadInput, ErrorReason::CsvTemplate),
         SourceError::AttachmentOutsideLibrary => {
@@ -190,9 +197,7 @@ pub(super) fn source_error(error: SourceError) -> EngineError {
         SourceError::NotRegular | SourceError::Unreadable | SourceError::Incomplete | SourceError::InvalidData => {
             ErrorCode::BadInput
         }
-        SourceError::Unavailable | SourceError::Changing | SourceError::WatchUnavailable => {
-            ErrorCode::SourceUnavailable
-        }
+        SourceError::Unavailable | SourceError::WatchUnavailable => ErrorCode::SourceUnavailable,
     })
 }
 pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
@@ -1201,6 +1206,49 @@ mod tests {
         ] {
             assert_eq!(load.message_id(), "app-library-file-timed-out");
             assert!(!load.to_string().contains("online-only"), "{load}");
+        }
+    }
+
+    #[test]
+    fn each_library_read_failure_has_its_own_words() {
+        use ibis_core::contract::ErrorReason;
+        for (failure, reason, id) in [
+            (
+                SourceError::OnlineOnly,
+                Some(ErrorReason::OnlineOnlyFile),
+                "app-library-file-online-only",
+            ),
+            (
+                SourceError::Changing,
+                Some(ErrorReason::FileChanging),
+                "app-library-file-changing",
+            ),
+            (
+                SourceError::PermissionDenied,
+                Some(ErrorReason::FilePermission),
+                "app-library-file-permission",
+            ),
+            (
+                SourceError::Missing,
+                Some(ErrorReason::MissingFile),
+                "app-library-file-moved",
+            ),
+            (SourceError::Unavailable, None, "app-library-file-unavailable"),
+        ] {
+            let engine = source_error(failure);
+            assert_eq!(engine.code, ErrorCode::SourceUnavailable, "{failure:?}");
+            assert_eq!(engine.reason, reason, "{failure:?}");
+            for load in [
+                crate::library::LoadError::File(engine),
+                crate::library::LoadError::FileRefresh(engine),
+            ] {
+                assert_eq!(load.message_id(), id, "{failure:?}");
+                assert_eq!(
+                    load.to_string().contains("download"),
+                    failure == SourceError::OnlineOnly,
+                    "{load}"
+                );
+            }
         }
     }
 

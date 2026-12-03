@@ -44,7 +44,13 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case editCopy
+    case editCut
+    case editMenu
     case editPage
+    case editPaste
+    case editRedo
+    case editSelectAll
     case findLibrary
     case findSource
     case format
@@ -261,7 +267,13 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .editCopy: "Copy",
+            .editCut: "Cut",
+            .editMenu: "Edit",
             .editPage: "Edit Page or Locator",
+            .editPaste: "Paste",
+            .editRedo: "Redo",
+            .editSelectAll: "Select All",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
             .format: "Format",
@@ -336,8 +348,8 @@ enum PickerWords {
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
-            .settingsPasteAccessNeeded: "Copy only · access needed",
-            .settingsPasteReady: "Paste access ready",
+            .settingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
+            .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
@@ -383,7 +395,7 @@ enum PickerWords {
             .generalPasteGuideWhy: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteTitle: "Pasting",
-            .generalRowsDescription: "Compact rows fit more references, one line each; comfortable rows give every reference two lines.",
+            .generalRowsDescription: "Compact rows fit more references; comfortable rows give each one more room.",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -403,7 +415,7 @@ enum PickerWords {
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
-            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",

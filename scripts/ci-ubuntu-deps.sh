@@ -57,12 +57,18 @@ case $1 in
 esac
 apt+=(-o "Dir::Etc::sourcelist=$scratch/ubuntu.sources" -o Dir::Etc::sourceparts=-)
 
-# Mirror/index/download failures are infrastructure, never a passing check.
-if ! "${apt[@]}" -o APT::Update::Error-Mode=any update; then
-  echo '::error title=Infrastructure::Ubuntu mirror/index refresh failed.' >&2
-  exit 75
-fi
-if ! "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; then
-  echo '::error title=Infrastructure::Ubuntu package provisioning failed.' >&2
-  exit 75
-fi
+# A mirror caught mid-sync usually recovers within a minute, so a failed
+# refresh or install gets one more attempt. A second failure is infrastructure
+# (exit 75), never a passing check.
+for attempt in 1 2; do
+  if ! "${apt[@]}" -o APT::Update::Error-Mode=any update; then
+    failure='Ubuntu mirror/index refresh failed.'
+  elif ! "${apt[@]}" install -y --no-install-recommends "${packages[@]}"; then
+    failure='Ubuntu package provisioning failed.'
+  else
+    exit 0
+  fi
+  [ "$attempt" = 2 ] || { echo "::warning title=Infrastructure::$failure Retrying in a minute." >&2; sleep 60; }
+done
+echo "::error title=Infrastructure::$failure" >&2
+exit 75
