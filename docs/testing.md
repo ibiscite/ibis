@@ -105,8 +105,10 @@ and paste permission survival in [signing](code-signing.md#qualification-before-
 
 The [native Linux development picker](../native/linux/README.md) has an X11
 journey on Ubuntu. It checks initial search focus, the engine-selected result
-and citation preview, clipboard readback from the Copy button and Return, and
-engine exit when the window closes.
+and citation preview, and clipboard readback from the Copy button and Return.
+It also stops the daemon while the picker is minimized, summons the same
+window, and copies after reconnection. Closing the window ends the picker
+relay and leaves the daemon warm.
 
 ## Update consent keyboard safety
 

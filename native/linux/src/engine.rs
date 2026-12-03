@@ -18,7 +18,7 @@ impl Process {
         let binary = std::env::current_exe()?.with_file_name("ibis");
         let mut command = Command::new(binary);
         command
-            .arg("__picker_stdio")
+            .arg("__picker_gtk")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -63,6 +63,7 @@ pub struct Stream {
 pub enum Turn {
     Open(Option<String>),
     ReadSettings,
+    Probe,
     SetSearchGlyph(SearchGlyph),
     ChooseLibrary(String),
     Search(String),
@@ -199,7 +200,7 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
-            Turn::ReadSettings => self
+            Turn::ReadSettings | Turn::Probe => self
                 .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
             Turn::SetSearchGlyph(glyph) => self

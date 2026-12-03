@@ -188,6 +188,7 @@ impl PickerApplication {
                     .is_none_or(|file| window.picker.file.borrow().as_ref() == Some(file)) =>
             {
                 window.present(token);
+                window.picker.reconnect_on_summon();
             }
             _ => {
                 self.close();
@@ -270,6 +271,7 @@ impl PickerWindow {
 }
 
 enum Input {
+    Probe,
     ReadSettings,
     SetSearchGlyph(SearchGlyph),
     ChooseLibrary(String),
@@ -583,8 +585,22 @@ impl Picker {
         view.present(shortcut);
         self.enqueue(Input::ReadSettings);
         if self.process.borrow().is_none() {
-            self.search.set_text("");
             self.start();
+        }
+    }
+
+    // A hidden window can outlive the daemon. Check the existing session
+    // before taking more picker input, so a live session keeps its selection.
+    fn reconnect_on_summon(self: &Rc<Self>) {
+        if self.process.borrow().is_none() {
+            self.start();
+        } else {
+            let mut pending = self.pending.borrow_mut();
+            if !matches!(pending.front(), Some(Input::Probe)) {
+                pending.push_front(Input::Probe);
+            }
+            drop(pending);
+            self.next();
         }
     }
 
@@ -653,6 +669,7 @@ impl Picker {
             };
             let turn = match input {
                 Input::ReadSettings => Turn::ReadSettings,
+                Input::Probe => Turn::Probe,
                 Input::SetSearchGlyph(glyph) => Turn::SetSearchGlyph(glyph),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
@@ -675,12 +692,14 @@ impl Picker {
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
+        let probing = matches!(turn, Turn::Probe);
+        let opening = matches!(turn, Turn::Open(_));
         let copying = matches!(turn, Turn::Copy(..));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
         let changing_symbol = matches!(turn, Turn::SetSearchGlyph(_));
         let presentation = self.presentation.get();
-        if !choosing_library && !reading_settings && !changing_symbol {
+        if !choosing_library && !reading_settings && !changing_symbol && !probing {
             self.ticket.take();
             self.copy.set_sensitive(false);
         }
@@ -696,7 +715,7 @@ impl Picker {
                 return;
             };
             let Ok((mut stream, reply)) = reply else {
-                picker.disconnected();
+                picker.connection_lost(false);
                 return;
             };
             match reply {
@@ -738,7 +757,7 @@ impl Picker {
                         picker.stream.set(Some(stream));
                         picker.next();
                     } else {
-                        picker.disconnected();
+                        picker.connection_lost(false);
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
@@ -775,14 +794,17 @@ impl Picker {
                     if picker.settings.get().is_none_or(|view| !view.is_visible()) {
                         if needs_library {
                             picker.choose_library.grab_focus();
-                        } else if choosing_library {
+                        } else if choosing_library || opening {
                             picker.search.grab_focus();
                         }
+                    }
+                    if opening && picker.search.text() != opened.state.query {
+                        picker.search_changed();
                     }
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(state, stream),
-                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput && !opening => {
                     picker.stream.set(Some(stream));
                     if reading_settings {
                         if let Some(view) = picker.settings.get() {
@@ -809,7 +831,7 @@ impl Picker {
                     }
                     picker.next();
                 }
-                Err(_) => picker.disconnected(),
+                Err(_) => picker.connection_lost(probing),
             }
         });
     }
@@ -894,6 +916,15 @@ impl Picker {
     fn set_status(&self, text: &str) {
         self.status.set_text(text);
         self.status.set_visible(!text.is_empty());
+    }
+
+    fn connection_lost(self: &Rc<Self>, probing: bool) {
+        let summoned = matches!(self.pending.borrow().front(), Some(Input::Probe));
+        self.disconnected();
+        if probing || summoned {
+            // Reopen the library and search. Never replay a pending copy or write.
+            self.start();
+        }
     }
 
     fn disconnected(&self) {

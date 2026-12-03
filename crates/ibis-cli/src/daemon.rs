@@ -83,8 +83,10 @@ enum Mode {
     Rpc,
     Cli,
     PickerPreview,
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     Picker,
+    #[cfg(target_os = "linux")]
+    PickerNightly,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -591,6 +593,14 @@ fn serve(
             picker::Access::Preview,
             picker::PRIVATE_PROFILE,
         ),
+        #[cfg(target_os = "linux")]
+        Mode::Picker | Mode::PickerNightly => picker::serve(
+            &mut framed,
+            host,
+            &connections.draining,
+            picker::Access::Full(None),
+            picker_profile(matches!(hello.mode, Mode::PickerNightly)),
+        ),
         #[cfg(target_os = "macos")]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
@@ -626,19 +636,40 @@ pub fn picker_endpoint() -> io::Result<()> {
 
 /// Use the authenticated local daemon for picker turns that only draw the picker.
 pub fn picker_daemon() -> io::Result<()> {
+    relay_picker(Endpoint::current()?.connect_or_start(Mode::PickerPreview)?)
+}
+
+#[cfg(target_os = "linux")]
+pub fn picker_gtk(nightly: bool) -> io::Result<()> {
+    let mode = if nightly { Mode::PickerNightly } else { Mode::Picker };
+    match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(mode)) {
+        Ok(connection) => relay_picker(connection),
+        Err(error) if unavailable(&error) => picker_stdio(nightly),
+        Err(error) => Err(error),
+    }
+}
+
+fn relay_picker(mut engine: Connection) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
     use ibis_engine::PickerMethod;
     use picker::Wire;
 
-    let mut engine = Endpoint::current()?.connect_or_start(Mode::PickerPreview)?;
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        let reply = match rpc::parse_message_for(&frame, PickerMethod::parse) {
-            Message::Request(Request { id: Some(_), .. }) => engine.exchange(frame)?,
-            Message::Reply(reply) => reply,
-            _ => continue,
-        };
-        shell.send(&reply)?;
+        match rpc::parse_message_for(&frame, PickerMethod::parse) {
+            Message::Request(Request {
+                id: Some(_), method, ..
+            }) => {
+                let reply: Value = engine.exchange(frame)?;
+                let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
+                shell.send(&reply)?;
+                if acknowledge {
+                    engine.send(&Value::Bool(shell.acknowledgement()?))?;
+                }
+            }
+            Message::Reply(reply) => shell.send(&reply)?,
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -648,18 +679,21 @@ pub fn picker_daemon() -> io::Result<()> {
 pub fn picker_stdio(nightly: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
-    let profile = if nightly {
-        crate::app_libraries::NIGHTLY_PROFILE.0
-    } else {
-        picker::PRIVATE_PROFILE
-    };
     picker::serve(
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
         picker::Access::Full(None),
-        profile,
+        picker_profile(nightly),
     )
+}
+
+fn picker_profile(nightly: bool) -> &'static str {
+    if nightly {
+        crate::app_libraries::NIGHTLY_PROFILE.0
+    } else {
+        picker::PRIVATE_PROFILE
+    }
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {

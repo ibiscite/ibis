@@ -43,7 +43,7 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_stdio`, a child with its own engine, and speaks the framed picker stream over its pipes (`IbisPicker/PickerEngine.cs`). |
-| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio` the same way and reads its replies with the core and engine types (`src/engine.rs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Uses the adjacent `ibis __picker_gtk` to relay framed picker turns to the warm daemon (`src/engine.rs`). |
 | `apps/desktop/src-tauri` | The Tauri app, in maintenance: native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
 | `apps/desktop/src` | The Tauri app's React interface, shared controls in `ui/`, tokens in `tokens.css`. |
 
@@ -81,9 +81,10 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
-The WinUI and GTK pickers do not use the daemon yet: each starts its own
-`ibis __picker_stdio` child. [M1](../ROADMAP.md#m1-one-contract-for-all-shells)
-plans to move them to it.
+The GTK picker uses the warm daemon for search, Settings and checked clipboard
+delivery. On summon it checks the connection and reopens the current library
+after a lost connection. If the daemon is unavailable at startup, the relay
+runs a private engine. The WinUI picker starts an `ibis __picker_stdio` child.
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the

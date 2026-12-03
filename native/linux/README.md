@@ -39,9 +39,10 @@ Search. Choose **Quit Ibis** in
 the header menu or press Ctrl+Q to end the shortcut session. If the portal is
 unavailable or the prompt is declined, open Ibis from the application launcher.
 
-The shell launches the adjacent `ibis` executable and uses the existing
-private picker stream. The engine owns the library, results, highlighted item,
-preview and copy ticket. GTK owns the window, focus and clipboard.
+The adjacent `ibis` executable connects the picker to the warm local engine.
+If the engine stops, opening the picker again reconnects and restores the
+current search. The engine owns the library, results, highlighted item, preview
+and copy ticket. GTK owns the window, focus and clipboard.
 
 Run the GTK tests and the X11 keyboard and clipboard check on Ubuntu with
 Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed:
@@ -51,11 +52,11 @@ LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-pa
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```
 
-The X11 check covers search, selection, copy, and changing one citation from
-APA to Pandoc. For the Wayland shortcut,
+The X11 check covers search, selection, copy, changing one citation from
+APA to Pandoc, and copying after the engine stops while the picker is minimized. For the Wayland shortcut,
 use an active Wayland desktop session, allow the shortcut, and activate it with
 another native Wayland app focused. Type in Search immediately and compare the
 copied citation with the adjacent CLI's output from the same invented library.
 
-The Linux Nightly continues to use the packaged desktop app. The warm socket
-connection, automatic paste and packages have separate verification.
+The Linux Nightly continues to use the packaged desktop app. Automatic paste
+and packages have separate verification.
