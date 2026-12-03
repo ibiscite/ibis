@@ -18,9 +18,9 @@ struct Home {
 
 impl Home {
     fn new() -> Self {
-        Self {
-            home: TestHome::new().unwrap(),
-        }
+        let home = TestHome::new().unwrap();
+        std::fs::write(home.path().join("refs.bib"), BIB).unwrap();
+        Self { home }
     }
 
     fn command(&self, args: &[&str]) -> Command {
