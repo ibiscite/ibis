@@ -2320,6 +2320,7 @@ dependencies = [
 name = "ibis-native-ffi"
 version = "0.3.13"
 dependencies = [
+ "block2",
  "dispatch2",
  "ibis-core",
  "ibis-native",

@@ -3,7 +3,8 @@ use objc2::rc::autoreleasepool;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::sel;
 use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardWriting};
-use objc2_foundation::{MainThreadMarker, NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSString};
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -100,27 +101,6 @@ pub(crate) fn readable_without_asking(board: &NSPasteboard) -> bool {
     !board.respondsToSelector(sel!(accessBehavior)) || board.accessBehavior() == NSPasteboardAccessBehavior::AlwaysAllow
 }
 
-#[allow(unsafe_code)]
-#[link(name = "ApplicationServices", kind = "framework")]
-unsafe extern "C" {
-    /// Pasteboard Manager: with a null reference, keeps every promise this
-    /// process made on any pasteboard it owns, now, on the calling thread.
-    fn PasteboardResolvePromises(board: *const std::ffi::c_void) -> i32;
-}
-
-/// Before a paste reads the clipboard it replaces: Ibis supplies now, on the
-/// main thread, any data it promised itself, such as rich text copied from its
-/// own search field. AppKit would otherwise ask for it on the reading thread,
-/// off the main thread its text views need. Another app's promises are left
-/// to the read, and the clipboard's change count stays the same. Off the main
-/// thread the call would wait on the main run loop, so it takes the marker.
-#[allow(unsafe_code)]
-pub fn keep_own_promises(_main: MainThreadMarker) {
-    // SAFETY: A null reference is the documented "all promises" value; the
-    // call takes no other input and the caller is on the main thread.
-    let _ = unsafe { PasteboardResolvePromises(std::ptr::null()) };
-}
-
 /// Every item the clipboard held, with every type it could be read as, in
 /// plain bytes so it can leave the reading thread. It lives only in memory
 /// until it is given back, and is never logged.
@@ -130,10 +110,20 @@ struct Saved(Vec<Vec<(String, Vec<u8>)>>);
 /// that supplies a type slowly, or never, cannot hold up the paste
 /// (decision 0029). One read runs at a time: while a read outlives its
 /// paste, later pastes read nothing.
+///
+/// A clipboard Ibis itself wrote is never read. AppKit answers a promise on
+/// the thread that asks, so a read of text copied in Ibis's own search field
+/// would run Ibis's text view off the main thread. macOS names no owner, but
+/// Ibis copies only while one of its windows is key, so a change count that
+/// moved while one was key is counted as Ibis's.
 pub(crate) struct Saver {
     busy: Arc<AtomicBool>,
     budget: Duration,
     limit: usize,
+    /// The change count when an Ibis window became key, while one is.
+    key_since: Cell<Option<isize>>,
+    /// The last change count that moved while an Ibis window was key.
+    own: Cell<Option<isize>>,
 }
 
 impl Saver {
@@ -146,13 +136,40 @@ impl Saver {
             busy: Arc::new(AtomicBool::new(false)),
             budget,
             limit,
+            key_since: Cell::new(None),
+            own: Cell::new(None),
         }
     }
 
-    /// What `board` holds now, or nothing when it is not read whole within
-    /// the budget and the limit.
+    /// Main thread: an Ibis window became or left key, the clipboard counted
+    /// `count`, and `key` tells whether one is key now. In whichever order
+    /// AppKit reports two windows trading key status, a change made while
+    /// either was key counts as Ibis's.
+    pub(crate) fn key_changed(&self, count: isize, key: bool) {
+        if self.key_since.get().is_some_and(|since| since != count) {
+            self.own.set(Some(count));
+        }
+        self.key_since.set(key.then_some(count));
+    }
+
+    /// Ibis wrote a citation, all its data at once, counted `count`: nothing
+    /// Ibis promised is left on the clipboard.
+    pub(crate) fn wrote(&self, count: isize) {
+        if self.key_since.get().is_some() {
+            self.key_since.set(Some(count));
+        }
+        self.own.set(None);
+    }
+
+    /// Whether the clipboard counted `count` may hold data Ibis promised itself.
+    fn ibis_owns(&self, count: isize) -> bool {
+        self.own.get() == Some(count) || self.key_since.get().is_some_and(|since| since != count)
+    }
+
+    /// What `board` holds now, or nothing when Ibis wrote it or it is not
+    /// read whole within the budget and the limit.
     fn save(&self, board: &NSPasteboard) -> Option<Saved> {
-        if self.busy.swap(true, Ordering::AcqRel) {
+        if self.ibis_owns(board.changeCount()) || self.busy.swap(true, Ordering::AcqRel) {
             return None;
         }
         let busy = Busy(Arc::clone(&self.busy));
@@ -317,6 +334,7 @@ pub(crate) fn write_citation(
     let Some(written) = written else {
         return (receipt, marked);
     };
+    saver.wrote(written);
     let saved = if over_citation && give_back {
         marked.and_then(|marked| marked.saved)
     } else {
@@ -763,6 +781,71 @@ mod tests {
         assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(7)));
         assert!(settle(&board, &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
+    }
+
+    /// Something copied in an Ibis window, as its search field does, with
+    /// data the field supplies only when read; `still_key` leaves the window key.
+    fn copy_in_ibis(board: &NSPasteboard, saver: &Saver, provider: &Provider, still_key: bool) {
+        saver.key_changed(board.changeCount(), true);
+        copy_lazily(board, provider);
+        if !still_key {
+            saver.key_changed(board.changeCount(), false);
+        }
+    }
+
+    #[test]
+    fn a_clipboard_ibis_wrote_is_never_read_or_given_back() {
+        for still_key in [false, true] {
+            let (_turn, board) = private_board();
+            let (provider, _release) = Provider::new(Duration::ZERO, true);
+            let saver = Saver::with(PATIENT, SAVED_LIMIT);
+            copy_in_ibis(&board, &saver, &provider, still_key);
+            paste_owes_nothing(&board, &saver);
+            assert_eq!(provider.asked(), 0, "Ibis's own data is never asked for");
+        }
+    }
+
+    #[test]
+    fn a_copy_made_while_windows_trade_key_status_is_ibis_own() {
+        // AppKit may report the new key window before the old one leaves.
+        let (_turn, board) = private_board();
+        let (provider, _release) = Provider::new(Duration::ZERO, true);
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        saver.key_changed(board.changeCount(), true);
+        saver.key_changed(board.changeCount(), true);
+        saver.key_changed(board.changeCount(), true);
+        copy_lazily(&board, &provider);
+        saver.key_changed(board.changeCount(), false);
+        paste_owes_nothing(&board, &saver);
+        assert_eq!(provider.asked(), 0);
+    }
+
+    #[test]
+    fn a_copy_made_elsewhere_after_ibis_is_given_back() {
+        let (_turn, board) = private_board();
+        let (provider, _release) = Provider::new(Duration::ZERO, true);
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        copy_in_ibis(&board, &saver, &provider, false);
+        copy_two_items(&board);
+        let before = flavors(&board);
+        let (_, mut marked) = write_through(&board, &saver, None, true, true, 7);
+        assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(7)));
+        assert!(settle(&board, &mut marked, 7, true).is_some());
+        assert_eq!(flavors(&board), before);
+    }
+
+    #[test]
+    fn a_citation_ibis_copied_is_still_given_back() {
+        let (_turn, board) = private_board();
+        let saver = Saver::with(PATIENT, SAVED_LIMIT);
+        saver.key_changed(board.changeCount(), true);
+        let (_, marked) = write_through(&board, &saver, None, false, true, 7);
+        saver.key_changed(board.changeCount(), false);
+        let before = flavors(&board);
+        let (_, mut marked) = write_through(&board, &saver, marked, true, true, 8);
+        assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(8)));
+        assert!(settle(&board, &mut marked, 8, true).is_some());
+        assert_eq!(flavors(&board), before, "the copied citation comes back");
     }
 
     #[test]

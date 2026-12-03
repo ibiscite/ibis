@@ -23,12 +23,10 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = [
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = [
     "std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation",
 ] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSString"] }
-
-# AppKit supplies a promise on the thread that asks; this test needs the main thread.
-[[test]]
-name = "own_promises"
-harness = false
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std", "NSArray", "NSData", "NSNotification", "NSString", "block2",
+] }
+block2 = "0.6.2"
 
 [lints.rust]
 unsafe_code = "deny"
