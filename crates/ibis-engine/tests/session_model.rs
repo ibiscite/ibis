@@ -473,22 +473,20 @@ impl Model {
                     },
                     forget: matches!(op, Op::Forget(_)).then_some(true),
                 };
-                match self.connection.change_format(request) {
-                    Ok(state) => {
-                        // Stale: a scope the session no longer shows changes nothing.
-                        prop_assert_eq!(
-                            &seen.scope,
-                            &before.scope,
-                            "stale: a format change from revision {} applied after revision {}",
-                            seen.revision,
-                            before.revision
-                        );
-                        self.receive(&state)?;
-                        let after = self.newest().clone();
-                        prop_assert_eq!(&after.added, &before.added, "a format change kept the references");
-                        prop_assert_eq!(after.can_undo, before.can_undo, "a format change kept Undo");
-                    }
-                    Err(_) => {}
+                // A refused change sends no reply and changes nothing.
+                if let Ok(state) = self.connection.change_format(request) {
+                    // Stale: a scope the session no longer shows changes nothing.
+                    prop_assert_eq!(
+                        &seen.scope,
+                        &before.scope,
+                        "stale: a format change from revision {} applied after revision {}",
+                        seen.revision,
+                        before.revision
+                    );
+                    self.receive(&state)?;
+                    let after = self.newest().clone();
+                    prop_assert_eq!(&after.added, &before.added, "a format change kept the references");
+                    prop_assert_eq!(after.can_undo, before.can_undo, "a format change kept Undo");
                 }
             }
             Op::Deliver => {
