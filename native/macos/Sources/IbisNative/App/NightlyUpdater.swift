@@ -41,6 +41,7 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     }
 
     var restarting: Bool { staged.restarting }
+    var isStaged: Bool { staged.isStaged }
 
     var restartItem: NSMenuItem? {
         guard staged.isStaged, !staged.restarting else { return nil }

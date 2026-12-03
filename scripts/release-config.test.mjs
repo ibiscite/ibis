@@ -80,7 +80,14 @@ function fakeGithub() {
       return;
     }
     // Nightly publication moves its tag only after replacing the assets.
-    if (args.includes("--method")) return;
+    if (args.includes("--method")) {
+      // GitHub refuses the workflow token a tag at a commit whose workflow files no branch holds.
+      if (state.refusedSha && args.includes(`sha=${state.refusedSha}`)) {
+        console.error("gh: Resource not accessible by integration (HTTP 403)");
+        process.exit(1);
+      }
+      return;
+    }
     if (args[1] !== "repos/example/ibis/releases/latest") process.exit(1);
     console.log(state.latest);
     if (state.failLatest) process.exit(1); // Even plausible partial output is not success.
@@ -178,7 +185,7 @@ function fixture(t, initial = {}) {
   // As the workflow runs them: executed from the checkout.
   const run = (job, env = {}) => spawnSync(`scripts/${scripts[job]}`, [], {
     cwd: dir, encoding: "utf8", timeout: 15_000,
-    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), ...env },
+    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), NIGHTLY_TAURI: "true", ...env },
   });
   return { dir, state, run };
 }
@@ -428,7 +435,26 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
       assert.ok(packageUpload >= 0 && feedUpload > packageUpload);
     }
     assert.equal(calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
+    // The tag is tried and removed before the first upload, then moved last.
+    const refCalls = calls.filter((args) => args.includes("--method")).map((args) => `${args[2]} ${args[3]}`.replace(/preflight-.+$/, "preflight"));
+    assert.deepEqual(refCalls, [
+      "POST repos/example/ibis/git/refs",
+      "DELETE repos/example/ibis/git/refs/tags/nightly-preflight",
+      currentSha ? "PATCH repos/example/ibis/git/refs/tags/nightly" : "POST repos/example/ibis/git/refs",
+    ]);
+    const tried = calls.findIndex((args) => args.includes("--method"));
+    assert.ok(tried < calls.findIndex((args) => args[0] === "release" && args[1] !== "view"));
   }
+});
+
+test("nightly uploads nothing when GitHub refuses a tag at the commit", { skip }, (t) => {
+  const assets = { "tauri-nightly.json": '{"version":"0.2.2"}' };
+  const f = fixture(t, { currentSha: "b".repeat(40), refusedSha: "a".repeat(40), releases: { nightly: { isDraft: false, assets } } });
+  const result = f.run("nightly", { TAG: "nightly" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /::error::GitHub refused a tag at aaaaaaaaaaaa/);
+  assert.deepEqual(f.state().releases.nightly.assets, assets);
+  assert.ok(f.state().calls.every((args) => args[0] === "api"), "no release mutations after a refused tag");
 });
 
 test("nightly publishes a signed-version bridge once and keeps its feed and archives", { skip }, (t) => {
@@ -456,6 +482,37 @@ test("nightly publishes a signed-version bridge once and keeps its feed and arch
   assert.equal(assets["latest.json"], legacy);
   for (const name of names) assert.equal(assets[name], "invented bridge package");
   assert.equal(JSON.parse(assets["tauri-nightly.json"]).version, "0.2.5-nightly.20261101000000");
+});
+
+test("a paused Windows and Linux Nightly keeps its files and feed and replaces only the Mac", { skip }, (t) => {
+  const kept = {
+    "tauri-nightly.json": '{"version":"0.2.2-nightly.20261020000000"}',
+    "Ibis-Windows-setup.exe": "earlier package", "ibis-Windows.zip": "earlier package",
+    "Ibis-Windows.cdx.json": "{}", "ibis-Windows-cli.cdx.json": "{}",
+    "Ibis-Linux.AppImage": "earlier package", "Ibis-Linux.deb": "earlier package", "ibis-Linux.tar.gz": "earlier package",
+    "Ibis-Linux.cdx.json": "{}", "ibis-Linux-cli.cdx.json": "{}",
+    "SHA256SUMS-x86_64-pc-windows-msvc.txt": "sums", "SHA256SUMS-x86_64-unknown-linux-gnu.txt": "sums",
+    "latest.json": '{"version":"0.2.2-nightly.20261020000000"}',
+  };
+  const stale = "Ibis-macOS-Intel-20261020000000-earlier.app.tar.gz";
+  const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: { ...kept, [stale]: "earlier package" } } } });
+  // The Tauri feed is signed only while the Tauri apps are built.
+  rmSync(join(f.dir, "feed/tauri-nightly.json"));
+  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "false" });
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const { calls, releases } = f.state();
+  for (const [name, bytes] of Object.entries(kept)) assert.equal(releases.nightly.assets[name], bytes, name);
+  assert.equal(releases.nightly.assets[stale], undefined, "the Mac's earlier versioned archive still rotates out");
+  assert.ok(releases.nightly.assets["appcast-arm64.xml"] && releases.nightly.assets["Ibis-synthetic.zip"]);
+  assert.ok(!calls.some((args) => args.includes("feed/tauri-nightly.json")));
+  assert.match(releases.nightly.body, /Windows and Linux Nightly builds are paused until the native Mac beta ships/);
+});
+
+test("nightly publication refuses to guess whether Windows and Linux are paused", { skip }, (t) => {
+  const f = fixture(t, { currentSha: "b".repeat(40) });
+  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "" });
+  assert.notEqual(result.status, 0);
+  assert.equal(f.state().calls.length, 0);
 });
 
 test("nightly read failures and malformed ref responses stop before any publication mutation", { skip }, (t) => {

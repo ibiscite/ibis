@@ -131,13 +131,13 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         return reviewTextSize != nil
     }
 
-    var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.largerText }
+    var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.preferences.largerText }
 
     var reviewReadFailed: Bool {
         !preferences.busy && preferences.saved == nil && preferences.problem != nil
     }
 
-    func useLargerTextForReview() { preferences.change(largerText: true) }
+    func useLargerTextForReview() { preferences.change(.largerText, .boolean(true)) }
 
     var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
     func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
@@ -380,24 +380,14 @@ final class NativePreferences: ObservableObject {
 
     func openPasteAccess() {
         refreshPasteAccess()
-        guard saved?.paste == true, !pasteGranted else { return }
+        guard saved?.preferences.paste == true, !pasteGranted else { return }
         PermissionHelper.shared.show { [weak self] in self?.refreshPasteAccess() }
     }
 
-    func change(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil, paste: Bool? = nil,
-                searchGlyph: SearchGlyph? = nil) {
+    func change(_ key: SettingsPreference, _ value: PreferenceValue) {
         guard saved != nil else { return }
-        let patch = SettingsPatch.patch(appearance: appearance, density: density, largerText: largerText,
-                                        paste: paste, searchGlyph: searchGlyph)
-        let matches: @Sendable (SettingsResult) -> Bool = { saved in
-            (appearance == nil || saved.appearance == appearance)
-                && (density == nil || saved.density == density)
-                && (largerText == nil || saved.largerText == largerText)
-                && (paste == nil || saved.paste == paste)
-                && (searchGlyph == nil || saved.searchGlyph == searchGlyph?.rawValue)
-        }
-        send(resettingText: largerText != nil, confirming: matches) { [engine] in
-            try await engine.applySettings(patch, confirming: matches)
+        send(resettingText: key == .largerText, confirming: { $0.preferences.value(key) == value }) { [engine] in
+            try await engine.setPreference(key, value)
         }
     }
 
@@ -408,7 +398,7 @@ final class NativePreferences: ObservableObject {
 
     private func useSaved(_ reply: SettingsResult, resetText: Bool) {
         saved = reply
-        libraries.read(reply.library)
+        libraries.read(reply.libraries.first)
         applied(reply, resetText)
     }
 
@@ -450,7 +440,7 @@ private struct SettingsScale: ViewModifier {
     @ObservedObject var preferences: NativePreferences
 
     func body(content: Content) -> some View {
-        let scale: CGFloat = preferences.saved?.largerText == true ? 1.25 : 1
+        let scale: CGFloat = preferences.saved?.preferences.largerText == true ? 1.25 : 1
         GeometryReader { viewport in
             // Lay out the controls in the space that will be visible after scaling.
             content
@@ -638,8 +628,8 @@ private struct NativeSettingsForm: View {
             }
             if let saved, preferences.pane == .appearance {
                 Section {
-                    AppearancePreview(appearance: saved.appearance, density: saved.density,
-                                      searchGlyph: saved.pickerSearchGlyph)
+                    AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density,
+                                      searchGlyph: saved.preferences.searchGlyph)
                         .frame(maxWidth: 420)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -668,26 +658,14 @@ private struct NativeSettingsForm: View {
 
     @ViewBuilder private func preferenceRow(_ row: SettingsRow, _ preference: SettingsPreference,
                                             saved: SettingsResult) -> some View {
+        let saved = saved.preferences
         switch preference {
-        case .appearance:
-            choice(row, value: saved.appearance.rawValue) {
-                if let appearance = Appearance(rawValue: $0) { preferences.change(appearance: appearance) }
-            }
-        case .density:
-            choice(row, value: saved.density.rawValue) {
-                if let density = Density(rawValue: $0) { preferences.change(density: density) }
-            }
-        case .searchGlyph:
-            choice(row, value: saved.searchGlyph) {
-                if let glyph = SearchGlyph(rawValue: $0) { preferences.change(searchGlyph: glyph) }
-            }
-        case .paste:
+        case .appearance, .density, .searchGlyph:
+            choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
+        case .paste, .giveBackClipboard, .largerText:
             preferenceSwitch(row, state: Binding(
-                get: { preferences.saved?.paste ?? saved.paste }, set: { preferences.change(paste: $0) }
-            ))
-        case .largerText:
-            preferenceSwitch(row, state: Binding(
-                get: { preferences.saved?.largerText ?? saved.largerText }, set: { preferences.change(largerText: $0) }
+                get: { (preferences.saved?.preferences ?? saved).value(preference).isOn },
+                set: { preferences.change(preference, .boolean($0)) }
             ))
         }
     }
@@ -784,8 +762,8 @@ private struct NativeSettingsForm: View {
     }
 
     private func permissionRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
-        let needsAccess = saved.paste && !preferences.pasteGranted
-        let wording: PickerWord = if !saved.paste {
+        let needsAccess = saved.preferences.paste && !preferences.pasteGranted
+        let wording: PickerWord = if !saved.preferences.paste {
             .copyMode
         } else if needsAccess {
             .settingsPasteAccessNeeded

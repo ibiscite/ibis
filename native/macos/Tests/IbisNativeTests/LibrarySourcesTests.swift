@@ -20,8 +20,8 @@ final class LibrarySourcesTests: XCTestCase {
 
         try Data("{".utf8).write(to: fixture.library, options: .atomic)
         let readback = try await engine.readSettings()
-        XCTAssertEqual(readback.library?.missing, false)
-        libraries.read(readback.library)
+        XCTAssertEqual(readback.libraries.first?.missing, false)
+        libraries.read(readback.libraries.first)
         state.opened(try await engine.open(request))
         XCTAssertEqual(libraries.savedCondition, .unreadable)
         XCTAssertNil(libraries.missingFile)
@@ -46,7 +46,7 @@ final class LibrarySourcesTests: XCTestCase {
 
         let moved = fixture.root.appendingPathComponent("Moved.csljson")
         try FileManager.default.moveItem(at: fixture.library, to: moved)
-        libraries.read(try await engine.readSettings().library)
+        libraries.read(try await engine.readSettings().libraries.first)
         XCTAssertEqual(libraries.savedCondition, .missing)
         XCTAssertEqual(libraries.missingFile, fixture.library)
         guard case .unavailable(_, .locate(_, let file)) = state.library(selection: nil) else {
@@ -56,7 +56,7 @@ final class LibrarySourcesTests: XCTestCase {
 
         state.opened(try await engine.open(request))
         try FileManager.default.moveItem(at: moved, to: fixture.library)
-        libraries.read(try await engine.readSettings().library)
+        libraries.read(try await engine.readSettings().libraries.first)
         XCTAssertNil(libraries.savedCondition)
         XCTAssertNil(libraries.missingFile)
         state.opened(try await engine.open(request))

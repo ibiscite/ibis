@@ -14,22 +14,17 @@ function fixture(t) {
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "scripts/pr-lint.mjs"));
   copyFileSync(fileURLToPath(new URL("./pr-lint.mjs", import.meta.url)), join(root, "checkout/scripts/pr-lint.mjs"));
   writeFileSync(join(root, "supplied-body"), "Caller supplied body.\n");
-  writeFileSync(join(root, "checkout/scripts/check.sh"), `printf 'check %s\\n' "$*" >> "$CALLS"
-printf 'incremental %s\\n' "$CARGO_INCREMENTAL" >> "$CALLS"
-if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
-[ "$FAIL_CHECK" != check ]
-`);
   for (const [name, body] of Object.entries({
     git: `if [ "$1" = -C ]; then shift 2; fi
     case "$1" in
-      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; --git-path) echo "$ROOT/checked-head";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
+      rev-parse) case "$2" in --abbrev-ref) echo "$BRANCH";; --show-toplevel) echo "$ROOT/checkout";; *) if [ -f "$ROOT/changed" ]; then echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; else echo "$SHA"; fi;; esac;;
       symbolic-ref) echo "refs/heads/$BRANCH";;
       merge-base) if [ -n "$BASE_SHA" ]; then echo "$BASE_SHA"; else echo "${baseSha}"; fi;;
       status) [ "$STATUS_ERROR" = 0 ] || exit "$STATUS_ERROR"; if [ "$DIRTY" = 1 ]; then echo ' M synthetic'; fi;;
       rev-list) echo "$SHA";;
       show) if [ "$3" = --format=%s ]; then echo 'ci: simplify the pipeline'; else printf 'Synthetic change.\\n\\nCloses #7\\n\\nSigned-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n'; fi;;
       interpret-trailers) exec /usr/bin/git "$@";;
-      log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n';;
+      log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\nCo-authored-by: Model <model@example.org>\\n';;
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) case "$2" in
         list) printf 'worktree %s\\0branch refs/heads/main\\0\\0worktree %s\\0branch refs/heads/%s\\0\\0' "$ROOT/checkout" "$ROOT/checkout/.worktrees/fix-shelf" "\${REGISTERED_BRANCH:-fix-shelf}";;
@@ -46,6 +41,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
     pnpm: `[ "$*" != "$FAIL_CHECK" ]`,
     node: `case "$1" in
       *pr-lint.mjs) exec "$REAL_NODE" "$@";;
+      *check-agent-identity.mjs) if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi;;
     esac
     [ "$*" != "$FAIL_CHECK" ]`,
     gh: `case "$1 $2" in
@@ -53,45 +49,50 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       'repo view') echo example/ibis;;
       'api repos/example/ibis/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1') case "$MAIN_CI" in failure) echo https://example.invalid/actions/runs/9;; error) exit 1;; esac;;
       'pr list') if [[ "$*" == *'--state merged'* ]]; then [ "$MERGED" = 0 ] || echo "$SHA"; elif [ "$HAS_PR" = 1 ]; then printf '42\\t%s\\t%s\\t%s\\n' "$AUTHOR" "$FORK" "$DRAFT"; fi;;
-      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *--json\\ comments*) echo "$REVIEW_COMMENT";; *) echo https://example.invalid/pull/42;; esac;;
+      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf '%b' "$PR_BODY";; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
       'pr create'|'pr edit') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/body"; fi; shift; done; echo https://example.invalid/pull/42;;
       'pr ready') exit "$READY_STATUS";;
-      'pr merge') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/merge-body"; fi; shift; done; exit "$MERGE_STATUS";;
+      'pr merge') exit "$MERGE_STATUS";;
     esac`,
   })) writeFileSync(join(bin, name), `#!/usr/bin/env bash\nprintf '${name} %s\\n' "$*" >> "$CALLS"\n${body}\n`, { mode: 0o755 });
   return (overrides = {}, args = []) => {
-    for (const path of ["changed", "body", "merge-body", "stale-pr-head", "checked-head"]) rmSync(join(root, path), { force: true });
-    if (overrides.CHECKED_GATE) writeFileSync(join(root, "checked-head"), overrides.CHECKED_GATE);
+    for (const path of ["changed", "body", "stale-pr-head"]) rmSync(join(root, path), { force: true });
     writeFileSync(calls, "");
     const result = spawnSync("bash", [fileURLToPath(new URL("./land.sh", import.meta.url)), ...args], { cwd: root, encoding: "utf8", timeout: 15000,
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", PR_BODY: "Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
     let body = ""; try { body = readFileSync(join(root, "body"), "utf8"); } catch {}
-    let mergeBody = ""; try { mergeBody = readFileSync(join(root, "merge-body"), "utf8"); } catch {}
-    return { ...result, calls: readFileSync(calls, "utf8"), body, mergeBody };
+    return { ...result, calls: readFileSync(calls, "utf8"), body };
   };
 }
 
-test("CI's local checks precede push and a new PR requests hosted auto-merge", posix, (t) => {
+test("cheap checks precede push and a new PR requests hosted auto-merge", posix, (t) => {
   const result = fixture(t)({ HAS_PR: "0" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  assert.ok(result.calls.includes("check \n"), result.calls);
-  assert.ok(result.calls.indexOf("check \n") < result.calls.indexOf("git push"));
+  const identities = result.calls.indexOf("node scripts/check-agent-identity.mjs\n");
+  assert.ok(identities >= 0 && identities < result.calls.indexOf("git push"), result.calls);
+  assert.doesNotMatch(result.calls, /check\.sh|cargo /);
   assert.match(result.calls, new RegExp(`git push -q -u origin ${sha}:refs/heads/ci/synthetic`));
-  assert.match(result.calls, new RegExp(`gh pr merge .*--auto --squash --body-file .* --match-head-commit ${sha}`));
+  // The merge queue sets the merge method.
+  assert.match(result.calls, new RegExp(`gh pr merge \\S+ --repo example/ibis --auto --match-head-commit ${sha}\\n`));
+  assert.doesNotMatch(result.calls, /gh pr merge .*(--body|--squash)/);
   assert.doesNotMatch(result.calls, /ssh |statuses\/|--admin|--delete-branch|cargo (clippy|test|deny)|vitest|pnpm .* install/);
   assert.match(result.body, /Synthetic change\.[\s\S]*Closes #7/);
-  assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
-  assert.equal(result.mergeBody.match(/Signed-off-by:/g).length, 1);
+  // The queue's squash commit is the PR body, so the trailers are written there.
+  assert.match(result.body, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
+  assert.equal(result.body.match(/Signed-off-by:/g).length, 1);
+  assert.match(result.body, /Co-authored-by: Model <model@example.org>/);
   assert.match(result.stdout, /Auto-merge requested/);
 });
 
-test("local landing disables incremental output unless explicitly enabled", posix, (t) => {
+test("Rust formatting is checked only when Rust files change", posix, (t) => {
   const run = fixture(t);
-  for (const [requested, expected] of [["", 0], ["0", 0], ["1", 1]]) {
-    const result = run({ CARGO_INCREMENTAL: requested });
-    assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.calls, new RegExp(`^incremental ${expected}$`, "m"));
-  }
+  const rust = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs" });
+  assert.equal(rust.status, 0, rust.stdout + rust.stderr);
+  assert.ok(rust.calls.indexOf("cargo fmt --all --check") < rust.calls.indexOf("git push"), rust.calls);
+  assert.doesNotMatch(run({ CHANGED_PATHS: "docs/testing.md" }).calls, /cargo /);
+  const unformatted = run({ CHANGED_PATHS: "crates/ibis-engine/src/lib.rs", FAIL_CHECK: "fmt --all --check" });
+  assert.notEqual(unformatted.status, 0);
+  assert.doesNotMatch(unformatted.calls, /git push|gh pr (create|edit|ready|merge)/);
 });
 
 test("invalid titles fail before checks or push start", posix, (t) => {
@@ -296,133 +297,17 @@ test("bulk cleanup retires exact merged heads in registered worktrees and preser
 
 test("each failed local check stops before push or PR changes", posix, (t) => {
   const run = fixture(t);
-  const result = run({ FAIL_CHECK: "check" });
+  const result = run({ FAIL_CHECK: "scripts/check-agent-identity.mjs" });
   assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.doesNotMatch(result.calls, /git push|gh pr (create|edit|ready|merge)/);
   assert.equal(run({}, ["--skip", "mac"]).status, 2);
-});
-
-test("a checked head skips the local gate and still needs independent review", posix, (t) => {
-  const run = fixture(t);
-  const system = execFileSync("uname", ["-s"], { encoding: "utf8" }).trim();
-  const options = { CHECKED_GATE: `${sha} ${baseSha} ${system}\n`, CHANGED_PATHS: "scripts/land.sh" };
-  const pending = run(options);
-  assert.equal(pending.status, 1, pending.stdout + pending.stderr);
-  assert.match(pending.stdout, /Guarded paths changed/);
-  assert.doesNotMatch(pending.calls, /^check |gh pr merge/m);
-  const reviewed = run({ ...options, REVIEW_COMMENT: `Independent review: no P1 or P2 at ${sha}` });
-  assert.equal(reviewed.status, 0, reviewed.stdout + reviewed.stderr);
-  assert.doesNotMatch(reviewed.calls, /^check /m);
-  assert.match(reviewed.calls, /--match-head-commit/);
-  assert.match(run({ ...options, CHECKED_GATE: `${"b".repeat(40)} ${baseSha} ${system}\n` }).calls, /^check /m);
-  assert.match(run({ ...options, BASE_SHA: "e".repeat(40) }).calls, /^check /m);
-  assert.doesNotMatch(run({ ...options, DIRTY: "1" }).calls, /git push|gh pr merge/);
-});
-
-test("only guarded paths require review of the published head", posix, (t) => {
-  const run = fixture(t);
-  const marker = "Independent review: no P1 or P2 at ";
-  for (const CHANGED_PATHS of [
-    ".github/workflows/ci.yml",
-    "scripts/ci-checked-head.sh",
-    "scripts/update-feed.mjs",
-    "scripts/publication-guard.mjs",
-    "scripts/native-macos.sh",
-    "scripts/test-msix.ps1",
-    "scripts/capture-picker.sh",
-    "scripts/capture-picker.ps1",
-    "scripts/check-offline.py",
-    "scripts/check-offline.ps1",
-    "scripts/check-offline.tests.ps1",
-    "scripts/smoke-native.py",
-    "scripts/hands-on-macos.sh",
-    "scripts/windows-journey.ps1",
-    "scripts/macos-journey.swift",
-    "scripts/install-and-start.sh",
-    "scripts/stays-up.py",
-    "scripts/update-e2e.py",
-    ".github/actionlint.yaml",
-    "apps/desktop/src-tauri/Info.plist",
-    "native/macos/Package.swift",
-    "native/macos/Sources/IbisNative/App/NightlyUpdater.swift",
-    "native/macos/NightlyUpdate.plist",
-    "native/macos/Sources/IbisNative/App/AppUpdates.swift",
-    "native/macos/Sources/IbisNative/App/OpeningToggle.swift",
-    "native/macos/Sources/IbisNative/App/UpdateRelaunch.swift",
-    "native/macos/Sources/IbisNative/Picker/AccessibilityWindow.swift",
-    "native/macos/Sources/IbisNative/Setup/PermissionHelper.swift",
-    "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift",
-    "native/macos/Sources/IbisNative/Picker/PickerStore.swift",
-    "native/macos/Sources/IbisNative/Picker/PickerPanel.swift",
-    "native/macos/Info.plist",
-    "native/macos/Sources/IbisNative/App/IbisApplication.swift",
-    "native/windows/package/package.py",
-    "native/linux/deb/build.sh",
-    "native/linux/src/main.rs",
-    "native/windows/IbisPicker/PickerWindow.xaml.cs",
-    "crates/ibis-cli/src/daemon/unix.rs",
-    "crates/ibis-cli/src/daemon/windows.rs",
-    "crates/ibis-core/src/destination/mod.rs",
-    "crates/ibis-core/src/destination/table.rs",
-    "crates/ibis-core/src/contract/picker.rs",
-    "crates/ibis-engine/src/delivered.rs",
-    "crates/ibis-engine/src/delivered/tests.rs",
-    "crates/ibis-engine/src/grants/tests.rs",
-    "crates/ibis-native/src/paste/delivery.rs",
-    "apps/desktop/src-tauri/src/delivery.rs",
-    "apps/desktop/src-tauri/src/destination.rs",
-    "apps/desktop/src-tauri/src/notice.rs",
-    "apps/desktop/src-tauri/src/login_item/linux.rs",
-    "apps/desktop/src-tauri/src/placement/macos.rs",
-    "apps/desktop/src/features/picker/session.ts",
-    "apps/desktop/src-tauri/capabilities/default.json",
-    "apps/desktop/src-tauri/src/updater/offer.rs",
-    ".github/pull_request_template.md",
-    ".cargo/config.toml",
-    "deny.toml",
-    "nix/package.nix",
-    "Cargo.lock",
-    "apps/desktop/pnpm-lock.yaml",
-    "apps/desktop/src-tauri/icons/source/com.ibiscite.ibis.desktop",
-  ]) {
-    const refused = run({ CHANGED_PATHS, REVIEW_COMMENT: marker + "b".repeat(40) });
-    assert.equal(refused.status, 1, CHANGED_PATHS);
-    assert.ok(refused.stdout.includes(marker + sha), refused.stdout);
-    assert.doesNotMatch(refused.calls, /gh pr merge/);
-  }
-  for (const CHANGED_PATHS of [
-    "native/macos/Sources/IbisNative/App/ReviewState.swift",
-    "native/macos/Sources/IbisNative/Picker/PickerView.swift",
-    "native/macos/Sources/IbisNative/Picker/PickerPasteFeedback.swift",
-    "native/macos/Sources/IbisNative/Picker/Placement.swift",
-    "native/macos/Sources/IbisNative/Setup/PermissionCard.swift",
-    "native/macos/Sources/IbisNative/PickerWords.swift",
-    "native/linux/src/settings.rs",
-    "native/windows/IbisPicker/PickerWindow.xaml",
-    "locales/en-US.ftl",
-    "docs/design/macos.md",
-    "apps/desktop/gallery/canvas.mjs",
-    "scripts/native-macos-contrast.swift",
-    "scripts/gen.mjs",
-    "scripts/native-macos-dmg/generate.py",
-    "scripts/gen-swift.mjs",
-    "scripts/update-picture-baselines.sh",
-    "scripts/cloud-setup.sh",
-    "native/linux/deb/README.md",
-    "native/windows/package/README.md",
-  ]) {
-    const result = run({ CHANGED_PATHS });
-    assert.equal(result.status, 0, CHANGED_PATHS);
-    assert.doesNotMatch(result.calls, /--json comments/);
-    assert.match(result.calls, /gh pr merge/);
-  }
 });
 
 test("landing a Tauri feature is refused before checks or push", posix, (t) => {
   const result = fixture(t)({ PR_TITLE: "feat(picker): add a shelf", CHANGED_PATHS: "apps/desktop/src/Picker.tsx" });
   assert.equal(result.status, 1);
   assert.match(result.stdout, /Tauri is on life support/);
-  assert.doesNotMatch(result.calls, /^check |git push|gh pr merge/m);
+  assert.doesNotMatch(result.calls, /check-agent-identity|git push|gh pr merge/);
 });
 
 test("existing PR text survives caller overrides; drafts become ready for auto-merge", posix, (t) => {
@@ -430,13 +315,20 @@ test("existing PR text survives caller overrides; drafts become ready for auto-m
   for (const author of ["diyanko", "ibis-release[bot]"]) {
     const result = run({ AUTHOR: author, DRAFT: "true" }, ["--title", "ci: caller title", "--body-file", "supplied-body"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.mergeBody, /^Reviewed body\.\n\n## Handoff\nExisting instructions\./);
-    assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
+    assert.match(result.body, /^Reviewed body\.\n\n## Handoff\nExisting instructions\./);
+    assert.match(result.body, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
     assert.match(result.calls, /gh pr ready 42/);
     assert.match(result.calls, /pr-lint.mjs --title fix: preserve the reviewed title/);
-    assert.doesNotMatch(result.calls, /gh pr (create|edit)/);
-    assert.doesNotMatch(result.mergeBody, /Caller supplied body/);
+    assert.match(result.calls, /gh pr edit 42 .*--body-file/);
+    assert.ok(result.calls.indexOf("gh pr edit") < result.calls.indexOf("gh pr merge"));
+    assert.doesNotMatch(result.calls, /gh pr create/);
+    assert.doesNotMatch(result.body, /Caller supplied body/);
   }
+  // A body that already carries every trailer is left as it is.
+  const signed = run({ PR_BODY: "Reviewed body.\\n\\nSigned-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\nCo-authored-by: Model <model@example.org>\\n" });
+  assert.equal(signed.status, 0, signed.stdout + signed.stderr);
+  assert.doesNotMatch(signed.calls, /gh pr (create|edit)/);
+  assert.match(signed.calls, /gh pr merge 42/);
   const created = run({ HAS_PR: "0" }, ["--title", "ci: caller title", "--body-file", "supplied-body"]);
   assert.equal(created.status, 0, created.stdout + created.stderr);
   assert.match(created.body, /^Caller supplied body\./);

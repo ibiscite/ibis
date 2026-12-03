@@ -75,8 +75,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
 
-    public Task<SettingsResult> ApplySettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestApply(patch), cancellation);
+    // A Settings row sends its preference key and the value it shows.
+    public Task<SettingsResult> SetPreferenceAsync(SettingsPreference key, PreferenceValue value, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSet(key, value), cancellation);
 
     public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
@@ -130,17 +131,20 @@ internal sealed class PickerEngine : IDisposable
     }
 
     /// <summary>The reply to turn <paramref name="id"/>, decoded as the method's generated reply type.</summary>
-    internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlySpan<byte> frame)
+    internal static TReply Reply<TParams, TReply>(EngineMethod<TParams, TReply> method, long id, ReadOnlyMemory<byte> frame)
     {
-        var reader = new Utf8JsonReader(frame);
-        using var response = JsonDocument.ParseValue(ref reader);
+        using var response = JsonDocument.Parse(frame);
         if (response.RootElement.ValueKind != JsonValueKind.Object ||
             !response.RootElement.TryGetProperty("id", out var replyId) ||
             replyId.ValueKind != JsonValueKind.Number || !replyId.TryGetInt64(out long receivedId) || receivedId != id)
             throw new IOException("Ibis engine returned a reply for a different turn.");
         if (response.RootElement.TryGetProperty("error", out var error))
-            throw new PickerRequestException(error.ValueKind == JsonValueKind.Object &&
-                error.TryGetProperty("code", out var code) && code.TryGetInt32(out int number) ? number : 0);
+        {
+            if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
+                code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
+                throw new IOException("Ibis engine returned an invalid error code.");
+            throw new PickerRequestException(number);
+        }
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");
 

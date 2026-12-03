@@ -264,7 +264,7 @@ fn sections_count_the_untruncated_search_and_fill_recent_sections() {
             "Vale",
         ]
     );
-    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::German);
+    let recents = find(&engine, "", std::slice::from_ref(&selected.id), Language::English);
     assert_eq!(recents.count_label, None);
     assert_eq!(recents.sections[0].kind, PickerSectionKind::CitedHere);
     assert_eq!(recents.sections[0].rows[0].id, selected.id);
@@ -311,11 +311,6 @@ fn picker_projects_journal_and_web_details_from_a_ris_library() {
     assert_eq!(accessed.date_text.as_deref(), Some("read 2025-03-04"));
     assert_eq!(accessed.bylines[0], "Tavi Fen · tides.example.org");
     assert_eq!(accessed.full_byline, "Tavi Fen · read 2025-03-04 · tides.example.org");
-    let german = find(&engine, "tide report", &[], Language::German);
-    assert_eq!(
-        german.sections[0].rows[0].date_text.as_deref(),
-        Some("gelesen am 2025-03-04")
-    );
 
     let missing = inspect("untimed notice");
     assert!(missing.date_text.is_none());
@@ -394,7 +389,6 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
     );
-    assert_eq!(reasons("peregrinations", Language::German), ["Treffer im Abstract"]);
     assert_eq!(reasons("lantrns", Language::English), ["Spelling match"]);
     assert_eq!(
         reasons("pernoctation unobtainium", Language::English),
@@ -456,23 +450,6 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
             .collect::<String>(),
         preview.text
     );
-    let german = {
-        let mut picker = PickerSession::default();
-        picker.open(
-            &engine,
-            ready_library(),
-            scope("apa"),
-            Vec::new(),
-            Language::German,
-            None,
-        );
-        act(
-            &mut picker,
-            &engine,
-            json!({"intent":"type","query":"vale Seite12; fen Kapitel3"}),
-        )
-    };
-    assert!(german.citation.iter().all(|entry| entry.details.locator.is_some()));
     // A signal is read only before more words; a plain title search is left alone.
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"see vale"}));
     assert_eq!(state.citation[0].details.prefix.as_deref(), Some("see"));
@@ -669,6 +646,21 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
 }
 
 #[test]
+fn removing_the_highlight_clears_the_choice_kept_for_resume() {
+    let (_dir, engine) = two_books();
+    let (vale, _) = ids(&engine);
+    let mut picker = with_recent(&engine, vec![vale.clone()]);
+    let state = act(&mut picker, &engine, json!({"intent":"highlight","item":vale}));
+    assert_eq!(state.highlight.as_ref(), Some(&vale));
+    assert_eq!(picker.take_resume(true).unwrap().chosen.as_ref(), Some(&vale));
+
+    act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
+    let resume = picker.take_resume(true).unwrap();
+    assert!(resume.highlight.is_none());
+    assert!(resume.chosen.is_none());
+}
+
+#[test]
 fn tab_adds_a_second_reference_from_the_recent_list() {
     let (_dir, engine) = two_books();
     let (vale, fen) = ids(&engine);
@@ -822,6 +814,40 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
+    let focus_footer = |state: &PickerState| {
+        let action = state
+            .screen
+            .actions
+            .iter()
+            .find(|action| action.id == PickerActionId::FocusFooter)
+            .unwrap();
+        assert_eq!(action.label, "Focus Picker Footer");
+        assert_eq!(action.macos_key.as_deref(), Some("Shift+Tab"));
+        action.enabled
+    };
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    assert!(focus_footer(&act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"zzznevermatched"})
+    )));
+
+    let none = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(!focus_footer(&none));
+    let (_practice, practice) = PickerSession::open_practice(&engine, Language::English);
+    assert!(!focus_footer(&practice));
+}
+
+#[test]
 fn picker_open_names_the_library_and_offers_its_fix() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("references.bib");
@@ -922,7 +948,7 @@ fn picker_words_reject_transport_diagnostics() {
         )
         .is_none()
     );
-    for language in [Language::English, Language::German, Language::Arabic] {
+    for language in Language::ALL {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
     }
 }

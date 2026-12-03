@@ -1,16 +1,30 @@
 import CIbisNative
 import Foundation
 
-extension SettingsPatch {
-    static func patch(appearance: Appearance? = nil, density: Density? = nil, largerText: Bool? = nil,
-                      paste: Bool? = nil, searchGlyph: SearchGlyph? = nil, shortcut: ShortcutSetting? = nil) -> Self {
-        SettingsPatch(appearance: appearance, density: density, largerText: largerText,
-                      paste: paste, searchGlyph: searchGlyph, shortcut: shortcut)
+extension PreferenceValue {
+    /// A choice's id, or nil for a switch.
+    var choice: String? { if case let .string(id) = self { id } else { nil } }
+    /// A switch's state; false for a choice.
+    var isOn: Bool { if case let .boolean(on) = self { on } else { false } }
+}
+
+extension SettingsPreferences {
+    /// The saved value of one row, as the engine takes it back.
+    func value(_ key: SettingsPreference) -> PreferenceValue {
+        switch key {
+        case .searchGlyph: .string(searchGlyph.rawValue)
+        case .appearance: .string(appearance.rawValue)
+        case .density: .string(density.rawValue)
+        case .largerText: .boolean(largerText)
+        case .paste: .boolean(paste)
+        case .giveBackClipboard: .boolean(giveBackClipboard)
+        }
     }
 }
 
 private protocol ReconnectableRPC: PickerRPC {}
 extension SettingsReadMethod: ReconnectableRPC {}
+extension DiagnosticsReportMethod: ReconnectableRPC {}
 extension PickerCapturePolicyMethod: ReconnectableRPC {}
 extension PickerOpenMethod: ReconnectableRPC {}
 extension PickerFormsMethod: ReconnectableRPC {}
@@ -37,6 +51,9 @@ final class EngineClient: @unchecked Sendable {
     /// After reconnecting, the shell must read the recovered session before editing or delivering.
     private var restoredSession = false
     private var nextID: UInt64 = 0
+    /// For Copy Diagnostics: why the last connection failed, and the latest deliveries.
+    private var lastConnectionError: String?
+    private var deliveries = Diagnostics.DeliveryLog()
 
     init(binary: URL, configuration: URL? = nil) {
         self.binary = binary
@@ -134,14 +151,32 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
 
+    /// The engine's diagnostics report with this app's facts, as plain text.
+    /// When no engine answers, the app's facts alone, so there is always a report.
+    func diagnostics(_ facts: ShellFacts) async -> String {
+        let text = try? await onQueue {
+            let deliveries = self.deliveries.withVersions()
+            do {
+                let shell = facts.with(connectionError: self.lastConnectionError, deliveries: deliveries)
+                return try self.read(DiagnosticsReportMethod.self, DiagnosticsRequest(shell: shell)).text
+            } catch {
+                let reason = (error as? Rejected).map { "rejected.\($0.code)" } ?? Diagnostics.connectionCode(error)
+                return Diagnostics.unreachable(facts.with(connectionError: reason, deliveries: deliveries))
+            }
+        }
+        return text ?? Diagnostics.unreachable(facts)
+    }
+
     func readSettings(_ request: SettingsReadRequest = .read) async throws -> SettingsResult {
         try await onQueue { try self.read(SettingsReadMethod.self, request) }
     }
 
-    func applySettings(
-        _ patch: SettingsPatch, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
-    ) async throws -> SettingsResult {
-        try await changeSettings(.apply(patch: patch), confirming: matches)
+    func setPreference(_ key: SettingsPreference, _ value: PreferenceValue) async throws -> SettingsResult {
+        try await changeSettings(.set(key: key, value: value), confirming: { $0.preferences.value(key) == value })
+    }
+
+    func setShortcut(_ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setShortcut(binding: binding), confirming: { $0.shortcut == binding })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -149,7 +184,7 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func chooseLibrary(_ file: URL) async throws -> SettingsResult {
-        try await changeSettings(.chooseFile(file: file.path), confirming: { $0.library?.file == file.path })
+        try await changeSettings(.chooseFile(file: file.path), confirming: { $0.libraries.first?.file == file.path })
     }
 
     func chooseZotero(restoreNightly: Bool) async throws -> SettingsResult {
@@ -185,8 +220,9 @@ final class EngineClient: @unchecked Sendable {
     ) async throws -> IbisDelivery? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
+            let app = self.lastOpening?.app
             do {
-                return try socket.withDeliveryFence {
+                let delivered = try socket.withDeliveryFence {
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
                     let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
                     let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
@@ -198,9 +234,13 @@ final class EngineClient: @unchecked Sendable {
                     }
                     return result
                 }
+                self.deliveries.record(app: app, result: delivered)
+                return delivered
             } catch is Rejected {
+                self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed
             } catch {
+                self.deliveries.record(app: app, result: nil)
                 self.socket = nil
                 throw error
             }
@@ -240,6 +280,7 @@ final class EngineClient: @unchecked Sendable {
             throw error
         } catch {
             socket = nil
+            lastConnectionError = Diagnostics.connectionCode(error)
             // An incompatible engine or unauthenticated peer must be fixed before retry.
             if let reason = error as? DaemonError, reason == .wrongPeer || reason == .newerEngine {
                 throw reason
@@ -250,6 +291,7 @@ final class EngineClient: @unchecked Sendable {
                 throw error
             } catch {
                 socket = nil
+                lastConnectionError = Diagnostics.connectionCode(error)
                 throw error
             }
         }

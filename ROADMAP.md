@@ -15,10 +15,16 @@ The [README](README.md), [architecture](docs/architecture.md) and
 [compatibility guide](docs/compatibility.md) describe what works now.
 The milestones below order the work. Nightly is public while Ibis is being
 built, and the beta is the native Mac Nightly given to a few named testers
-([M2](#m2-the-native-mac-app-the-first-numbered-release)). The native Mac app is the first numbered release, followed by
-native Windows and then Linux with the same workflows. The full public stable
+([M2](#m2-the-native-mac-app-the-first-numbered-release)). The native Mac app is the first numbered release, with native
+Windows and Linux development proceeding in parallel. The full public stable
 release is 1.0, after the product in milestones M0 to M5 is complete and
 qualified on real systems and apps (the maintainer, 2026-11-28).
+
+Ibis is a solo project, tested on the maintainer's own Mac, Windows and Linux
+machines. The Mac comes first, and everything is built for Windows and Linux
+too. The engine, CLI and backend are built out and standardized first; design
+and interface work follows or runs alongside
+([0075](docs/decisions/0075-solo-project.md)).
 
 ## How we build
 
@@ -30,8 +36,9 @@ qualified on real systems and apps (the maintainer, 2026-11-28).
 - **Simplest correct form.** Build the smallest useful feature that is right.
   Cases nobody has met wait. Functionality first, then polish.
 - **Subtract before adding.** One owner and one way to do each job. Delete the
-  code, tests and docs a replacement makes unnecessary. Before 1.0, keep no
-  compatibility code for Ibis's own formats, and settings may reset on update.
+  code, tests and docs a replacement makes unnecessary. Before 1.0, break and
+  rebuild correctly. Write no compatibility code, migrations or fallbacks for
+  old formats or settings.
 - **Define once.** Derive contracts, wording, interface values and checks from
   their owner. Remove layers and process steps that make changes harder.
 - **Engine first.** Shared facts and behavior live in Rust; front ends submit
@@ -50,39 +57,13 @@ qualified on real systems and apps (the maintainer, 2026-11-28).
 - **Claim demonstrated support.** Use invented data for checks; qualify native
   behavior on the systems and apps the compatibility guide names. A support
   claim is a target row with recorded evidence.
-
-## The engine
-
-```
-inputs → model → operations → outputs → thin front ends
-```
-
-- **Inputs:** sources (Zotero, `.bib`, CSL-JSON, RIS, EndNote, adapters, a
-  folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
-  Untrusted parsers run in a child process of `ibis`.
-- **Model:** five nouns
-  ([0059](docs/decisions/0059-works-with-nothing-better-with-more.md)). A
-  **Source** is a snapshot with declared capabilities.
-  A **Selection** is ordered references with optional anchors, prefixes,
-  suffixes and forms. An **Anchor** is a place inside content; a locator is a
-  projection of it. A **Context** resolves optional facts (app, site, project,
-  explicit choice) to format, style, locale and bibliography. An **Output** is
-  written to a **Sink**: clipboard and paste, editor reply, file, standard
-  output, drag or open.
-- **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
-  format, export and share are compositions of `scan` and `render`.
-- **Four declared tables:** methods
-  ([0057](docs/decisions/0057-one-method-table.md)), sources, outputs and
-  targets. Rows say what they offer or `needs`, their `network` use and whether
-  they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
-  and the compatibility guide derive from them.
-- **Front ends** are projections with no handlers of their own. Settings have
-  one schema; everything Ibis says reaches people as a `Problem` in the notice
-  slot.
-
-Adding a manager costs one adapter and the conformance suite; a document type,
-one scanner and fixtures; an output, one row and one writer; an app, one target
-row with evidence; a front end, one projection.
+- **Fix at the owner.** If a fix would be copied, change the shared primitive.
+  Land root-cause changes in stages: add the primitive beside the old path,
+  move callers, then delete the old path.
+- **Encode lessons in structure.** Use a type, private visibility or generated
+  code to rule out mistakes. Add a check next and a prose rule last. Delete
+  checks made redundant by the shared primitive. A lesson never needs a new
+  decision record.
 
 ## Milestones
 
@@ -92,7 +73,7 @@ compete, reliability of an existing flow wins over new breadth
 ([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order and what is in flight.
+tracking issue holds the order.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better
@@ -109,7 +90,7 @@ reader and agents work the same at every rung, on whatever the engine can open.
   of installed packages report as Nightly qualification
   ([#2425](https://github.com/ibiscite/ibis/issues/2425)).
 - Nightly qualification and the installed-update test green.
-- Then a merge queue on main, one group at a time, keeping the checks on
+- The merge queue on main is active, one group at a time, with checks on
   pushes to main and the scheduled checks.
 
 ### M1 One contract for all shells
@@ -147,7 +128,7 @@ every support claim has proof. Only the native Mac app is in this release.
 
 **Beta first.** Before this release, the native Mac Nightly on macOS 26 and 27
 goes to a few named testers once the beta gate in
-[#2443](https://github.com/ibiscite/ibis/issues/2443) passes.
+[#2443](https://github.com/ibiscite/ibis/issues/2443) passes. Native Windows and Linux join Nightly as each becomes usable.
 
 | Capability | Rung 0 | Rung 1 | Rung 2 |
 | --- | --- | --- | --- |
@@ -179,9 +160,8 @@ goes to a few named testers once the beta gate in
 - **Release:** every package ships its licence notices, using the standard SPDX
   text where a dependency ships no file; every package is verified on its system
   before publishing; parsers are fuzzed nightly; releases carry provenance and
-  SBOMs, and stable ones cannot change. Until signing is decided near 1.0, macOS
-  uses the self-signed identity, so the project's own Homebrew tap and Nix come
-  first and the official cask waits.
+  SBOMs, and stable ones cannot change. Apple Developer ID is
+  deferred. The Mac Nightly stays self-signed.
 - **Help:** a documentation site covering install (with pictures of the
   first-launch block), first use, privacy and troubleshooting; an offline Copy
   Diagnostics from one engine report instead of telemetry; help screenshots
@@ -205,8 +185,7 @@ co-authors on different managers working from one reference set.
 | Is this in my library | a pasted identifier, reference or dropped PDF resolves to candidates; a held DOI cites at once; online lookup only after asking | Zotero's records | the same |
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
 
-- **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)
-  point 2): fields carrying the CSL citation JSON and Zotero's document
+- **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)): fields carrying the CSL citation JSON and Zotero's document
   preferences, wherever the client can write them. Ibis content controls only
   where the Word add-in cannot write fields, which is checked first.
 - **The reference set:** cited records, keys and fingerprints in one artifact
@@ -233,13 +212,15 @@ co-authors on different managers working from one reference set.
   network tier; Zotero attachments linked relative to its base directory
   resolve.
 
-### M4 Windows, then Linux, native
+### M4 Native Windows and Linux
 
 **Payoff:** the same Ibis on every desktop.
 
-Native Windows and then Linux apps match the Mac's user-facing features and
-workflows, each with its system's controls, and prove the same journeys on that
-system. Tauri is deleted on each system when its parity ledger closes.
+M4 runs alongside M2. The Windows app uses WinUI 3 and the Linux app uses
+GTK 4. The maintainer and agents test on the maintainer's own Windows and Linux
+machines. Each native app matches the Mac's user-facing workflows and proves
+the same journeys on its system. Tauri takes only fixes until the native app's
+parity ledger closes on each system.
 
 - **Delivery:** automatic paste on Windows, X11, and GNOME and KDE on Wayland
   after a one-time system consent. Sway and Hyprland copy and say so until

@@ -9,21 +9,15 @@ pub enum Language {
     #[default]
     #[serde(rename = "en-US")]
     English,
-    #[serde(rename = "de")]
-    German,
-    #[serde(rename = "ar")]
-    Arabic,
 }
 
 impl Language {
-    pub const ALL: [Self; 3] = [Self::English, Self::German, Self::Arabic];
+    pub const ALL: [Self; 1] = [Self::English];
 
     /// Its BCP 47 tag, as the catalogue file and the app's `lang` use it.
     pub const fn tag(self) -> &'static str {
         match self {
             Self::English => "en-US",
-            Self::German => "de",
-            Self::Arabic => "ar",
         }
     }
 

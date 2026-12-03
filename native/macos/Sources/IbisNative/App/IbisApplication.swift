@@ -1,4 +1,5 @@
 import AppKit
+import CIbisNative
 import Carbon
 import Combine
 import UniformTypeIdentifiers
@@ -111,6 +112,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var launchToggleRequests: [OpeningToggle]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ibis_native_watch_own_copies()
         let event = NSAppleEventManager.shared().currentAppleEvent
         let afterUpdate = UpdateRelaunch.consume()
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),
@@ -137,7 +139,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             menuState.seed(from: saved)
             statusMenu.update()
             // macOS dropped the paste grant during the update: ask again now, not at the next paste.
-            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.paste) }
+            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.preferences.paste) }
         }
         layoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
@@ -203,12 +205,34 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         let application = NSMenuItem()
         application.submenu = menu
         root.addItem(application)
+        // Text fields take Cut, Copy, Paste and Select All from these items; without
+        // them the keys do nothing. The picker routes its own keys, such as ⌘Z, first.
+        let edit = NSMenu(title: PickerWords.text(.editMenu))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.undo), action: Selector(("undo:")), keyEquivalent: "z"))
+        let redo = NSMenuItem(title: PickerWords.text(.editRedo), action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(redo)
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editCut), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editCopy), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editPaste), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: PickerWords.text(.editSelectAll), action: #selector(NSText.selectAll(_:)),
+                                keyEquivalent: "a"))
+        let editItem = NSMenuItem()
+        editItem.submenu = edit
+        root.addItem(editItem)
         let windows = NSMenu(title: PickerWords.text(.windowMenu))
         windows.addItem(NSMenuItem(title: PickerWords.text(.closeWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         let windowItem = NSMenuItem()
         windowItem.submenu = windows
         root.addItem(windowItem)
+        let help = NSMenu(title: PickerWords.text(.helpMenu))
+        help.addItem(item(PickerWords.text(.copyDiagnostics), action: #selector(copyDiagnostics)))
+        let helpItem = NSMenuItem()
+        helpItem.submenu = help
+        root.addItem(helpItem)
         NSApp.mainMenu = root
+        NSApp.helpMenu = help
     }
 
     private func activateAppWindow() {
@@ -251,6 +275,17 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         }
         libraryWindow = window
         window.showWindow(nil)
+    }
+
+    /// One plain-text report to paste into a bug report: codes and counts,
+    /// never titles, keys, paths or citations.
+    @objc private func copyDiagnostics() {
+        let facts = Diagnostics.facts(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil,
+                                      updates: updates.diagnostics)
+        Task { [engine] in
+            Diagnostics.copy(await engine.diagnostics(facts))
+            NoticeHUD.shared.show(PickerWords.text(.diagnosticsCopied))
+        }
     }
 
     @objc private func showSettings() {

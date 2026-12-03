@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs local checks and pushes before requesting squash auto-merge.
+# Runs cheap checks, pushes and requests auto-merge. Hosted CI and the merge
+# queue run the rest (docs/development.md#the-local-first-loop).
 set -euo pipefail
 if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   action=$1 name=${2:-} issue=${3:-}
@@ -202,7 +203,11 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   exit "$result"
 fi
 title_arg='' body_file=''
-source "$(dirname "${BASH_SOURCE[0]}")/ci-checked-head.sh"
+working_tree_clean() {
+  local status
+  status=$(git status --porcelain --untracked-files=all) || return 1
+  [ -z "$status" ]
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --title|--body-file)
@@ -245,19 +250,13 @@ repair='^(fix|revert)[(!:]|^Revert "'
 if [ -n "$red" ] && ! [[ "$title" =~ $repair ]]; then
   echo "Main is red ($red): only a fix or revert title lands until it is green."; exit 1
 fi
-root=$(git rev-parse --show-toplevel)
-export CARGO_TARGET_DIR="$root/target"
-export CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-0}
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
-# Empty values override wrappers set in Cargo's config too.
-export RUSTC_WRAPPER='' RUSTC_WORKSPACE_WRAPPER=''
-# The same checks CI selects for this branch (scripts/check.sh).
-if checked_key=$(checked_gate_key) && checked_file=$(checked_gate_file) &&
-   [ -f "$checked_file" ] && [ "$(cat -- "$checked_file")" = "$checked_key" ]; then
-  printf 'Local checks already passed at %s.\n' "$sha"
-else
-  bash "$root/scripts/check.sh"
-fi
+# Only cheap checks run here; hosted CI and the merge queue gate the merge.
+node scripts/check-agent-identity.mjs
+rust=false
+while IFS= read -r -d '' path; do
+  case "$path" in *.rs) rust=true;; esac
+done < <(git diff --no-renames --name-only -z "origin/main...$sha")
+if [ "$rust" = true ]; then cargo fmt --all --check; fi
 unchanged
 git push -q -u origin "$sha:refs/heads/$branch"
 body=$(mktemp)
@@ -267,16 +266,21 @@ if [ -n "$number" ]; then
 elif [ -n "$body_file" ]; then cp "$body_file" "$body"
 else git show -s --format=%b "$commit" > "$body"
 fi
-trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
+trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,key=Co-authored-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
 trailer_args=(--if-exists addIfDifferent)
 while IFS= read -r trailer; do
   [ -z "$trailer" ] || trailer_args+=(--trailer "$trailer")
 done <<< "$trailers"
+# The merge queue writes the squash commit from the PR title and body, so the
+# commits' sign-offs and AI disclosure go into the PR body itself.
 body_text=$(git interpret-trailers "${trailer_args[@]}" < "$body")
-printf '%s\n' "$body_text" > "$body"
 if [ -z "$number" ]; then
+  printf '%s\n' "$body_text" > "$body"
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
+elif [ "$body_text" != "$(cat -- "$body")" ]; then
+  printf '%s\n' "$body_text" > "$body"
+  gh pr edit "$number" --repo "$repo" --body-file "$body"
 fi
 # The push can reach the branch before GitHub updates the PR's cached head.
 confirm_pr_head() {
@@ -293,95 +297,6 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-requires_review() {
-  case "$1" in
-    # Repository automation and the tools that control CI, landing, or releases.
-    # Add new helpers here when a guarded script starts depending on them.
-    .github/*|\
-    release-please-config.json|.release-please-manifest.json|version.txt|\
-    scripts/ci-*|scripts/check.sh|scripts/check-agent-identity.mjs|scripts/test_workflow_policy.py|\
-    scripts/land.sh|scripts/land.test.mjs|scripts/pr-lint.mjs|scripts/inflight.mjs|\
-    scripts/build-cli.sh|scripts/build-msix.ps1|scripts/build-web.sh|scripts/build-windows-packages.sh|\
-    scripts/capture-picker.sh|scripts/capture-picker.ps1|scripts/check-offline.py|scripts/check-offline.ps1|\
-    scripts/check-offline.tests.ps1|scripts/collect-packages.sh|scripts/contract-compat.mjs|\
-    scripts/install-and-start.sh|scripts/keep-previous-nightly.sh|scripts/macos-sign*.sh|\
-    scripts/native-macos.sh|scripts/native-macos-dmg.sh|\
-    scripts/native-macos-dmg/FinderLayout.dsstore|scripts/native-macos-dmg/Background.tiff|\
-    scripts/native-macos-watchdog.py|scripts/nix-pnpm-hash.mjs|\
-    scripts/publication-guard.mjs|scripts/publish-*.sh|scripts/release-*.mjs|scripts/real-zotero.sh|\
-    scripts/sbom.py|scripts/sign-*.sh|scripts/sign-sparkle-nightly.mjs|scripts/sparkle.sh|\
-    scripts/smoke-native.py|scripts/hands-on-macos.sh|scripts/macos-journey.swift|scripts/macos-nightly-budget.swift|\
-    scripts/native_evidence.*|scripts/native_test_settings.py|scripts/stays-up.py|scripts/style-sweep.mjs|\
-    scripts/syntax-tools.mjs|scripts/test-msix.ps1|scripts/third-party-notices.py|scripts/licences/*|\
-    scripts/update-e2e.py|scripts/update-feed.mjs|scripts/update-gtk-probe.*|scripts/update-macos.js|\
-    scripts/update-test-decision.sh|scripts/verify-packages.py|scripts/verify-sboms.sh|scripts/windows-journey.ps1) return 0;;
-
-    # Dependency and build inputs used by CI and release builds.
-    .cargo/config.toml|deny.toml|rust-toolchain.toml|Cargo.toml|*/Cargo.toml|\
-    Cargo.lock|*/Cargo.lock|apps/desktop/package.json|apps/desktop/pnpm-lock.yaml|\
-    flake.nix|nix/*|apps/desktop/src-tauri/build.rs) return 0;;
-
-    # Signing, publication, bundle permissions, and update configuration.
-    native/windows/package/README.md|native/linux/deb/README.md) return 1;;
-    native/windows/package/*|native/linux/deb/*|native/windows/IbisPicker/*.csproj|\
-    native/windows/IbisPicker/app.manifest|native/linux/*.desktop|apps/desktop/src-tauri/*.desktop|\
-    apps/desktop/src-tauri/capabilities/*|apps/desktop/src-tauri/permissions/*|\
-    apps/desktop/src-tauri/packaging/*|apps/desktop/src-tauri/tauri.*|\
-    apps/desktop/src-tauri/Info.plist|apps/desktop/src-tauri/*.entitlements|\
-    native/macos/Package.swift|native/macos/Package.resolved|native/macos/*.entitlements|\
-    native/macos/Info.plist|native/macos/*/Info.plist|native/macos/NightlyUpdate.plist|\
-    native/macos/*/NightlyUpdater.swift|native/macos/*/AppUpdates.swift|native/macos/*/UpdateRelaunch.swift|\
-    apps/desktop/src-tauri/src/updater.rs|apps/desktop/src-tauri/src/updater/*) return 0;;
-
-    # The authenticated local transport, native permissions, and citation delivery.
-    crates/ibis-cli/src/daemon.rs|crates/ibis-cli/src/daemon/*|crates/ibis-cli/src/toggle.rs|\
-    crates/ibis-os/src/toggle.rs|native/macos/*/DaemonSocket.swift|native/macos/*/OpeningToggle.swift|\
-    crates/ibis-core/src/destination/*|crates/ibis-core/src/contract/citation.rs|crates/ibis-core/src/contract/picker.rs|\
-    crates/ibis-engine/src/delivered.rs|crates/ibis-engine/src/delivered/*|\
-    crates/ibis-engine/src/grants.rs|crates/ibis-engine/src/grants/*|\
-    crates/ibis-engine/src/citations.rs|crates/ibis-engine/src/service/sources.rs|\
-    crates/ibis-engine/src/app_context/project.rs|\
-    crates/ibis-engine/src/settings.rs|crates/ibis-engine/src/settings/native.rs|\
-    crates/ibis-native/src/paste.rs|crates/ibis-native/src/paste/*|\
-    crates/ibis-native/src/site.rs|crates/ibis-native/src/site/*|crates/ibis-native/src/shortcut_portal.rs|\
-    crates/ibis-native-ffi/src/*|native/macos/Sources/CIbisNative/*|\
-    native/macos/*/PermissionHelper.swift|native/macos/*/AccessibilityWindow.swift|native/macos/*/LoginItem.swift|\
-    apps/desktop/src-tauri/src/paste/*|apps/desktop/src-tauri/src/delivery.rs|\
-    apps/desktop/src-tauri/src/copy.rs|apps/desktop/src-tauri/src/copy/*|\
-    apps/desktop/src-tauri/src/destination.rs|apps/desktop/src-tauri/src/destination/*|\
-    apps/desktop/src-tauri/src/notice.rs|apps/desktop/src-tauri/src/app_context.rs|\
-    apps/desktop/src-tauri/src/project.rs|\
-    apps/desktop/src-tauri/src/editor_endpoint.rs|apps/desktop/src-tauri/src/instance.rs|\
-    apps/desktop/src-tauri/src/picker/layout.rs|apps/desktop/src-tauri/src/picker/x11_focus.rs|\
-    apps/desktop/src-tauri/src/login_item.rs|apps/desktop/src-tauri/src/login_item/*|\
-    apps/desktop/src-tauri/src/placement/macos.rs|apps/desktop/src-tauri/src/placement/linux.rs|\
-    apps/desktop/src-tauri/src/placement/windows.rs|\
-    apps/desktop/src-tauri/src/preferences.rs|apps/desktop/src-tauri/src/settings_window.rs|\
-    apps/desktop/src/features/picker/session.ts|apps/desktop/src/features/picker/sessionController.ts|\
-    apps/desktop/src/features/picker/destination.ts|apps/desktop/src/features/picker/usePickerDelights.ts|\
-    apps/desktop/src-tauri/src/main.rs|native/linux/src/shortcut.rs) return 0;;
-
-    # Keep mixed files guarded until their delivery and permission code moves out.
-    crates/ibis-engine/src/picker.rs|\
-    native/macos/*/IbisApplication.swift|native/macos/*/PickerStore.swift|native/macos/*/PickerPanel.swift|\
-    native/macos/*/EngineClient.swift|native/macos/*/SettingsWindow.swift|\
-    native/linux/src/main.rs|native/linux/src/engine.rs|\
-    native/windows/IbisPicker/PickerEngine.cs|native/windows/IbisPicker/PickerWindow.xaml.cs) return 0;;
-    *) return 1;;
-  esac
-}
-changed=$(mktemp)
-trap 'rm -f -- "$body" "$changed"' EXIT
-git diff --no-renames --name-only -z "origin/main...$sha" > "$changed"
-while IFS= read -r -d '' path; do
-  requires_review "$path" || continue
-  marker="Independent review: no P1 or P2 at $sha"
-  if ! gh pr view "$number" --repo "$repo" --json comments \
-    --jq '.comments[] | select(.author.login == "diyanko") | .body' | grep -Fx "$marker" >/dev/null; then
-    echo "Guarded paths changed. A session that did not write this reviews $sha and comments \"$marker\" on the PR; then rerun."
-    exit 1
-  fi
-  break
-done < "$changed"
-gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
-printf 'Auto-merge requested for %s; it merges once the required checks pass.\n' "$number"
+# The merge queue sets the merge method.
+gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$sha"
+printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"

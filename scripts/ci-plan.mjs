@@ -1,6 +1,6 @@
 // Chooses which CI jobs a pull request can affect. Anything this cannot map with
 // certainty runs the full suite. Every PR must first have a portable tree.
-// Main pushes, schedules, manual runs, the `ci:full` label and the repository
+// Scheduled and manual runs, the `ci:full` label and the repository
 // variable CI_SELECTION=full always run everything. CI result checks that every
 // selected job passed and every other one was skipped (decision 0049).
 import { spawnSync } from "node:child_process";
@@ -8,21 +8,27 @@ import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
-// Build inputs and generated files can affect jobs outside their own folder.
+// Build inputs can affect jobs outside their own folder.
 const ALWAYS_FULL = [
+  // Contract edits must verify every generated binding, including the native contracts.
+  /^crates\/ibis-core\/src\/contract\/.*\.rs$/,
   /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|build\.rs)$/,
   /(^|\/)\.cargo(\/|$)/,
-  /^docs\/cli\.md$/,
-  /^apps\/desktop\/src\/bindings\.ts$/,
-  /^native\/macos\/Sources\/IbisNative\/(EngineContract|PickerWords)\.swift$/,
 ];
-// These content files are outside the canvas graph. Generated files take the
-// ALWAYS_FULL path before this classification is used.
+// Every file gen.mjs derives from the crates runs everything, which includes the
+// Linux check that regenerates and compares them. The parity page is not one:
+// the script tests compare it on every pull request.
+const GENERATED = new Set(Object.values(OUTPUTS));
+const runsEverything = (path) => typeof path !== "string" || path === "" ||
+  GENERATED.has(path) || ALWAYS_FULL.some((rule) => rule.test(path));
+// These content files are outside the canvas graph. Generated files run
+// everything before this classification is used.
 const CONTENT = [
   /^docs\/.+\.md$/,
   /^docs\/parity-native\.json$/,
@@ -134,7 +140,7 @@ export function plan(paths, workspace) {
   let interfaceChanged = false;
   const nativeShells = new Set();
   for (const path of paths) {
-    if (typeof path !== "string" || path === "" || ALWAYS_FULL.some((rule) => rule.test(path))) return { ...FULL, full: true, reason: `${path} affects more than one part` };
+    if (runsEverything(path)) return { ...FULL, full: true, reason: `${path} affects more than one part` };
     if (DOCS.some((rule) => rule.test(path))) continue;
     if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
     const shell = path.match(NATIVE_SHELL)?.[1];
@@ -180,9 +186,9 @@ export function plan(paths, workspace) {
   };
 }
 
-/** Everything runs except on a pull request without the label or the rollback variable. */
+/** Scheduled and manual runs qualify the whole tree. */
 export function wantsFull({ event, labels = [], selection = "" }) {
-  if (event !== "pull_request") return `a ${event || "unknown"} run`;
+  if (!["pull_request", "merge_group", "push"].includes(event)) return `a ${event || "unknown"} run`;
   if (selection === "full") return "CI_SELECTION is full";
   if (!Array.isArray(labels) || labels.some((label) => typeof label !== "string")) return "the labels could not be read";
   if (labels.includes("ci:full")) return "the ci:full label";
@@ -207,7 +213,16 @@ function verifyIdenticalTrees(base) {
 }
 
 /** Paths a pull request changes: its merge commit against the base it merges into. */
-function changedPaths() {
+function changedPaths(env) {
+  if (env.EVENT !== "pull_request") {
+    const base = env.BASE_SHA;
+    if (!/^[0-9a-f]{40}$/.test(base ?? "") || git("merge-base", base, "HEAD").trim() !== base) {
+      throw new Error("the event base is not an ancestor of the checkout");
+    }
+    const paths = git("diff", "--name-only", "--no-renames", "-z", base, "HEAD").split("\0").filter(Boolean);
+    if (!paths.length) verifyIdenticalTrees(base);
+    return paths;
+  }
   const parents = git("rev-list", "--parents", "-n", "1", "HEAD").trim().split(" ");
   if (parents.length !== 3) throw new Error("the checkout is not the pull request's merge commit");
   const paths = git("diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD").split("\0").filter(Boolean);
@@ -287,19 +302,19 @@ async function pictureInputs(paths) {
 
 export async function decide(env, read = { changedPaths, treePaths, workspaceCrates, pictureInputs }) {
   // This is a required check, even when selection is disabled or a diff is unreadable.
-  const tracked = env.EVENT === "pull_request" ? new Set(read.treePaths()) : new Set();
-  if (env.EVENT === "pull_request") {
+  const incremental = ["pull_request", "merge_group", "push"].includes(env.EVENT);
+  const tracked = incremental ? new Set(read.treePaths()) : new Set();
+  if (incremental) {
     for (const system of Object.keys(CHECKOUT_LIMITS)) checkPortablePaths(tracked, system);
   }
   let labels = [];
-  try { labels = JSON.parse(env.LABELS || "[]"); } catch { return { ...FULL, full: true, reason: "the labels could not be read" }; }
+  try { if (env.EVENT === "pull_request") labels = JSON.parse(env.LABELS || "[]"); } catch { return { ...FULL, full: true, reason: "the labels could not be read" }; }
   const why = wantsFull({ event: env.EVENT, labels, selection: env.SELECTION });
   if (why) return { ...FULL, full: true, reason: why };
   try {
-    const paths = read.changedPaths();
+    const paths = read.changedPaths(env);
     if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
-    const isContent = (path) => typeof path === "string" &&
-      !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path));
+    const isContent = (path) => !runsEverything(path) && CONTENT.some((rule) => rule.test(path));
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;
@@ -322,10 +337,33 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
   // picture inputs, since the picture gate runs only on CI.
   const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths: localTreePaths, workspaceCrates, pictureInputs: async () => new Set() });
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
-} else if (process.argv[1] === fileURLToPath(import.meta.url)) {
+}
+
+// Qualification on main and on scheduled or manual runs is independent of the
+// pull request and queue gates. Native shells and the desktop retain their OS.
+// Workspace Rust is linted and tested on a Mac from the merge queue on, since
+// `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
+export function hostedChecks(chosen, env) {
+  const qualification = !["pull_request", "merge_group"].includes(env.EVENT);
+  const broad = env.EVENT !== "pull_request";
+  const images = [
+    chosen.rust && env.LINUX,
+    (chosen.macos || chosen.desktop || (broad && chosen.workspace)) && env.MACOS,
+    (chosen.winui || chosen.desktop || chosen.workspace) && env.WINDOWS,
+  ].filter(Boolean);
+  return {
+    images: JSON.stringify(images),
+    release: qualification && chosen.workspace,
+    broad,
+    policy: chosen.full,
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] !== "--local") {
   const chosen = await decide(process.env);
   const line = `${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`;
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
-  appendFileSync(process.env.GITHUB_OUTPUT, SELECTABLE.map((job) => `${job}=${chosen[job]}\n`).join(""));
+  appendFileSync(process.env.GITHUB_OUTPUT, Object.entries({ ...chosen, ...hostedChecks(chosen, process.env) })
+    .filter(([key]) => key !== "reason").map(([key, value]) => `${key}=${value}\n`).join(""));
 }

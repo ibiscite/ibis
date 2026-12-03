@@ -267,6 +267,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -1736,6 +1756,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -3394,6 +3434,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -5531,6 +5591,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -7689,6 +7769,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -9020,6 +9120,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -10056,6 +10176,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -11263,6 +11403,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -12247,6 +12407,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -13160,6 +13340,26 @@
                 "type": "string"
               },
               {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
+                "type": "string"
+              },
+              {
                 "const": "app-missing",
                 "description": "The program started as the Ibis app does not exist.",
                 "type": "string"
@@ -14063,6 +14263,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -15038,6 +15258,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {
@@ -17895,6 +18135,26 @@
               {
                 "const": "missing-file",
                 "description": "The selected library file was moved, renamed or removed.",
+                "type": "string"
+              },
+              {
+                "const": "file-read-timeout",
+                "description": "The library file did not finish reading in time: its disk or network\ndrive stopped delivering data, or earlier reads of it are still stuck.",
+                "type": "string"
+              },
+              {
+                "const": "online-only-file",
+                "description": "The library file's data is in the cloud and not on this computer;\nit must be downloaded before Ibis can read it.",
+                "type": "string"
+              },
+              {
+                "const": "file-changing",
+                "description": "The library file changed while it was read: it is still being saved.",
+                "type": "string"
+              },
+              {
+                "const": "file-permission",
+                "description": "The operating system did not let Ibis open the library file.",
                 "type": "string"
               },
               {

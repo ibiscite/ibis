@@ -130,7 +130,8 @@ Use [GitHub issues](https://github.com/ibiscite/ibis/issues/new/choose),
 [diyanko@ibiscite.org](mailto:diyanko@ibiscite.org). Public reports need
 invented examples; omit private library records and document text.
 
-[Contributing](CONTRIBUTING.md) explains development and AI assistance.
+Ibis is a solo project: the maintainer and their AI agents write it, and pull
+requests from others are not accepted ([0075](docs/decisions/0075-solo-project.md)).
 Future work lives in [ROADMAP.md](ROADMAP.md).
 
 ## License

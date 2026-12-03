@@ -142,7 +142,7 @@ public sealed partial class PickerWindow : Window
     {
         try
         {
-            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: false);
+            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
             Enqueue(client => OpenLibrary(client, initial));
         }
         catch (Exception error) when (IsEngineError(error))
@@ -163,14 +163,14 @@ public sealed partial class PickerWindow : Window
 
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
-            string? sample = confirmed.Library is null ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
+            string? sample = confirmed.Libraries.Length == 0 ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
             opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language);
             if (closing.IsCancellationRequested)
                 return;
 
             // This shell always copies. Report the capability once per engine opening.
             var reason = opened.PasteEnabled ? PickerNoticeCopyReason.CopyOnly : PickerNoticeCopyReason.PasteOff;
-            state = opened.Library?.Condition == PickerLibraryCondition.Ready
+            state = opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
                 ? await client.SetCopyPresentationAsync(reason, closing.Token)
                 : opened.State;
         }
@@ -182,11 +182,11 @@ public sealed partial class PickerWindow : Window
         if (closing.IsCancellationRequested)
             return;
 
-        bool ready = opened?.Library?.Condition == PickerLibraryCondition.Ready;
+        bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
         copyConfirmation = opened?.CopyConfirmation;
         if (opened is not null)
         {
-            library = opened.Library;
+            library = opened.Libraries.FirstOrDefault();
             libraryProblem = ready ? null : state?.Screen.Empty?.Title;
             ShowSearchGlyph(opened.SearchGlyph);
         }
@@ -310,7 +310,7 @@ public sealed partial class PickerWindow : Window
 
         initialFocusPending = false;
         var window = new SettingsWindow(
-            glyph => Enqueue(client => UpdateSettings(client, () => client.ApplySettingsAsync(new SettingsPatch(SearchGlyph: glyph), closing.Token))),
+            glyph => Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(SettingsPreference.SearchGlyph, new PreferenceValueString(SearchGlyphConverter.Wire(glyph)), closing.Token))),
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
@@ -352,7 +352,7 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
-            ShowSearchGlyph(state.PickerSearchGlyph);
+            ShowSearchGlyph(state.Preferences.SearchGlyph);
             if (chooser is null)
                 settingsWindow?.Show(state);
             else

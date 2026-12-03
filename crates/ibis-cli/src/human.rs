@@ -1020,6 +1020,7 @@ fn test_library(id: &str, objects: usize) -> LibraryInfo {
         duplicate_keys: Default::default(),
         damaged_keys: Default::default(),
         cut_short: false,
+        zotero_read: None,
     }
 }
 #[cfg(test)]

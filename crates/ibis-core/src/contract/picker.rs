@@ -33,7 +33,8 @@ pub struct PickerOpenRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
-    pub library: Option<PickerLibrary>,
+    /// The libraries this opening searches: one today, or none before one is chosen.
+    pub libraries: Vec<PickerLibrary>,
     pub status: Vec<PickerStatus>,
     pub format_scope: PickerFormatScope,
     pub formats: Vec<PickerFormat>,
@@ -262,6 +263,8 @@ pub struct PickerDeliverResult {
     pub html: Option<String>,
     pub rtf: Option<String>,
     pub paste: bool,
+    /// A paste puts back what the clipboard held before, once the paste lands.
+    pub give_back: bool,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -327,6 +330,7 @@ pub enum PickerActionId {
     Deliver,
     ClearSearch,
     Practice,
+    FocusFooter,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

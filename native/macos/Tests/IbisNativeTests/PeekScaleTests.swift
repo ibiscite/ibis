@@ -55,9 +55,10 @@ final class PeekScaleTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.applySettings(.patch(appearance: appearance, largerText: false))
+        _ = try await engine.setPreference(.appearance, .choice(appearance))
+        _ = try await engine.setPreference(.largerText, .boolean(false))
         let store = PickerStore(engine: engine, file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, visibleFrame: { _ in visible })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults(), visibleFrame: { _ in visible })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }
@@ -105,7 +106,7 @@ final class PeekScaleTests: XCTestCase {
         var heights: [CGFloat] = []
         for scale: CGFloat in [1, 1.5, 2] {
             if scale == 1.5 {
-                let saved = try await engine.applySettings(.patch(largerText: true))
+                let saved = try await engine.setPreference(.largerText, .boolean(true))
                 store.applySettings(saved, resetTextSize: true)
             } else if scale == 2 {
                 for _ in 0..<5 { try press("=", key: 24, flags: .command) }
@@ -127,7 +128,7 @@ final class PeekScaleTests: XCTestCase {
         XCTAssertEqual(heights[1], heights[0] * 1.5, accuracy: heights[0] * 0.1)
         XCTAssertEqual(heights[2], heights[0] * 2, accuracy: heights[0] * 0.1)
 
-        let saved = try await engine.applySettings(.patch(density: .compact))
+        let saved = try await engine.setPreference(.density, .choice(Density.compact))
         store.applySettings(saved, resetTextSize: false)
         XCTAssertEqual(store.scale, 2)
         try await checkFrame(scale: 2)

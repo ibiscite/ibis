@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { bindings, derived, type } from "./gen.mjs";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
   writeFileSync(join(folder, "tauri-settings.json"), '{"pages":[],"rows":[]}');
-  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish."}}');
+  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish.","open":"Open Ibis","choose":"Choose Library…","settings":"Settings…","quit":"Quit Ibis"}}');
   for (const schema of ["settings-schema.json", "settings-desktop-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }
@@ -67,6 +68,19 @@ test("one schema reader feeds the Swift and C# contracts", () => {
   assert.match(csharp, /public sealed partial record IntentType\(\n.*string Query\) : Intent;/);
   assert.match(csharp, /public sealed partial record IntentUndo : Intent;/);
   assert.doesNotMatch(csharp, /record Ticket|enum Ticket/);
+});
+
+test("a value of distinct scalar kinds decodes by kind in Swift and C#", () => {
+  const value = { $ref: "#/$defs/Value" };
+  const schema = contract({ value });
+  schema[0].result.$defs.Value = { anyOf: [{ type: "boolean" }, { type: "string" }] };
+  const swift = swiftBindings(schema);
+  assert.match(swift, /enum Value: Codable, Hashable, Sendable \{\n    case boolean\(Bool\)\n    case string\(String\)/);
+  assert.match(swift, /if let value = try\? container.decode\(Bool.self\) \{ self = .boolean\(value\); return \}/);
+  const csharp = csharpBindings(schema);
+  assert.match(csharp, /public sealed partial record ValueBoolean\(bool Value\) : Value;/);
+  assert.match(csharp, /JsonTokenType.True or JsonTokenType.False => new ValueBoolean\(reader.GetBoolean\(\)\),/);
+  assert.match(csharp, /case ValueString item: writer.WriteStringValue\(item.Value\); break;/);
 });
 
 test("an unknown schema shape or a C# name collision fails generation", () => {
@@ -167,6 +181,7 @@ test("the options and error sections both update without replacing surrounding p
   const source = `# Before\n${begin}\nold\n${end}\n<!-- gen:errors -->\nold errors\n<!-- /gen:errors -->\nAfter\n`;
   try {
     const files = derived(folder, () => source);
+    assert.deepEqual(Object.keys(files), Object.values(OUTPUTS), "every written file is a listed output");
     assert.equal(files["docs/cli.md"], `# Before\n${begin}\n### Every option\n${end}\n<!-- gen:errors -->\n\n| Exit | Error code |\n| --- | --- |\n| 4 | \`not-found\` |\n\n<!-- /gen:errors -->\nAfter\n`);
     assert.equal(derived(folder, () => files["docs/cli.md"])["docs/cli.md"], files["docs/cli.md"]);
     for (const broken of ["no markers", source.replace(end, ""), source.replace("<!-- gen:errors -->", ""), `${source}\n<!-- gen:errors -->`]) {

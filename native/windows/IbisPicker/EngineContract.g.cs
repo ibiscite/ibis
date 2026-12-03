@@ -34,12 +34,16 @@ internal static class EngineMethods
         new("settings/read", EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
         new("settings/change", EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
+        new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
 [JsonSourceGenerationOptions(DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, IgnoreReadOnlyProperties = true)]
+[JsonSerializable(typeof(DiagnosticsReport))]
+[JsonSerializable(typeof(DiagnosticsRequest))]
 [JsonSerializable(typeof(FormDetails))]
 [JsonSerializable(typeof(PasteChoice))]
 [JsonSerializable(typeof(PickerCapturePolicyRequest))]
@@ -57,6 +61,34 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
+
+[JsonConverter(typeof(AnsweringEngineConverter))]
+public enum AnsweringEngine { Daemon, Private, InProcess }
+
+internal sealed class AnsweringEngineConverter : JsonConverter<AnsweringEngine>
+{
+    internal static AnsweringEngine? Parse(string? wire) => wire switch
+    {
+        "daemon" => AnsweringEngine.Daemon,
+        "private" => AnsweringEngine.Private,
+        "in-process" => AnsweringEngine.InProcess,
+        _ => null,
+    };
+
+    internal static string Wire(AnsweringEngine value) => value switch
+    {
+        AnsweringEngine.Daemon => "daemon",
+        AnsweringEngine.Private => "private",
+        AnsweringEngine.InProcess => "in-process",
+        _ => throw new JsonException($"Unknown AnsweringEngine {value}"),
+    };
+
+    public override AnsweringEngine Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown AnsweringEngine");
+
+    public override void Write(Utf8JsonWriter writer, AnsweringEngine value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(AppPasteConverter))]
 public enum AppPaste { Paste, CopyOnly }
@@ -112,6 +144,71 @@ internal sealed class AppearanceConverter : JsonConverter<Appearance>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record BuildIdentity(
+    [property: JsonPropertyName("contract"), JsonRequired] ulong Contract,
+    [property: JsonPropertyName("platform"), JsonRequired] string Platform,
+    [property: JsonPropertyName("version"), JsonRequired] string Version);
+
+[JsonConverter(typeof(CheckNameConverter))]
+public enum CheckName { Settings, LibraryIds, Libraries, SourceAdapters }
+
+internal sealed class CheckNameConverter : JsonConverter<CheckName>
+{
+    internal static CheckName? Parse(string? wire) => wire switch
+    {
+        "settings" => CheckName.Settings,
+        "library-ids" => CheckName.LibraryIds,
+        "libraries" => CheckName.Libraries,
+        "source-adapters" => CheckName.SourceAdapters,
+        _ => null,
+    };
+
+    internal static string Wire(CheckName value) => value switch
+    {
+        CheckName.Settings => "settings",
+        CheckName.LibraryIds => "library-ids",
+        CheckName.Libraries => "libraries",
+        CheckName.SourceAdapters => "source-adapters",
+        _ => throw new JsonException($"Unknown CheckName {value}"),
+    };
+
+    public override CheckName Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CheckName");
+
+    public override void Write(Utf8JsonWriter writer, CheckName value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(CheckStatusConverter))]
+public enum CheckStatus { Ok, Findings, Failed, NotChecked }
+
+internal sealed class CheckStatusConverter : JsonConverter<CheckStatus>
+{
+    internal static CheckStatus? Parse(string? wire) => wire switch
+    {
+        "ok" => CheckStatus.Ok,
+        "findings" => CheckStatus.Findings,
+        "failed" => CheckStatus.Failed,
+        "not-checked" => CheckStatus.NotChecked,
+        _ => null,
+    };
+
+    internal static string Wire(CheckStatus value) => value switch
+    {
+        CheckStatus.Ok => "ok",
+        CheckStatus.Findings => "findings",
+        CheckStatus.Failed => "failed",
+        CheckStatus.NotChecked => "not-checked",
+        _ => throw new JsonException($"Unknown CheckStatus {value}"),
+    };
+
+    public override CheckStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CheckStatus");
+
+    public override void Write(Utf8JsonWriter writer, CheckStatus value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(CitationFormConverter))]
 public enum CitationForm { Normal, Narrative, AuthorOnly, YearOnly, Full, BibliographyOnly }
 
@@ -146,6 +243,61 @@ internal sealed class CitationFormConverter : JsonConverter<CitationForm>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record DeliveryFact(
+    [property: JsonPropertyName("app"), JsonRequired] string App,
+    [property: JsonPropertyName("outcome"), JsonRequired] DeliveryOutcome Outcome,
+    [property: JsonPropertyName("app_version")] string? AppVersion = null);
+
+[JsonConverter(typeof(DeliveryOutcomeConverter))]
+public enum DeliveryOutcome { Pasted, Copied, PasteOff, NoTarget, CopyOnly, TargetChanged, SecureField, SecureInput, PasteUnavailable, NoPermission, AccessibilityRequired, SelectionNotShown, ClipboardChanged, Failed }
+
+internal sealed class DeliveryOutcomeConverter : JsonConverter<DeliveryOutcome>
+{
+    internal static DeliveryOutcome? Parse(string? wire) => wire switch
+    {
+        "pasted" => DeliveryOutcome.Pasted,
+        "copied" => DeliveryOutcome.Copied,
+        "paste-off" => DeliveryOutcome.PasteOff,
+        "no-target" => DeliveryOutcome.NoTarget,
+        "copy-only" => DeliveryOutcome.CopyOnly,
+        "target-changed" => DeliveryOutcome.TargetChanged,
+        "secure-field" => DeliveryOutcome.SecureField,
+        "secure-input" => DeliveryOutcome.SecureInput,
+        "paste-unavailable" => DeliveryOutcome.PasteUnavailable,
+        "no-permission" => DeliveryOutcome.NoPermission,
+        "accessibility-required" => DeliveryOutcome.AccessibilityRequired,
+        "selection-not-shown" => DeliveryOutcome.SelectionNotShown,
+        "clipboard-changed" => DeliveryOutcome.ClipboardChanged,
+        "failed" => DeliveryOutcome.Failed,
+        _ => null,
+    };
+
+    internal static string Wire(DeliveryOutcome value) => value switch
+    {
+        DeliveryOutcome.Pasted => "pasted",
+        DeliveryOutcome.Copied => "copied",
+        DeliveryOutcome.PasteOff => "paste-off",
+        DeliveryOutcome.NoTarget => "no-target",
+        DeliveryOutcome.CopyOnly => "copy-only",
+        DeliveryOutcome.TargetChanged => "target-changed",
+        DeliveryOutcome.SecureField => "secure-field",
+        DeliveryOutcome.SecureInput => "secure-input",
+        DeliveryOutcome.PasteUnavailable => "paste-unavailable",
+        DeliveryOutcome.NoPermission => "no-permission",
+        DeliveryOutcome.AccessibilityRequired => "accessibility-required",
+        DeliveryOutcome.SelectionNotShown => "selection-not-shown",
+        DeliveryOutcome.ClipboardChanged => "clipboard-changed",
+        DeliveryOutcome.Failed => "failed",
+        _ => throw new JsonException($"Unknown DeliveryOutcome {value}"),
+    };
+
+    public override DeliveryOutcome Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown DeliveryOutcome");
+
+    public override void Write(Utf8JsonWriter writer, DeliveryOutcome value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(DensityConverter))]
 public enum Density { Compact, Comfortable }
 
@@ -171,6 +323,23 @@ internal sealed class DensityConverter : JsonConverter<Density>
     public override void Write(Utf8JsonWriter writer, Density value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record DiagnosticCheck(
+    [property: JsonPropertyName("check"), JsonRequired] CheckName Check,
+    [property: JsonPropertyName("code"), JsonRequired] string Code,
+    [property: JsonPropertyName("status"), JsonRequired] CheckStatus Status);
+
+public sealed partial record DiagnosticsReport(
+    [property: JsonPropertyName("build"), JsonRequired] BuildIdentity Build,
+    [property: JsonPropertyName("checks"), JsonRequired] DiagnosticCheck[] Checks,
+    [property: JsonPropertyName("engine"), JsonRequired] AnsweringEngine Engine,
+    [property: JsonPropertyName("problems"), JsonRequired] ProblemNote[] Problems,
+    [property: JsonPropertyName("sources"), JsonRequired] SourceDiagnostic[] Sources,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("shell")] ShellFacts? Shell = null);
+
+public sealed partial record DiagnosticsRequest(
+    [property: JsonPropertyName("shell")] ShellFacts? Shell = null);
 
 public sealed partial record DisplayBlock(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
@@ -224,6 +393,142 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
+
+[JsonConverter(typeof(ErrorCodeConverter))]
+public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
+
+internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
+{
+    internal static ErrorCode? Parse(string? wire) => wire switch
+    {
+        "usage" => ErrorCode.Usage,
+        "bad-input" => ErrorCode.BadInput,
+        "not-found" => ErrorCode.NotFound,
+        "source-unavailable" => ErrorCode.SourceUnavailable,
+        "resource-limit" => ErrorCode.ResourceLimit,
+        "newer-format" => ErrorCode.NewerFormat,
+        "internal" => ErrorCode.Internal,
+        "cancelled" => ErrorCode.Cancelled,
+        _ => null,
+    };
+
+    internal static string Wire(ErrorCode value) => value switch
+    {
+        ErrorCode.Usage => "usage",
+        ErrorCode.BadInput => "bad-input",
+        ErrorCode.NotFound => "not-found",
+        ErrorCode.SourceUnavailable => "source-unavailable",
+        ErrorCode.ResourceLimit => "resource-limit",
+        ErrorCode.NewerFormat => "newer-format",
+        ErrorCode.Internal => "internal",
+        ErrorCode.Cancelled => "cancelled",
+        _ => throw new JsonException($"Unknown ErrorCode {value}"),
+    };
+
+    public override ErrorCode Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ErrorCode");
+
+    public override void Write(Utf8JsonWriter writer, ErrorCode value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(ErrorReasonConverter))]
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+
+internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
+{
+    internal static ErrorReason? Parse(string? wire) => wire switch
+    {
+        "strict-citation" => ErrorReason.StrictCitation,
+        "unknown-style" => ErrorReason.UnknownStyle,
+        "unknown-output" => ErrorReason.UnknownOutput,
+        "unknown-locale" => ErrorReason.UnknownLocale,
+        "duplicate-key" => ErrorReason.DuplicateKey,
+        "damaged-entry" => ErrorReason.DamagedEntry,
+        "ambiguous-key" => ErrorReason.AmbiguousKey,
+        "missing-key" => ErrorReason.MissingKey,
+        "missing-file" => ErrorReason.MissingFile,
+        "file-read-timeout" => ErrorReason.FileReadTimeout,
+        "online-only-file" => ErrorReason.OnlineOnlyFile,
+        "file-changing" => ErrorReason.FileChanging,
+        "file-permission" => ErrorReason.FilePermission,
+        "app-missing" => ErrorReason.AppMissing,
+        "not-ibis" => ErrorReason.NotIbis,
+        "no-answer" => ErrorReason.NoAnswer,
+        "settings-read-timeout" => ErrorReason.SettingsReadTimeout,
+        "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
+        "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
+        "zotero-needs-opening" => ErrorReason.ZoteroNeedsOpening,
+        "zotero-not-found" => ErrorReason.ZoteroNotFound,
+        "zotero-no-space" => ErrorReason.ZoteroNoSpace,
+        "csv-template" => ErrorReason.CsvTemplate,
+        "library-cut-short" => ErrorReason.LibraryCutShort,
+        "unknown-format" => ErrorReason.UnknownFormat,
+        "duplicate-record" => ErrorReason.DuplicateRecord,
+        "rejected-record" => ErrorReason.RejectedRecord,
+        "no-attachment-text" => ErrorReason.NoAttachmentText,
+        "attachment-outside-library" => ErrorReason.AttachmentOutsideLibrary,
+        "no-such-pages" => ErrorReason.NoSuchPages,
+        "destination-exists" => ErrorReason.DestinationExists,
+        "destination-unwritable" => ErrorReason.DestinationUnwritable,
+        "source-not-found" => ErrorReason.SourceNotFound,
+        "source-manager-closed" => ErrorReason.SourceManagerClosed,
+        "source-library-needed" => ErrorReason.SourceLibraryNeeded,
+        "source-library-not-found" => ErrorReason.SourceLibraryNotFound,
+        "source-permission" => ErrorReason.SourcePermission,
+        "source-failed" => ErrorReason.SourceFailed,
+        _ => null,
+    };
+
+    internal static string Wire(ErrorReason value) => value switch
+    {
+        ErrorReason.StrictCitation => "strict-citation",
+        ErrorReason.UnknownStyle => "unknown-style",
+        ErrorReason.UnknownOutput => "unknown-output",
+        ErrorReason.UnknownLocale => "unknown-locale",
+        ErrorReason.DuplicateKey => "duplicate-key",
+        ErrorReason.DamagedEntry => "damaged-entry",
+        ErrorReason.AmbiguousKey => "ambiguous-key",
+        ErrorReason.MissingKey => "missing-key",
+        ErrorReason.MissingFile => "missing-file",
+        ErrorReason.FileReadTimeout => "file-read-timeout",
+        ErrorReason.OnlineOnlyFile => "online-only-file",
+        ErrorReason.FileChanging => "file-changing",
+        ErrorReason.FilePermission => "file-permission",
+        ErrorReason.AppMissing => "app-missing",
+        ErrorReason.NotIbis => "not-ibis",
+        ErrorReason.NoAnswer => "no-answer",
+        ErrorReason.SettingsReadTimeout => "settings-read-timeout",
+        ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
+        ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
+        ErrorReason.ZoteroNeedsOpening => "zotero-needs-opening",
+        ErrorReason.ZoteroNotFound => "zotero-not-found",
+        ErrorReason.ZoteroNoSpace => "zotero-no-space",
+        ErrorReason.CsvTemplate => "csv-template",
+        ErrorReason.LibraryCutShort => "library-cut-short",
+        ErrorReason.UnknownFormat => "unknown-format",
+        ErrorReason.DuplicateRecord => "duplicate-record",
+        ErrorReason.RejectedRecord => "rejected-record",
+        ErrorReason.NoAttachmentText => "no-attachment-text",
+        ErrorReason.AttachmentOutsideLibrary => "attachment-outside-library",
+        ErrorReason.NoSuchPages => "no-such-pages",
+        ErrorReason.DestinationExists => "destination-exists",
+        ErrorReason.DestinationUnwritable => "destination-unwritable",
+        ErrorReason.SourceNotFound => "source-not-found",
+        ErrorReason.SourceManagerClosed => "source-manager-closed",
+        ErrorReason.SourceLibraryNeeded => "source-library-needed",
+        ErrorReason.SourceLibraryNotFound => "source-library-not-found",
+        ErrorReason.SourcePermission => "source-permission",
+        ErrorReason.SourceFailed => "source-failed",
+        _ => throw new JsonException($"Unknown ErrorReason {value}"),
+    };
+
+    public override ErrorReason Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ErrorReason");
+
+    public override void Write(Utf8JsonWriter writer, ErrorReason value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record FormDetails(
     [property: JsonPropertyName("forms"), JsonRequired] FormOption[] Forms,
@@ -301,23 +606,19 @@ public sealed partial record ItemRef(
     [property: JsonPropertyName("library"), JsonRequired] string Library);
 
 [JsonConverter(typeof(LanguageConverter))]
-public enum Language { EnUS, De, Ar }
+public enum Language { EnUS }
 
 internal sealed class LanguageConverter : JsonConverter<Language>
 {
     internal static Language? Parse(string? wire) => wire switch
     {
         "en-US" => Language.EnUS,
-        "de" => Language.De,
-        "ar" => Language.Ar,
         _ => null,
     };
 
     internal static string Wire(Language value) => value switch
     {
         Language.EnUS => "en-US",
-        Language.De => "de",
-        Language.Ar => "ar",
         _ => throw new JsonException($"Unknown Language {value}"),
     };
 
@@ -513,7 +814,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -540,6 +841,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "deliver" => PickerActionId.Deliver,
         "clear-search" => PickerActionId.ClearSearch,
         "practice" => PickerActionId.Practice,
+        "focus-footer" => PickerActionId.FocusFooter,
         _ => null,
     };
 
@@ -566,6 +868,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Deliver => "deliver",
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.Practice => "practice",
+        PickerActionId.FocusFooter => "focus-footer",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 
@@ -592,6 +895,7 @@ public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
 
 public sealed partial record PickerDeliverResult(
+    [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
@@ -965,13 +1269,13 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
     [property: JsonPropertyName("forms"), JsonRequired] PickerForm[] Forms,
     [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("libraries"), JsonRequired] PickerLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
     [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
-    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
-    [property: JsonPropertyName("library")] PickerLibrary? Library = null);
+    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -1181,6 +1485,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("can_keep_order"), JsonRequired] bool CanKeepOrder,
     [property: JsonPropertyName("can_undo"), JsonRequired] bool CanUndo,
     [property: JsonPropertyName("citation"), JsonRequired] PickerEntry[] Citation,
+    [property: JsonPropertyName("citation_decided"), JsonRequired] bool CitationDecided,
     [property: JsonPropertyName("format_held"), JsonRequired] bool FormatHeld,
     [property: JsonPropertyName("forms"), JsonRequired] CitationForm[] Forms,
     [property: JsonPropertyName("keep_order"), JsonRequired] bool KeepOrder,
@@ -1236,6 +1541,31 @@ public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("item")] ulong? Item = null);
 
+[JsonConverter(typeof(PreferenceValueConverter))]
+public abstract partial record PreferenceValue;
+public sealed partial record PreferenceValueBoolean(bool Value) : PreferenceValue;
+public sealed partial record PreferenceValueString(string Value) : PreferenceValue;
+
+internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
+{
+    public override PreferenceValue Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch
+    {
+        JsonTokenType.True or JsonTokenType.False => new PreferenceValueBoolean(reader.GetBoolean()),
+        JsonTokenType.String => new PreferenceValueString(reader.GetString()!),
+        _ => throw new JsonException("Unknown PreferenceValue"),
+    };
+
+    public override void Write(Utf8JsonWriter writer, PreferenceValue value, JsonSerializerOptions options)
+    {
+        switch (value)
+        {
+            case PreferenceValueBoolean item: writer.WriteBooleanValue(item.Value); break;
+            case PreferenceValueString item: writer.WriteStringValue(item.Value); break;
+            default: throw new JsonException("Unknown PreferenceValue");
+        }
+    }
+}
+
 [JsonConverter(typeof(PreviousNightlyZoteroConverter))]
 public enum PreviousNightlyZotero { Available, Unreadable }
 
@@ -1261,6 +1591,14 @@ internal sealed class PreviousNightlyZoteroConverter : JsonConverter<PreviousNig
     public override void Write(Utf8JsonWriter writer, PreviousNightlyZotero value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record ProblemCode(
+    [property: JsonPropertyName("code"), JsonRequired] ErrorCode Code,
+    [property: JsonPropertyName("reason")] ErrorReason? Reason = null);
+
+public sealed partial record ProblemNote(
+    [property: JsonPropertyName("code"), JsonRequired] string Code,
+    [property: JsonPropertyName("method"), JsonRequired] string Method);
 
 [JsonConverter(typeof(ScriptConverter))]
 public enum Script { Normal, Subscript, Superscript }
@@ -1319,13 +1657,17 @@ internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
 }
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(SettingsChangeRequestApply), "apply")]
+[JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
 public abstract partial record SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestApply(
-    [property: JsonPropertyName("patch"), JsonRequired] SettingsPatch Patch) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSet(
+    [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
+    [property: JsonPropertyName("value"), JsonRequired] PreferenceValue Value) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetShortcut(
+    [property: JsonPropertyName("binding")] string? Binding = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
@@ -1336,13 +1678,47 @@ public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("file")] string? File = null);
 
-public sealed partial record SettingsPatch(
-    [property: JsonPropertyName("appearance")] Appearance? Appearance = null,
-    [property: JsonPropertyName("density")] Density? Density = null,
-    [property: JsonPropertyName("larger_text")] bool? LargerText = null,
-    [property: JsonPropertyName("paste")] bool? Paste = null,
-    [property: JsonPropertyName("search_glyph")] SearchGlyph? SearchGlyph = null,
-    [property: JsonPropertyName("shortcut")] ShortcutSetting? Shortcut = null);
+[JsonConverter(typeof(SettingsPreferenceConverter))]
+public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste, GiveBackClipboard }
+
+internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
+{
+    internal static SettingsPreference? Parse(string? wire) => wire switch
+    {
+        "search_glyph" => SettingsPreference.SearchGlyph,
+        "appearance" => SettingsPreference.Appearance,
+        "density" => SettingsPreference.Density,
+        "larger_text" => SettingsPreference.LargerText,
+        "paste" => SettingsPreference.Paste,
+        "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsPreference value) => value switch
+    {
+        SettingsPreference.SearchGlyph => "search_glyph",
+        SettingsPreference.Appearance => "appearance",
+        SettingsPreference.Density => "density",
+        SettingsPreference.LargerText => "larger_text",
+        SettingsPreference.Paste => "paste",
+        SettingsPreference.GiveBackClipboard => "give_back_clipboard",
+        _ => throw new JsonException($"Unknown SettingsPreference {value}"),
+    };
+
+    public override SettingsPreference Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsPreference");
+
+    public override void Write(Utf8JsonWriter writer, SettingsPreference value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsPreferences(
+    [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
+    [property: JsonPropertyName("density"), JsonRequired] Density Density,
+    [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
+    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]
@@ -1352,21 +1728,84 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
-    [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
-    [property: JsonPropertyName("density"), JsonRequired] Density Density,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
+    [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
-    [property: JsonPropertyName("picker_search_glyph"), JsonRequired] SearchGlyph PickerSearchGlyph,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] string SearchGlyph,
+    [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,
     [property: JsonPropertyName("version"), JsonRequired] string Version,
-    [property: JsonPropertyName("library")] SettingsLibrary? Library = null,
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
-public sealed partial record ShortcutSetting(
-    [property: JsonPropertyName("binding")] string? Binding = null);
+public sealed partial record ShellFacts(
+    [property: JsonPropertyName("app_build"), JsonRequired] string AppBuild,
+    [property: JsonPropertyName("app_version"), JsonRequired] string AppVersion,
+    [property: JsonPropertyName("os_version"), JsonRequired] string OsVersion,
+    [property: JsonPropertyName("system"), JsonRequired] ShellSystem System,
+    [property: JsonPropertyName("deliveries")] DeliveryFact[]? Deliveries = null,
+    [property: JsonPropertyName("last_connection_error")] string? LastConnectionError = null,
+    [property: JsonPropertyName("paste_permission")] bool? PastePermission = null,
+    [property: JsonPropertyName("secure_input")] bool? SecureInput = null,
+    [property: JsonPropertyName("shortcut_registered")] bool? ShortcutRegistered = null,
+    [property: JsonPropertyName("updates")] UpdateFacts? Updates = null);
+
+[JsonConverter(typeof(ShellSystemConverter))]
+public enum ShellSystem { Macos, Windows, Linux }
+
+internal sealed class ShellSystemConverter : JsonConverter<ShellSystem>
+{
+    internal static ShellSystem? Parse(string? wire) => wire switch
+    {
+        "macos" => ShellSystem.Macos,
+        "windows" => ShellSystem.Windows,
+        "linux" => ShellSystem.Linux,
+        _ => null,
+    };
+
+    internal static string Wire(ShellSystem value) => value switch
+    {
+        ShellSystem.Macos => "macos",
+        ShellSystem.Windows => "windows",
+        ShellSystem.Linux => "linux",
+        _ => throw new JsonException($"Unknown ShellSystem {value}"),
+    };
+
+    public override ShellSystem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ShellSystem");
+
+    public override void Write(Utf8JsonWriter writer, ShellSystem value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SourceDiagnostic(
+    [property: JsonPropertyName("kind"), JsonRequired] LibraryKind Kind,
+    [property: JsonPropertyName("references"), JsonRequired] ulong References,
+    [property: JsonPropertyName("status"), JsonRequired] CheckStatus Status,
+    [property: JsonPropertyName("warnings"), JsonRequired] WarningCount[] Warnings,
+    [property: JsonPropertyName("refresh_error")] ProblemCode? RefreshError = null,
+    [property: JsonPropertyName("unread")] string? Unread = null,
+    [property: JsonPropertyName("updated_at_ms")] ulong? UpdatedAtMs = null,
+    [property: JsonPropertyName("zotero_read")] ZoteroRead? ZoteroRead = null);
+
+public sealed partial record UpdateFacts(
+    [property: JsonPropertyName("staged"), JsonRequired] bool Staged,
+    [property: JsonPropertyName("last_failure")] UpdateFailure? LastFailure = null,
+    [property: JsonPropertyName("last_grant_check")] UpdateGrantCheck? LastGrantCheck = null);
+
+public sealed partial record UpdateFailure(
+    [property: JsonPropertyName("at_ms"), JsonRequired] ulong AtMs,
+    [property: JsonPropertyName("code"), JsonRequired] long Code,
+    [property: JsonPropertyName("domain"), JsonRequired] string Domain);
+
+public sealed partial record UpdateGrantCheck(
+    [property: JsonPropertyName("after"), JsonRequired] bool After,
+    [property: JsonPropertyName("at_ms"), JsonRequired] ulong AtMs,
+    [property: JsonPropertyName("from_build"), JsonRequired] string FromBuild,
+    [property: JsonPropertyName("to_build"), JsonRequired] string ToBuild,
+    [property: JsonPropertyName("before")] bool? Before = null);
+
+public sealed partial record WarningCount(
+    [property: JsonPropertyName("code"), JsonRequired] string Code,
+    [property: JsonPropertyName("count"), JsonRequired] ulong Count);
 
 [JsonConverter(typeof(ZoteroPresenceConverter))]
 public enum ZoteroPresence { Available, AccessOff, Absent, Closed }
@@ -1395,5 +1834,33 @@ internal sealed class ZoteroPresenceConverter : JsonConverter<ZoteroPresence>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ZoteroPresence");
 
     public override void Write(Utf8JsonWriter writer, ZoteroPresence value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(ZoteroReadConverter))]
+public enum ZoteroRead { Live, Closed, Cached }
+
+internal sealed class ZoteroReadConverter : JsonConverter<ZoteroRead>
+{
+    internal static ZoteroRead? Parse(string? wire) => wire switch
+    {
+        "live" => ZoteroRead.Live,
+        "closed" => ZoteroRead.Closed,
+        "cached" => ZoteroRead.Cached,
+        _ => null,
+    };
+
+    internal static string Wire(ZoteroRead value) => value switch
+    {
+        ZoteroRead.Live => "live",
+        ZoteroRead.Closed => "closed",
+        ZoteroRead.Cached => "cached",
+        _ => throw new JsonException($"Unknown ZoteroRead {value}"),
+    };
+
+    public override ZoteroRead Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown ZoteroRead");
+
+    public override void Write(Utf8JsonWriter writer, ZoteroRead value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }

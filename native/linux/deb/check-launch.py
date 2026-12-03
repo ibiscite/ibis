@@ -127,7 +127,7 @@ def prove():
                     if launch == 2:
                         check.wait(lambda: not missing_library(frame), "the old library warning stayed visible")
 
-                check.wait(lambda: (search := check.named(frame, "Search references"))
+                check.wait(lambda: (search := check.named(frame, check.say("picker-search-label")))
                            and search.getState().contains(pyatspi.STATE_FOCUSED), "search did not open focused")
                 check.type_text("Synthetic signals")
                 check.wait(lambda: check.selected(frame, "Synthetic signals"), "the invented entry was not selected")

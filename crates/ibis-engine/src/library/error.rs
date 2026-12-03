@@ -25,8 +25,13 @@ pub enum LoadError {
 }
 
 impl LoadError {
-    /// A file could not be reached in time, or too many reads are still running.
+    /// A file has no readable snapshot.
     pub const FILE_UNAVAILABLE: Self = Self::File(EngineError::new(ErrorCode::SourceUnavailable));
+    /// A file could not be read in time, or too many reads of it are still running.
+    pub const FILE_TIMED_OUT: Self = Self::File(EngineError::because(
+        ErrorCode::SourceUnavailable,
+        ErrorReason::FileReadTimeout,
+    ));
     const ZOTERO_UNAVAILABLE: Self = Self::Zotero(EngineError::new(ErrorCode::SourceUnavailable));
 
     pub fn problem(self) -> Problem {
@@ -90,14 +95,8 @@ impl LoadError {
 
     pub(super) fn with_snapshot_context(self, has_references: bool, zotero: bool) -> String {
         if self.retains(has_references, zotero) {
-            let cause = match self {
-                Self::File(error) | Self::FileRefresh(error) if error.reason == Some(ErrorReason::MissingFile) => {
-                    words("app-library-file-unavailable", &[])
-                }
-                _ => self.to_string(),
-            };
             // A reason is a whole sentence; here it leads into the rest.
-            words("app-library-kept", &[("error", cause.trim_end_matches('.'))])
+            words("app-library-kept", &[("error", self.to_string().trim_end_matches('.'))])
         } else {
             self.to_string()
         }
@@ -107,7 +106,12 @@ impl LoadError {
     pub fn message_id(self) -> &'static str {
         match self {
             Self::File(error) | Self::FileRefresh(error) => match (self, error.code) {
-                _ if error.reason == Some(ErrorReason::MissingFile) => "reason-missing-file",
+                _ if error.reason == Some(ErrorReason::MissingFile) => "app-library-file-moved",
+                _ if error.reason == Some(ErrorReason::FileReadTimeout) => "app-library-file-timed-out",
+                // The only words that ask for a download: the reader saw the file is online-only.
+                _ if error.reason == Some(ErrorReason::OnlineOnlyFile) => "app-library-file-online-only",
+                _ if error.reason == Some(ErrorReason::FileChanging) => "app-library-file-changing",
+                _ if error.reason == Some(ErrorReason::FilePermission) => "app-library-file-permission",
                 (_, ErrorCode::SourceUnavailable) => "app-library-file-unavailable",
                 _ if error.reason == Some(ErrorReason::CsvTemplate) => "reason-csv-template",
                 _ if error.reason == Some(ErrorReason::UnknownFormat) => "reason-unknown-format",
@@ -139,7 +143,7 @@ impl LoadError {
         if zotero {
             Self::ZOTERO_UNAVAILABLE
         } else {
-            Self::FILE_UNAVAILABLE
+            Self::FILE_TIMED_OUT
         }
     }
 }
@@ -175,6 +179,44 @@ mod tests {
             .collect();
         assert!(!values.is_empty(), "the schema lists its values");
         values
+    }
+
+    #[test]
+    fn a_file_without_an_answer_in_time_never_asks_for_a_download() {
+        // The load supervisor's deadline and its full set of stuck reads.
+        let error = LoadError::unavailable(false);
+        assert_eq!(error, LoadError::FILE_TIMED_OUT);
+        assert_eq!(error.message_id(), "app-library-file-timed-out");
+        assert!(!error.to_string().contains("online-only"), "{error}");
+    }
+
+    #[test]
+    fn only_an_online_only_file_is_told_to_download_and_a_moved_one_says_it_moved() {
+        let asks_download = |text: &str| text.contains("download") || text.contains("online-only");
+        for code in every::<ErrorCode>() {
+            let mut errors = vec![EngineError::new(code)];
+            errors.extend(
+                every::<ErrorReason>()
+                    .into_iter()
+                    .map(|reason| EngineError::because(code, reason)),
+            );
+            for error in errors {
+                let online_only = error.reason == Some(ErrorReason::OnlineOnlyFile);
+                for load in [LoadError::File(error), LoadError::FileRefresh(error)] {
+                    for text in [load.to_string(), load.with_snapshot_context(true, false)] {
+                        assert_eq!(asks_download(&text), online_only, "{load:?}: {text}");
+                    }
+                }
+            }
+        }
+        let moved = LoadError::FileRefresh(EngineError::because(
+            ErrorCode::SourceUnavailable,
+            ErrorReason::MissingFile,
+        ));
+        assert_eq!(
+            moved.with_snapshot_context(true, false),
+            words("app-library-kept", &[("error", &words("app-library-file-moved", &[]))])
+        );
     }
 
     #[test]

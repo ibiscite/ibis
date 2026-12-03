@@ -17,7 +17,7 @@ pub mod declaration;
 use ibis_core::contract::settings::{Appearance, Density, SearchGlyph};
 pub mod native;
 mod owner;
-pub use owner::{Owner, Pending, Watching};
+pub use owner::{Owner, Pending, Waited, Watching};
 pub mod writings;
 
 use std::collections::BTreeMap;
@@ -261,6 +261,7 @@ pub struct Defaults {
     pub recent_citations: bool,
     pub small_surprises: bool,
     pub larger_text: bool,
+    pub give_back_clipboard: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
@@ -268,6 +269,7 @@ pub const DEFAULTS: Defaults = Defaults {
     recent_citations: true,
     small_surprises: true,
     larger_text: false,
+    give_back_clipboard: false,
 };
 
 /// A choice as the file stores it: nothing when it is the default.
@@ -285,6 +287,9 @@ macro_rules! resolved {
             pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
             pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }
             pub fn larger_text(&self) -> bool { self.larger_text.unwrap_or(DEFAULTS.larger_text) }
+            pub fn give_back_clipboard(&self) -> bool {
+                self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
+            }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
             pub fn search_glyph(&self) -> SearchGlyph {
@@ -296,22 +301,6 @@ macro_rules! resolved {
     )*};
 }
 resolved!(Portable, Interface);
-
-impl Portable {
-    /// The saved language if this build speaks it, else the system's.
-    pub fn interface_language(&self) -> InterfaceLanguage {
-        self.interface_language
-            .as_ref()
-            .and_then(SavedLanguage::known)
-            .unwrap_or_default()
-    }
-}
-
-impl Interface {
-    pub fn interface_language(&self) -> InterfaceLanguage {
-        self.interface_language.unwrap_or_default()
-    }
-}
 
 /// Picker content size in logical pixels and optional top-left position as
 /// fractions of the display's usable width and height. Keys are native stable
@@ -349,52 +338,6 @@ pub enum Accent {
     #[default]
     System,
     Ibis,
-}
-
-/// The interface language chosen in Settings; `System` follows the system's
-/// preferred languages. Citations keep their style's or locale's language.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-pub enum InterfaceLanguage {
-    #[default]
-    #[serde(rename = "system")]
-    System,
-    #[serde(rename = "en-US")]
-    English,
-    #[serde(rename = "de")]
-    German,
-    #[serde(rename = "ar")]
-    Arabic,
-}
-
-impl InterfaceLanguage {
-    /// The language chosen, or `None` to follow the system.
-    pub fn chosen(self) -> Option<ibis_core::contract::Language> {
-        use ibis_core::contract::Language;
-        match self {
-            Self::System => None,
-            Self::English => Some(Language::English),
-            Self::German => Some(Language::German),
-            Self::Arabic => Some(Language::Arabic),
-        }
-    }
-}
-
-/// A language as the file holds it: one this build speaks, or another build's,
-/// kept as written so a downgrade and upgrade keep the person's choice.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(untagged)]
-pub enum SavedLanguage {
-    Known(InterfaceLanguage),
-    Other(String),
-}
-
-impl SavedLanguage {
-    pub fn known(&self) -> Option<InterfaceLanguage> {
-        match self {
-            Self::Known(language) => Some(*language),
-            Self::Other(_) => None,
-        }
-    }
 }
 
 /// Default picker placement on the active display; a deliberate move wins there.
@@ -474,6 +417,9 @@ pub struct Portable {
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paste: Option<bool>,
+    /// Whether a Mac paste puts back what was copied before. `None` means off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub give_back_clipboard: Option<bool>,
     /// The menu bar item; absent means shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
@@ -484,10 +430,6 @@ pub struct Portable {
     pub appearance: Option<Appearance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub accent: Option<Accent>,
-    /// The interface language; absent, or one this build does not speak,
-    /// follows the system.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "language_or_none")]
-    pub interface_language: Option<SavedLanguage>,
 }
 
 /// Choices and capabilities that belong to this computer.
@@ -587,7 +529,6 @@ impl Default for Portable {
             schema_version: SCHEMA_VERSION,
             appearance: None,
             accent: None,
-            interface_language: None,
             small_surprises: None,
             search_glyph: None,
             shortcut: Shortcuts::default(),
@@ -598,6 +539,7 @@ impl Default for Portable {
             picker_placement: None,
             larger_text: None,
             paste: None,
+            give_back_clipboard: None,
             menu_bar: None,
             recent_citations: None,
         }
@@ -658,11 +600,11 @@ pub struct Interface {
     pub key_output: Option<String>,
     pub appearance: Option<Appearance>,
     pub accent: Option<Accent>,
-    pub interface_language: Option<InterfaceLanguage>,
     pub density: Option<Density>,
     pub picker_placement: Option<PickerPlacement>,
     pub larger_text: Option<bool>,
     pub paste: Option<bool>,
+    pub give_back_clipboard: Option<bool>,
     pub menu_bar: Option<bool>,
     pub recent_citations: Option<bool>,
     pub small_surprises: Option<bool>,
@@ -680,11 +622,11 @@ impl From<&Settings> for Interface {
             key_output: portable.key_output.clone(),
             appearance: portable.appearance,
             accent: portable.accent,
-            interface_language: portable.interface_language.as_ref().and_then(SavedLanguage::known),
             density: portable.density,
             picker_placement: portable.picker_placement,
             larger_text: portable.larger_text,
             paste: portable.paste,
+            give_back_clipboard: portable.give_back_clipboard,
             menu_bar: portable.menu_bar,
             recent_citations: portable.recent_citations,
             small_surprises: portable.small_surprises,
@@ -720,17 +662,6 @@ fn backup_path(path: &Path) -> PathBuf {
 
 /// A stored choice read leniently: anything but text, as another version may
 /// have written, is no choice at all.
-/// A language another build wrote, or one a later build removed, follows the
-/// system instead of making the whole file invalid.
-fn language_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<SavedLanguage>, D::Error> {
-    Ok(match Value::deserialize(deserializer)? {
-        Value::String(tag) => Some(
-            serde_json::from_value(Value::String(tag.clone())).map_or(SavedLanguage::Other(tag), SavedLanguage::Known),
-        ),
-        _ => None,
-    })
-}
-
 fn text_or_none<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
     Ok(match Value::deserialize(deserializer)? {
         Value::String(text) => Some(text),
@@ -1685,44 +1616,21 @@ mod tests {
     }
 
     #[test]
-    fn a_language_this_build_does_not_speak_follows_the_system_and_is_kept_when_saving() {
+    fn a_language_another_build_saved_is_kept_and_changes_nothing() {
         let directory = dir("language");
         let path = directory.path().join("settings.json");
         let other_build =
-            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "fr"});
+            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "de"});
         fs::write(&path, other_build.to_string()).unwrap_or_else(|e| panic!("{e}"));
         let loaded = load(&path);
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
         assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
-        assert_eq!(loaded.settings.portable.interface_language(), InterfaceLanguage::System);
-        assert_eq!(
-            loaded.interface().map(|i| i.interface_language()).ok(),
-            Some(InterfaceLanguage::System)
-        );
-        let saved = update(&path, |s| s.portable.larger_text = Some(true)).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(saved.portable.output.as_deref(), Some("apa"));
-        assert_eq!(saved.portable.larger_text, Some(true));
-        // A downgrade that saves, then the upgrade, keeps the person's choice.
+        update(&path, |s| s.portable.larger_text = Some(true)).unwrap_or_else(|e| panic!("{e}"));
         let written: Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(written["interface_language"], "fr");
-        let saved = update(&path, |s| {
-            s.portable.interface_language = Some(SavedLanguage::Known(InterfaceLanguage::German))
-        })
-        .unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!(load(&path).settings, saved);
-        assert_eq!(saved.portable.interface_language(), InterfaceLanguage::German);
-        // A value of the wrong type reads as unset and leaves the rest alone.
-        fs::write(
-            &path,
-            r#"{"schema_version": 2, "output": "apa", "interface_language": 7}"#,
-        )
-        .unwrap_or_else(|e| panic!("{e}"));
-        let loaded = load(&path);
-        assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
-        assert_eq!(loaded.settings.portable.interface_language, None);
-        assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
+        assert_eq!(written["interface_language"], "de");
+        assert_eq!(written["larger_text"], true);
     }
 
     #[test]

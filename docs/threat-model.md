@@ -7,7 +7,13 @@ endpoints, updates and extensions. Report a gap through [SECURITY.md](../SECURIT
 ## What is protected
 
 - The person's library, documents and clipboard: Ibis reads libraries and
-  writes only a citation where the person asked, or a file they chose.
+  writes only a citation where the person asked, or a file they chose. With
+  the Mac's restore setting on, a paste holds the earlier clipboard in memory
+  for about a second to give it back, never logged or sent, and only where
+  macOS lets Ibis read it without asking. A clipboard marked concealed,
+  transient or auto-generated (a password, for example) is never read or
+  restored, so a password manager can still clear it. The read has a 50 ms budget and a
+  64 MB limit, so a slow or hung source app cannot hold up the paste.
 - Their computer: no input may run code, read files outside what the person
   chose, hang the app or exhaust its memory.
 - Trust in the citation itself: what is pasted is what the picker showed, from
@@ -157,7 +163,9 @@ by any other key (`scripts/update-feed.test.mjs`), and release packages carry
 build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../RELEASING.md), which also covers the keys). The
 daily installed-update qualification (`scripts/update-e2e.py`) updates one
-nightly to the next.
+nightly to the next, and `scripts/mac-update-e2e.sh` has Sparkle update an
+installed native Mac build to the next over loopback HTTPS on a discarded
+GitHub-hosted runner.
 
 ## Extensions
 
@@ -174,6 +182,6 @@ code to the app.
 `cargo test -p ibis-fuzz` runs every target's seed corpus. Every night CI runs
 it, then fuzzes each target for two minutes, keeping the
 grown corpus in its cache between nights; a crash or a slow input fails the run,
-keeps the input as an artifact and updates the nightly qualification issue. A
+keeps the input as an artifact and updates the daily checks issue. A
 new reader is added to the table above and to `ibis_fuzz::TARGETS` in the same
 change; the seed test fails for a target without its file or seeds.

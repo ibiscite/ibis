@@ -48,7 +48,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         }
 
         init(opened: PickerOpenResult, selection: LibrarySelection?) {
-            guard let library = opened.library else {
+            guard let library = opened.libraries.first else {
                 self = .none
                 return
             }
@@ -102,8 +102,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         var pasteEnabled: Bool { confirmedPaste ?? false }
 
         mutating func seed(from saved: SettingsResult) {
-            if !libraries.hasSavedSnapshot, libraries.opened == nil { libraries.read(saved.library) }
-            if confirmedPaste == nil { confirmedPaste = saved.paste }
+            if !libraries.hasSavedSnapshot, libraries.opened == nil { libraries.read(saved.libraries.first) }
+            if confirmedPaste == nil { confirmedPaste = saved.preferences.paste }
         }
 
         mutating func opened(_ result: PickerOpenResult) {
@@ -112,11 +112,11 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         }
 
         mutating func choseLibrary(_ saved: SettingsResult) {
-            libraries.confirmReplacement(saved.library)
+            libraries.confirmReplacement(saved.libraries.first)
             appliedSettings(saved)
         }
 
-        mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.paste }
+        mutating func appliedSettings(_ saved: SettingsResult) { confirmedPaste = saved.preferences.paste }
 
         func library(selection: LibrarySelection?) -> Library {
             if let opened = libraries.opened { return Library(opened: opened, selection: selection) }

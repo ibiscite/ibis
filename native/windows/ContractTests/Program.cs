@@ -24,6 +24,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
 };
 foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
     failures.Add($"{method}: the test decodes no generated method of this name");
@@ -61,6 +62,13 @@ foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => 
 // Each request the shells send, built from the generated records, writes the fixture's frame.
 var requests = new Dictionary<string, Func<long, byte[]>>
 {
+    ["diagnostics-report.json turn 0"] = id => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
+        new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
+            Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
+                new DeliveryFact("com.example.notes", DeliveryOutcome.SecureInput)],
+            LastConnectionError: "no-engine", PastePermission: true, SecureInput: false, ShortcutRegistered: true,
+            Updates: new UpdateFacts(Staged: false, LastGrantCheck: new UpdateGrantCheck(
+                After: true, AtMs: 1764000000000, FromBuild: "1.0-invented", ToBuild: "1.1-invented", Before: true))))),
     ["picker-act.add.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
     ["picker-act.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-act.refused-in-practice.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
@@ -87,8 +95,8 @@ var requests = new Dictionary<string, Func<long, byte[]>>
     ["picker-practice.type.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
     ["settings-change.choose-file.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile("/invented/library.bib")),
-    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestApply(
-        new SettingsPatch(Appearance: Appearance.Dark, Density: Density.Compact, Paste: false))),
+    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
+        SettingsPreference.Appearance, new PreferenceValueString("dark"))),
     ["settings-change.refused.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile("/invented/missing.bib")),
     ["settings-read.json turn 0"] = id => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
@@ -115,12 +123,33 @@ catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotF
     failures.Add($"named values: {thrown.GetType().Name}: {thrown.Message}");
 }
 
+CheckBadReply("string error code", """{"id":1,"error":{"code":"-32602"}}"""u8.ToArray());
+CheckBadReply("fractional error code", """{"id":1,"error":{"code":-32602.5}}"""u8.ToArray());
+CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8.ToArray());
+
 foreach (string failure in failures)
     Console.Error.WriteLine(failure);
 Console.WriteLine(failures.Count == 0
     ? $"Decoded and re-encoded {turns.Count} shell turns with the generated contract."
     : $"{failures.Count} shell reply fixture checks failed.");
 return failures.Count == 0 ? 0 : 1;
+
+void CheckBadReply(string name, byte[] frame)
+{
+    try
+    {
+        PickerEngine.Reply(EngineMethods.PickerOpen, 1, frame);
+        failures.Add($"{name}: accepted a malformed reply");
+    }
+    catch (Exception thrown) when (thrown is JsonException || thrown.GetType() == typeof(IOException))
+    {
+        // The picker reconnects on either of these exceptions.
+    }
+    catch (Exception thrown)
+    {
+        failures.Add($"{name}: expected a connection failure, received {thrown.GetType().Name}");
+    }
+}
 
 static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> failures)
 {
@@ -136,10 +165,10 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     }
 
     var settings = Reply(EngineMethods.SettingsChange, "settings-change.choose-file.json");
-    Expect(settings.Library?.File == "/invented/library.bib", "the chosen library file");
+    Expect(settings.Libraries.FirstOrDefault()?.File == "/invented/library.bib", "the chosen library file");
     Expect(settings.Version == "0.0.0-fixture", "the engine version");
     var opened = Reply(EngineMethods.PickerOpen, "picker-open.json");
-    Expect(opened.Library?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
+    Expect(opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
     var both = Reply(EngineMethods.PickerAct, "picker-act.type-more.json");
     Expect(both.Citation.Length == 2, "two added references");
     Expect(both.Citation.FirstOrDefault()?.Row.Title == "Invented Lantern", "the first added title");

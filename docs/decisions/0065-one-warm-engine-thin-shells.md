@@ -87,6 +87,12 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
    - **Windows and Linux: native apps follow the Mac** (amended 2026-11-28,
      [0066](0066-native-shells-use-system-parts.md) point 4): WinUI 3 after
      Mac parity, then GTK 4 with libadwaita, each over the same socket.
+   - **Windows and Linux delivery** (amendment, #2497): Windows delivery
+     lives in shared Rust `ibis-native`. WinUI will load it as a DLL with
+     generated bindings. Linux GTK writes the GDK clipboard itself and
+     stays copy-only. The daemon decides and performs no desktop effects.
+     Windows and Linux leave the citation on the clipboard
+     ([0009](0009-insertion.md)).
    - **Measurement is the baseline:** whole-process memory, idle wake-ups,
      and summon time to typeable on a 10k and a 100k library, for every
      shell, measured against 0032's budgets. Each native app must beat the
@@ -158,21 +164,5 @@ Amended 2026-11-30.
   - Revoking paste is synchronous: the daemon tells shells to drop pending
     deliveries before it answers.
 
-## Order
-
-1. Build `ibisd` beside `ibis serve`. The same method table serves both. The
-   CLI, MCP and the native apps are clients.
-2. Grow the macOS native shell from the spike to parity:
-   1. picker;
-   2. delivery and paste;
-   3. Settings;
-   4. Sparkle;
-   5. signing.
-
-   The native app has replaced Tauri in the single Mac Nightly stream. The
-   complete writing workflows remain the parity target.
-3. Measure every shell against 0032 (memory, wake-ups, summon to typeable).
-4. Move the editor endpoint out of the Tauri app.
-5. Build the Windows app in WinUI 3, then the Linux app in GTK 4 with
-   libadwaita.
-6. Add system extensions as thin clients.
+See [the roadmap](../../ROADMAP.md#milestones) for the native rollout
+and [release checks](../testing.md) for evidence.

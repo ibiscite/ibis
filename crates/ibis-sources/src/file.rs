@@ -22,7 +22,8 @@ pub(crate) use io::read_library_file_sync;
 pub const MAX_LIBRARY_BYTES: u64 = 64 * 1024 * 1024;
 const SETTLE: Duration = Duration::from_millis(250);
 
-/// Native discovery and health share file reads' eight-call limit and two-second wait.
+/// Native discovery and health share file reads' eight-call limit and two-second wait,
+/// which, without progress to report, runs from the call's start.
 pub fn inspect_io<T: Send + 'static>(operation: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     io::bounded(move || Ok(operation())).ok()
 }
@@ -35,8 +36,16 @@ pub enum SourceError {
     Cancelled,
     #[error("the library file was moved, renamed or removed")]
     Missing,
-    #[error("the library file is unavailable; download any online-only file to this computer first")]
+    /// The file's own metadata says its data is in the cloud: the only
+    /// error that asks for a download.
+    #[error("the library file is online-only; download it to this computer first")]
+    OnlineOnly,
+    #[error("Ibis is not allowed to open the library file; check its permissions")]
+    PermissionDenied,
+    #[error("the library file could not be read")]
     Unavailable,
+    #[error("the library file did not finish reading in time; try again")]
+    TimedOut,
     #[error("the library must be a regular file")]
     NotRegular,
     #[error("the library file is larger than 64 MiB")]
@@ -45,7 +54,7 @@ pub enum SourceError {
     Unreadable,
     #[error("the library file contains an unfinished entry")]
     Incomplete,
-    #[error("the library file is still changing")]
+    #[error("the library file is still being saved; try again once it is saved")]
     Changing,
     #[error("automatic library updates are unavailable; use Reload to try again")]
     WatchUnavailable,
@@ -59,11 +68,39 @@ pub enum SourceError {
     AttachmentOutsideLibrary,
 }
 
+impl SourceError {
+    /// A failure that can pass by itself, such as a brief I/O failure, a
+    /// sharing lock or a read that stalled, so one more read may succeed.
+    /// An online-only file or a refused permission stays so until the
+    /// person acts, and a watch sees that change by itself.
+    pub(crate) fn is_transient(self) -> bool {
+        matches!(self, Self::Unavailable | Self::TimedOut)
+    }
+}
+
+/// A watch read that failed transiently is read once more before its error
+/// is reported, since one interrupted observation cannot overturn an open.
+#[derive(Default)]
+struct TransientRetry {
+    retried: bool,
+}
+
+impl TransientRetry {
+    /// Whether to read again rather than report `error`. Never twice in a
+    /// row, and never for the error that is already reported.
+    fn retry(&mut self, error: Option<SourceError>, reported: Option<SourceError>) -> bool {
+        let transient = error.is_some_and(SourceError::is_transient);
+        let retry = transient && !self.retried && error != reported;
+        self.retried = transient;
+        retry
+    }
+}
+
 fn file_io_error(error: std::io::Error) -> SourceError {
-    if error.kind() == std::io::ErrorKind::NotFound {
-        SourceError::Missing
-    } else {
-        SourceError::Unavailable
+    match error.kind() {
+        std::io::ErrorKind::NotFound => SourceError::Missing,
+        std::io::ErrorKind::PermissionDenied => SourceError::PermissionDenied,
+        _ => SourceError::Unavailable,
     }
 }
 
@@ -161,11 +198,6 @@ pub fn names_a_library(path: &Path) -> bool {
     })
 }
 
-fn read_library_file(path: &Path, scope: &io::Scope<'_>) -> Result<String, SourceError> {
-    let path = path.to_path_buf();
-    scope.run(move || io::read_library_file_sync(&path))
-}
-
 fn retry_io<T>(mut operation: impl FnMut() -> std::io::Result<T>, mut pause: impl FnMut()) -> std::io::Result<T> {
     let mut remaining = 2;
     loop {
@@ -186,11 +218,12 @@ fn retry_io<T>(mut operation: impl FnMut() -> std::io::Result<T>, mut pause: imp
 
 /// `expected` is the size the file reported; reading into exactly that much
 /// keeps a large library from briefly costing twice its size.
-fn read_text(file: impl Read, expected: u64) -> Result<String, SourceError> {
+fn read_text(file: impl Read, expected: u64, advance: &dyn Fn()) -> Result<String, SourceError> {
     let mut bytes = Vec::with_capacity(usize::try_from(expected.min(MAX_LIBRARY_BYTES)).unwrap_or(0));
+    let file = io::Reporting::new(file, advance);
     file.take(MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| SourceError::Unavailable)?;
+        .map_err(file_io_error)?;
     if bytes.len() as u64 > MAX_LIBRARY_BYTES {
         return Err(SourceError::TooLarge);
     }
@@ -355,7 +388,7 @@ impl SourceSnapshot {
 
     fn read_with(path: &Path, after_read: impl FnOnce(), scope: &io::Scope<'_>) -> Result<Self, SourceError> {
         let source = canonical_path(path, scope)?;
-        let text = read_library_file(&source, scope)?;
+        let text = scope.read(source.clone())?;
         after_read();
         let current = canonical_path(path, scope);
         if current == Err(SourceError::Cancelled) {
@@ -377,9 +410,16 @@ pub fn reload_file_snapshot(
     previous: Option<&Snapshot>,
     cancelled: &impl Fn() -> bool,
 ) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
-    let scope = io::Scope::new(cancelled);
-    let observation = stable_observation_with(path, || std::thread::sleep(SETTLE), &scope)?;
-    let loaded = parse(path, &observation, previous, &scope)?;
+    reload_file_snapshot_with(path, previous, &io::Scope::new(cancelled))
+}
+
+fn reload_file_snapshot_with(
+    path: &Path,
+    previous: Option<&Snapshot>,
+    scope: &io::Scope<'_>,
+) -> Result<(LoadedLibrary, SourceSnapshot), SourceError> {
+    let observation = stable_observation_with(path, || std::thread::sleep(SETTLE), scope)?;
+    let loaded = parse(path, &observation, previous, scope)?;
     Ok((loaded, observation))
 }
 
@@ -685,7 +725,8 @@ pub(crate) fn attachment_path(
         let resolved = match canonical_path_sync(&path) {
             Ok(resolved) => resolved,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(file_io_error(error)),
+            // The attachment's own failure: never worded as the library file's.
+            Err(_) => return Err(SourceError::Unavailable),
         };
         if !resolved.starts_with(canonical_path_sync(&base).map_err(file_io_error)?) {
             return Err(SourceError::AttachmentOutsideLibrary);
@@ -847,7 +888,7 @@ impl SourceWatch {
                 // Windows reports one delete as several directory events: the
                 // same failure is one report until a read succeeds again.
                 let mut reported = None;
-                let mut unavailable_once = false;
+                let mut transient = TransientRetry::default();
                 while events.recv().is_ok() && !stop.load(Ordering::SeqCst) {
                     loop {
                         if stop.load(Ordering::SeqCst) {
@@ -888,12 +929,9 @@ impl SourceWatch {
                         dirty.store(true, Ordering::SeqCst);
                     }
                     if !stop.load(Ordering::SeqCst) {
-                        // A single interrupted observation cannot overturn a
-                        // successful open. Retry even if the OS sends no event
-                        // when a Windows sharing lock or a brief I/O failure ends.
-                        let unavailable = matches!(candidate, Err(SourceError::Unavailable));
-                        let confirm = unavailable && !unavailable_once && reported != Some(SourceError::Unavailable);
-                        unavailable_once = unavailable;
+                        // Retry even if the OS sends no event when a Windows
+                        // sharing lock, a brief I/O failure or a stall ends.
+                        let confirm = transient.retry(candidate.as_ref().err().copied(), reported);
                         if confirm || matches!(candidate, Err(SourceError::Changing)) {
                             let _ = retry.try_send(());
                             continue;
@@ -992,15 +1030,17 @@ fn open_readonly(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 #[allow(clippy::disallowed_methods)]
-fn read_open_file(file: std::fs::File) -> Result<String, SourceError> {
-    let metadata = file.metadata().map_err(|_| SourceError::Unavailable)?;
+fn read_open_file(file: std::fs::File, advance: &dyn Fn()) -> Result<String, SourceError> {
+    let metadata = file.metadata().map_err(file_io_error)?;
     if !metadata.is_file() {
         return Err(SourceError::NotRegular);
     }
     if metadata.len() > MAX_LIBRARY_BYTES {
         return Err(SourceError::TooLarge);
     }
-    io::read_if_downloaded(io::needs_download(&metadata), || read_text(file, metadata.len()))
+    io::read_if_downloaded(io::needs_download(&metadata), || {
+        read_text(file, metadata.len(), advance)
+    })
 }
 
 #[cfg(test)]
@@ -1012,6 +1052,135 @@ mod subprocess_watchdog;
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_watch_reads_once_more_after_a_transient_failure_before_reporting_it() {
+        let mut retry = TransientRetry::default();
+        // A read that ran out of time gets the same one retry as an I/O failure.
+        for error in [SourceError::TimedOut, SourceError::Unavailable] {
+            assert!(retry.retry(Some(error), None), "{error:?}");
+            assert!(!retry.retry(Some(error), None), "{error:?} retried twice");
+            assert!(!retry.retry(None, None));
+        }
+        // An error already on screen is not retried again; a different one is.
+        assert!(!retry.retry(Some(SourceError::TimedOut), Some(SourceError::TimedOut)));
+        assert!(!retry.retry(None, Some(SourceError::TimedOut)));
+        assert!(retry.retry(Some(SourceError::Unavailable), Some(SourceError::TimedOut)));
+        // Failures that will not pass by themselves are reported at once.
+        assert!(!retry.retry(None, None));
+        for error in [
+            SourceError::Missing,
+            SourceError::OnlineOnly,
+            SourceError::PermissionDenied,
+            SourceError::Unreadable,
+            SourceError::TooLarge,
+        ] {
+            assert!(!error.is_transient());
+            assert!(!retry.retry(Some(error), None), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn each_read_failure_keeps_its_own_cause_and_only_an_online_only_file_asks_for_a_download() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(file_io_error(Error::from(ErrorKind::NotFound)), SourceError::Missing);
+        assert_eq!(
+            file_io_error(Error::from(ErrorKind::PermissionDenied)),
+            SourceError::PermissionDenied
+        );
+        for kind in [ErrorKind::Other, ErrorKind::InvalidData, ErrorKind::UnexpectedEof] {
+            assert_eq!(file_io_error(Error::from(kind)), SourceError::Unavailable);
+        }
+        for error in [
+            SourceError::Cancelled,
+            SourceError::Missing,
+            SourceError::OnlineOnly,
+            SourceError::PermissionDenied,
+            SourceError::Unavailable,
+            SourceError::TimedOut,
+            SourceError::NotRegular,
+            SourceError::TooLarge,
+            SourceError::Unreadable,
+            SourceError::Incomplete,
+            SourceError::Changing,
+            SourceError::WatchUnavailable,
+            SourceError::InvalidData,
+            SourceError::CsvTemplate,
+            SourceError::UnknownFormat,
+            SourceError::AttachmentOutsideLibrary,
+        ] {
+            let said = error.to_string();
+            assert_eq!(
+                said.contains("download") || said.contains("online-only"),
+                error == SourceError::OnlineOnly,
+                "{error:?}: {said}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_file_ibis_may_not_open_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("invented library folder"));
+        let path = dir.path().join("invented.bib");
+        assert!(std::fs::write(&path, "@book{invented, title={Invented}}\n").is_ok());
+        assert!(std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).is_ok());
+        // A superuser reads it anyway, so there is no refusal to name.
+        if std::fs::File::open(&path).is_err() {
+            assert_eq!(load_file(&path).err(), Some(SourceError::PermissionDenied));
+        }
+    }
+
+    /// The size boundary is exact for both a load and a reload. The clock is
+    /// frozen, so the result never depends on how fast this computer reads.
+    #[test]
+    fn exactly_sixty_four_mib_loads_and_one_more_byte_is_rejected() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("参考文献 synthetic.bib");
+        let first = b"@misc{first,title={Synthetic first}}\n";
+        let last = b"@misc{last,title={Synthetic last}}\n";
+        let padding = MAX_LIBRARY_BYTES - (first.len() + last.len()) as u64;
+        {
+            let mut file = std::fs::File::create(&path).unwrap();
+            file.write_all(first).unwrap();
+            std::io::copy(&mut std::io::repeat(b' ').take(padding), &mut file).unwrap();
+            file.write_all(last).unwrap();
+        }
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 64 * 1024 * 1024);
+        let load = |reload: bool| {
+            let scope = io::Scope::frozen();
+            if reload {
+                reload_file_snapshot_with(&path, None, &scope)
+            } else {
+                load_file_snapshot_with(&path, || {}, &scope)
+            }
+            .map(|(loaded, _)| loaded)
+        };
+        for reload in [false, true] {
+            let loaded = load(reload).unwrap();
+            let keys: Vec<_> = loaded
+                .snapshot
+                .objects()
+                .iter()
+                .filter_map(|item| match &item.object {
+                    LibraryObject::Record(record) => Some(record.citation_keys.first()?.value.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(keys, ["first", "last"]);
+            assert!(loaded.warnings.is_empty());
+        }
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(b" ")
+            .unwrap();
+        assert_eq!(load(false).err(), Some(SourceError::TooLarge));
+        assert_eq!(load(true).err(), Some(SourceError::TooLarge));
+    }
 
     #[test]
     fn a_folder_entry_resolves_without_a_dot_component() {
@@ -1190,6 +1359,6 @@ mod tests {
         nix::unistd::mkfifo(&path, nix::sys::stat::Mode::S_IRUSR | nix::sys::stat::Mode::S_IWUSR)
             .unwrap_or_else(|error| panic!("{error}"));
         let file = open_readonly(&path).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(read_open_file(file), Err(SourceError::NotRegular));
+        assert_eq!(read_open_file(file, &|| {}), Err(SourceError::NotRegular));
     }
 }

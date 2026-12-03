@@ -26,3 +26,14 @@ macOS minimum in [0065](0065-one-warm-engine-thin-shells.md) and
    reached. They move once the Windows and Linux Nightly is paused.
 5. **The maintainer's machines are the primary evidence for the latest
    versions** where they run them ([testing](../testing.md#where-checks-run)).
+
+2026-12-02 (maintainer): until the native Mac beta ships
+([#2443](https://github.com/ibiscite/ibis/issues/2443)), the rolling Nightly
+builds and publishes only the native Mac app (both architectures, with its
+Sparkle appcasts) and its command line. The Tauri apps for Windows and Linux,
+the Tauri Mac pointer and the checks that exist only for them pause behind one
+switch in `preview.yml`, so a Windows, Linux or pointer job can no longer stop
+the Mac publish ([#2479](https://github.com/ibiscite/ibis/issues/2479)). The
+files they last published stay on the Nightly release as they are; none is
+deleted. Numbered releases still build every platform, Linux on point 4's
+Ubuntu 22.04 image; moving that image is a separate change.

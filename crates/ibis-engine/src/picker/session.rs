@@ -227,13 +227,17 @@ impl PickerSession {
         self.undo = None;
         self.rendered = None;
         self.query.clear();
-        self.highlight = None;
-        self.chosen = None;
+        self.clear_selection();
         self.keep_order = false;
         self.held = None;
         self.dismissed_at = None;
         self.resumed = None;
         self.removal_notice = None;
+    }
+
+    fn clear_selection(&mut self) {
+        self.highlight = None;
+        self.chosen = None;
     }
 
     /// A delivery spent its ticket but its write failed: the next state renders a new one.
@@ -316,7 +320,7 @@ impl PickerSession {
             }
             Remove { item } => {
                 if !self.remove_added(&item) && self.highlight.as_ref() == Some(&item) {
-                    self.highlight = None;
+                    self.clear_selection();
                 }
             }
             Reorder { item, step } => {
@@ -386,7 +390,7 @@ impl PickerSession {
     pub fn refresh(&mut self, engine: &Engine) -> PickerState {
         if self.search(engine).is_err() {
             self.found = None;
-            self.highlight = None;
+            self.clear_selection();
             self.problem = Some(problem_status(
                 self.language,
                 PickerProblemKind::LibraryRefreshFailed,
@@ -403,7 +407,7 @@ impl PickerSession {
         self.problem = None;
         if !self.opening.ready() && !self.practice {
             self.found = None;
-            self.highlight = None;
+            self.clear_selection();
             return Ok(());
         }
         let found = search(

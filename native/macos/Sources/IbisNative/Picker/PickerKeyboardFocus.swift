@@ -22,12 +22,29 @@ extension PickerStore {
         }
     }
 
+    /// Moves the keyboard from search to `control` when it can hold it now.
+    func moveKeyboardFocus(to control: PickerControl) {
+        guard canHoldFocus(control, focused: nil) else { return }
+        panel?.keyboardFocus?.wrappedValue = control
+    }
+
     /// The panel runs this after every state change. SwiftUI can keep naming a control
     /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {
-        guard let focus = panel?.keyboardFocus, let control = focus.wrappedValue,
-              !canHoldFocus(control, focused: control) else { return }
-        focus.wrappedValue = nil
+        guard let control = panel?.keyboardFocus?.wrappedValue, !canHoldFocus(control, focused: control) else { return }
+        returnKeyboardToSearch()
+    }
+
+    /// The view reports each focus change. When the focused control leaves, SwiftUI can
+    /// move focus on to the next one; only the person moves between controls, so search
+    /// takes the keyboard back.
+    func keyboardFocusMoved(from previous: PickerControl?, to next: PickerControl?) {
+        guard let previous, next != nil, !canHoldFocus(previous, focused: previous) else { return }
+        returnKeyboardToSearch()
+    }
+
+    private func returnKeyboardToSearch() {
+        panel?.keyboardFocus?.wrappedValue = nil
         restoreSearchFocus()
     }
 }

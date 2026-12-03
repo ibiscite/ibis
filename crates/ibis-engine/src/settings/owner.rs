@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -161,11 +161,100 @@ fn watch_edits(mut receive: impl FnMut(Option<Duration>) -> bool, mut changed: i
     }
 }
 
+/// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
+struct Turn {
+    start: Receiver<()>,
+    writes: Arc<AtomicU64>,
+    queued_at: Instant,
+    seen: u64,
+}
+impl Turn {
+    /// Call right after queueing: the limits count from here.
+    fn queued(start: Receiver<()>, writes: &Arc<AtomicU64>) -> Self {
+        Turn {
+            start,
+            writes: Arc::clone(writes),
+            queued_at: Instant::now(),
+            seen: writes.load(Ordering::Acquire),
+        }
+    }
+    /// Wait until the turn starts. One that has not started within
+    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails. It
+    /// still waits while a turn before it is writing to a slow disk or finished
+    /// a write since the last check, up to [`WAIT_LIMIT`] from queueing in all.
+    fn started(&mut self) -> Result<(), SettingsError> {
+        loop {
+            let left = WAIT_LIMIT.saturating_sub(self.queued_at.elapsed());
+            match self.start.recv_timeout(TURN_LIMIT.min(left)) {
+                Ok(()) => return Ok(()),
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    let writes = self.writes.load(Ordering::Acquire);
+                    if self.queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == self.seen) {
+                        return Err(busy());
+                    }
+                    self.seen = writes;
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(closed()),
+            }
+        }
+    }
+}
+
+const QUEUED: u8 = 0;
+const STARTED: u8 = 1;
+const ABANDONED: u8 = 2;
+
 #[must_use = "a change's outcome says whether it was saved"]
-pub struct Pending<T>(Receiver<T>);
+pub struct Pending<T> {
+    outcome: Receiver<T>,
+    turn: Turn,
+    claim: Arc<AtomicU8>,
+}
+/// What [`Pending::wait`] learned within the limit.
+#[must_use = "a change still running has not been saved yet"]
+pub enum Waited<T> {
+    /// The change ran to the end; `T` says whether it was saved.
+    Done(T),
+    /// Nothing more comes of the change: settings are closing or its turn did
+    /// not start within the limits every settings turn has, so it never runs,
+    /// or it stopped without an outcome. Nothing it would write lands later.
+    NoOutcome,
+    /// The change is still running at the limit, as a write to a disk that
+    /// stopped answering is. It still saves or fails on its own; wait on it
+    /// again to learn which.
+    Running(Pending<T>),
+}
 impl<T> Pending<T> {
-    pub fn wait(self) -> Option<T> {
-        self.0.recv().ok()
+    /// The change's outcome, within [`WAIT_LIMIT`] from queueing in all, so a
+    /// caller always gets an answer even when the change's own write stalls.
+    /// A change refused before its turn starts never runs. Once started, it
+    /// runs to the end whether or not anyone waits, so a later wait can still
+    /// learn how it ended; after the limit a wait only looks and answers at
+    /// once.
+    pub fn wait(mut self) -> Waited<T> {
+        if self.claim.load(Ordering::Acquire) == QUEUED
+            && self.turn.started().is_err()
+            && self
+                .claim
+                .compare_exchange(QUEUED, ABANDONED, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+        {
+            return Waited::NoOutcome;
+        }
+        let left = WAIT_LIMIT.saturating_sub(self.turn.queued_at.elapsed());
+        let outcome = if left.is_zero() {
+            self.outcome.try_recv().map_err(|error| match error {
+                mpsc::TryRecvError::Empty => mpsc::RecvTimeoutError::Timeout,
+                mpsc::TryRecvError::Disconnected => mpsc::RecvTimeoutError::Disconnected,
+            })
+        } else {
+            self.outcome.recv_timeout(left)
+        };
+        match outcome {
+            Ok(outcome) => Waited::Done(outcome),
+            Err(mpsc::RecvTimeoutError::Timeout) => Waited::Running(self),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Waited::NoOutcome,
+        }
     }
 }
 
@@ -378,10 +467,21 @@ impl Owner {
         U: Send + 'static,
     {
         let (reply, outcome) = mpsc::channel();
+        let (start, turn) = mpsc::channel::<()>();
+        let claim = Arc::new(AtomicU8::new(QUEUED));
+        let claimed = Arc::clone(&claim);
         let writes = Arc::clone(&self.writes);
         let receipt = enqueue(
             &self.jobs,
             Box::new(move |path, receipt| {
+                // A waiter that gave up first owns the outcome: run nothing.
+                if claimed
+                    .compare_exchange(QUEUED, STARTED, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    return Completion::default();
+                }
+                let _ = start.send(());
                 let (result, written) = tracking(&writes, || settings::transaction(path, change));
                 Completion {
                     written,
@@ -394,7 +494,8 @@ impl Owner {
                 }
             }),
         );
-        (receipt, Pending(outcome))
+        let turn = Turn::queued(turn, &self.writes);
+        (receipt, Pending { outcome, turn, claim })
     }
     pub fn change<T, E: From<SettingsError>>(
         &self,
@@ -432,12 +533,10 @@ impl Owner {
         })
     }
 
-    /// Run `work` in its own turn. One that has not started within
-    /// [`TURN_LIMIT`], as behind a read that stopped responding, fails instead:
-    /// its work never runs, so nothing it would have written lands later. A
-    /// turn still waits while a turn before it is writing to a slow disk or
-    /// finished a write since the last check, up to [`WAIT_LIMIT`] in all, so
-    /// a write that never returns cannot hold later turns forever.
+    /// Run `work` in its own turn. One that does not start within the limits
+    /// of [`Turn::started`] fails instead: its work never runs, so nothing it
+    /// would have written lands later, and a write that never returns cannot
+    /// hold later turns forever.
     fn in_turn<T>(&self, work: impl FnOnce(Result<&Path, SettingsError>) -> T) -> T {
         let (start, turn) = mpsc::channel::<()>();
         let (finished, done) = mpsc::channel::<Vec<Commit>>();
@@ -459,21 +558,8 @@ impl Owner {
         if queued.is_none() {
             return work(Err(closed()));
         }
-        let queued_at = Instant::now();
-        let mut seen = self.writes.load(Ordering::Acquire);
-        loop {
-            let left = WAIT_LIMIT.saturating_sub(queued_at.elapsed());
-            match turn.recv_timeout(TURN_LIMIT.min(left)) {
-                Ok(()) => break,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    let writes = self.writes.load(Ordering::Acquire);
-                    if queued_at.elapsed() >= WAIT_LIMIT || (writes.is_multiple_of(2) && writes == seen) {
-                        return work(Err(busy()));
-                    }
-                    seen = writes;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => return work(Err(closed())),
-            }
+        if let Err(error) = Turn::queued(turn, &self.writes).started() {
+            return work(Err(error));
         }
         let (result, written) = tracking(&self.writes, || work(Ok(&self.path)));
         let _ = finished.send(written);
@@ -513,8 +599,9 @@ const TURN_LIMIT: Duration = Duration::from_secs(3);
 const WAIT_LIMIT: Duration = if cfg!(test) {
     Duration::from_secs(6)
 } else {
-    Duration::from_secs(30)
+    RELEASE_WAIT_LIMIT
 };
+const RELEASE_WAIT_LIMIT: Duration = Duration::from_secs(30);
 fn busy() -> SettingsError {
     SettingsError::Unreadable(std::io::Error::new(
         std::io::ErrorKind::TimedOut,
@@ -601,6 +688,14 @@ mod tests {
         })
     }
 
+    /// A change's outcome, or `None` when nothing came of it within the limit.
+    fn done<T>(pending: Pending<T>) -> Option<T> {
+        match pending.wait() {
+            Waited::Done(outcome) => Some(outcome),
+            Waited::NoOutcome | Waited::Running(_) => None,
+        }
+    }
+
     /// The next edit the watch reports, within a bound so a lost event fails.
     fn next(edits: &mpsc::Receiver<Loaded>) -> Loaded {
         edits
@@ -650,6 +745,73 @@ mod tests {
         // The refused choice never lands later.
         let saved = settings::load(&directory.path().join("settings.json"));
         assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_submitted_choice_behind_a_write_that_never_returns_fails_in_bounded_time() {
+        let (directory, owner) = owner();
+        let owner = Arc::new(owner);
+        let holder = hold_write(&owner, WAIT_LIMIT + Duration::from_secs(3));
+        let waited = Instant::now();
+        let pending = owner.submit(|s: &mut Settings| -> Result<(), SettingsError> {
+            s.portable.density = Some(Density::Compact);
+            Ok(())
+        });
+        let refused = matches!(pending.wait(), Waited::NoOutcome);
+        let waited = waited.elapsed();
+        assert!(refused, "the choice ran behind a write that never returned");
+        assert!(waited < WAIT_LIMIT + Duration::from_secs(2), "waited {waited:?}");
+        assert!(holder.join().is_ok());
+        // Once the queue has passed the refused choice, it has still not landed.
+        assert_eq!(owner.read().settings.portable.density, None);
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, None);
+    }
+
+    #[test]
+    fn a_save_still_running_at_the_limit_answers_and_can_be_asked_again() {
+        let (directory, owner) = owner();
+        // Hold the save's turn after its write, as a flush that stopped
+        // answering would. A stall inside the write itself would hold the
+        // process's writer lock and stall other tests' saves too.
+        let (release, held) = mpsc::channel::<()>();
+        let waited = Instant::now();
+        let (_, pending) = owner.submit_with_receipt(
+            |s: &mut Settings| -> Result<(), SettingsError> {
+                s.portable.density = Some(Density::Compact);
+                Ok(())
+            },
+            move |_, saved| {
+                let _ = held.recv();
+                saved
+            },
+        );
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        let waited = waited.elapsed();
+        assert!(
+            waited >= WAIT_LIMIT && waited < WAIT_LIMIT + Duration::from_secs(2),
+            "waited {waited:?}"
+        );
+        // Past the limit, asking again answers at once.
+        let asked = Instant::now();
+        let Waited::Running(pending) = pending.wait() else {
+            panic!("the save answered as finished while it was still running");
+        };
+        assert!(asked.elapsed() < Duration::from_secs(1), "waited {:?}", asked.elapsed());
+
+        let _ = release.send(());
+        // A read runs only once the save's whole turn has finished.
+        assert_eq!(owner.read().settings.portable.density, Some(Density::Compact));
+        assert!(matches!(pending.wait(), Waited::Done(Ok(_))), "the saved outcome");
+        let saved = settings::load(&directory.path().join("settings.json"));
+        assert_eq!(saved.settings.portable.density, Some(Density::Compact));
+    }
+
+    #[test]
+    fn a_release_wait_ends_after_thirty_seconds() {
+        assert_eq!(RELEASE_WAIT_LIMIT, Duration::from_secs(30));
     }
 
     #[test]
@@ -707,10 +869,7 @@ mod tests {
             })
             .unwrap_or_else(|| panic!("the temporary folder can be watched"));
         // Finish the opening comparison before simulating an editor's save.
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         replace(&path, b"{ invented half-typed");
         assert!(next(&edits).problem.is_some());
         assert!(density(&owner, Density::Comfortable).is_err());
@@ -818,10 +977,7 @@ mod tests {
                 let _ = sender.send(loaded);
             })
             .unwrap_or_else(|| panic!("watch"));
-        assert_eq!(
-            owner.submit(|_| Ok::<_, SettingsError>(())).wait().map(|_| ()),
-            Some(())
-        );
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
         replace(&first, br#"{"larger_text":true}"#);
         assert_eq!(next(&edits).settings.portable.larger_text, Some(true));
@@ -877,7 +1033,7 @@ mod tests {
             "a held write never blocks the view"
         );
         let _ = release.send(());
-        assert!(slow.wait().is_some_and(|saved| saved.is_ok()));
+        assert!(done(slow).is_some_and(|saved| saved.is_ok()));
         assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
@@ -929,11 +1085,11 @@ mod tests {
                 (Some(Density::Compact), Some(Density::Comfortable))
             );
             assert_eq!(
-                later.wait().and_then(Result::ok).and_then(|(_, density)| density),
+                done(later).and_then(Result::ok).and_then(|(_, density)| density),
                 Some(Density::Comfortable)
             );
         });
-        assert!(earlier.wait().is_some_and(|saved| saved.is_ok()));
+        assert!(done(earlier).is_some_and(|saved| saved.is_ok()));
         // A turn that panics releases the queue.
         let unwound = std::panic::catch_unwind(AssertUnwindSafe(|| owner.in_turn(|_| panic!("a broken change"))));
         assert!(unwound.is_err());
@@ -949,7 +1105,7 @@ mod tests {
         });
         owner.close();
         assert!(
-            pending.wait().is_some_and(|saved| saved.is_ok()),
+            done(pending).is_some_and(|saved| saved.is_ok()),
             "asked before closing, so saved"
         );
         assert!(

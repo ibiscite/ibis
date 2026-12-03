@@ -2,10 +2,12 @@
 
 This page lists checks in this checkout and what they establish. A test
 definition does not certify a passing run. Plans live in
-[ROADMAP.md](../ROADMAP.md); performance checks and limits are in
-[architecture](architecture.md#performance-checks).
+[ROADMAP.md](../ROADMAP.md); performance checks and limits are [below](#performance-checks).
 
 ## What a test must earn
+
+Change a test’s expected result only when its behavior is meant to change,
+and say so on the pull request.
 
 - Assert a distinct supported outcome or regression a person or client sees;
   it must fail without the change. Prefer an existing fixture over a second
@@ -97,8 +99,11 @@ predecessor and attaches changed style IDs to the release notes.
 
 ## Native journeys and installed updates
 
+Confirm paste permission survives the first real native Nightly update.
+
 Real-app journeys and the installed-update qualification are specified in the
-headers of `scripts/smoke-native.py` and `scripts/update-e2e.py`; hosted runner
+headers of `scripts/smoke-native.py`, `scripts/update-e2e.py` and
+`scripts/mac-update-e2e.sh`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
 
@@ -133,139 +138,37 @@ regression at the layer that owns the cause.
 
 ## Where checks run
 
-[`check.sh`](../scripts/check.sh) holds the commands of CI's checks as named
-parts (`identities`, `scripts`, `desktop-deps`, `web`, `interface`, `format`,
-`brand`, `lint`, `lint-app`, `test`, `test-app`, `fidelity`, `generated`,
-`generated-headless`, `csl`). CI's jobs call
-these parts, and with no arguments the script runs the parts that
-`ci-plan.mjs --local` selects for the branch against `origin/main`, so a machine
-runs CI's checks for its own system. CI alone adds the other systems, the
-picture gate, the native GUI tests, actionlint, `cargo deny` and the release
-checks. The local selection installs the locked frontend dependencies before
-the desktop checks. Install system dependencies in advance. The `fidelity`
-check requires Pandoc, and `lint` and `lint-app`
-fail on warnings, as CI does.
+Hosted CI and the merge queue gate merges; local runs are for development ([the local-first loop](development.md#the-local-first-loop)). [`check.sh`](../scripts/check.sh) with no arguments runs the parts selected by `ci-plan.mjs --local` against `origin/main` for the current platform, for an Ubuntu machine that wants CI's selection before pushing; `check.sh PART` runs one part. It installs locked desktop dependencies when selected. Install system packages first; fidelity needs Pandoc and lint fails on warnings. Hosted CI adds other platforms, native GUI tests, the picture gate, actionlint, dependency policy and release checks.
 
-[`land.sh`](../scripts/land.sh) runs `check.sh` from a clean, named branch.
-It reuses a successful check for the same clean head and merge base in that worktree.
-While main's latest finished push CI failed, it refuses any title but `fix` or
-`revert` and names the red run. Rust uses this worktree's `target` without
-sccache ([decision 0049](decisions/0049-local-gate.md)).
+[CI](../.github/workflows/ci.yml) runs for repository PRs and pushes to main. Push a testable draft and check its head's run before visual signoff or final review. After changing the PR base to main, push a commit to start builds for that base. Use `ci:full` before the next push to request full CI. A new push supersedes the previous build.
 
-After passing, it pushes the checked head, preserves existing PR text or creates
-a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
-ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
-carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges once **CI result** and **Pull request conventions** pass.
-Keep the worktree until the PR merges, then run
-`land.sh end NAME` or `land.sh end --merged`.
+**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules, manual runs and `CI_SELECTION=full` get full CI. A newer push cancels superseded PR checks. Forks cannot pass **CI result**. See [landing](development.md#landing) for the title and freeze gates.
 
-[CI](../.github/workflows/ci.yml) runs on in-repository PRs and pushes to main.
-Push the first testable change to the draft and check the run for its exact
-head before visual signoff or final review. If you add a workspace crate,
-the focused local check is:
+For a new workspace crate, run:
 
 ```sh
 node --test --test-name-pattern='Release Please bumps every workspace crate' scripts/release-config.test.mjs
 ```
 
-**CI result** is the required build check. Script tests, dependency policy
-and commit identities always run. The desktop bundle, frontend tests, app
-lint and app tests are selected together when the Tauri code or its Rust
-dependencies can change. Generated-file checks use the headless generator
-when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
-on Ubuntu, macOS and Windows, with one job per system. An app-only Swift change
-runs the native Mac picker on macOS alongside the always-on checks. The Mac
-build also runs when its FFI, bundled CLI, or shared inputs change. The local
-gate runs the same Mac build and tests on macOS. A newer push to a PR
-cancels its superseded build. Label edits leave build checks in place.
-Add `ci:full` before the next push to request the full suite.
-**Pull request conventions** checks the title and the Tauri freeze on PR edits
-for every author. Handoff edits update the In flight list while the build
-continues. After retargeting a PR onto `main`, push a commit to run builds
-for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
-checkout portability for every PR. An empty claim runs the always-on checks
-when Git verifies identical trees. Known Markdown prose and website copy run
-the link, decision index, and website content checks without installing or
-building the desktop or discovering canvas inputs. Edits confined to Rust
-source in `crates/` skip canvas discovery. The plan skips workspace lint and
-tests for a change to the app alone,
-the pictures without an interface change, and [CSL conformance](../crates/ibis-csl/CONFORMANCE.md)
-unless the formatter or one of its workspace dependencies changes. Linux release
-checks (release mode, minimum Rust, performance) run if a workspace crate can
-change. Any other, generated or shared
-path (Cargo files, toolchain, `build.rs`, `fixtures/`, `.github/`, `scripts/`,
-`locales/`, `website/`, the other `plugins/`, `brand/`) and anything it cannot
-read runs the full suite, as do main, schedules, manual runs, pushes to PRs
-carrying `ci:full`, and the repository variable `CI_SELECTION=full`. The
-GTK compile and WinUI build steps run for changes to their shell or shared
-engine inputs. The Pandoc and Obsidian plugins run the command line's checks, whose tests drive
-them. **CI result** checks each
-planned job as selected-and-passed or not-selected-and-skipped.
-Fork PRs skip every job, so their **CI result** fails; they keep read-only title
-feedback.
+Runner images are pinned in the workflows under the [latest OS policy](decisions/0074-latest-os-first.md). PRs and Preview use fresh hosted runners. On main, `RUNNERS` can route the macOS job to the maintainer's runner with `{"macos":["self-hosted","ibis-mac"]}`. An unset variable or `{}` keeps it hosted. Keep outside contributors' workflow runs unapproved while that runner is registered.
 
+- **Main push CI** gates Nightly publication. A red or pending head keeps the preceding Nightly.
+- **Daily CI** adds WebKit evidence, fuzzing and shuffled Vitest. Use the logged seed to reproduce a failure or run `bash scripts/ci-flake-hunt.sh 3`. A failure updates the daily tracking issue.
+- **[Nightly qualification](../.github/workflows/nightly.yml)** verifies package attestations against one Nightly head and runs installed journeys on all three platforms. It reports failures on main without blocking merges or publication. While the Windows and Linux Nightly is paused (`NIGHTLY_TAURI` in `preview.yml`), it qualifies the Mac alone. The hosted Mac grants paste only to the staged bundle and reports hidden memory and wake-ups against the [release budgets](decisions/0032-release-gates.md). Shortcut latency needs a real desktop.
+- **[Retry lost runners](../.github/workflows/retry-lost-runners.yml)** retries once if the only failure is infrastructure loss before a job completes. Jobs that ran and failed require diagnosis. The merge queue drops a pull request as soon as its group fails, so a failed group is not rerun; instead `ci-ubuntu-deps.sh` retries a failed mirror refresh or install once after a minute before it exits 75.
 
-All three systems use GitHub-hosted runners by default
-([decision 0049](decisions/0049-local-gate.md)). Tests run on the newest
-generally available images ([0074](decisions/0074-latest-os-first.md)):
-`ubuntu-26.04`, `xcode-27` (macOS 27; `macos-latest` is still macOS 26) and
-`windows-2025`. Release builds use the same images, except the Linux
-packages, which build on `ubuntu-22.04` so a self-updating AppImage keeps
-starting where earlier builds ran. Each workflow names an image once, at a
-YAML anchor; the weekly Nix check uses the floating `-latest` labels. Pull requests use hosted
-runners. On push, scheduled, and manually dispatched CI runs on `main`, the
-repository variable `RUNNERS` can send the macOS Rust and desktop job to the
-maintainer's Mac. `{"macos":["self-hosted","ibis-mac"]}` maps that job to the
-machine's labels. `{}` or an unset variable keeps the job hosted.
-The Mac serves one job at a time and keeps state between jobs. It runs GitHub's
-[actions/runner](https://github.com/actions/runner) as the maintainer's user,
-with its own `CARGO_HOME` and `RUSTUP_HOME` set in the runner's `.env`. The Rust
-build cache action runs only on hosted machines.
+Run CI and Nightly qualification manually on main before stable release. [Preview](../.github/workflows/preview.yml) runs full builds, signing and install/start checks. Nix and syntax-tool workflows confirm after merge. RustSec advisories block dependency changes and publication and fail the weekly check. See [RELEASING.md](../RELEASING.md).
 
-The maintainer's machines are the primary evidence for the latest systems.
-The Mac runs macOS 27. The Ubuntu box (`ssh ubu`) runs Ubuntu 26.04 headless,
-with no monitor, so interface checks there run under Xvfb. The Windows laptop
-(`ssh pred`) runs Windows 10 22H2, so Windows 11 evidence comes from the hosted
-Windows Server 2025 runner until the laptop is upgraded; that is the closest
-hosted system, not a Windows 11 desktop.
+## Performance checks
 
-Preview's builds, signing and attestations always run on fresh hosted machines.
-A fork PR runs its own copy of the workflows. The repository requires approval
-for every outside contributor's workflow run. Keep those runs unapproved while
-the runner is registered. Windows and Linux stay hosted. The Notepad paste
-test needs an unlocked desktop and the Linux job installs packages with sudo.
+The engine harness in `crates/ibis-engine/tests/perf.rs` measures release builds with invented 10k and 100k reference libraries. It covers opening, searching, formatting, refreshing, memory and idle CPU. Use a real app for window, webview and desktop latency. `scripts/picker-budget.mjs` checks picker assets and `ibis-engine/tests/library_memory.rs` checks heap use.
 
-Daily/manual runs add WebKit, two minutes of fuzzing for every parser in the
-[threat model](threat-model.md) (`ibis-fuzz`, with the grown corpus cached between
-nights; seeds run with `cargo test -p ibis-fuzz`) and
-installed journeys against the published nightly. The macOS WebKit job also
-runs ten shuffled desktop Vitest passes with two workers and no retries. It
-logs each fixed seed and Vitest names any failing tests. Any failed pass fails
-qualification. Reproduce a single pass with
-`pnpm -C apps/desktop exec vitest run --sequence.shuffle --sequence.seed SEED --maxWorkers=2 --retry=0`
-or run the first three seeds with `bash scripts/ci-flake-hunt.sh 3`.
+```sh
+node scripts/perf.mjs run
+node scripts/perf.mjs check windows
+node scripts/perf.mjs compare origin/main
+```
 
-The macOS installed job launches the verified nightly with 10,000 generated
-BibTeX references and samples it after four minutes hidden. It sums physical
-footprint across the app and its WebKit helpers and reports interrupt wake-ups (`ri_interrupt_wkups`) per
-second over the same interval. The step summary and nightly report show both
-against [0032](decisions/0032-release-gates.md)'s 200 MiB and 1 wake-up/s budgets.
-These measurements are report-only. An over-budget or unavailable sample does
-not fail qualification. Hosted runners do not establish shortcut-to-typeable
-latency on a real desktop. The combined memory and summon gate waits for
-phase 2 of [0065](decisions/0065-one-warm-engine-thin-shells.md).
+Run on an idle machine. [`perf.mjs`](../scripts/perf.mjs) owns the numeric limits. PR comparisons use both builds on one runner with the PR harness and alternating rounds. Regressions must exceed both a relative threshold and an absolute floor in two comparisons with reversed order. If base inputs are unchanged or the base cannot run, measure the head alone. Head harness failures fail the check. All measured batches must meet shared budgets.
 
-Qualification failures update one issue.
-**CI result** also protects publication: the one nightly a day is built from
-main's head only once its push CI passed, so a red or unfinished main keeps the
-preceding nightly.
-Run manual qualification before a stable release.
-[Preview](../.github/workflows/preview.yml) keeps full builds, signing and
-install/start checks before publishing. Nix and syntax-tool workflows confirm
-after merge. RustSec advisories block dependency changes on PRs and main, release
-publication and the weekly check; other failures warn. Publication details are
-in [RELEASING.md](../RELEASING.md).
-[In flight](../.github/workflows/in-flight.yml) checks nothing: when a pull
-request opens, changes or closes, it rewrites the tracking issue's In flight
-list from the open pull requests' handoffs.
+Native shells must beat Tauri on the same system under the [release budgets](decisions/0032-release-gates.md). Hosted macOS installed Nightly memory and wake-up samples are report-only pending [phase 2](decisions/0065-one-warm-engine-thin-shells.md). Historical engine, daemon and app figures are in [git history](https://github.com/ibiscite/ibis/blob/815d418fbea4f4d44e8e3ba9c07152ffdf5438fb/docs/testing.md#performance-checks).

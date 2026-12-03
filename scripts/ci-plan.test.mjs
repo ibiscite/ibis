@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { canvasInputs, checkPortablePaths, crates, decide, plan, wantsFull } from "./ci-plan.mjs";
+import { canvasInputs, checkPortablePaths, crates, decide, hostedChecks, plan, wantsFull } from "./ci-plan.mjs";
+import { OUTPUTS, PARITY_PAGE } from "./generated-paths.mjs";
 
 // The workspace's shape: core at the bottom, the desktop app and its macros apart.
 const metadata = {
@@ -108,7 +109,7 @@ test("an empty claim merge selects the inexpensive checks", (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Selected: identical trees/);
   assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"),
-    Object.keys(none).filter((name) => name !== "full").map((name) => `${name}=false`));
+    [...Object.keys(none).map((name) => `${name}=false`), "images=[]", "release=false", "broad=false", "policy=false"]);
 });
 
 test("local portability checks staged and untracked paths and ignores working-tree deletions", {
@@ -322,6 +323,19 @@ test("website copy and the parity ledger use the existing web checks", () => {
   }
 });
 
+test("every file gen.mjs derives runs the full suite, which checks it", async () => {
+  const outputs = Object.values(OUTPUTS);
+  assert.ok(outputs.includes("native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift"));
+  for (const path of outputs) {
+    const { reason, ...jobs } = plan([path], workspace);
+    assert.deepEqual(jobs, full, path);
+    const read = { treePaths: () => [path], changedPaths: () => [path], workspaceCrates: () => workspace, pictureInputs: async () => new Set() };
+    assert.equal((await decide({ EVENT: "pull_request" }, read)).full, true, path);
+  }
+  // The script tests, which run on every pull request, compare the parity page.
+  assert.deepEqual(selected([PARITY_PAGE]), none);
+});
+
 test("shared, generated, gate and unknown paths run the full suite", () => {
   for (const path of ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml", "crates/ibis-core/build.rs", "apps/desktop/src-tauri/build.rs",
     "crates/ibis-sources/Cargo.toml", "apps/desktop/src-tauri/Cargo.lock", "apps/desktop/rust-toolchain", "apps/desktop/.cargo/config.toml", "apps/desktop/src-tauri",
@@ -339,15 +353,15 @@ test("shared, generated, gate and unknown paths run the full suite", () => {
   for (const paths of [[], undefined, [""], [7]]) assert.equal(plan(paths, workspace).full, true, JSON.stringify(paths));
 });
 
-test("non-PR events always select every job", async () => {
-  for (const EVENT of ["push", "schedule", "workflow_dispatch"]) {
+test("daily and manual runs always select every job", async () => {
+  for (const EVENT of ["schedule", "workflow_dispatch"]) {
     const { reason, ...jobs } = await decide({ EVENT }, {});
     assert.deepEqual(jobs, full, EVENT);
   }
 });
 
-test("main, schedules, manual runs, the label and the rollback variable run everything", () => {
-  for (const event of ["push", "schedule", "workflow_dispatch", "", undefined]) assert.notEqual(wantsFull({ event }), "");
+test("schedules, manual runs, the label and the rollback variable run everything", () => {
+  for (const event of ["schedule", "workflow_dispatch", "", undefined]) assert.notEqual(wantsFull({ event }), "");
   assert.equal(wantsFull({ event: "pull_request" }), "");
   assert.notEqual(wantsFull({ event: "pull_request", labels: ["ci:full"] }), "");
   assert.notEqual(wantsFull({ event: "pull_request", selection: "full" }), "");
@@ -367,7 +381,11 @@ test("unreadable selection inputs widen to the full suite", async () => {
     assert.deepEqual({ ...(await decide({ EVENT: "pull_request", LABELS }, docs)), reason: undefined }, { ...full, reason: undefined });
   }
   assert.equal((await decide({ EVENT: "pull_request", LABELS: '["ci:full"]' }, docs)).full, true);
-  assert.equal((await decide({ EVENT: "push" }, docs)).full, true);
+  for (const EVENT of ["push", "merge_group"]) {
+    assert.equal((await decide({ EVENT }, docs)).full, false);
+    const unreadable = { ...docs, changedPaths: () => { throw new Error("missing base"); } };
+    assert.equal((await decide({ EVENT }, unreadable)).full, true);
+  }
   for (const broken of [
     { ...docs, changedPaths: () => { throw new Error("git diff failed"); } },
     {
@@ -386,4 +404,41 @@ test("unreadable selection inputs widen to the full suite", async () => {
     const result = await decide({ EVENT: "pull_request", LABELS: "[]" }, broken);
     assert.deepEqual({ ...result, reason: undefined }, { ...full, reason: undefined });
   }
+});
+
+test("hosted checks preserve platform coverage and qualify releases after merge", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  const docs = plan(["docs/testing.md"], workspace);
+  const swift = plan(["native/macos/Sources/Picker.swift"], workspace);
+  const desktop = plan(["apps/desktop/src/App.tsx"], workspace);
+  for (const EVENT of ["pull_request", "merge_group", "push", "schedule"]) {
+    const env = { ...runners, EVENT };
+    assert.equal(hostedChecks(docs, env).images, "[]");
+    assert.equal(hostedChecks(swift, env).images, '["mac"]');
+    assert.equal(hostedChecks(desktop, env).images, '["linux","mac","windows"]');
+    assert.equal(hostedChecks(full, env).release, ["push", "schedule"].includes(EVENT));
+    assert.equal(hostedChecks(full, env).policy, true);
+  }
+});
+
+test("workspace Rust reaches a Mac in the merge queue but not on a pull request", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  // A workspace crate that neither the Mac app nor the desktop builds.
+  const engine = { ...plan(["crates/ibis-engine/src/lib.rs"], workspace), macos: false, desktop: false };
+  assert.equal(engine.workspace, true);
+  const pr = hostedChecks(engine, { ...runners, EVENT: "pull_request" });
+  assert.equal(pr.broad, false);
+  assert.ok(!JSON.parse(pr.images).includes("mac"));
+  for (const EVENT of ["merge_group", "push", "schedule"]) {
+    const after = hostedChecks(engine, { ...runners, EVENT });
+    assert.equal(after.broad, true);
+    assert.ok(JSON.parse(after.images).includes("mac"));
+    assert.equal(after.release, EVENT !== "merge_group");
+  }
+});
+
+test("Rust contract edits select the full generated check without generated files in the diff", () => {
+  const chosen = plan(["crates/ibis-core/src/contract/envelope.rs"], []);
+  assert.equal(chosen.full, true);
+  assert.equal(chosen.desktop, true);
 });

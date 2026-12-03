@@ -16,7 +16,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
     private let visibleFrame: (NSScreen) -> NSRect
-    private var placement = PickerPlacement(defaults: .standard)
+    private var placement: PickerPlacement
     private var shown = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
@@ -36,11 +36,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+         defaults: PreferenceStore = UserDefaults.standard,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
         opener = useLibrary
         self.visibleFrame = visibleFrame
+        placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
         peek = PeekPanel()
         host.safeAreaRegions = []
@@ -286,12 +288,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func useLibrary(_ file: URL) { opener(file) }
 
     func chooseLibrary(locate: Bool = false) {
-        let missing = locate ? store.catalog?.library?.file.map { URL(fileURLWithPath: $0) } : nil
+        let missing = locate ? store.catalog?.libraries.first?.file.map { URL(fileURLWithPath: $0) } : nil
         chooser(missing)
     }
 
     func openSource() {
-        if let file = store.catalog?.library?.file {
+        if let file = store.catalog?.libraries.first?.file {
             NSWorkspace.shared.open(URL(fileURLWithPath: file))
         } else if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.zotero.zotero") {
             NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
@@ -341,7 +343,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
-            if modifiers.isEmpty, !event.isARepeat { store.add() }
+            // Tab adds; Shift-Tab moves to the footer when it is shown. Neither leaves search otherwise.
+            if modifiers.isEmpty {
+                if !event.isARepeat { store.add() }
+            } else if let command = store.matchingAction(character, modifiers: modifiers) {
+                store.run(command, repeating: event.isARepeat)
+            }
             return true
         }
         if isReturn {

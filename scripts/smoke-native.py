@@ -3,12 +3,12 @@
 
 Exit 1 means a failed assertion; exit 2 means the session lacks a required native
 capability. Only synthetic test text is recorded, never the accessibility tree or
-clipboard contents. See ../CONTRIBUTING.md before running on a personal desktop.
+clipboard contents. Run it in a test session, not on a personal desktop.
 
-Journeys (daily/manual CI and Preview run them on the installed nightly):
+Journeys (Nightly qualification and Preview run them on the installed nightly):
 
 `scripts/smoke-native.py` drives the real desktop app with invented data.
-Daily/manual CI runs installed nightly journeys; Preview checks package
+Nightly qualification runs installed nightly journeys; Preview checks package
 install/start and offline observation.
 Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-tested-and-targeted).
 
@@ -23,7 +23,7 @@ Hosted runner coverage is listed in [compatibility](compatibility.md#platforms-t
   citation exactly once, verified through Accessibility. A safe copy gets
   one retry. A Terminal collector must receive no keys. Missing terminal
   Accessibility permission or an already open TextEdit makes it unavailable.
-  Daily/manual CI runs this journey on the installed nightly.
+  Nightly qualification runs this journey on the installed nightly.
 - **Windows journey:** `smoke-native.py --journey` uses Notepad and an inert
   console collector. It types the search, checks selection replacement once
   through `WM_GETTEXT`, and checks that the console gets no automatic input.
@@ -168,7 +168,7 @@ def missing_library_evidence(snapshot, name):
     retained = retained_snapshot_fragments(snapshot, name)
     return {key: fragment if type(fragment) is bool else fragment in text for key, fragment in {
         "failed_source_named": f"The library could not be opened: {name}",
-        "retention_explained": "the library file is unavailable; download any online-only file to this computer first; keeping the last loaded references",
+        "retention_explained": "the library file was moved, renamed or removed; keeping the last loaded references",
         "recovery_action": "Choose it again or reconnect the drive.",
         # The footer says the library moved or was not updated; its detail, read by
         # screen readers, keeps the retained count. Names are isolated (U+2068/9).
@@ -1659,8 +1659,8 @@ COLLECTOR_TITLE = "ibis-journey-collector"
 ANOTHER_IBIS = "Quit every Ibis, the installed one included, before the journey; it answers the same shortcut"
 # The Windows collector: a console program that records every key it gets
 # and stops cleanly when the stop file appears, so its window closes.
-WINDOWS_COLLECTOR_SCRIPT = f"""import ctypes, msvcrt, os, sys, time
-ctypes.windll.kernel32.SetConsoleTitleW({COLLECTOR_TITLE!r})
+WINDOWS_COLLECTOR_SCRIPT = """import ctypes, msvcrt, os, sys, time
+ctypes.windll.kernel32.SetConsoleTitleW(sys.argv[2])
 with open(sys.argv[1], "ab", buffering=0) as received:
     while not os.path.exists(sys.argv[1] + ".stop"):
         if msvcrt.kbhit():
@@ -2176,18 +2176,35 @@ class Windows:
     def open_collector(self, folder, received):
         """cmd.exe owns the console, as when a person opens Command Prompt;
         a default terminal such as Windows Terminal may host it instead."""
+        title = f"{COLLECTOR_TITLE}-{folder.name}"
         script = folder / f"{COLLECTOR_TITLE}.py"
         script.write_text(WINDOWS_COLLECTOR_SCRIPT, encoding="utf-8")
         self.collector_stop = Path(f"{received}.stop")
         # /s keeps the quoted command whole, spaces in paths included.
-        self.collector = subprocess.Popen(f'cmd.exe /d /s /c ""{sys.executable}" "{script}" "{received}""',
+        self.collector = subprocess.Popen(f'cmd.exe /d /s /c ""{sys.executable}" "{script}" "{received}" "{title}""',
                                           creationflags=subprocess.CREATE_NEW_CONSOLE)
+
         def console():
-            found = [window for window in self.windows() if self.title(window).endswith(COLLECTOR_TITLE)]
+            self.require_live_collector()
+            found = [window for window in self.windows() if self.title(window).endswith(title)]
             return found[0] if len(found) == 1 else None
-        wait_for(console, "a console window runs the collector", timeout=30)
-        self.facts["console"] = self.executable(self.owner(console()))
-        self.activate(console())
+        window = wait_for(console, "a console window runs the collector", timeout=30)
+        self.facts["console"] = self.executable(self.owner(window))
+        self.activate(window)
+        self.require_live_collector()
+        assert self.foreground() == window and console() == window, "The collector lost focus"
+        # The enclosing open-terminal step records this fixed control input.
+        self.send([(ord("Z"), False), (ord("Z"), True)])
+
+        def observed_baseline():
+            self.require_live_collector()
+            data = received.read_bytes()
+            return data if data == b"z" else None
+
+        return wait_for(observed_baseline, "the console collector records exactly its control key")
+
+    def require_live_collector(self):
+        assert self.collector.poll() is None, "The console collector exited"
 
     def executable(self, pid):
         """The owner's file name when it is a known console host, else "other"."""
@@ -2443,14 +2460,12 @@ def _journey_main(args):
         received = folder / "received"
         received.touch()
         with recording("action", "open-terminal"):
-            terminal_baseline = native.open_collector(folder, received) or b""
-        if terminal_baseline:
-            passed("the focused Terminal collector records its single control key")
+            terminal_baseline = native.open_collector(folder, received)
+        passed(f"the focused {terminal} collector records its single control key")
 
         def terminal_unchanged():
             actual = received.read_bytes()
-            if terminal_baseline:
-                native.require_live_collector()
+            native.require_live_collector()
             return actual == terminal_baseline
 
         native.key(args.shortcut)

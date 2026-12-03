@@ -344,6 +344,12 @@ rows! {
     }
 }
 
+/// Request and reply types for one handshaken native shell method.
+pub trait PickerRow {
+    type Params: DeserializeOwned + JsonSchema;
+    type Result: DeserializeOwned + Serialize + JsonSchema;
+}
+
 // These methods require a handshaken picker connection. In particular, the
 // delivery reply is held open through the native write and its acknowledgment.
 // They do not become CLI commands or public stdio methods.
@@ -351,6 +357,18 @@ macro_rules! picker_rows {
     ($($variant:ident $name:literal: $params:ty => $result:ty;)*) => {
         #[derive(Clone, Copy)]
         pub enum PickerMethod { $($variant,)* }
+
+        pub mod picker_methods {
+            use super::*;
+
+            $(
+                pub struct $variant;
+                impl PickerRow for $variant {
+                    type Params = $params;
+                    type Result = $result;
+                }
+            )*
+        }
 
         impl PickerMethod {
             pub const fn as_str(self) -> &'static str {
@@ -367,14 +385,15 @@ macro_rules! picker_rows {
             pub fn schemas() -> Value {
                 serde_json::json!([$({
                     "method": $name,
-                    "params": schema_for!($params),
-                    "result": schema_for!($result),
+                    "params": schema_for!(<picker_methods::$variant as PickerRow>::Params),
+                    "result": schema_for!(<picker_methods::$variant as PickerRow>::Result),
                 }),*])
             }
         }
     };
 }
 
+use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 picker_rows! {
@@ -387,6 +406,7 @@ picker_rows! {
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
     SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
+    Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;
 }
 
 #[cfg(test)]

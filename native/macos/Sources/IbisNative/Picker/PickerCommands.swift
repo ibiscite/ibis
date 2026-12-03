@@ -21,6 +21,7 @@ extension PickerStore {
     func canRun(_ id: PickerActionId) -> Bool {
         guard !isOpening, !isDelivering, action(id)?.enabled == true else { return false }
         return switch id {
+        case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
         case .chooseLibrary, .locateLibrary: !choosingLibrary
         default: true
@@ -43,6 +44,7 @@ extension PickerStore {
             return true
         }
         switch command {
+        case .focusFooter: moveKeyboardFocus(to: .actions)
         case .clearSearch: clearSearch()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }

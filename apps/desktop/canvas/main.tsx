@@ -37,7 +37,7 @@ import "../src/ui/CopiedNotice.css";
 // Picker root rules must not leak into the separate Settings window.
 import pickerStyles from "../src/ui/Window.css?inline";
 import { fixtureDestination, formatAnswer, noFormatChosen } from "../src/testing/format";
-import { sceneOf, scenarios, type Scenario } from "./scenarios";
+import { scenarios, type Scenario } from "./scenarios";
 export { scenarios };
 
 type Theme = "light" | "dark";
@@ -101,7 +101,7 @@ const fixtures: Partial<Record<Scenario, {
   shortcuts: { keys: [{ key: "/", [navigator.platform.startsWith("Mac") ? "metaKey" : "ctrlKey"]: true }] },
   pinned: { keys: [{ key: "P", code: "KeyP", shiftKey: true, [navigator.platform.startsWith("Mac") ? "metaKey" : "ctrlKey"]: true }] },
   "no-matches": { rows: [] },
-  missing: { query: "", library: { state: "error", has_snapshot: false, references: 0, problem: "missing", error: "the library file is unavailable; download any online-only file to this computer first" } },
+  missing: { query: "", library: { state: "error", has_snapshot: false, references: 0, problem: "missing", error: "the library file was moved, renamed or removed" } },
   "zotero-closed": { query: "", library: { state: "error", has_snapshot: false, references: 0, zotero: true, name: "Zotero", problem: "zotero_closed", error: "Zotero’s library cannot be read while it is closed" } },
   unreadable: { query: "", library: { state: "error", has_snapshot: false, references: 0, problem: "unreadable", error: "the library file does not contain valid reference data" } },
   stale: { library: { stale: true, zotero: true, snapshot_zotero: true, name: "Zotero", snapshot_name: "Zotero", error: "Zotero’s library cannot be read while it is closed", problem: "zotero_closed", checked_at: Date.now() - 2 * 3_600_000 } },
@@ -434,12 +434,11 @@ export const parameters = ["--unit", "--radius", "--type-base", "--ibis", "--ibi
 
 export function mount(host: HTMLElement, options: { scenario?: string; theme?: string; params?: Partial<Record<typeof parameters[number], string>>; textZoom?: number } = {}): () => void {
   const params = new URLSearchParams(window.location.search);
-  const named = options.scenario ?? (host.dataset.ibisCanvas || params.get("scenario") || "results");
+  const scenario = options.scenario ?? (host.dataset.ibisCanvas || params.get("scenario") || "results");
   const theme = options.theme ?? host.dataset.theme ?? params.get("theme") ?? "light";
-  if (!scenarios.includes(named as Scenario)) throw new Error(`Unknown canvas scenario: ${named}`);
-  // A language scene is its scenario, speaking that language: words, `lang` and direction.
-  const { base: scenario, language } = sceneOf(named);
-  const messages = setInterfaceLanguage(language);
+  if (!scenarios.includes(scenario as Scenario)) throw new Error(`Unknown canvas scenario: ${scenario}`);
+  // Each scene starts from the interface language's `lang` and direction.
+  const messages = setInterfaceLanguage("en-US");
   if (theme !== "light" && theme !== "dark") throw new Error(`Unknown canvas theme: ${theme}`);
   mounts.get(host)?.();
   setPlatform();

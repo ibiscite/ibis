@@ -152,7 +152,7 @@ final class PickerStore: ObservableObject {
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
-    var libraryReady: Bool { catalog?.library?.condition == .ready }
+    var libraryReady: Bool { catalog?.libraries.first?.condition == .ready }
     var settled: Bool { pump == nil && outbox.isEmpty && state?.query == query && !isOpening }
     var returnPending: Bool { pendingReturn != nil }
 
@@ -375,7 +375,7 @@ final class PickerStore: ObservableObject {
                 chosenKind = [:]
                 let opened = try await openPicker(request)
                 try Task.checkCancellation()
-                let sources = opened.library == nil && ReviewState.requested == nil
+                let sources = opened.libraries.isEmpty && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
                 try Task.checkCancellation()
                 discoveredZotero = sources?.zoteroPresence
@@ -487,11 +487,11 @@ final class PickerStore: ObservableObject {
     }
 
     func applySettings(_ settings: SettingsResult, resetTextSize: Bool) {
-        appearance = settings.appearance
-        density = settings.density
-        searchGlyph = settings.pickerSearchGlyph
+        appearance = settings.preferences.appearance
+        density = settings.preferences.density
+        searchGlyph = settings.preferences.searchGlyph
         if resetTextSize { hasTemporaryTextSize = false }
-        if !hasTemporaryTextSize { textPercent = settings.largerText ? 150 : 100 }
+        if !hasTemporaryTextSize { textPercent = settings.preferences.largerText ? 150 : 100 }
     }
 
     private func presentation(textPercent: Int) -> PickerPresentation {
@@ -956,7 +956,9 @@ final class PickerStore: ObservableObject {
         return { grant in
             withUtf8(grant.text) { text in
                 withUtf8(grant.html) { html in
-                    withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+                    withUtf8(grant.rtf) { rtf in
+                        ibis_native_write(token, text, html, rtf, grant.paste, grant.giveBack)
+                    }
                 }
             }
         }

@@ -180,6 +180,16 @@ pub enum ErrorReason {
     MissingKey,
     /// The selected library file was moved, renamed or removed.
     MissingFile,
+    /// The library file did not finish reading in time: its disk or network
+    /// drive stopped delivering data, or earlier reads of it are still stuck.
+    FileReadTimeout,
+    /// The library file's data is in the cloud and not on this computer;
+    /// it must be downloaded before Ibis can read it.
+    OnlineOnlyFile,
+    /// The library file changed while it was read: it is still being saved.
+    FileChanging,
+    /// The operating system did not let Ibis open the library file.
+    FilePermission,
     /// The program started as the Ibis app does not exist.
     AppMissing,
     /// The program started as the Ibis app is not Ibis.

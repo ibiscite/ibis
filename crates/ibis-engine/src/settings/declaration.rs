@@ -2,7 +2,7 @@
 use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, SearchGlyph};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, SearchGlyph};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -72,17 +72,6 @@ pub enum Binding {
     Action { key: Action },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename = "SettingsPreference")]
-pub enum Preference {
-    SearchGlyph,
-    Appearance,
-    Density,
-    LargerText,
-    Paste,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsPageId")]
@@ -98,6 +87,7 @@ pub enum PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    GiveBackClipboard,
     PasteAccess,
     LoginItem,
     Library,
@@ -133,80 +123,89 @@ pub enum Action {
     ChooseLibrary,
 }
 
-impl Preference {
-    pub const fn label_id(self) -> &'static str {
-        self.row().label
-    }
+/// A preference's label in the catalogue.
+pub const fn label_id(preference: Preference) -> &'static str {
+    row(preference).label
+}
 
-    /// Every preference in the declaration has exactly one row definition.
-    const fn row(self) -> Row {
-        let (id, label, help, search_words, control, capability) = match self {
-            Self::SearchGlyph => (
-                RowId::SearchGlyph,
-                "picker-native-search-glyph",
-                "picker-native-search-glyph-help",
-                &["picker-native-search-glyph-words"] as &[_],
-                Control::Choice {
-                    options: SearchGlyph::OPTIONS,
-                    default: SearchGlyph::DEFAULT.id(),
-                    style: ChoiceStyle::Menu,
-                },
-                Capability::Always,
-            ),
-            Self::Appearance => (
-                RowId::Appearance,
-                "look-appearance",
-                "look-appearance-description",
-                &["settings-appearance-words"] as &[_],
-                Control::Choice {
-                    options: Appearance::OPTIONS,
-                    default: Appearance::DEFAULT.id(),
-                    style: ChoiceStyle::Segmented,
-                },
-                Capability::PickerAppearance,
-            ),
-            Self::Density => (
-                RowId::Density,
-                "picker-native-density",
-                "general-rows-description",
-                &[] as &[_],
-                Control::Choice {
-                    options: Density::OPTIONS,
-                    default: Density::DEFAULT.id(),
-                    style: ChoiceStyle::Menu,
-                },
-                Capability::PickerAppearance,
-            ),
-            Self::LargerText => (
-                RowId::LargerText,
-                "backup-setting-larger-text",
-                "look-text-size-description",
-                &["look-text-size", "shortcuts-action-text-size"] as &[_],
-                Control::Switch {
-                    default: DEFAULTS.larger_text,
-                },
-                Capability::PickerAppearance,
-            ),
-            Self::Paste => (
-                RowId::Paste,
-                "general-paste-label",
-                "general-paste-description",
-                &["settings-paste-words"] as &[_],
-                Control::Switch {
-                    default: DEFAULTS.paste,
-                },
-                Capability::NativePaste,
-            ),
-        };
-        Row {
-            id,
-            label,
-            help,
-            search_words,
-            control,
-            binding: Binding::Preference { key: self },
-            capability,
-        }
+/// Every preference in the declaration has exactly one row definition.
+const fn row(preference: Preference) -> Row {
+    let (id, label, help, search_words, control, capability) = match preference {
+        Preference::SearchGlyph => (
+            RowId::SearchGlyph,
+            "picker-native-search-glyph",
+            "picker-native-search-glyph-help",
+            &["picker-native-search-glyph-words"] as &[_],
+            Control::Choice {
+                options: SearchGlyph::OPTIONS,
+                default: SearchGlyph::DEFAULT.id(),
+                style: ChoiceStyle::Menu,
+            },
+            Capability::Always,
+        ),
+        Preference::Appearance => (
+            RowId::Appearance,
+            "look-appearance",
+            "look-appearance-description",
+            &["settings-appearance-words"] as &[_],
+            Control::Choice {
+                options: Appearance::OPTIONS,
+                default: Appearance::DEFAULT.id(),
+                style: ChoiceStyle::Segmented,
+            },
+            Capability::PickerAppearance,
+        ),
+        Preference::Density => (
+            RowId::Density,
+            "picker-native-density",
+            "general-rows-description",
+            &[] as &[_],
+            Control::Choice {
+                options: Density::OPTIONS,
+                default: Density::DEFAULT.id(),
+                style: ChoiceStyle::Menu,
+            },
+            Capability::PickerAppearance,
+        ),
+        Preference::LargerText => (
+            RowId::LargerText,
+            "backup-setting-larger-text",
+            "look-text-size-description",
+            &["look-text-size", "shortcuts-action-text-size"] as &[_],
+            Control::Switch {
+                default: DEFAULTS.larger_text,
+            },
+            Capability::PickerAppearance,
+        ),
+        Preference::Paste => (
+            RowId::Paste,
+            "general-paste-label",
+            "general-paste-description",
+            &["settings-paste-words"] as &[_],
+            Control::Switch {
+                default: DEFAULTS.paste,
+            },
+            Capability::NativePaste,
+        ),
+        Preference::GiveBackClipboard => (
+            RowId::GiveBackClipboard,
+            "picker-native-settings-give-back",
+            "picker-native-settings-give-back-description",
+            &["picker-native-settings-give-back-words"] as &[_],
+            Control::Switch {
+                default: DEFAULTS.give_back_clipboard,
+            },
+            Capability::NativePaste,
+        ),
+    };
+    Row {
+        id,
+        label,
+        help,
+        search_words,
+        control,
+        binding: Binding::Preference { key: preference },
+        capability,
     }
 }
 
@@ -235,7 +234,8 @@ fn pages() -> Vec<Page> {
                     id: "delivery",
                     title: Some("general-paste-title"),
                     rows: vec![
-                        Preference::Paste.row(),
+                        row(Preference::Paste),
+                        row(Preference::GiveBackClipboard),
                         Row {
                             id: RowId::PasteAccess,
                             label: "picker-native-settings-paste-access",
@@ -295,10 +295,10 @@ fn pages() -> Vec<Page> {
                 id: "picker",
                 title: Some("picker-native-settings-picker"),
                 rows: vec![
-                    Preference::Appearance.row(),
-                    Preference::SearchGlyph.row(),
-                    Preference::Density.row(),
-                    Preference::LargerText.row(),
+                    row(Preference::Appearance),
+                    row(Preference::SearchGlyph),
+                    row(Preference::Density),
+                    row(Preference::LargerText),
                 ],
             }],
         },
@@ -390,7 +390,12 @@ impl Control {
                     key: Preference::SearchGlyph,
                 } => Ok(DesktopControl::SearchGlyphChoice { options, default }),
                 Binding::Preference {
-                    key: Preference::Appearance | Preference::Density | Preference::LargerText | Preference::Paste,
+                    key:
+                        Preference::Appearance
+                        | Preference::Density
+                        | Preference::LargerText
+                        | Preference::Paste
+                        | Preference::GiveBackClipboard,
                 }
                 | Binding::Native { .. }
                 | Binding::Action { .. } => Err(DeclarationError::NoDesktopControl(row)),
@@ -547,7 +552,7 @@ mod tests {
                 .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
                 .collect();
             if matches!(platform, Platform::MacOS) {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
                 assert!(declaration.words["general-paste-description"].contains("⌘V"));
             } else {
                 assert!(paste_rows.is_empty());
