@@ -6,7 +6,7 @@
 # nothing: retry-lost-runners.yml reruns it once and that attempt reports.
 set -euo pipefail
 [ "${REF:-}" = refs/heads/main ] || exit 0
-case ${EVENT:-} in schedule | workflow_dispatch) ;; *) exit 0 ;; esac
+case ${EVENT:-} in push | schedule | workflow_dispatch) ;; *) exit 0 ;; esac
 : "${TITLE:?}" "${SUBJECT:?}"
 budget=
 if [ -n "${MACOS_BUDGET+set}" ]; then

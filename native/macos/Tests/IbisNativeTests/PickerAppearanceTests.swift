@@ -4,6 +4,12 @@ import SwiftUI
 import XCTest
 @testable import IbisNative
 
+/// The row title's frame relative to the row.
+private struct TitleFrame: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}
+
 final class PickerAppearanceTests: XCTestCase {
     func testPickerTextRolesHaveAPointFloor() {
         let grid = PickerGrid(s: 0.5)
@@ -61,7 +67,10 @@ final class PickerAppearanceTests: XCTestCase {
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
                             year: nil)
 
-        func titleFrame(scale: CGFloat, hovered: Bool, selected: Bool) async throws -> CGRect {
+        /// The title's frame from the first report. `earlyHeight` first lays the host out at another
+        /// height, as can happen before a window gives its host the final size.
+        func titleFrame(scale: CGFloat, hovered: Bool, selected: Bool,
+                        earlyHeight: CGFloat? = nil) async throws -> CGRect {
             let grid = PickerGrid(s: scale)
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
                                    note: nil, number: nil, density: .compact, grid: grid,
@@ -69,13 +78,27 @@ final class PickerAppearanceTests: XCTestCase {
             var frame: CGRect?
             let width = grid.width - grid.title - 20 * grid.s
             let height = 40 * scale
-            // Keep the host's coordinate space the same for each state.
+            // Measure from the row's own origin in the same pass, wherever the host places the row.
             let content = result.titleLine(hovered: hovered)
                 .frame(width: width, height: height)
-                .onPreferenceChange(AnchorFrames.self) { frame = $0[.rowTitle] }
+                .backgroundPreferenceValue(AnchorFrames.self) { frames in
+                    GeometryReader { geometry in
+                        let origin = geometry.frame(in: .global).origin
+                        Color.clear.preference(key: TitleFrame.self,
+                                               value: frames[.rowTitle]?.offsetBy(dx: -origin.x, dy: -origin.y))
+                    }
+                }
+                .onPreferenceChange(TitleFrame.self) { title in
+                    if frame == nil { frame = title }
+                }
+            let host = NSHostingView(rootView: content)
+            if let earlyHeight {
+                host.frame = NSRect(x: 0, y: 0, width: width, height: earlyHeight)
+                host.layoutSubtreeIfNeeded()
+            }
             let window = NSWindow(contentRect: NSRect(x: -10000, y: -10000, width: width, height: height),
                                   styleMask: .borderless, backing: .buffered, defer: false)
-            window.contentView = NSHostingView(rootView: content)
+            window.contentView = host
             window.orderBack(nil)
             defer { window.orderOut(nil) }
             window.contentView?.layoutSubtreeIfNeeded()
@@ -86,8 +109,11 @@ final class PickerAppearanceTests: XCTestCase {
         for scale in [1, 1.5] as [CGFloat] {
             let resting = try await titleFrame(scale: scale, hovered: false, selected: false)
             XCTAssertGreaterThan(resting.width, 0)
+            // Every layout pass measures the same title, even one made before the host's final size.
+            let early = try await titleFrame(scale: scale, hovered: false, selected: false, earlyHeight: 18 * scale)
             let selected = try await titleFrame(scale: scale, hovered: false, selected: true)
             let hovered = try await titleFrame(scale: scale, hovered: true, selected: true)
+            XCTAssertEqual(early, resting)
             XCTAssertEqual(selected, resting)
             XCTAssertEqual(hovered, resting)
         }

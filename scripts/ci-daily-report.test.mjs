@@ -38,7 +38,7 @@ function run(dir, script, env = {}) {
   return { ...result, calls: readFileSync(calls, "utf8"), summary: readFileSync(summary, "utf8"), body: () => readFileSync(join(dir, "body"), "utf8") };
 }
 
-test("a failed daily check creates or updates its one issue, naming what it checked; ordinary runs never post", { skip }, (t) => {
+test("failed main and daily checks create or update their issue", { skip }, (t) => {
   const dir = stub(t), report = (env) => run(dir, "./ci-daily-report.sh", env);
   const created = report({ MACOS_BUDGET: "" });
   assert.match(created.calls, /issue create .*--title Nightly qualification failing on main/);
@@ -54,11 +54,13 @@ test("a failed daily check creates or updates its one issue, naming what it chec
   const source = report({ TITLE: "Daily checks failing on main", SUBJECT: "Commit abc" });
   assert.doesNotMatch(source.body(), /budget/);
   assert.equal(source.summary, "");
+  const pushed = report({ EVENT: "push", TITLE: "CI failing on main", SUBJECT: "Commit abc" });
+  assert.match(pushed.calls, /issue create .*--title CI failing on main/);
   const passed = report({ RESULT: "success", MACOS_BUDGET: budget });
   assert.equal(passed.calls, "");
   assert.ok(passed.summary.includes(budget));
   assert.equal(report({ GH_STATUS: "17" }).status, 17);
-  for (const env of [{ EVENT: "pull_request" }, { EVENT: "push" }, { REF: "refs/heads/feature" }]) {
+  for (const env of [{ EVENT: "pull_request" }, { EVENT: "merge_group" }, { REF: "refs/heads/feature" }]) {
     const skipped = report({ ...env, MACOS_BUDGET: budget });
     assert.equal(skipped.calls, "");
     assert.equal(skipped.summary, "");

@@ -67,6 +67,10 @@
   ],
   "nightly": [
     {
+      "text": "Nightly is Mac only for now",
+      "note": "Windows and Linux Nightly builds are paused until the native Mac beta ships. Their last Nightly downloads stay available as they are."
+    },
+    {
       "text": "Automatic updates for Mac Nightly",
       "note": "Ibis automatically downloads verified updates in the background. Choose Restart to Update from the menu bar when it’s ready. The earlier Mac Nightly’s final update points to the native app."
     },
