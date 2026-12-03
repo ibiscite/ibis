@@ -361,7 +361,7 @@ test("non-PR events always select every job", async () => {
 });
 
 test("main, schedules, manual runs, the label and the rollback variable run everything", () => {
-  for (const event of ["push", "schedule", "workflow_dispatch", "", undefined]) assert.notEqual(wantsFull({ event }), "");
+  for (const event of ["merge_group", "push", "schedule", "workflow_dispatch", "", undefined]) assert.notEqual(wantsFull({ event }), "");
   assert.equal(wantsFull({ event: "pull_request" }), "");
   assert.notEqual(wantsFull({ event: "pull_request", labels: ["ci:full"] }), "");
   assert.notEqual(wantsFull({ event: "pull_request", selection: "full" }), "");
@@ -400,4 +400,10 @@ test("unreadable selection inputs widen to the full suite", async () => {
     const result = await decide({ EVENT: "pull_request", LABELS: "[]" }, broken);
     assert.deepEqual({ ...result, reason: undefined }, { ...full, reason: undefined });
   }
+});
+
+test("Rust contract edits select the full generated check without generated files in the diff", () => {
+  const chosen = plan(["crates/ibis-core/src/contract/envelope.rs"], []);
+  assert.equal(chosen.full, true);
+  assert.equal(chosen.desktop, true);
 });
