@@ -19,6 +19,7 @@
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7175" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
     <Content Include="../../../brand/exports/png/ibis-picker-mark-64.png" Link="Assets/PickerMark.png" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../../brand/exports/favicon.ico" Link="Assets/Tray.ico" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../../fixtures/website/sample.bib" Link="sample.bib" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

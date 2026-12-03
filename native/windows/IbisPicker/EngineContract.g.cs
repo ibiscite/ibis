@@ -889,6 +889,7 @@ public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
 
 public sealed partial record PickerDeliverResult(
+    [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
@@ -1672,7 +1673,7 @@ public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("file")] string? File = null);
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste }
+public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1683,6 +1684,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "density" => SettingsPreference.Density,
         "larger_text" => SettingsPreference.LargerText,
         "paste" => SettingsPreference.Paste,
+        "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
         _ => null,
     };
 
@@ -1693,6 +1695,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.Density => "density",
         SettingsPreference.LargerText => "larger_text",
         SettingsPreference.Paste => "paste",
+        SettingsPreference.GiveBackClipboard => "give_back_clipboard",
         _ => throw new JsonException($"Unknown SettingsPreference {value}"),
     };
 
@@ -1706,6 +1709,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
 public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
+    [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
     [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph);

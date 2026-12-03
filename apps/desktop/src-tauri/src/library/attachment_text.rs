@@ -130,7 +130,7 @@ pub(crate) async fn set_attachment_text(app: AppHandle, id: LibraryId, on: bool)
         id,
         on,
     )?;
-    tauri::async_runtime::spawn_blocking(move || pending.wait().ok_or(CommandError::SettingsUnavailable)?)
+    tauri::async_runtime::spawn_blocking(move || crate::errors::settings_answer(pending.wait()))
         .await
         .map_err(|_| CommandError::SettingsUnavailable)?
 }
@@ -158,7 +158,7 @@ pub(crate) async fn set_attachment_text_outside_library(app: AppHandle, on: bool
             move |_, result| result.map(|_| on),
         )
         .1;
-    tauri::async_runtime::spawn_blocking(move || pending.wait().ok_or(CommandError::SettingsUnavailable)?)
+    tauri::async_runtime::spawn_blocking(move || crate::errors::settings_answer(pending.wait()))
         .await
         .map_err(|_| CommandError::SettingsUnavailable)?
 }
@@ -198,8 +198,7 @@ mod tests {
         assert!(
             choices
                 .set(Some(&file.engine), &owner, id.clone(), true)
-                .unwrap()
-                .wait()
+                .map(|pending| crate::errors::settings_answer(pending.wait()))
                 .unwrap()
                 .unwrap()
         );
@@ -217,8 +216,7 @@ mod tests {
         assert!(
             !choices
                 .set(Some(&file.engine), &owner, id.clone(), false)
-                .unwrap()
-                .wait()
+                .map(|pending| crate::errors::settings_answer(pending.wait()))
                 .unwrap()
                 .unwrap()
         );

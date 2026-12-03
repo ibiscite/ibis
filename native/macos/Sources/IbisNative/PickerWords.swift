@@ -185,6 +185,9 @@ enum PickerWord {
     case pickerNativeSearchGlyphMagnifier
     case pickerNativeSearchGlyphNone
     case pickerNativeSearchGlyphWords
+    case pickerNativeSettingsGiveBack
+    case pickerNativeSettingsGiveBackDescription
+    case pickerNativeSettingsGiveBackWords
     case pickerNativeSettingsLibraries
     case pickerNativeSettingsLibraryDescription
     case pickerNativeSettingsPasteAccess
@@ -399,6 +402,9 @@ enum PickerWords {
             .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
+            .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
             .pickerNativeSettingsPasteAccess: "Paste access",

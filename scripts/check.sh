@@ -97,7 +97,7 @@ if [ "$#" -eq 0 ]; then
   parts+=(scripts)
   case "$plan" in *desktop=true*) parts+=(web interface);; esac
   case "$plan" in *rust=true*) parts+=(format);; esac
-  case "$plan" in *rust=true*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
+  case "$plan" in *desktop=true*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
   case "$plan" in *workspace=true*) parts+=(lint);; esac
   case "$plan" in *desktop=true*) parts+=(lint-app);; esac
   case "$plan" in *workspace=true*) parts+=(test);; esac

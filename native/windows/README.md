@@ -18,7 +18,9 @@ to restore the engine's usual format.
 
 The picker opens as a borderless Acrylic popup near the upper third of
 the active display. Use Ctrl+Shift+Y to reopen it when the shortcut is
-available. Clicking outside the picker or pressing Escape with an empty
+available, or choose **Open Ibis** from the Ibis notification-area icon.
+The same menu opens the library chooser and Settings. Choose **Quit Ibis**
+to remove the icon and release the shortcut. Clicking outside the picker or pressing Escape with an empty
 search dismisses it. Escape clears a typed search first. Alt+F4 quits the picker. Search uses the Ibis mark
 and follows Windows text size and contrast settings. Results put the date
 at the trailing edge and leave it blank when the source has no date.
