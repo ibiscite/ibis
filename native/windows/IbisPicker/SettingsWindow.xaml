@@ -4,7 +4,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Ibis Settings">
     <ScrollViewer x:Name="Layout" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
-                  HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" IsTabStop="True">
+                  HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" IsTabStop="True"
+                  Background="{ThemeResource SettingsBackgroundBrush}">
         <StackPanel x:Name="Panes" Padding="24,20,24,24" Spacing="24" MaxWidth="680">
             <StackPanel x:Name="LibraryPane" Spacing="8">
                 <TextBlock x:Name="LibraryHeading" Style="{StaticResource SubtitleTextBlockStyle}"
