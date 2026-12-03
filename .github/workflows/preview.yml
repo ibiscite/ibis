@@ -16,6 +16,9 @@ name: Preview builds
 #   update-e2e job updates the nightly that the newest nightly replaced to the
 #   newest nightly, using the packages that nightly's run kept. Until #493 is
 #   fixed it can fail on Windows, so it runs on its own schedule.
+# - NIGHTLY_TAURI below says whether a Nightly also builds the Tauri apps for
+#   Windows and Linux. While it is false only the native Mac app and its
+#   command line are built and published.
 # - Run manually (Actions → Preview builds → Run workflow) for a dry run:
 #   leave publication unchecked; packages stay in workflow artifacts.
 # - A tag push, by a maintainer or by Release Please's app at a release merge,
@@ -62,6 +65,19 @@ on:
 permissions:
   contents: read
 
+# The one switch for what the rolling Nightly publishes besides the native Mac
+# app (Apple silicon and Intel, with its appcasts) and its command line. True
+# adds the Tauri apps for Windows and Linux with their command lines and signed
+# update feed (tauri-nightly.json), the Windows paste test, the installed-update
+# test and the Tauri Mac pointer. Windows and Linux share that one signed feed,
+# so they pause and resume together. Paused until the native Mac beta ships
+# (decision 0074, 2026-12-02): the files they published last stay on the
+# Nightly release as they are. Numbered releases (v tags) always build every
+# platform. Nightly qualification (nightly.yml) reads this line at the
+# Nightly's commit.
+env:
+  NIGHTLY_TAURI: false
+
 # Runs are never cancelled, so publication is never cut off halfway. While one
 # runs, only the newest waiting run for the same ref is kept.
 # The update test has its own group, so a waiting nightly never replaces it.
@@ -93,6 +109,29 @@ jobs:
             echo "::error::\"Only rerun the update test\" runs only on main and cannot be combined with publishing. Run it on main with publishing unchecked."
           fi
           exit 1
+
+  # Job conditions cannot read env, so this job hands NIGHTLY_TAURI on. Every
+  # job that builds, tests or publishes a Tauri app needs it.
+  tauri:
+    name: Choose whether to build the Tauri apps
+    runs-on: *linux
+    timeout-minutes: 2
+    outputs:
+      build: ${{ steps.choose.outputs.build }}
+    steps:
+      - name: Read NIGHTLY_TAURI
+        id: choose
+        run: |
+          case "$NIGHTLY_TAURI" in
+            true|false) ;;
+            *) echo "::error::NIGHTLY_TAURI must be true or false, not '$NIGHTLY_TAURI'."; exit 1 ;;
+          esac
+          build=$NIGHTLY_TAURI
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then build=true; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          if [ "$build" = false ]; then
+            echo "::notice::The Windows, Linux and Tauri Mac pointer Nightly builds are paused (NIGHTLY_TAURI in preview.yml)."
+          fi
 
   zotero:
     name: Real Zotero
@@ -209,7 +248,9 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           needed=true
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+          if [ "$NIGHTLY_TAURI" != true ]; then
+            needed=false
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
             assets=$(gh release view nightly --repo "$REPO" --json assets --jq '.assets[].name')
             if grep -qxF latest.json <<< "$assets"; then
               gh release download nightly --repo "$REPO" --pattern latest.json --output "$RUNNER_TEMP/legacy.json"
@@ -269,8 +310,8 @@ jobs:
     name: Build (${{ matrix.name }})
     # The update test alone builds and publishes nothing; every later
     # publishing job requires every target build, so it is skipped with them.
-    needs: &build-needs [inputs, nightly-commit, notices]
-    if: &build-if ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
+    needs: &tauri-build-needs [inputs, nightly-commit, notices, tauri]
+    if: &tauri-build-if ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' && needs.tauri.outputs.build == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions: &attest-permissions
@@ -549,8 +590,8 @@ jobs:
 
   build-windows:
     name: Build (${{ matrix.name }})
-    needs: *build-needs
-    if: *build-if
+    needs: *tauri-build-needs
+    if: *tauri-build-if
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions: *attest-permissions
@@ -564,8 +605,8 @@ jobs:
 
   build-macos-intel:
     name: Build (${{ matrix.name }})
-    needs: *build-needs
-    if: *build-if
+    needs: &build-needs [inputs, nightly-commit, notices]
+    if: &build-if ${{ !cancelled() && needs.inputs.result == 'skipped' && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     permissions: *attest-permissions
@@ -690,8 +731,8 @@ jobs:
 
   windows-paste:
     name: Paste into Notepad (Windows)
-    needs: nightly-commit
-    if: ${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') }}
+    needs: [nightly-commit, tauri]
+    if: ${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.tauri.outputs.build == 'true' }}
     runs-on: *windows
     timeout-minutes: 20
     steps:
@@ -995,13 +1036,11 @@ jobs:
   # the SBOM files to the release (#50). Holds no secret.
   sbom:
     name: Attest SBOMs (${{ matrix.name }})
-    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon]
-    if: >-
-      ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
-      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
+    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon]
+    if: ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success' }}
     runs-on: *linux
     timeout-minutes: 10
-    permissions:
+    permissions: &sbom-permissions
       contents: read
       id-token: write
       attestations: write
@@ -1011,8 +1050,6 @@ jobs:
         include:
           - { name: macOS (Apple silicon), target: aarch64-apple-darwin, platform: macOS-Apple-silicon }
           - { name: macOS (Intel), target: x86_64-apple-darwin, platform: macOS-Intel }
-          - { name: Windows, target: x86_64-pc-windows-msvc, platform: Windows }
-          - { name: Linux, target: x86_64-unknown-linux-gnu, platform: Linux }
     env:
       APPLE_SILICON_SIGNING: ${{ needs.sign-apple-silicon.result }}
       INTEL_SIGNING: ${{ needs.sign-macos-intel.result }}
@@ -1064,6 +1101,21 @@ jobs:
           subject-path: dist/ibis-${{ matrix.platform }}.*
           sbom-path: sbom/ibis-${{ matrix.platform }}-cli.cdx.json
 
+  sbom-windows-linux:
+    name: Attest SBOMs (${{ matrix.name }})
+    needs: [build-linux, build-windows]
+    if: ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success' }}
+    runs-on: *linux
+    timeout-minutes: 10
+    permissions: *sbom-permissions
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, target: x86_64-pc-windows-msvc, platform: Windows }
+          - { name: Linux, target: x86_64-unknown-linux-gnu, platform: Linux }
+    steps: *sbom-steps
+
   sbom-tauri-pointer:
     name: Attest Tauri pointer SBOMs (${{ matrix.name }})
     needs: [build-tauri-pointer, sign-tauri-pointer]
@@ -1086,16 +1138,12 @@ jobs:
   # but not installed: this job uses only Apple silicon runners.
   install:
     name: Install and start (${{ matrix.name }})
-    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
-            sign-macos-intel, sign-apple-silicon, windows-paste,
-            verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon]
+    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon,
+            verify-macos-intel, verify-apple-silicon]
     if: >-
-      ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
-      && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
-      && needs.windows-paste.result == 'success'
+      ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && (needs.sign-macos-intel.result == 'success' || needs.sign-macos-intel.result == 'skipped')
       && (needs.sign-apple-silicon.result == 'success' || needs.sign-apple-silicon.result == 'skipped')
-      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -1104,15 +1152,13 @@ jobs:
       matrix:
         include:
           - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
-          - { name: Windows, os: *windows, target: x86_64-pc-windows-msvc }
-          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
-    defaults:
+    defaults: &install-defaults
       run:
         shell: bash
-    env:
+    env: &install-env
       IBIS_LIBRARY: ${{ github.workspace }}/fixtures/bibtex/real-world.bib
       IDENTIFIER: ${{ startsWith(github.ref, 'refs/tags/v') && 'com.ibiscite.ibis' || (contains(matrix.target, '-apple-darwin') && 'com.ibiscite.ibis.native' || 'com.ibiscite.ibis.nightly') }}
-    steps:
+    steps: &install-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1152,6 +1198,25 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  install-windows-linux:
+    name: Install and start (${{ matrix.name }})
+    needs: [build-linux, build-windows, windows-paste, verify-linux, verify-windows]
+    if: >-
+      ${{ !cancelled() && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.windows-paste.result == 'success'
+      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: *windows, target: x86_64-pc-windows-msvc }
+          - { name: Linux, os: *linux, target: x86_64-unknown-linux-gnu }
+    defaults: *install-defaults
+    env: *install-env
+    steps: *install-steps
+
   publish:
     name: Publish release
     if: >-
@@ -1160,11 +1225,12 @@ jobs:
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
-      && needs.sbom.result == 'success' && needs.install.result == 'success'
+      && needs.sbom.result == 'success' && needs.sbom-windows-linux.result == 'success'
+      && needs.install.result == 'success' && needs.install-windows-linux.result == 'success'
       && needs.release-checks.result == 'success' && needs.style-changes.result == 'success' }}
     needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
             verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon,
-            sbom, install, release-checks, style-changes]
+            sbom, sbom-windows-linux, install, install-windows-linux, release-checks, style-changes]
     # The Latest read and publish must not interleave.
     concurrency:
       group: publish-numbered-release
@@ -1311,16 +1377,18 @@ jobs:
     name: Publish nightly pre-release
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
-      && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
-      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
       && needs.sbom.result == 'success' && needs.install.result == 'success'
+      && ((needs.tauri.outputs.build == 'true' && needs.build-linux.result == 'success' && needs.build-windows.result == 'success'
+      && needs.verify-linux.result == 'success' && needs.verify-windows.result == 'success'
+      && needs.sbom-windows-linux.result == 'success' && needs.install-windows-linux.result == 'success')
+      || (needs.tauri.outputs.build == 'false' && needs.build-linux.result == 'skipped' && needs.build-windows.result == 'skipped'))
       && ((needs.notices.outputs.tauri_pointer == 'true' && needs.verify-tauri-pointer.result == 'success' && needs.sbom-tauri-pointer.result == 'success')
       || (needs.notices.outputs.tauri_pointer == 'false' && needs.verify-tauri-pointer.result == 'skipped' && needs.sbom-tauri-pointer.result == 'skipped')) }}
-    needs: [build-linux, build-windows, build-macos-intel, build-apple-silicon,
-            verify-linux, verify-windows, verify-macos-intel, verify-apple-silicon,
-            sbom, install, notices, verify-tauri-pointer, sbom-tauri-pointer]
+    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install,
+            tauri, build-linux, build-windows, verify-linux, verify-windows, sbom-windows-linux, install-windows-linux,
+            notices, verify-tauri-pointer, sbom-tauri-pointer]
     runs-on: *macos
     timeout-minutes: 15
     # Holds the nightly update signing key, which Ibis (stable) never trusts.
@@ -1412,13 +1480,16 @@ jobs:
             echo EOF
           } >> "$GITHUB_OUTPUT"
 
+      # The Tauri feed and its signing tool, only while the Tauri apps are built.
       - name: Set up pnpm
+        if: needs.tauri.outputs.build == 'true'
         uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
           package_json_file: apps/desktop/package.json
 
       # Only for the locked Tauri command line tool that signs updates.
       - name: Install the signing tool
+        if: needs.tauri.outputs.build == 'true'
         working-directory: apps/desktop
         run: pnpm install --frozen-lockfile --ignore-scripts
 
@@ -1426,6 +1497,7 @@ jobs:
       # then lists them in the update file; a signature with any other key ID
       # stops publication.
       - name: Sign the update packages
+        if: needs.tauri.outputs.build == 'true'
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.UPDATE_SIGNING_KEY_PASSWORD }}
@@ -1437,12 +1509,14 @@ jobs:
       # lets it update itself to this one. Only the files are kept; nothing from
       # it runs in this job.
       - name: Keep the previous nightly for the update test
+        if: needs.tauri.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: scripts/keep-previous-nightly.sh
 
       - name: Upload the previous nightly
+        if: needs.tauri.outputs.build == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: previous-nightly
@@ -1459,6 +1533,7 @@ jobs:
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
           TAG: nightly
+          NIGHTLY_TAURI: ${{ needs.tauri.outputs.build }}
           SPARKLE_APPCAST_CHECKSUMS: ${{ steps.sparkle.outputs.appcast-checksums }}
         run: |
           # Compare the complete upload set to the bytes verified by Sparkle.
@@ -1474,7 +1549,8 @@ jobs:
     # Runs separately from the nightly until #493 is fixed. It reuses the files
     # the newest nightly's own run kept, so it tests
     # the same update that run would have tested.
-    if: github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)
+    needs: tauri
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test) && needs.tauri.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     permissions:
