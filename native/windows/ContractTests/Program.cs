@@ -76,12 +76,12 @@ var requests = new Dictionary<string, Func<long, byte[]>>
     ["picker-capture-policy.json turn 0"] = id => Request(EngineMethods.PickerCapturePolicy, id,
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
-        ContentHash: "0000000000000000000000000000000000000000000000000000000000000008",
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-7")),
+        ContentHash: "0000000000000000000000000000000000000000000000000000000000000009",
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-8")),
     ["picker-deliver.json turn 1"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-deliver.refused.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: "0000000000000000000000000000000000000000000000000000000000000003",
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-10")),
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-11")),
     ["picker-format.json turn 0"] = id => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
     ["picker-forms.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: "0000000000000000000000000000000000000000000000000000000000000003", Item: 0, Ticket: "ticket-2")),
