@@ -118,7 +118,8 @@ write, into memory only, on its own thread with one query's 50 ms. A source
 app that supplies a type late, or never, holds up only that thread: past the
 budget or 64 MB, or with any type unreadable, the paste goes ahead and nothing
 comes back. AppKit tells no size before a read, so each type is measured as it
-arrives and reading stops at the limit. While a read outlives its paste, later
+arrives and reading stops at the limit; the type that crosses it is still read
+whole on that thread, then dropped. While a read outlives its paste, later
 pastes read nothing. Sleep, wake, lock and session
 changes retire a lifecycle epoch, including synchronous notification fences.
 Clock brackets must be shorter than 500 µs and cannot widen retained evidence.

@@ -168,7 +168,8 @@ impl Drop for Busy {
 /// `count`, or nothing when any type cannot be read, so a restore is never
 /// partial. AppKit tells no size before a read, so each type is measured as
 /// it arrives, before Ibis copies it, and reading stops at the first that
-/// brings the total over `limit`; the budget bounds a single large type.
+/// brings the total over `limit`. That type is still read whole on this
+/// thread, then dropped; the paste never waits for it past the budget.
 fn read(board: &NSPasteboard, count: isize, limit: usize, stop: &AtomicBool) -> Option<Saved> {
     let mut size = 0usize;
     let mut items = Vec::new();
@@ -396,7 +397,14 @@ mod tests {
         give_back: bool,
         receipt: u32,
     ) -> (u32, Option<Marked>) {
-        write_through(board, &Saver::new(), marked, paste, give_back, receipt)
+        write_through(
+            board,
+            &Saver::with(PATIENT, SAVED_LIMIT),
+            marked,
+            paste,
+            give_back,
+            receipt,
+        )
     }
 
     fn write_through(
@@ -412,13 +420,20 @@ mod tests {
         })
     }
 
-    /// A paste with the setting on, which must take no longer than the
-    /// budget and some slack for a busy machine, and must owe nothing back.
+    /// A budget no busy machine runs out of, so a test that expects a
+    /// restore, or no restore for another reason, never depends on timing.
+    const PATIENT: Duration = Duration::from_secs(5);
+
+    /// A budget a slow or hung source outlasts.
+    const SHORT: Duration = Duration::from_millis(250);
+
+    /// A paste with the setting on, which must finish well before a slow
+    /// source answers, and must owe nothing back.
     fn paste_owes_nothing(board: &NSPasteboard, saver: &Saver) {
         let start = Instant::now();
         let (receipt, mut marked) = write_through(board, saver, None, true, true, 7);
         let took = start.elapsed();
-        assert!(took < Duration::from_millis(500), "the paste waited {took:?}");
+        assert!(took < Duration::from_millis(1500), "the paste waited {took:?}");
         assert_eq!(receipt, 7);
         assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
         assert_eq!(settle(board, &mut marked, 7, true), None);
@@ -585,9 +600,9 @@ mod tests {
     #[test]
     fn a_source_slower_than_the_budget_gives_nothing_back() {
         let (_turn, board) = private_board();
-        let (provider, _release) = Provider::new(Duration::from_secs(1), true);
+        let (provider, _release) = Provider::new(Duration::from_secs(3), true);
         copy_lazily(&board, &provider);
-        let saver = Saver::new();
+        let saver = Saver::with(SHORT, SAVED_LIMIT);
         paste_owes_nothing(&board, &saver);
         wait_idle(&saver);
     }
@@ -597,7 +612,7 @@ mod tests {
         let (_turn, board) = private_board();
         let (provider, release) = Provider::new(Duration::from_secs(60), true);
         copy_lazily(&board, &provider);
-        let saver = Saver::new();
+        let saver = Saver::with(SHORT, SAVED_LIMIT);
         paste_owes_nothing(&board, &saver);
         // The read still waits on the source: the next paste reads nothing.
         copy_two_items(&board);
@@ -614,17 +629,17 @@ mod tests {
         let (_turn, board) = private_board();
         let (provider, _release) = Provider::new(Duration::ZERO, false);
         copy_lazily(&board, &provider);
-        paste_owes_nothing(&board, &Saver::new());
+        paste_owes_nothing(&board, &Saver::with(PATIENT, SAVED_LIMIT));
     }
 
     #[test]
     fn a_clipboard_over_the_limit_gives_nothing_back() {
         let (_turn, board) = private_board();
         copy_two_items(&board);
-        let saver = Saver::with(SAVE_BUDGET, 16);
+        let saver = Saver::with(PATIENT, 16);
         paste_owes_nothing(&board, &saver);
         assert!(
-            Saver::with(SAVE_BUDGET, 4096).save(&board).is_some(),
+            Saver::with(PATIENT, 4096).save(&board).is_some(),
             "the same clipboard fits a larger limit"
         );
     }
@@ -730,7 +745,15 @@ mod tests {
         copy_two_items(&board);
         let before = flavors(&board);
         let (_, marked) = write_with(&board, None, true, true, 7);
-        let (receipt, mut marked) = write_citation(&board, &Saver::new(), marked, content(), true, true, |_| 0);
+        let (receipt, mut marked) = write_citation(
+            &board,
+            &Saver::with(PATIENT, SAVED_LIMIT),
+            marked,
+            content(),
+            true,
+            true,
+            |_| 0,
+        );
         assert_eq!(receipt, 0);
         assert!(settle(&board, &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
