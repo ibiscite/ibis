@@ -3,39 +3,60 @@ import SwiftUI
 
 /// A small window beside System Settings while the Accessibility list is open:
 /// an arrow toward the list, the app's icon to drag into it, and one line.
-/// It closes when access is granted, when System Settings closes, or with its
-/// own close button.
+/// It moves only when System Settings becomes active, and closes when access
+/// is granted, when System Settings quits, or with its own close button.
 @MainActor
 final class PermissionGuide: NSObject, NSWindowDelegate {
     /// Where System Settings sits, seen from the guide: the arrow points that way.
     enum Side { case leading, trailing, above }
 
+    static let settingsBundle = "com.apple.systempreferences"
+
     private var panel: NSPanel?
     private var side: Side?
-    private var active = false
-    private var sawSettings = false
+    private var observers: [NSObjectProtocol] = []
 
-    /// Starts once Ibis's alert opens the list, and follows System Settings.
+    /// Shows the guide once Ibis's alert opens the list. It sits near the
+    /// screen's edge until System Settings becomes active, then beside it.
     func start() {
         close()
-        active = true
-        tick()
+        let center = NSWorkspace.shared.notificationCenter
+        observers = [
+            center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard Self.isSettings(note) else { return }
+                MainActor.assumeIsolated { self?.placeAfterActivation() }
+            },
+            center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard Self.isSettings(note) else { return }
+                MainActor.assumeIsolated { self?.close() }
+            },
+        ]
+        place()
     }
 
-    /// Places the guide beside System Settings, or near the screen's right
-    /// edge until its window appears, and closes it once System Settings has.
-    func tick() {
-        guard active else { return }
-        let settings = Self.settingsFrame()
-        if settings != nil { sawSettings = true }
-        guard settings != nil || !sawSettings else {
-            if sawSettings { close() }
-            return
+    private nonisolated static func isSettings(_ note: Notification) -> Bool {
+        (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == settingsBundle
+    }
+
+    /// A launching app activates before its window is on screen, so a guide
+    /// that found no window looks once more a moment later.
+    private func placeAfterActivation() {
+        guard !place() else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self, !self.observers.isEmpty else { return }
+            self.place()
         }
+    }
+
+    /// Reads System Settings' window once and puts the guide beside it.
+    /// Returns whether the window was found.
+    @discardableResult
+    private func place() -> Bool {
+        let settings = Self.settingsFrame()
         let screens = NSScreen.screens
         let screen = settings.flatMap { PanelPlacement.displayIndex(for: $0, in: screens.map(\.frame)) }
             .map { screens[$0] } ?? NSScreen.main
-        guard let area = screen?.visibleFrame else { return }
+        guard let area = screen?.visibleFrame else { return false }
         let side = settings.map { Self.side(of: $0, in: area, guide: panel?.frame.size ?? Self.size) } ?? .leading
         let panel = self.panel ?? Self.makePanel()
         panel.delegate = self
@@ -47,11 +68,12 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
         self.panel = panel
         panel.setFrameOrigin(Self.origin(size: panel.frame.size, beside: settings, side: side, in: area))
         if !panel.isVisible { panel.orderFrontRegardless() }
+        return settings != nil
     }
 
     func close() {
-        active = false
-        sawSettings = false
+        observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        observers = []
         side = nil
         panel?.delegate = nil
         panel?.close()
@@ -97,7 +119,7 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
 
     /// System Settings' main window in screen coordinates, if it is on screen.
     static func settingsFrame() -> NSRect? {
-        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences")
+        guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier: settingsBundle)
             .first?.processIdentifier,
               let primary = NSScreen.screens.first?.frame else { return nil }
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)

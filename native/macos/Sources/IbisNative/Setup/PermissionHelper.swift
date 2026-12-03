@@ -74,7 +74,6 @@ final class PermissionHelper {
                     granted()
                     return
                 }
-                self.guide.tick()
             }
             self?.guide.close()
         }
