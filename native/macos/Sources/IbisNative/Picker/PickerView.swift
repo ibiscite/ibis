@@ -548,7 +548,7 @@ private struct EmptyStateView: View {
                     Text(state.title).pickerText(.panelTitle, grid)
                     if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
                     HStack(spacing: 12 * grid.s) { actions }
-                        .pickerText(.body, grid)
+                        .font(grid.textFont(.body))
                 }
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, grid.edge)
@@ -568,9 +568,9 @@ private struct EmptyStateView: View {
         } description: {
             if let detail = state.detail { Text(detail).pickerText(.quiet, grid) }
         } actions: {
-            actions.pickerText(.body, grid)
+            actions.font(grid.textFont(.body))
         }
-        .controlSize(grid.s >= 1.4 ? .large : .regular)
+        .controlSize(grid.controlSize)
         // A library file dragged from Finder opens as the chooser would open it.
         .onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard state.kind == .choose || state.kind == .practiceOffer, let provider = providers.first else { return false }
@@ -583,14 +583,22 @@ private struct EmptyStateView: View {
     }
 
     @ViewBuilder private var actions: some View {
+        // Return runs the primary only when the engine says so; only then is it the default button.
         if let primary = state.primary {
-            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .link) {
-                store.run(primary.id)
+            if state.returnRunsPrimary {
+                Button(primary.label) { store.run(primary.id) }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!primary.enabled)
+            } else {
+                Button(primary.label) { store.run(primary.id) }
+                    .buttonStyle(.bordered)
+                    .disabled(!primary.enabled)
             }
-            .disabled(!primary.enabled)
         }
         if let secondary = state.secondary {
-            PickerTextAction(secondary.label, grid: grid) { store.run(secondary.id) }
+            Button(secondary.label) { store.run(secondary.id) }
+                .buttonStyle(.bordered)
                 .disabled(!secondary.enabled)
         }
     }
@@ -622,7 +630,7 @@ private struct Footer: View {
 
     var body: some View {
         HStack(spacing: 12 * grid.s) {
-            PickerTextAction(formatName, grid: grid, style: .menu, perform: store.openFormatMenu)
+            PickerMenuButton(formatName, grid: grid, perform: store.openFormatMenu)
                 .disabled(!store.canRun(.format))
                 .pickerKeyboardFocus(enabled: canHoldFocus(.format),
                                      activate: store.openFormatMenu)
@@ -655,17 +663,19 @@ private struct Footer: View {
             .layoutPriority(1)
             .anchor(.delivery)
 
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K",
-                             perform: store.openActionsMenu)
+            Button(PickerWords.text(.actionsTitle), action: store.openActionsMenu)
+            .buttonStyle(.bordered)
             .disabled(store.isOpening)
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerWords.text(.actionsTitle))
+            .help(PickerActionKey.help(PickerWords.text(.actionsTitle), glyph: "⌘K"))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
-        .pickerText(.body, grid)
+        // Buttons draw their own ink; the citation sets its own.
+        .font(grid.textFont(.body))
+        .controlSize(grid.controlSize)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)
@@ -676,9 +686,19 @@ private struct Footer: View {
         store.deliver(copyOnly: store.optionHeld)
     }
 
+    /// The window's default button: Return delivers what it names.
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon,
-                         perform: deliver)
+        Button(action: deliver) {
+            Label {
+                Text(title).lineLimit(1)
+            } icon: {
+                if let icon = store.destinationIcon {
+                    Image(nsImage: icon).resizable().frame(width: 16 * grid.s, height: 16 * grid.s)
+                }
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .keyboardShortcut(.defaultAction)
         .fixedSize()
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
@@ -713,7 +733,7 @@ private struct CitationPreview: View {
                 .accessibilityLabel(PickerWords.text(.token, preview.text))
             }
             if store.canHoldFocus(.references, focused: focus.wrappedValue) {
-                PickerTextAction(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid, style: .menu,
+                PickerMenuButton(PickerWords.text(.referenceCount, added.count.formatted()), grid: grid,
                                  perform: store.openCitationMenu)
                 .pickerKeyboardFocus()
                 .focused(focus, equals: .references)
@@ -805,31 +825,6 @@ private struct DetailsPopover: View {
             let example = store.formExamples.first { $0.form == option.form }
             return example.map { $0.reason == nil && !($0.example ?? "").isEmpty } ?? false
         }
-    }
-}
-
-struct KeyCap: View {
-    let key: String
-    let grid: PickerGrid
-    let selected: Bool
-    let enabled: Bool
-
-    init(_ key: String, grid: PickerGrid, selected: Bool = false, enabled: Bool = true) {
-        self.key = key
-        self.grid = grid
-        self.selected = selected
-        self.enabled = enabled
-    }
-
-    var body: some View {
-        Text(key)
-            .font(grid.textFont(.key))
-            .foregroundStyle(grid.textColor(enabled ? .key : .quiet, selected: selected))
-            .padding(.horizontal, 5 * grid.s)
-            .padding(.vertical, 2 * grid.s)
-            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous)
-                .fill(Color.primary.opacity(enabled ? 0.07 : 0)))
-            .accessibilityHidden(true)
     }
 }
 

@@ -47,7 +47,7 @@ extension View {
     }
 }
 
-extension PickerTextAction {
+extension PickerMenuButton {
     func pickerKeyboardFocus(enabled: Bool = true) -> some View {
         pickerKeyboardFocus(enabled: enabled, activate: perform)
     }

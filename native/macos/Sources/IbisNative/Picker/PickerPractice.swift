@@ -27,15 +27,17 @@ struct PickerPracticeLine: View {
             }
             Spacer(minLength: 0)
             if result?.preview != nil, result?.completed == nil {
-                PickerTextAction(PickerWords.text(.practiceConfirm), grid: grid, style: .prominent, key: "↩") {
-                    store.deliver()
-                }
+                Button(PickerWords.text(.practiceConfirm)) { store.deliver() }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
                 .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }
-            PickerTextAction(PickerWords.text(.ownLibrary), grid: grid) { store.choosePickerLibrary() }
+            Button(PickerWords.text(.ownLibrary)) { store.choosePickerLibrary() }
+                .buttonStyle(.bordered)
         }
-        .pickerText(.body, grid)
+        .font(grid.textFont(.body))
+        .controlSize(grid.controlSize)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.footer)

@@ -40,6 +40,11 @@ struct PickerActionKey {
         return prefix + label
     }
 
+    /// A help tag names the command's key as a menu would, after its title.
+    static func help(_ title: String, glyph: String?) -> String {
+        glyph.map { "\(title) \($0)" } ?? title
+    }
+
     func matches(_ character: String?, modifiers pressed: NSEvent.ModifierFlags) -> Bool {
         if key == "=", modifiers == [.command], character == "+" || character == "=" {
             return pressed == [.command] || pressed == [.command, .shift]

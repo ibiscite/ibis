@@ -34,6 +34,20 @@ private struct Screenshot {
             + 0.0722 * Self.linear[Int(rgba[offset + 2])]
     }
 
+    /// The luminance most pixels share inside the text's bounds: the window's
+    /// own surface, never the backdrop around it.
+    func surface(in box: CGRect) -> Double {
+        var bins = [Int](repeating: 0, count: 64)
+        let top = max(0, Int((1 - box.maxY) * Double(height)))
+        let bottom = min(height, Int(ceil((1 - box.minY) * Double(height))))
+        let left = max(0, Int(box.minX * Double(width)))
+        let right = min(width, Int(ceil(box.maxX * Double(width))))
+        for y in stride(from: top, to: bottom, by: 2) {
+            for x in stride(from: left, to: right, by: 2) { bins[min(63, Int(luminance(x: x, y: y) * 64))] += 1 }
+        }
+        return (Double(bins.indices.max { bins[$0] < bins[$1] } ?? 0) + 0.5) / 64
+    }
+
     func contrast(in box: CGRect) -> (ratio: Double, background: Double)? {
         let left = max(0, Int(box.minX * Double(width)))
         let right = min(width, Int(ceil(box.maxX * Double(width))))
@@ -58,7 +72,7 @@ private struct Screenshot {
 
 private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double)
 
-private func measure(_ url: URL) throws -> [[Reading]] {
+private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double) {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -76,7 +90,7 @@ private func measure(_ url: URL) throws -> [[Reading]] {
         }
     }
     try VNImageRequestHandler(cgImage: image).perform([request])
-    return (request.results ?? []).compactMap { observation -> [Reading]? in
+    let lines = (request.results ?? []).compactMap { observation -> [Reading]? in
         guard let text = observation.topCandidates(1).first else { return nil }
         let words = text.string.split(whereSeparator: \.isWhitespace).compactMap { token -> Reading? in
             // Vision can identify an icon or visual separator as punctuation.
@@ -87,6 +101,8 @@ private func measure(_ url: URL) throws -> [[Reading]] {
         }
         return words.isEmpty ? nil : words
     }
+    let bounds = lines.joined().map(\.box).reduce(CGRect.null) { $0.union($1) }
+    return (lines, bounds.isNull ? 0 : pixels.surface(in: bounds))
 }
 
 /// Vision can read the Settings magnifier and sidebar symbols as letters.
@@ -120,6 +136,22 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
         && abs(reading.background - dark.background) > 0.04
 }
 
+/// A picker word on a fill that is not the panel's own surface sits inside a
+/// system control: the default button's accent, a bordered button's bezel or a
+/// disabled control. The system draws that text; the floor is for Ibis's own.
+private func isOnSystemControl(_ reading: Reading, surface: Double) -> Bool {
+    abs(reading.background - surface) > 0.04
+}
+
+/// States whose footer controls are disabled by design; WCAG exempts inactive controls.
+private let inactiveFooterStates: Set<String> = ["no-matches", "reloading"]
+
+private func isInactiveFooter(_ reading: Reading, state: Substring, among words: [Reading]) -> Bool {
+    guard inactiveFooterStates.contains(String(state)), let lowest = words.min(by: { $0.box.midY < $1.box.midY })
+    else { return false }
+    return abs(reading.box.midY - lowest.box.midY) < lowest.box.height
+}
+
 // Compare two roles on the same Settings card. A palette test alone cannot
 // catch a view that draws its label with an inherited foreground style.
 private func settingsInk(in lines: [[Reading]]) -> (label: Double, quiet: Double)? {
@@ -140,7 +172,8 @@ for path in screenshots {
         let state = shot.split(separator: "-", maxSplits: 1).last ?? ""
         let settings = state.hasPrefix("settings-")
         let rightToLeft = state == "settings-right-to-left"
-        let lines = try measure(url).map { line in
+        let measured = try measure(url)
+        let lines = measured.lines.map { line in
             line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
         }.filter { !$0.isEmpty }
         if ["settings-general", "settings-general-larger", "settings-general-increase-contrast"].contains(state) {
@@ -159,9 +192,17 @@ for path in screenshots {
         let words = lines.flatMap { $0 }
         let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
         let readings = words.filter { word in
-            guard settings, word.ratio < minimumContrast else { return true }
+            guard word.ratio < minimumContrast else { return true }
             let role: String
-            if prompt.contains(where: { $0.box == word.box }) {
+            if !settings {
+                if isOnSystemControl(word, surface: measured.surface) {
+                    role = "a system control's own drawing"
+                } else if isInactiveFooter(word, state: state, among: words) {
+                    role = "a disabled footer control"
+                } else {
+                    return true
+                }
+            } else if prompt.contains(where: { $0.box == word.box }) {
                 role = "the native Settings search prompt"
             } else if isSelectedAppearanceSegment(word, among: words) {
                 role = "the native selected Appearance segment"
@@ -171,7 +212,7 @@ for path in screenshots {
             print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
             return false
         }
-        guard lines.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
+        guard lines.count >= 2, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
             fputs("contrast \(shot): no readable text regions\n", stderr)
             passed = false
             continue

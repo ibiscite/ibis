@@ -54,7 +54,8 @@ struct PermissionCard: View {
                 .lineLimit(2)
                 .truncationMode(.middle)
                 .help(path)
-            PickerTextAction(PickerWords.text(.showInFinder), grid: grid, perform: showAppInFinder)
+            Button(PickerWords.text(.showInFinder), action: showAppInFinder)
+                .buttonStyle(.bordered)
             Text(PickerWords.text(.accessWait, Self.appName))
                 .pickerText(.quiet, grid)
         }

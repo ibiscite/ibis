@@ -1,15 +1,14 @@
 import AppKit
 import XCTest
 
+/// Clicks a window point with real mouse events, so SwiftUI buttons answer as they would to a pointer.
 @MainActor
 func click(at location: NSPoint, in window: NSWindow, file: StaticString = #filePath, line: UInt = #line) throws {
-    let content = try XCTUnwrap(window.contentView, file: file, line: line)
-    let point = content.superview?.convert(location, from: nil) ?? location
-    let hit = try XCTUnwrap(content.hitTest(point), "No view at the click location.", file: file, line: line)
-    let button = try XCTUnwrap(
-        sequence(first: hit, next: { $0.superview }).first { $0 is NSButton } as? NSButton,
-        "The click location must hit a native button.", file: file, line: line
-    )
-    // Exercise the button at the hit-tested point without AppKit's modal mouse tracking.
-    button.performClick(nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        let event = try XCTUnwrap(NSEvent.mouseEvent(
+            with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+        ), file: file, line: line)
+        window.sendEvent(event)
+    }
 }
