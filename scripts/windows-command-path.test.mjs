@@ -118,7 +118,7 @@ test("a missing uninstall helper refuses removal while preserving PATH", () => {
 const shells = process.platform === "win32" ? ["powershell.exe", "pwsh"] : ["pwsh"];
 for (const shell of shells) {
   const probe = spawnSync(shell, ["-NoProfile", "-NonInteractive", "-Command", "$PSVersionTable.PSVersion.ToString()"], {
-    encoding: "utf8", timeout: 10_000,
+    encoding: "utf8", timeout: 60_000,
   });
   test(`${shell}: PATH updates preserve edits, serialize channels, and reject overflow`, {
     skip: shell === "pwsh" && probe.error?.code === "ENOENT" ? "PowerShell 7 is not installed" : false,
