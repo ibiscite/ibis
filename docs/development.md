@@ -50,8 +50,8 @@ order.
 
 ## The local-first loop
 
-- Run one [focused check](testing.md#local-commands) while working. Commit related changes in batches and run `bash scripts/check.sh` before each push.
-- Push with `bash scripts/land.sh` when ready to land. Start independent work from `origin/main` or dependent work from the branch head. CI reports back.
+- Run one [focused check](testing.md#local-commands) while working. Related changes go in one pull request. Commit in batches and run `bash scripts/check.sh` before each push.
+- Push with `bash scripts/land.sh` when ready to land. Start independent work from `origin/main` or dependent work from the branch head. CI reports back. Never sleep or poll for CI.
 - Reproduce hosted failures on the affected platform. After three failing rounds, land the verified part and record the remainder in one line on the issue.
 
 ## One command per job

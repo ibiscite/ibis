@@ -24,4 +24,6 @@ measurements with insufficient margin. A 50,000-record nightly check reports
 against the same limits as a nonblocking stretch goal. Current checks are in
 [testing](../testing.md#performance-checks).
 
+Windows installers are unsigned.
+
 See [the roadmap](../../ROADMAP.md#milestones) for release scope and promotion.

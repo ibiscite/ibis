@@ -31,6 +31,8 @@ test("review-paths guards changes that can affect delivery, privacy or release",
     "native/macos/Ibis.entitlements",
     "crates/ibis-engine/src/diagnostics.rs",
     "AGENTS.md",
+    "CLAUDE.md",
+    ".claude/settings.json",
   ]) assert.equal(isGuarded(path, rules), true, path);
 });
 
@@ -42,9 +44,6 @@ test("review-paths leaves shell UI, dependency files and agent docs unguarded", 
     "Cargo.lock",
     "crates/ibis-engine/Cargo.toml",
     ".agents/skills/review/SKILL.md",
-    ".claude/settings.json",
-    "scripts/cloud-setup.sh",
-    "scripts/a-future-gate.mjs",
     "native/linux/deb/README.md",
     "native/windows/package/README.md",
     "docs/development.md",

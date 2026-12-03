@@ -27,12 +27,12 @@ Milestone naming, the beta and the Mac’s M1 dependencies are in
 [development](../development.md).
 
 **English only until the string freeze.** Until M2's string freeze, Ibis
-   ships in English only: every wording change otherwise had to be made three
-   times. The rule against literal interface text, Fluent and mixed-direction
-   text in citations stay. German and Arabic return after the freeze (#1368):
-   restoring them adds back `locales/de.ftl` and `locales/ar.ftl`, their
-   `catalogue::Language` entries, and the Tauri app's Language row, preference
-   and translation tests, as removed in #2439.
+ships in English only: every wording change otherwise had to be made three
+times. The rule against literal interface text, Fluent and mixed-direction
+text in citations stay. German and Arabic return after the freeze (#1368):
+restoring them adds back `locales/de.ftl` and `locales/ar.ftl`, their
+`catalogue::Language` entries, and the Tauri app's Language row, preference
+and translation tests, as removed in #2439.
 
 ## Amended 2026-12-02: the review gate runs from main
 
@@ -63,5 +63,5 @@ Known gaps, for later steps:
 - **Apple Developer ID is deferred.** The Mac Nightly stays self-signed.
 - **Review changes that can harm people or are hard to undo.** The
   [guarded path list](../../.github/review-paths) covers signing, publication,
-  updates, workflows and their critical scripts, the review gate, paste and
-  delivery, permissions, diagnostics privacy and AGENTS.md.
+  updates, workflows, every script a workflow runs, the review gate, paste and
+  delivery, permissions, diagnostics privacy and agent authority files.

@@ -13,68 +13,9 @@ scripts/review-check.mjs
 
 # Workflows and scripts used by checks, landing, signing and publishing.
 .github/workflows/*
-scripts/build-cli.sh
-scripts/build-msix.ps1
-scripts/build-web.sh
-scripts/build-windows-packages.sh
-scripts/capture-picker.ps1
-scripts/capture-picker.sh
-scripts/check-agent-identity.mjs
-scripts/check-offline.ps1
-scripts/check-offline.py
-scripts/check-offline.tests.ps1
-scripts/check.sh
-scripts/ci-advisories.sh
-scripts/ci-checked-head.sh
-scripts/ci-main.mjs
-scripts/ci-plan.mjs
-scripts/ci-release-checks.sh
-scripts/ci-result.sh
-scripts/ci-ubuntu-deps.sh
-scripts/collect-packages.sh
-scripts/contract-compat.mjs
-scripts/csl-bundle.mjs
-scripts/csl-suite.mjs
-scripts/doc-links.mjs
-scripts/gen-contract.mjs
-scripts/gen-csharp.mjs
-scripts/gen-settings.mjs
-scripts/gen-swift.mjs
-scripts/gen.mjs
-scripts/generated-paths.mjs
-scripts/install-and-start.sh
-scripts/keep-previous-nightly.sh
-scripts/land.sh
-scripts/macos-sign.sh
-scripts/macos-grant-paste.sh
-scripts/macos-icon.sh
-scripts/stays-up.py
-scripts/native-macos-dmg.sh
-scripts/native-macos-dmg/generate.py
-scripts/native-macos-watchdog.py
-scripts/native-macos.sh
-scripts/native-parity.mjs
-scripts/picker-budget.mjs
-scripts/pr-lint.mjs
-scripts/publication-guard.mjs
-scripts/publish-nightly.sh
-scripts/publish-release.sh
-scripts/publish-stable-feed.sh
-scripts/real-zotero.sh
-scripts/release-notes.mjs
-scripts/sbom.py
-scripts/sign-sparkle-nightly.mjs
-scripts/sign-update-packages.sh
-scripts/smoke-native.py
-scripts/sparkle.sh
-scripts/test-msix.ps1
-scripts/test_workflow_policy.py
-scripts/third-party-notices.py
-scripts/update-e2e.py
-scripts/update-feed.mjs
-scripts/update-test-decision.sh
-scripts/verify-packages.py
-scripts/verify-sboms.sh
+scripts/*
+brand/build.py
+apps/desktop/gallery/*
 
 # Signing, publication, updater and appcasts.
 release-please-config.json
@@ -148,3 +89,5 @@ native/macos/*/Diagnostics.swift
 
 # Repository authority rules.
 AGENTS.md
+CLAUDE.md
+.claude/settings.json

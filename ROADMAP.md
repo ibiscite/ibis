@@ -31,7 +31,8 @@ qualified on real systems and apps (the maintainer, 2026-11-28).
   Cases nobody has met wait. Functionality first, then polish.
 - **Subtract before adding.** One owner and one way to do each job. Delete the
   code, tests and docs a replacement makes unnecessary. Before 1.0, break and
-  rebuild old paths, formats and settings when correctness requires it.
+  rebuild correctly. Write no compatibility code, migrations or fallbacks for
+  old formats or settings.
 - **Define once.** Derive contracts, wording, interface values and checks from
   their owner. Remove layers and process steps that make changes harder.
 - **Engine first.** Shared facts and behavior live in Rust; front ends submit
@@ -50,12 +51,12 @@ qualified on real systems and apps (the maintainer, 2026-11-28).
 - **Claim demonstrated support.** Use invented data for checks; qualify native
   behavior on the systems and apps the compatibility guide names. A support
   claim is a target row with recorded evidence.
-
 - **Fix at the owner.** If a fix would be copied, change the shared primitive.
   Land root-cause changes in stages: add the primitive beside the old path,
   move callers, then delete the old path.
-
-- Encode a lesson in structure first: a type, private visibility or generated code, so the wrong version cannot be written. A new check comes second and a prose rule last; a primitive that makes a check unnecessary deletes it.
+- **Encode lessons in structure.** Use a type, private visibility or generated
+  code to rule out mistakes. Add a check next and a prose rule last. Delete
+  checks made redundant by the shared primitive.
 
 ## Milestones
 
