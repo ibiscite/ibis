@@ -244,6 +244,12 @@ final class PickerTests: XCTestCase {
         try await eventually { store.catalog != nil }
         XCTAssertFalse(store.libraryReady)
         XCTAssertEqual(store.catalog?.libraries.isEmpty ?? true, true)
+        // With no footer, Shift-Tab leaves the keyboard in search.
+        let search = try XCTUnwrap(panel.searchField)
+        try await panel.waitForFocus("search has the keyboard without a library") { search.hasFocus }
+        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
+        XCTAssertTrue(search.hasFocus)
+        XCTAssertNil(panel.keyboardFocus?.wrappedValue)
         // Return can now lead with practice. The library command works with
         // or without a detected Zotero source.
         try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
@@ -491,11 +497,6 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
-        XCTAssertTrue(search.hasFocus)
-        XCTAssertEqual(store.query, "invented")
-        XCTAssertTrue(store.added.isEmpty)
-
         // Down moves the highlight; Tab adds it and clears the field for the next search.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
@@ -653,6 +654,79 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testShiftTabMovesFromSearchToTheFooterAndEscapeReturns() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        let search = try XCTUnwrap(panel.searchField)
+        let trail = FocusTrail.record(panel)
+        defer { trail.stop(panel) }
+        store.type("north")
+        try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.actions] != nil }
+        try await panel.waitForFocus("search keeps the keyboard while typing") { search.hasFocus }
+
+        // ⌘K lists the command with the key the engine gives it.
+        let footer = try XCTUnwrap(store.actionsMenu { _ in }.item(withTitle: store.title(.focusFooter)))
+        XCTAssertEqual(footer.keyEquivalent, "\t")
+        XCTAssertEqual(footer.keyEquivalentModifierMask, [.shift])
+
+        func shiftTab() throws { try send("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel) }
+        try shiftTab()
+        try await panel.waitForFocus("Shift-Tab moves from search to Actions") {
+            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        }
+        XCTAssertEqual(store.query, "north")
+        XCTAssertTrue(store.added.isEmpty)
+        XCTAssertFalse(store.canRun(.focusFooter), "Only search moves to the footer.")
+        let tab = try keyEvent("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        let backTab = try keyEvent("\u{19}", key: UInt16(kVK_Tab), flags: [.shift], to: panel)
+        let enter = try keyEvent("\r", key: UInt16(kVK_Return), flags: [], to: panel)
+        XCTAssertFalse(panel.routeKey(tab), "The focused control gets Tab for navigation.")
+        XCTAssertFalse(panel.routeKey(backTab), "The focused control gets Shift-Tab for navigation.")
+        XCTAssertFalse(panel.routeKey(enter), "The focused control gets Return.")
+
+        try shiftTab()
+        try await panel.waitForFocus("Shift-Tab moves back from Actions to the delivery") {
+            panel.keyboardFocus?.wrappedValue == .delivery && !search.hasFocus
+        }
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab moves on from the delivery to Actions") {
+            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        }
+
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertTrue(search.hasFocus, "Escape from a footer control returns to search.")
+        XCTAssertTrue(panel.pickerIsOpen)
+        XCTAssertEqual(store.query, "north")
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.query.isEmpty }
+
+        store.type("north")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await eventually { store.settled && store.added.count == 1 }
+        XCTAssertTrue(search.hasFocus, "Tab in search adds the highlighted reference.")
+
+        try shiftTab()
+        try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
+            panel.keyboardFocus?.wrappedValue == .actions && !search.hasFocus
+        }
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertTrue(search.hasFocus)
+        XCTAssertTrue(panel.pickerIsOpen)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
     func testReloadKeepsTheFooterAndItsFocusedControl() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
@@ -745,6 +819,44 @@ final class PickerTests: XCTestCase {
             }
             try await typed("")
         }
+    }
+
+    @MainActor
+    func testFocusMovedOnFromALeavingControlReturnsToSearch() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        let search = try XCTUnwrap(panel.searchField)
+        let trail = FocusTrail.record(panel)
+        defer { trail.stop(panel) }
+
+        // A move from a control that is still there is the person's Tab: focus stays.
+        store.type("north")
+        try await eventually { store.settled && store.canHoldFocus(.citation, focused: nil) }
+        try await panel.focus(.actions)
+        store.keyboardFocusMoved(from: .citation, to: .actions)
+        XCTAssertEqual(panel.keyboardFocus?.wrappedValue, .actions)
+        XCTAssertFalse(search.hasFocus)
+
+        // When the focused citation leaves, SwiftUI can move focus on to Actions by itself.
+        // Search takes the keyboard back.
+        store.type("zzqx")
+        try await eventually { store.settled && !store.canHoldFocus(.citation, focused: .citation) }
+        XCTAssertEqual(panel.keyboardFocus?.wrappedValue, .actions)
+        store.keyboardFocusMoved(from: .citation, to: .actions)
+        try await panel.waitForFocus("search returns when focus moved on from the citation that left") {
+            search.hasFocus && panel.keyboardFocus?.wrappedValue == nil
+        }
+        try send("v", key: UInt16(kVK_ANSI_V), to: panel)
+        try await eventually { store.settled && store.query == "zzqxv" }
     }
 
     @MainActor

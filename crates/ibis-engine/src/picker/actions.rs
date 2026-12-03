@@ -97,6 +97,7 @@ impl ScreenInput<'_> {
         // The physical key name is shared; shells map modifier names to their toolkit.
         #[rustfmt::skip]
         let commands = [
+            (FocusFooter, w("picker-native-focus-footer"), "palette-citation", ready && !self.practice, LibraryRequired, Some("Shift+Tab")),
             (Toggle, toggle, "palette-citation", selected, Select, Some("Shift+Return")),
             (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select, Some("Command+l")),
             (Peek, w("palette-peek"), "palette-citation", selected, Select, Some("Command+y")),

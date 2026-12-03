@@ -808,7 +808,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -835,6 +835,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "deliver" => PickerActionId.Deliver,
         "clear-search" => PickerActionId.ClearSearch,
         "practice" => PickerActionId.Practice,
+        "focus-footer" => PickerActionId.FocusFooter,
         _ => null,
     };
 
@@ -861,6 +862,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Deliver => "deliver",
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.Practice => "practice",
+        PickerActionId.FocusFooter => "focus-footer",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 

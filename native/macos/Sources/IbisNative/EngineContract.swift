@@ -407,6 +407,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case deliver = "deliver"
     case clearSearch = "clear-search"
     case practice = "practice"
+    case focusFooter = "focus-footer"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
