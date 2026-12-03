@@ -42,9 +42,9 @@ then paste it into the report.
 
 ### Numbered release and other systems
 
-Download the numbered [release](https://github.com/ibiscite/ibis/releases/latest) or
-[Ibis Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly).
-They install as separate apps. Both are early previews.
+On Windows and Linux, use the
+[newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
+On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
 | System | Ibis download |

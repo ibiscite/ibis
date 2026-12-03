@@ -32,9 +32,8 @@ GNOME.
 | macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
-Until the native Mac beta ships, Ibis Nightly is built for the Mac only. The
-Windows and Linux Nightly downloads, with their command lines, stay at their
-last build and get no updates; numbered releases still include every system.
+Ibis Nightly is the native Mac app. On Windows and Linux, use the
+[newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 
 The [WinUI 3 development build](../native/windows/README.md) uses an
 invented library. Its [qualification record](../native/windows/qualification/README.md)
@@ -43,7 +42,7 @@ acceptance, and NVDA speech separately. The Windows package row above refers
 to the released desktop app.
 
 On Windows 11 the same app is also built as a Microsoft Store package; it is
-not in the Store yet. The package identifies its edition as Ibis or Ibis Nightly
+not in the Store yet. The package identifies its edition as Ibis
 and lists Ibiscite as the publisher. That copy updates through the Store, starts at login
 through Windows' startup task and puts `ibis` on PATH itself, so About says the
 updater is off. Both copies keep one settings folder, so switching keeps your
@@ -118,8 +117,6 @@ On Linux, bind the desktop executable directly if preferred:
 
 ```sh
 ibis-desktop toggle
-# Nightly .deb
-ibis-nightly toggle
 # AppImage: use its absolute path
 "/path/to/Ibis-Linux.AppImage" toggle
 ```
