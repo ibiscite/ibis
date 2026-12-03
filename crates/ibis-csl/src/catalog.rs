@@ -530,7 +530,10 @@ mod tests {
         let written = serde_json::to_value(&bare).unwrap();
         let schema = serde_json::to_value(schemars::schema_for!(StyleEntry)).unwrap();
         for name in schema["required"].as_array().unwrap() {
-            assert!(written.get(name.as_str().unwrap()).is_some(), "{name} is required but not written");
+            assert!(
+                written.get(name.as_str().unwrap()).is_some(),
+                "{name} is required but not written"
+            );
         }
     }
 }
