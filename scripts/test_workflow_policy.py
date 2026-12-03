@@ -86,7 +86,7 @@ class CiResultTest(unittest.TestCase):
             self.assertIn("::notice::Contract report skipped.", result.stdout)
             self.assertIn("Contract report skipped.", summary.read_text(encoding="utf-8"))
 
-    def test_rust_tests_all_three_systems_when_selected(self):
+    def test_rust_uses_planned_platforms(self):
         events = self.workflow.get("on", self.workflow.get(True))
         self.assertEqual(set(events), {"push", "pull_request", "merge_group", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
@@ -109,8 +109,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["conformance"]["if"], "needs.plan.outputs.csl == 'true'")
         self.assertEqual(
             jobs["rust"]["strategy"]["matrix"]["os"],
-            "${{ fromJSON(needs.plan.outputs.rust == 'true' && needs.plan.outputs.images "
-            "|| format('[\"{0}\"]', needs.plan.outputs.macos_image)) }}",
+            "${{ fromJSON(needs.plan.outputs.images) }}",
         )
         native_checkout = next(step for step in jobs["rust"]["steps"] if "actions/checkout@" in step.get("uses", ""))
         self.assertNotIn("path", native_checkout["with"])  # The path guard uses the hosted workspace roots.
@@ -118,7 +117,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["pictures"]["needs"], "plan")
         self.assertEqual(jobs["conformance"]["needs"], "plan")
         self.assertEqual(jobs["release-checks"]["needs"], "plan")
-        self.assertEqual(jobs["release-checks"]["if"], "needs.plan.outputs.workspace == 'true'")
+        self.assertEqual(jobs["release-checks"]["if"], "needs.plan.outputs.release == 'true'")
 
     def test_build_concurrency_replaces_superseded_pull_request_runs(self):
         concurrency = self.workflow["concurrency"]
@@ -215,10 +214,10 @@ class CiResultTest(unittest.TestCase):
             **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"]},
             "macos_runner": "${{ steps.runner.outputs.macos_runner }}",
             "macos_image": "${{ steps.runner.outputs.macos_image }}",
-            "images": "${{ steps.runner.outputs.images }}",
+            **{name: f"${{{{ steps.plan.outputs.{name} }}}}" for name in ["images", "release", "broad", "policy"]},
         })
         checkout = next(step for step in plan["steps"] if "actions/checkout@" in step.get("uses", ""))
-        self.assertEqual(checkout["with"]["fetch-depth"], 2)
+        self.assertEqual(checkout["with"]["fetch-depth"], "${{ github.event_name == 'pull_request' && 2 || 0 }}")
         self.assertNotIn("ref", checkout["with"])
         choose = next(step for step in plan["steps"] if step.get("id") == "plan")
         self.assertEqual(choose["run"], "node scripts/ci-plan.mjs")
@@ -227,7 +226,7 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["SELECTION"], "${{ vars.CI_SELECTION }}")
         self.assertFalse(choose.get("continue-on-error", False))
         result = next(step for step in jobs["result"]["steps"] if step.get("run") == "scripts/ci-result.sh")
-        self.assertEqual(result["env"]["SELECTED"], "rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.workspace }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}")
+        self.assertEqual(result["env"]["SELECTED"], "rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }} pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }} csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }} release:${{ needs.plan.outputs.release }}:${{ needs.release-checks.result }} interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}")
         self.assertEqual(result["env"]["WORKSPACE"], "${{ needs.plan.outputs.workspace }}")
         self.assertEqual(result["env"]["RESULTS"], " ".join(f"${{{{ needs.{name}.result }}}}" for name in ["plan", "web", "dependencies"]))
         # Every job the result needs is either always required, planned or qualification.
@@ -289,7 +288,7 @@ class CiResultTest(unittest.TestCase):
                               ["Cargo.toml", "native/linux/Cargo.toml"])
         for step in policy:
             self.assertFalse(step.get("continue-on-error", False))
-            self.assertNotIn("if", step)
+            self.assertEqual(step["if"], "needs.plan.outputs.policy == 'true'")
         advisories = [step for step in steps if step.get("with", {}).get("command") == "check advisories"]
         self.assertEqual({step["id"]: step["with"].get("manifest-path", "Cargo.toml") for step in advisories},
                          {"advisories": "Cargo.toml", "linux_advisories": "native/linux/Cargo.toml"})
@@ -365,7 +364,7 @@ class CiResultTest(unittest.TestCase):
     def test_qualification_workflows_use_the_ci_runner_images(self):
         # YAML anchors cannot cross files, so the images CI chooses are the one
         # source the other workflows that qualify its systems are held to.
-        route = self.workflow["jobs"]["plan"]["steps"][0]["env"]
+        route = next(step["env"] for step in self.workflow["jobs"]["plan"]["steps"] if step.get("id") == "plan")
         linux, macos, windows = (route[system] for system in ("LINUX", "MACOS", "WINDOWS"))
         load = lambda name: yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
         nightly = load("nightly.yml")
@@ -602,7 +601,8 @@ class CiResultTest(unittest.TestCase):
             "&& fromJSON(needs.plan.outputs.macos_runner) || matrix.os }}",
         )
         main, hosted = "refs/heads/main", route["env"]["MACOS"]
-        images = [route["env"][system] for system in ("LINUX", "MACOS", "WINDOWS")]
+        plan_env = next(step["env"] for step in jobs["plan"]["steps"] if step.get("id") == "plan")
+        images = [plan_env[system] for system in ("LINUX", "MACOS", "WINDOWS")]
         self.assertEqual(images, [jobs["plan"]["runs-on"], "xcode-27", "windows-2025"])
         local = ["self-hosted", "ibis-mac"]
         configured = json.dumps({"macos": local})
@@ -629,7 +629,6 @@ class CiResultTest(unittest.TestCase):
                     outputs = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
                     self.assertEqual(json.loads(outputs["macos_runner"]), expected)
                     self.assertEqual(outputs["macos_image"], hosted)
-                    self.assertEqual(json.loads(outputs["images"]), images)
 
     def test_actions_are_pinned_to_immutable_revisions(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
