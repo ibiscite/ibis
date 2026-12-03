@@ -662,7 +662,7 @@ private struct NativeSettingsForm: View {
         switch preference {
         case .appearance, .density, .searchGlyph:
             choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
-        case .paste, .largerText:
+        case .paste, .giveBackClipboard, .largerText:
             preferenceSwitch(row, state: Binding(
                 get: { (preferences.saved?.preferences ?? saved).value(preference).isOn },
                 set: { preferences.change(preference, .boolean($0)) }

@@ -56,6 +56,7 @@ struct SettingsRow: Hashable, Sendable {
 enum SettingsRowId: String, Hashable, Sendable {
     case shortcut = "shortcut"
     case paste = "paste"
+    case giveBackClipboard = "give-back-clipboard"
     case pasteAccess = "paste-access"
     case loginItem = "login-item"
     case library = "library"
@@ -100,6 +101,15 @@ enum SettingsDeclaration {
                             id: .paste,
                             label: "general-paste-label",
                             searchWords: ["settings-paste-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .giveBackClipboard),
+                            capability: .nativePaste,
+                            control: .`switch`(default: false),
+                            help: "picker-native-settings-give-back-description",
+                            id: .giveBackClipboard,
+                            label: "picker-native-settings-give-back",
+                            searchWords: ["picker-native-settings-give-back-words"]
                         ),
                         SettingsRow(
                             binding: .native(key: .pasteAccess),
@@ -233,7 +243,8 @@ enum SettingsDeclaration {
     static let generalPage = pages[0]
     static let shortcut = pages[0].groups[0].rows[0]
     static let paste = pages[0].groups[1].rows[0]
-    static let pasteAccess = pages[0].groups[1].rows[1]
+    static let giveBackClipboard = pages[0].groups[1].rows[1]
+    static let pasteAccess = pages[0].groups[1].rows[2]
     static let loginItem = pages[0].groups[2].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
@@ -276,6 +287,9 @@ enum SettingsDeclaration {
         "picker-native-search-glyph-magnifier": .pickerNativeSearchGlyphMagnifier,
         "picker-native-search-glyph-none": .pickerNativeSearchGlyphNone,
         "picker-native-search-glyph-words": .pickerNativeSearchGlyphWords,
+        "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
+        "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
+        "picker-native-settings-give-back-words": .pickerNativeSettingsGiveBackWords,
         "picker-native-settings-libraries": .pickerNativeSettingsLibraries,
         "picker-native-settings-library-description": .pickerNativeSettingsLibraryDescription,
         "picker-native-settings-paste-access": .pickerNativeSettingsPasteAccess,
