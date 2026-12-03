@@ -34,6 +34,10 @@ PREVIEW_TARGETS = {
 PREVIEW_BUILDS = [f"build-{target}" for target in PREVIEW_TARGETS]
 PREVIEW_VERIFIERS = [f"verify-{target}" for target in PREVIEW_TARGETS]
 PREVIEW_SIGNERS = ["sign-macos-intel", "sign-apple-silicon"]
+# The Tauri apps, which the Nightly builds only while NIGHTLY_TAURI is true.
+PREVIEW_TAURI = ["linux", "windows"]
+PREVIEW_MAC = [target for target in PREVIEW_TARGETS if target not in PREVIEW_TAURI]
+TAURI_GATE = "needs.tauri.outputs.build == 'true'"
 
 
 def result_job(workflow):
@@ -323,15 +327,24 @@ class CiResultTest(unittest.TestCase):
     def test_nightly_qualification_names_the_nightly_and_reports_apart(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/nightly.yml").read_text(encoding="utf-8"))
         jobs = workflow["jobs"]
-        self.assertIn("needs.nightly.outputs.short", jobs["installed"]["name"])
-        self.assertEqual(jobs["installed"]["needs"], "nightly")
+        for name in ("installed", "installed-windows-linux"):
+            self.assertIn("needs.nightly.outputs.short", jobs[name]["name"])
+            self.assertEqual(jobs[name]["needs"], "nightly")
+            self.assertEqual(jobs[name]["steps"], jobs["installed"]["steps"])
         for step in jobs["installed"]["steps"]:
             if "run" in step:
                 self.assertNotIn("git/ref/tags/nightly", step["run"])  # one tag read for every system
         install = next(step for step in jobs["installed"]["steps"] if step.get("id") == "install")
         self.assertEqual(install["env"]["ARTIFACT_REVISION"], "${{ needs.nightly.outputs.sha }}")
+        # Windows and Linux are qualified only when that Nightly's run published them.
+        self.assertNotIn("if", jobs["installed"])
+        self.assertEqual(jobs["installed-windows-linux"]["if"], "needs.nightly.outputs.tauri == 'true'")
+        tag = next(step for step in jobs["nightly"]["steps"] if step.get("id") == "tag")["run"]
+        self.assertIn("contents/.github/workflows/preview.yml?ref=$sha", tag)
+        self.assertIn('get("NIGHTLY_TAURI", True)', tag)
         self.assertEqual(jobs["result"]["name"], "Nightly qualification result")
-        self.assertEqual(jobs["result"]["needs"], ["nightly", "installed"])
+        self.assertEqual(jobs["result"]["needs"], ["nightly", "installed", "installed-windows-linux"])
+        self.assertIn("expected='success success skipped'", jobs["result"]["steps"][0]["run"])
         self.assertEqual(jobs["report"]["needs"], ["nightly", "installed", "result"])
         self.assertEqual(jobs["report"]["permissions"]["issues"], "write")
 
@@ -356,7 +369,8 @@ class CiResultTest(unittest.TestCase):
         linux, macos, windows = (route[system] for system in ("LINUX", "MACOS", "WINDOWS"))
         load = lambda name: yaml.safe_load((ROOT / ".github/workflows" / name).read_text(encoding="utf-8"))["jobs"]
         nightly = load("nightly.yml")
-        self.assertEqual([entry["os"] for entry in nightly["installed"]["strategy"]["matrix"]["include"]], [linux, macos, windows])
+        self.assertEqual([entry["os"] for entry in nightly["installed"]["strategy"]["matrix"]["include"]], [macos])
+        self.assertEqual([entry["os"] for entry in nightly["installed-windows-linux"]["strategy"]["matrix"]["include"]], [linux, windows])
         for name in ("nightly", "result", "report"):
             self.assertEqual(nightly[name]["runs-on"], linux, name)
         self.assertEqual(load("retry-lost-runners.yml")["retry"]["runs-on"], linux)
@@ -385,22 +399,35 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(choose["env"]["SHA"], "${{ github.sha }}")
         self.assertLess(choose["run"].index("node scripts/ci-main.mjs"), choose["run"].index("node scripts/publication-guard.mjs nightly"))
         gate = "${{ !cancelled() && !inputs.update_test && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') }}"
-        for name in ["notices", "windows-paste"]:
-            self.assertEqual(jobs[name]["needs"], "nightly-commit")
-            self.assertEqual(jobs[name]["if"], gate)
+        self.assertEqual(jobs["notices"]["needs"], "nightly-commit")
+        self.assertEqual(jobs["notices"]["if"], gate)
+        self.assertEqual(jobs["windows-paste"]["needs"], ["nightly-commit", "tauri"])
+        self.assertEqual(jobs["windows-paste"]["if"], gate.replace(" }}", f" && {TAURI_GATE} }}}}"))
         # Reject conflicting Preview options before building. Every package
         # carries the notices folder (#1271), so build also needs its success.
         build_gate = gate.replace("!inputs.update_test", "needs.inputs.result == 'skipped' && !inputs.update_test")
-        for name in PREVIEW_BUILDS:
-            self.assertEqual(jobs[name]["needs"], ["inputs", "nightly-commit", "notices"])
-            self.assertEqual(jobs[name]["if"], build_gate.replace(" }}", " && needs.notices.result == 'success' }}"))
-        nightly_checks = PREVIEW_BUILDS + PREVIEW_VERIFIERS + ["sbom", "install"]
+        build_gate = build_gate.replace(" }}", " && needs.notices.result == 'success' }}")
+        for target in PREVIEW_MAC:
+            self.assertEqual(jobs[f"build-{target}"]["needs"], ["inputs", "nightly-commit", "notices"])
+            self.assertEqual(jobs[f"build-{target}"]["if"], build_gate)
+        for target in PREVIEW_TAURI:
+            self.assertEqual(jobs[f"build-{target}"]["needs"], ["inputs", "nightly-commit", "notices", "tauri"])
+            self.assertEqual(jobs[f"build-{target}"]["if"], build_gate.replace(" }}", f" && {TAURI_GATE} }}}}"))
+        mac_checks = [f"build-{t}" for t in PREVIEW_MAC] + [f"verify-{t}" for t in PREVIEW_MAC] + ["sbom", "install"]
+        tauri_checks = ([f"build-{t}" for t in PREVIEW_TAURI] + [f"verify-{t}" for t in PREVIEW_TAURI]
+                        + ["sbom-windows-linux", "install-windows-linux"])
         bridge_checks = ["notices", "verify-tauri-pointer", "sbom-tauri-pointer"]
-        self.assertEqual(jobs["nightly"]["needs"], nightly_checks + bridge_checks)
+        self.assertEqual(jobs["nightly"]["needs"], mac_checks + ["tauri"] + tauri_checks + bridge_checks)
+        # While paused, a Windows or Linux build must not run at all: its packages
+        # would be published under the frozen tauri-nightly.json.
         self.assertEqual(jobs["nightly"]["if"],
                          "${{ !cancelled() && github.ref == 'refs/heads/main' "
                          "&& (github.event_name == 'schedule' || inputs.publish) && "
-                         + " && ".join(f"needs.{name}.result == 'success'" for name in nightly_checks)
+                         + " && ".join(f"needs.{name}.result == 'success'" for name in mac_checks)
+                         + f" && (({TAURI_GATE} && "
+                         + " && ".join(f"needs.{name}.result == 'success'" for name in tauri_checks)
+                         + ") || (needs.tauri.outputs.build == 'false' && needs.build-linux.result == 'skipped'"
+                         + " && needs.build-windows.result == 'skipped'))"
                          + " && ((needs.notices.outputs.tauri_pointer == 'true' && needs.verify-tauri-pointer.result == 'success'"
                          + " && needs.sbom-tauri-pointer.result == 'success') || (needs.notices.outputs.tauri_pointer == 'false'"
                          + " && needs.verify-tauri-pointer.result == 'skipped' && needs.sbom-tauri-pointer.result == 'skipped')) }}")
@@ -408,9 +435,38 @@ class CiResultTest(unittest.TestCase):
         self.assertEqual(jobs["sbom-tauri-pointer"]["steps"], jobs["sbom"]["steps"])
         # build needs the nightly choice, which a tag skips; anything after build that
         # relied on the implicit success() check would be skipped with it.
-        for name in PREVIEW_SIGNERS + PREVIEW_VERIFIERS + ["sbom", "install", "publish", "stable-feed", "nightly"]:
+        for name in PREVIEW_SIGNERS + PREVIEW_VERIFIERS + ["sbom", "sbom-windows-linux", "install", "install-windows-linux",
+                                                           "publish", "stable-feed", "nightly"]:
             self.assertTrue(jobs[name]["if"].startswith("${{ !cancelled() && "), name)
-        self.assertEqual(jobs["update-e2e"]["if"], "github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test)")
+        self.assertEqual(jobs["update-e2e"]["needs"], "tauri")
+        self.assertEqual(jobs["update-e2e"]["if"],
+                         f"github.ref == 'refs/heads/main' && (github.event.schedule == '37 4 * * *' || inputs.update_test) && {TAURI_GATE}")
+
+    def test_one_switch_pauses_the_tauri_nightly(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        self.assertIn(workflow["env"]["NIGHTLY_TAURI"], (True, False))
+        # The switch job runs on every event and forces the Tauri apps on for v tags.
+        self.assertNotIn("if", jobs["tauri"])
+        self.assertNotIn("needs", jobs["tauri"])
+        choose = jobs["tauri"]["steps"][0]["run"]
+        self.assertIn('if [[ "$GITHUB_REF" == refs/tags/v* ]]; then build=true; fi', choose)
+        # Every Tauri-only job reads the switch, or follows a build that does.
+        for name in ["build-linux", "build-windows", "windows-paste", "update-e2e"]:
+            self.assertIn(TAURI_GATE, jobs[name]["if"], name)
+            self.assertIn("tauri", jobs[name]["needs"], name)
+        for name in ["build-macos-intel", "build-apple-silicon"]:
+            self.assertNotIn("tauri", jobs[name]["needs"], name)
+        # Paused, the pointer decision is a literal false, so the nightly's
+        # pointer clause still matches and the pointer jobs are skipped.
+        pointer = next(step for step in jobs["notices"]["steps"] if step.get("id") == "tauri-pointer")["run"]
+        self.assertIn('if [ "$NIGHTLY_TAURI" != true ]; then\n  needed=false', pointer)
+        # Paused, the nightly signs and publishes no Tauri feed and keeps no previous nightly.
+        steps = {step["name"]: step for step in jobs["nightly"]["steps"]}
+        for name in ["Set up pnpm", "Install the signing tool", "Sign the update packages",
+                     "Keep the previous nightly for the update test", "Upload the previous nightly"]:
+            self.assertEqual(steps[name]["if"], TAURI_GATE, name)
+        self.assertEqual(steps["Replace the nightly pre-release"]["env"]["NIGHTLY_TAURI"], "${{ needs.tauri.outputs.build }}")
 
     def test_preview_targets_build_sign_and_verify_independently(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
@@ -460,10 +516,14 @@ class CiResultTest(unittest.TestCase):
         self.assertIn("--self-test", run)
         self.assertNotIn("continue-on-error", str(verify))
         # Each consumer names the verification and requires its success explicitly.
-        for name in ["install", "publish", "nightly"]:
-            for required in PREVIEW_BUILDS + PREVIEW_VERIFIERS:
+        lanes = {"install": PREVIEW_MAC, "install-windows-linux": PREVIEW_TAURI,
+                 "publish": list(PREVIEW_TARGETS), "nightly": list(PREVIEW_TARGETS)}
+        for name, targets in lanes.items():
+            for required in [f"{job}-{target}" for target in targets for job in ("build", "verify")]:
                 self.assertIn(required, jobs[name]["needs"], name)
                 self.assertIn(f"needs.{required}.result == 'success'", jobs[name]["if"], name)
+        self.assertEqual(jobs["install-windows-linux"]["steps"], jobs["install"]["steps"])
+        self.assertIn("needs.windows-paste.result == 'success'", jobs["install-windows-linux"]["if"])
         # The verifier holds no secret and writes nothing.
         self.assertNotIn("secrets.", str(verify))
         self.assertNotIn("permissions", verify)
@@ -488,17 +548,21 @@ class CiResultTest(unittest.TestCase):
         jobs = workflow["jobs"]
         sbom = jobs["sbom"]
         # Attested on the final bytes, after macOS signing, by a job without secrets.
-        self.assertEqual(sbom["needs"], PREVIEW_BUILDS + PREVIEW_SIGNERS)
-        self.assertEqual(sbom["permissions"], {"contents": "read", "id-token": "write", "attestations": "write"})
-        self.assertNotIn("secrets.", str(sbom))
+        self.assertEqual(sbom["needs"], [f"build-{t}" for t in PREVIEW_MAC] + PREVIEW_SIGNERS)
+        self.assertEqual(jobs["sbom-windows-linux"]["needs"], [f"build-{t}" for t in PREVIEW_TAURI])
+        self.assertEqual(jobs["sbom-windows-linux"]["steps"], sbom["steps"])
+        for lane in (sbom, jobs["sbom-windows-linux"]):
+            self.assertEqual(lane["permissions"], {"contents": "read", "id-token": "write", "attestations": "write"})
+            self.assertNotIn("secrets.", str(lane))
         attests = [step for step in sbom["steps"] if str(step.get("uses", "")).startswith("actions/attest@")]
         self.assertEqual(len(attests), 2)
         self.assertTrue(all("sbom-path" in step["with"] for step in attests))
-        targets = {entry["target"] for entry in sbom["strategy"]["matrix"]["include"]}
-        self.assertEqual(targets, set(PREVIEW_TARGETS.values()))
+        targets = [entry["target"] for name in ("sbom", "sbom-windows-linux") for entry in jobs[name]["strategy"]["matrix"]["include"]]
+        self.assertEqual(sorted(targets), sorted(PREVIEW_TARGETS.values()))
         for name in ["publish", "nightly"]:
-            self.assertIn("sbom", jobs[name]["needs"], name)
-            self.assertIn("needs.sbom.result == 'success'", jobs[name]["if"], name)
+            for lane in ["sbom", "sbom-windows-linux"]:
+                self.assertIn(lane, jobs[name]["needs"], name)
+                self.assertIn(f"needs.{lane}.result == 'success'", jobs[name]["if"], name)
             runs = "\n".join(step.get("run", "") for step in jobs[name]["steps"])
             self.assertIn("bash scripts/verify-sboms.sh", runs, name)
             # Checked before anything is signed with the update key.

@@ -31,6 +31,10 @@ GNOME.
 | macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
+Until the native Mac beta ships, Ibis Nightly is built for the Mac only. The
+Windows and Linux Nightly downloads, with their command lines, stay at their
+last build and get no updates; numbered releases still include every system.
+
 The [WinUI 3 development build](../native/windows/README.md) uses an
 invented library. Its [qualification record](../native/windows/qualification/README.md)
 tracks hosted keyboard and UI Automation evidence, Windows 10 and 11 desktop
