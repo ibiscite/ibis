@@ -287,7 +287,7 @@ test("nightly leaves a newer, equal or diverged nightly untouched", { skip }, (t
   }
 });
 
-test("nightly has a fixed title, never Latest, and links to the numbered release", { skip }, (t) => {
+test("nightly has a fixed title, is never Latest and names every download", { skip }, (t) => {
   for (const currentSha of [undefined, "b".repeat(40)]) {
     const f = fixture(t, { currentSha });
     const result = f.run("nightly", { TAG: "nightly" });
@@ -298,8 +298,10 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
     assert.equal(state.latest, "v0.2.2", "the nightly never becomes Latest");
     assert.ok(state.calls.filter((args) => args[1] === "edit").every((args) => args.includes("--latest=false")));
     assert.match(nightly.body, /^\*\*Ibis Nightly 0\.2\.4-nightly\.20261031000000\*\*, built from `aaaaaaaaaaaa` on main/);
-    assert.match(nightly.body, /The Nightly is native Mac only for now\. On Windows and Linux/);
-    assert.ok(nightly.body.includes("[0.3.13 release](https://github.com/example/ibis/releases/tag/v0.3.13)"));
+    for (const asset of ["Ibis-macOS-Apple-silicon.dmg", "Ibis-Windows-x64.zip", "Ibis-Linux-x64.deb"]) {
+      assert.ok(nightly.body.includes(`\`${asset}\``), asset);
+    }
+    assert.match(nightly.body, /do not update themselves yet\. To update, download the newest file/);
   }
 });
 

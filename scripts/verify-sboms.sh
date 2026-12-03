@@ -10,7 +10,7 @@ for file in dist/*; do
   name=$(basename "$file")
   case "$name" in
     SHA256SUMS-*) continue ;;
-    Ibis-*) sbom="sbom/$(sed -E 's/^(Ibis-(macOS-Apple-silicon|macOS-Intel|Windows|Linux)).*/\1/' <<< "$name").cdx.json" ;;
+    Ibis-*) sbom="sbom/${name%%.*}.cdx.json" ;;
     ibis-*) sbom="sbom/${name%%.*}-cli.cdx.json" ;;
     *) echo "::error::$name is not a known package"; exit 1 ;;
   esac
