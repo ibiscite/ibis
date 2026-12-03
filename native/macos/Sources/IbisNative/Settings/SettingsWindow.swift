@@ -639,35 +639,42 @@ private struct NativeSettingsForm: View {
         .formStyle(.grouped)
     }
 
-    /// Every declared binding has one arm here, so a new setting cannot build until the Mac draws it.
     @ViewBuilder private func setting(_ row: SettingsRow, saved: SettingsResult?) -> some View {
         let locked = preferences.busy || shortcuts.saving || libraries.isReplacing
-        switch row.binding {
-        case .native(.loginItem):
-            loginRow(row)
-        case .native(.openingShortcut):
+        switch row.control {
+        case .shortcutRecorder:
             if saved != nil { shortcutRow(row).disabled(locked) }
-        case .native(.pasteAccess):
+        case .permissionStatus:
             if let saved { permissionRow(row, saved: saved).disabled(locked) }
-        case .action(.chooseLibrary):
+        case .libraryList:
             if saved != nil { libraryRow(row).disabled(locked) }
-        case .preference(let preference):
-            if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
+        case .choice:
+            if let saved {
+                let key = preferenceKey(for: row)
+                choice(row, value: saved.preferences.value(key).choice ?? "") {
+                    preferences.change(key, .string($0))
+                }
+                .disabled(locked)
+            }
+        case .switch:
+            if row.binding == .native(key: .loginItem) {
+                loginRow(row)
+            } else if let saved {
+                let key = preferenceKey(for: row)
+                preferenceSwitch(row, state: Binding(
+                    get: { (preferences.saved?.preferences ?? saved.preferences).value(key).isOn },
+                    set: { preferences.change(key, .boolean($0)) }
+                ))
+                .disabled(locked)
+            }
         }
     }
 
-    @ViewBuilder private func preferenceRow(_ row: SettingsRow, _ preference: SettingsPreference,
-                                            saved: SettingsResult) -> some View {
-        let saved = saved.preferences
-        switch preference {
-        case .appearance, .density, .searchGlyph:
-            choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
-        case .paste, .largerText:
-            preferenceSwitch(row, state: Binding(
-                get: { (preferences.saved?.preferences ?? saved).value(preference).isOn },
-                set: { preferences.change(preference, .boolean($0)) }
-            ))
+    private func preferenceKey(for row: SettingsRow) -> SettingsPreference {
+        guard case .preference(let key) = row.binding else {
+            preconditionFailure("Expected a preference binding for \(row.id.rawValue)")
         }
+        return key
     }
 
     private func choice(_ row: SettingsRow, value: String, change: @escaping (String) -> Void) -> some View {
