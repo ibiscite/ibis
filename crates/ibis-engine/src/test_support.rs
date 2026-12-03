@@ -9,7 +9,10 @@ use std::process::Command;
 use tempfile::TempDir;
 
 /// Owns an invented home and removes it when the test ends.
-pub struct TestHome(TempDir);
+pub struct TestHome {
+    directory: TempDir,
+    home: PathBuf,
+}
 
 impl TestHome {
     pub fn new() -> io::Result<Self> {
@@ -21,33 +24,33 @@ impl TestHome {
             builder.permissions(std::fs::Permissions::from_mode(0o700));
         }
         // Keep macOS Unix socket paths short and free of the /tmp symlink.
-        if cfg!(target_os = "macos") {
-            builder.tempdir_in("/private/tmp").map(Self)
+        let directory = if cfg!(target_os = "macos") {
+            builder.tempdir_in("/private/tmp")
         } else {
-            builder.tempdir().map(Self)
-        }
+            builder.tempdir()
+        }?;
+        let home = directory.path().join("home");
+        std::fs::create_dir(&home)?;
+        Ok(Self { directory, home })
     }
 
     pub fn path(&self) -> &Path {
-        self.0.path()
+        &self.home
     }
 
     pub fn config_dir(&self) -> PathBuf {
         self.path().join("config")
     }
 
-    pub fn runtime_dir(&self) -> PathBuf {
-        if cfg!(windows) {
-            self.path().join("cache")
-        } else {
-            self.path().to_path_buf()
-        }
+    /// Keep daemon state outside the home whose contents a test may inspect.
+    pub fn runtime_dir(&self) -> &Path {
+        self.directory.path()
     }
 
     pub fn command(&self, program: impl AsRef<OsStr>) -> Command {
         let root = self.path();
         let config = self.config_dir();
-        let cache = root.join("cache");
+        let runtime = self.runtime_dir();
         let mut command = Command::new(program);
         command
             .env("HOME", root)
@@ -55,12 +58,12 @@ impl TestHome {
             .env("IBIS_CONFIG_DIR", &config)
             .env("APPDATA", &config)
             .env("XDG_CONFIG_HOME", &config)
-            .env("LOCALAPPDATA", &cache)
-            .env("XDG_CACHE_HOME", &cache)
+            .env("LOCALAPPDATA", runtime)
+            .env("XDG_CACHE_HOME", root.join("cache"))
             .env("XDG_DATA_HOME", root.join("data"))
-            .env("XDG_RUNTIME_DIR", root);
+            .env("XDG_RUNTIME_DIR", runtime);
         if cfg!(target_os = "macos") {
-            command.env("TMPDIR", root);
+            command.env("TMPDIR", runtime);
         }
         command
     }

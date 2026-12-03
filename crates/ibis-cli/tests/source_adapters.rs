@@ -773,7 +773,7 @@ fn daemon_crash() {
     let endpoint = ibis::daemon::Endpoint::new(
         &fake.directory.config_dir(),
         program,
-        Some(&fake.directory.runtime_dir()),
+        Some(fake.directory.runtime_dir()),
     )
     .unwrap();
     let mut daemon = configured().arg("daemon").spawn().unwrap();
