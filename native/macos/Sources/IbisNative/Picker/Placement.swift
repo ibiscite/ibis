@@ -25,12 +25,12 @@ struct PickerPlacement {
     }
 
     private static let defaultsKey = "PickerPositionsByDisplay"
-    private let defaults: UserDefaults?
+    private let defaults: PreferenceStore?
     private var saved: [String: [Double]]
     private var dragAnchor: CGPoint?
     private(set) var display: Display?
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: PreferenceStore? = nil) {
         self.defaults = defaults
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }

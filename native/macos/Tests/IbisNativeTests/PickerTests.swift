@@ -153,7 +153,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -238,7 +238,7 @@ final class PickerTests: XCTestCase {
         let engine = fixture.client()
         let store = PickerStore(engine: engine)
         var choseLibrary = false
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in choseLibrary = true }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in choseLibrary = true }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.summon()
         defer { panel.dismiss() }
         try await eventually { store.catalog != nil }
@@ -415,7 +415,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
             preserving ? IbisSelectionNotShown : IbisPasted
         }
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -461,7 +461,7 @@ final class PickerTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: records).write(to: fixture.library)
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         let owner = NSWorkspace.shared.menuBarOwningApplication?.processIdentifier
         panel.summon()
         defer { panel.dismiss() }
@@ -562,7 +562,7 @@ final class PickerTests: XCTestCase {
         _ = try await engine.setPreference(.largerText, .boolean(true))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         defer { store.dismiss() }
         store.present(app: "com.example.invented-writer")
         store.setOptionHeld(true)
@@ -660,7 +660,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", nil, IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -710,7 +710,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", nil, IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -763,7 +763,7 @@ final class PickerTests: XCTestCase {
             store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
-            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+            let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
             panel.pinned = ("com.example.invented-writer", "Invented Writer", NSScreen.main)
             panel.summon()
             defer { panel.dismiss() }

@@ -137,9 +137,26 @@ if [[ "$mode" == test ]]; then
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     hang_log="$root/screenshots/native-macos-test-hang.txt"
   fi
+  test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
+  trap 'rm -rf "$test_snapshot"' EXIT
+  preferences="$HOME/Library/Preferences"
+  snapshot_preferences() {
+    if [[ -d "$preferences" ]]; then
+      find "$preferences" -maxdepth 1 -type f \
+        \( -name '*Tests*.plist' -o -name 'com.ibiscite.*.plist' \) \
+        -exec shasum -a 256 {} + | LC_ALL=C sort
+    fi
+  }
+  snapshot_preferences > "$test_snapshot/before"
+  test_status=0
   python3 scripts/native-macos-watchdog.py "$hang_log" \
-    swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@"
-  exit
+      swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@" || test_status=$?
+  snapshot_preferences > "$test_snapshot/after"
+  if ! cmp -s "$test_snapshot/before" "$test_snapshot/after"; then
+    echo "Native Mac tests changed preferences in the real home directory." >&2
+    exit 1
+  fi
+  exit "$test_status"
 fi
 
 swift build "${swift_build[@]}" --jobs 3 "${link_sdk[@]}"

@@ -58,7 +58,7 @@ final class PeekScaleTests: XCTestCase {
         _ = try await engine.setPreference(.appearance, .choice(appearance))
         _ = try await engine.setPreference(.largerText, .boolean(false))
         let store = PickerStore(engine: engine, file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, visibleFrame: { _ in visible })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults(), visibleFrame: { _ in visible })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }
