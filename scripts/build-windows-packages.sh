@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Preview's Windows packaging step, from apps/desktop. TARGET is the Rust
-# target. CONFIG is the Nightly configuration and is empty for a stable build.
+# target.
 set -euo pipefail
 
 options=(--ci --target "$TARGET" --config src-tauri/tauri.bundle.conf.json)
-if [ -n "${CONFIG:-}" ]; then options+=(--config "$CONFIG"); fi
 pnpm tauri build --no-bundle "${options[@]}" -- --locked
 
 # Tauri patches the executable for each package type and only restores it
