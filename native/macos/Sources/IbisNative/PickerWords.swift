@@ -395,7 +395,7 @@ enum PickerWords {
             .generalPasteGuideWhy: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteTitle: "Pasting",
-            .generalRowsDescription: "Compact rows fit more references, one line each; comfortable rows give every reference two lines.",
+            .generalRowsDescription: "Compact rows fit more references; comfortable rows give each one more room.",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",

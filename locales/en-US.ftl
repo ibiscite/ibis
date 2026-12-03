@@ -537,7 +537,7 @@ general-paste-return-failed = Couldn’t return to your citation. Open Ibis with
 general-paste-stale = Already on, but still waiting? In System Settings, remove { $name } from the list, add this copy again, then turn it on.
 
 general-rows = Rows
-general-rows-description = Compact rows fit more references, one line each; comfortable rows give every reference two lines.
+general-rows-description = Compact rows fit more references; comfortable rows give each one more room.
 general-density-compact = Compact
 general-density-comfortable = Comfortable
 
