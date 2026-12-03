@@ -260,7 +260,8 @@ pub fn fill(frame: &Value, aliases: &BTreeMap<String, Value>, at: &str) -> Value
 }
 
 /// An engine frame matches an example when every member the example names
-/// matches, lists have the example's length, and each alias holds one value
+/// matches (an absent member matches `null`), an object is an object, lists
+/// have the example's length, and each alias holds one value
 /// throughout the example: bound where it first appears. Distinct aliases may
 /// hold the same value, as a ticket may equal its content hash.
 pub fn expect(example: &Value, actual: &Value, aliases: &mut BTreeMap<String, Value>, at: &str) {
@@ -270,8 +271,11 @@ pub fn expect(example: &Value, actual: &Value, aliases: &mut BTreeMap<String, Va
             assert_eq!(bound, actual, "{at}: {alias} changed value");
         }
         Value::Object(members) => {
+            let Some(object) = actual.as_object() else {
+                panic!("{at}: expected an object, found {actual}")
+            };
             for (name, member) in members {
-                let found = actual.get(name).unwrap_or(&Value::Null);
+                let found = object.get(name).unwrap_or(&Value::Null);
                 expect(member, found, aliases, &format!("{at}.{name}"));
             }
         }
