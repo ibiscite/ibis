@@ -356,6 +356,7 @@ jobs:
     defaults: *bash-defaults
     env:
       TARGET: x86_64-pc-windows-msvc
+      PLATFORM: Windows-x64
       PACKAGE: Ibis-Windows-x64.zip
     steps:
       - &native-checkout
@@ -416,13 +417,14 @@ jobs:
       - &native-checksums
         name: Write the checksums and SBOM
         run: |
+          cargo fetch --locked
           (cd dist && sha256sum "$PACKAGE") > "SHA256SUMS-$TARGET.txt"
           mv "SHA256SUMS-$TARGET.txt" dist/
           cat "dist/SHA256SUMS-$TARGET.txt"
           python=python3
           if [ "$RUNNER_OS" = Windows ]; then python=python; fi
           "$python" scripts/sbom.py sbom "$TARGET" "$VERSION"
-          "$python" scripts/sbom.py --check "$VERSION" sbom/*.cdx.json
+          "$python" scripts/sbom.py --check "$VERSION" "sbom/Ibis-$PLATFORM.cdx.json"
 
       - &native-provenance-attestation
         name: Attest build provenance
@@ -434,8 +436,8 @@ jobs:
         name: Attest the package's SBOM
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/Ibis-*
-          sbom-path: sbom/Ibis-*.cdx.json
+          subject-path: dist/${{ env.PACKAGE }}
+          sbom-path: sbom/Ibis-${{ env.PLATFORM }}.cdx.json
 
       - &native-keep-sboms
         name: Keep the SBOM
@@ -465,6 +467,7 @@ jobs:
     defaults: *bash-defaults
     env:
       TARGET: x86_64-unknown-linux-gnu
+      PLATFORM: Linux-x64
       PACKAGE: Ibis-Linux-x64.deb
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
     steps:
@@ -487,6 +490,9 @@ jobs:
         run: |
           cargo build --locked --release -p ibis
           cargo build --locked --release --manifest-path native/linux/Cargo.toml --features nightly
+          # cargo-about reads every target's crates offline.
+          cargo fetch --locked
+          cargo fetch --locked --manifest-path native/linux/Cargo.toml
           python3 native/linux/deb/notices.py . target/gtk-notices
           bash native/linux/deb/build.sh --nightly target/release target/gtk-notices "dist/$PACKAGE"
 
