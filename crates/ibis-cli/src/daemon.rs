@@ -587,21 +587,9 @@ fn serve(
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::PickerCopy => picker::serve(
-            &mut framed,
-            host,
-            &connections.draining,
-            picker::Access::Warm { turn: delivery, paste: None },
-            picker_profile(false),
-        ),
         #[cfg(target_os = "linux")]
-        Mode::PickerCopyNightly => picker::serve(
-            &mut framed,
-            host,
-            &connections.draining,
-            picker::Access::Warm { turn: delivery, paste: None },
-            picker_profile(true),
-        ),
+        Mode::PickerCopyNightly => copy_picker(&mut framed, host, connections, delivery, true),
+        Mode::PickerCopy => copy_picker(&mut framed, host, connections, delivery, false),
         #[cfg(target_os = "macos")]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
@@ -617,6 +605,18 @@ fn serve(
             )
         }
     }
+}
+
+/// A picker that writes the clipboard itself is never granted a paste.
+fn copy_picker(
+    framed: &mut Framed,
+    host: &crate::headless::Host,
+    connections: &Connections,
+    turn: &Mutex<()>,
+    nightly: bool,
+) -> io::Result<()> {
+    let access = picker::Access::Warm { turn, paste: None };
+    picker::serve(framed, host, &connections.draining, access, picker_profile(nightly))
 }
 
 /// Start or join the daemon using the normal locks and skew policy. The app
@@ -639,7 +639,11 @@ pub fn picker_endpoint() -> io::Result<()> {
 /// or, when no daemon can be reached, an engine of the shell's own.
 pub fn picker_daemon(nightly: bool) -> io::Result<()> {
     #[cfg(target_os = "linux")]
-    let mode = if nightly { Mode::PickerCopyNightly } else { Mode::PickerCopy };
+    let mode = if nightly {
+        Mode::PickerCopyNightly
+    } else {
+        Mode::PickerCopy
+    };
     #[cfg(not(target_os = "linux"))]
     let mode = Mode::PickerCopy;
     match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(mode)) {

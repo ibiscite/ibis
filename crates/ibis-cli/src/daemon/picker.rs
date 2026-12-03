@@ -402,19 +402,18 @@ pub(crate) fn serve(
                     prompt,
                     feedback,
                 } = &intent
+                    && picker.session.accepts_notice_feedback(*opening, *prompt, *feedback)
                 {
-                    if picker.session.accepts_notice_feedback(*opening, *prompt, *feedback) {
-                        let owner = host.settings_for(picker.settings.clone(), |_| {});
-                        if owner
-                            .change(|saved| {
-                                saved.device.picker_notices.record(*prompt, *feedback);
-                                Ok::<_, settings::SettingsError>(())
-                            })
-                            .is_err()
-                        {
-                            picker.session.suppress_notices();
-                            return Err(ErrorCode::SourceUnavailable.into());
-                        }
+                    let owner = host.settings_for(picker.settings.clone(), |_| {});
+                    if owner
+                        .change(|saved| {
+                            saved.device.picker_notices.record(*prompt, *feedback);
+                            Ok::<_, settings::SettingsError>(())
+                        })
+                        .is_err()
+                    {
+                        picker.session.suppress_notices();
+                        return Err(ErrorCode::SourceUnavailable.into());
                     }
                 }
                 let state = picker.session.act(&picker.engine, intent)?;
