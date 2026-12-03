@@ -44,11 +44,8 @@ test("adds the title line, download table and verification for the tag", () => {
   assert.match(notes, /^Ibis 0\.1\.1: /);
   assert.match(notes, /--predicate-type https:\/\/cyclonedx\.org\/bom/);
   assert.match(notes, /\| macOS, Intel \| \[Ibis-macOS-Intel\.dmg\]\([^)]*\) \(built and checked, but not run on an Intel Mac before release\) \|/);
-  assert.match(notes, /\[Ibis-Windows-setup\.exe\]\(https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v0\.1\.1\/Ibis-Windows-setup\.exe\)/);
+  assert.match(notes, /releases\/tag\/v0\.3\.13/);
   assert.match(notes, /\*\*Command line:\*\* \[ibis-macOS-Apple-silicon\.tar\.gz\]\(https:\/\/github\.com\/ibiscite\/ibis\/releases\/download\/v0\.1\.1\/ibis-macOS-Apple-silicon\.tar\.gz\)/);
-  assert.match(notes, /\[ibis-Windows\.zip\]/);
-  assert.match(notes, /\*\*Preview build\. Not signed\.\*\*/);
-  assert.match(notes, /\*\*Windows installation:\*\*/);
   assert.match(notes, /--source-ref refs\/tags\/v0\.1\.1 /);
   assert.doesNotMatch(notes, /beep|Release Please|[0-9a-f]{7}\]/);
 });
@@ -60,7 +57,7 @@ test("leaves notes that already have a download table unchanged", () => {
 
 test("macOS first launch uses Privacy & Security rather than the obsolete context-menu override", () => {
   const notes = releaseNotes("v0.2.0", generated);
-  assert.match(notes, /On macOS,.*System Settings → Privacy & Security and choose Open Anyway\./);
+  assert.match(notes, /If macOS.*System Settings → Privacy & Security and choose Open Anyway\./);
   assert.doesNotMatch(notes, /right-click Ibis in Applications and choose Open/);
 });
 

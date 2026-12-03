@@ -11,3 +11,5 @@ Portal activation tokens stay native and are consumed through GTK's window API.
 Tauri stays unless the shell causes a release-gate failure and an alternative
 passes that gate for less work than fixing Tauri. The gates cover whole-process
 memory, latency, idle use, screen readers, input methods and paste focus.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

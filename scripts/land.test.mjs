@@ -303,13 +303,6 @@ test("each failed local check stops before push or PR changes", posix, (t) => {
   assert.equal(run({}, ["--skip", "mac"]).status, 2);
 });
 
-test("landing a Tauri feature is refused before checks or push", posix, (t) => {
-  const result = fixture(t)({ PR_TITLE: "feat(picker): add a shelf", CHANGED_PATHS: "apps/desktop/src/Picker.tsx" });
-  assert.equal(result.status, 1);
-  assert.match(result.stdout, /Tauri is on life support/);
-  assert.doesNotMatch(result.calls, /check-agent-identity|git push|gh pr merge/);
-});
-
 test("existing PR text survives caller overrides; drafts become ready for auto-merge", posix, (t) => {
   const run = fixture(t);
   for (const author of ["diyanko", "ibis-release[bot]"]) {

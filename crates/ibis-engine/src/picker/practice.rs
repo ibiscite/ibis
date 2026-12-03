@@ -6,7 +6,7 @@ use ibis_core::contract::*;
 use std::sync::Arc;
 
 // Keep the same records that the desktop app bundles and the website exercises.
-const SAMPLES: &str = include_str!("../../../../apps/desktop/src-tauri/resources/samples.csljson");
+const SAMPLES: &str = include_str!("../../resources/samples.csljson");
 
 /// An engine with no saved source or access to the normal picker's tickets.
 pub struct PickerPractice {

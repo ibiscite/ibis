@@ -37,7 +37,7 @@ version and commit for the shell and the adjacent CLI. Build from the
 repository root after generating the notices above.
 
 ```sh
-export IBIS_VERSION="$(node scripts/update-feed.mjs version)+$(git rev-parse --short=7 HEAD)"
+export IBIS_VERSION="$(node scripts/release-version.mjs version)+$(git rev-parse --short=7 HEAD)"
 cargo build --locked --release -p ibis
 cargo build --locked --release --manifest-path native/linux/Cargo.toml --features nightly
 bash native/linux/deb/build.sh --nightly target/release /tmp/ibis-gtk-notices /tmp/Ibis-Linux-x64.deb

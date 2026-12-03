@@ -4,9 +4,10 @@ See [AGENTS.md](../AGENTS.md) for authority and privacy and [Testing](testing.md
 
 ## Set up once
 
-Use `rust-toolchain.toml`, Node 26 and the pnpm version in `apps/desktop/package.json`.
-Native builds need Xcode Command Line Tools on macOS, or MSVC build tools and WebView2 on Windows. Debian/Ubuntu needs `build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev patchelf`; other systems: [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). The [native Mac app](../native/macos/README.md) has its own build and tests.
-Then run `bash scripts/check.sh desktop-deps` for Tauri or `bash scripts/cloud-setup.sh` in Linux cloud sessions.
+Use `rust-toolchain.toml` and Node 26. The native shells list their tools in
+[macOS](../native/macos/README.md), [Windows](../native/windows/README.md) and
+[Linux](../native/linux/README.md). Run `bash scripts/cloud-setup.sh` for the
+script-check tools on Ubuntu.
 
 ## One way to work, everywhere
 
@@ -29,7 +30,8 @@ Agents run at the same time on different issues. Stay inside your area's paths, 
 | Sources, `area:zotero` | `crates/ibis-sources/` | [source adapters](source-adapters.md) | `cargo test -p ibis-sources --locked FILTER` |
 | Formatting, `area:formatting` | `crates/ibis-csl/` | [architecture › Citations](architecture.md#citations) | `cargo test -p ibis-csl --locked FILTER` |
 | Command line and agents, `area:cli` | `crates/ibis-cli/`, `plugins/` | [CLI](cli.md), [agents](agents.md) | `cargo test -p ibis --locked FILTER` |
-| Tauri app, fixes only, `area:desktop` | `apps/desktop/`, `crates/ibis-native/` | [design](design.md) | `pnpm -C apps/desktop exec vitest run FILE --maxWorkers=1` |
+| Windows picker | `native/windows/` | [WinUI](../native/windows/README.md) | `dotnet run --project native/windows/ContractTests` (Windows) |
+| Linux picker | `native/linux/` | [GTK](../native/linux/README.md) | `bash scripts/check.sh gtk` (Ubuntu) |
 | Website and docs, `type:docs` | `website/`, `docs/` | [design › Brand and website](design.md#brand-and-website) | `node website/build.mjs` |
 | Release and CI, `area:infra` | `.github/`, `scripts/`, packaging | [RELEASING](../RELEASING.md), [testing](testing.md) | the script's own test |
 
@@ -42,7 +44,7 @@ order.
 | Files | Rule |
 | --- | --- |
 | Generated: every path in `OUTPUTS` in `scripts/generated-paths.mjs` (the generated sections only of `docs/cli.md`) and `docs/native-parity.md` | Never edit or hand-merge. After merging `origin/main`, run `node scripts/gen.mjs`. |
-| `Cargo.lock`, `apps/desktop/pnpm-lock.yaml` | On a conflict take main's copy, then let `cargo` or `pnpm install` update it. |
+| `Cargo.lock` | On a conflict take main's copy, then let Cargo update it. |
 | `locales/*.ftl` | Add messages inside the section your feature belongs to, never at the end of the file. |
 | `docs/decisions.md` and `docs/decisions/` | Record lasting decisions about licensing, persisted formats, the public contract, network use, security boundaries and platforms. Decide other matters in the pull request. Update the record in place with the date and reason. A new decision takes the next free number when it merges; the later of two pull requests renumbers. |
 | `PickerView.swift`, `PickerStore.swift`, `SettingsWindow.swift` | Most Mac features meet here. Put the feature in its own file (a view, a store extension, a panel) and keep the edit here to the line that calls it. |
@@ -64,12 +66,9 @@ order.
 | Find unclaimed issues in an area | GitHub issue search with your area label and `is:issue is:open -linked:pr` |
 | Claim an issue (worktree, branch, draft PR that closes it) | `bash scripts/land.sh start NAME [ISSUE]` |
 | Run the command line | `cargo run -p ibis -- --help` |
-| Run the desktop app | `pnpm -C apps/desktop tauri dev` |
 | Regenerate bindings, schemas and CLI options | `node scripts/gen.mjs` |
 | Check one crate | `cargo check -p CRATE` |
 | Test one engine behaviour | `cargo test -p ibis-engine --locked FILTER` |
-| Test the app's Rust side (plain `cargo test` skips it) | `cargo test -p ibis-desktop --locked FILTER` |
-| Test one interface file | `pnpm -C apps/desktop exec vitest run FILE --maxWorkers=1` |
 | Check a pull request title | `node scripts/pr-lint.mjs --title "fix: explain the change"` |
 | Build the website | `node website/build.mjs` |
 | Rebuild logos and icons from `brand/` | `python3 brand/build.py` |
@@ -85,7 +84,7 @@ Use the [repo skills](../.agents/skills/) for verification, review, audit and di
 
 ## Where work runs
 
-- Cloud sessions cover engine, CLI and desktop Rust. Use one target per worktree, `CARGO_INCREMENTAL=0` and remove merged worktrees. Compare root and Pandoc-sensitive failures with main's CI. Use a maintainer machine for downloads unavailable in cloud.
+- Cloud sessions cover engine, CLI and GTK Rust. Use one target per worktree, `CARGO_INCREMENTAL=0` and remove merged worktrees. Compare root and Pandoc-sensitive failures with main's CI. Use a maintainer machine for downloads unavailable in cloud.
 - Maintainer machines provide platform and real-app checks. Use Miniconda's base Python on Mac and Xvfb for GUI checks on headless Ubuntu. Reconnect dropped sessions or move the job.
 - The Mac runner is reserved for macOS CI, uses separate toolchains, and must keep CI away from personal files and toolchains. See [Testing](testing.md#where-checks-run).
 

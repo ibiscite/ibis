@@ -25,8 +25,7 @@ type Key = [u8; KEY_BYTES];
 static FILE: OnceLock<(PathBuf, bool)> = OnceLock::new();
 static KEY: OnceLock<(Key, bool)> = OnceLock::new();
 
-/// The folder apps keep their settings in: the same place as Tauri's
-/// `app_config_dir`, from the environment so a test or a person can move it.
+/// The settings root for the current platform, with an explicit override.
 pub fn config_dir() -> Option<PathBuf> {
     let var = |name: &str| {
         std::env::var_os(name)

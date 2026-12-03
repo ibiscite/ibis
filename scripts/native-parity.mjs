@@ -19,9 +19,8 @@ function filePath(value) {
 }
 
 export function validateLedger(data, exists) {
-  if (!hasFields(data, "baselineCommit", "sections") ||
-      !/^[a-f0-9]{40}$/.test(data.baselineCommit) || !Array.isArray(data.sections) || !data.sections.length) {
-    throw new Error("The ledger needs a baseline commit and at least one section.");
+  if (!hasFields(data, "sections") || !Array.isArray(data.sections) || !data.sections.length) {
+    throw new Error("The ledger needs at least one section.");
   }
   const sections = new Set();
   const outcomes = new Set();
@@ -34,14 +33,11 @@ export function validateLedger(data, exists) {
     sections.add(group.section);
 
     for (const row of group.outcomes) {
-      if (!hasFields(row, "outcome", "tauri", ...Object.keys(shells)) ||
+      if (!hasFields(row, "outcome", ...Object.keys(shells)) ||
           !plainText(row.outcome) || outcomes.has(row.outcome)) {
-        throw new Error(`Expected a unique outcome with a Tauri source and all three native shells under ${group.section}.`);
+        throw new Error(`Expected a unique outcome with all three native shells under ${group.section}.`);
       }
       outcomes.add(row.outcome);
-      if (!filePath(row.tauri)) {
-        throw new Error(`${row.outcome} Tauri source must name a file at the baseline commit.`);
-      }
       for (const [shell, name] of Object.entries(shells)) {
         const entry = row[shell];
         switch (entry?.state) {
@@ -74,19 +70,17 @@ function cell(entry) {
   }
 }
 
-export function renderLedger({ baselineCommit, sections }) {
+export function renderLedger({ sections }) {
   const introduction = [
     "<!-- Generated from parity-native.json by node scripts/gen.mjs --docs. -->",
     "# Native cutover parity",
-    "This ledger follows the outcomes people get from the Tauri app and its companion tools. Each row links to its source at the recorded baseline commit. A kept outcome links to the native or shared code that provides it. Open outcomes still need an equivalent or a decision.",
-    "The native Windows and Linux development builds can already provide some outcomes. Cutover also requires their packaged journeys to pass. See the [cutover check](../RELEASING.md#before-replacing-a-tauri-package) and the [cutover policy](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).",
+    "Track what each native shell still needs before release. Kept outcomes link to their implementation. For the previous desktop release, see [0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13).",
   ];
-  const baseline = `https://github.com/ibiscite/ibis/blob/${baselineCommit}`;
   const tables = sections.map(({ section, outcomes }) => [
     `## ${section}\n`,
-    `| Outcome | Source | ${Object.values(shells).join(" | ")} |`,
-    "| --- | --- | --- | --- | --- |",
-    ...outcomes.map((row) => `| ${row.outcome} | [Baseline](${baseline}/${row.tauri}) | ${Object.keys(shells).map((shell) => cell(row[shell])).join(" | ")} |`),
+    `| Outcome | ${Object.values(shells).join(" | ")} |`,
+    "| --- | --- | --- | --- |",
+    ...outcomes.map((row) => `| ${row.outcome} | ${Object.keys(shells).map((shell) => cell(row[shell])).join(" | ")} |`),
   ].join("\n"));
   return [...introduction, ...tables].join("\n\n") + "\n";
 }

@@ -192,7 +192,7 @@ test("retry keeps the staged bundle and evidence while unregistering its exact p
     reuse_staged_app ${quote(generated)} ${quote(desktop)}
     arm_cleanup
     python3() {
-      [ "$3" = --app ] && [ "$4" = ${quote(app)} ] || return 99
+      [ "$2" = --app ] && [ "$3" = ${quote(app)} ] || return 99
       echo JOURNEY
       kill -TERM "$$"
     }

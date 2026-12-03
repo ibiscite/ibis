@@ -26,7 +26,7 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 ### Adaptive rows
 
 The maintainer chose this on 2026-12-01 for every picker (Mac, GTK, WinUI and
-Tauri). The engine's shared picker screen model decides it, not each shell
+the picker). The engine's shared picker screen model decides it, not each shell
 ([#2417](https://github.com/ibiscite/ibis/issues/2417)).
 
 - **One line by default:** the authors, the year and the title.
@@ -162,7 +162,6 @@ Built in `ibis-core` so every front end shares them (#1204).
 
 ## Keys
 
-`KEY_TABLE` and `DEFAULT_PICKER_SHORTCUT` in [`apps/desktop/src/keys.ts`](../../apps/desktop/src/keys.ts) define shortcut actions, platform bindings and the default shortcut to open Ibis.
 
 - The shortcut to open Ibis follows the active layout’s letter.
 - Double-clicking a row or the bar's action pastes or copies what the citation shows; success hides an unpinned window. The tile’s + adds to the citation, in order.
@@ -183,7 +182,7 @@ Built in `ibis-core` so every front end shares them (#1204).
 - **Clicking outside** hides Ibis and the click reaches its target, unless pinned or a dialog, drag or file chooser is open.
 - Overlays close when the picker hides and do not reopen. Tooltips appear after 600 ms and never take focus.
 - **Never** take keys people type with (so not Ctrl+Space or Ctrl+Alt), open by itself, appear in the Dock, taskbar or Alt+Tab (only Settings and a pinned picker do), or animate past 280 ms. On X11 the first press over a full-screen app is ignored and a second within two seconds opens Ibis.
-- **Platform limits**: macOS a non-activating floating panel, also over full-screen apps; Windows copies instead of typing into elevated apps; Wayland copies and says "Press Ctrl+V" ([compatibility](../compatibility.md#linux-shortcuts-and-tray)).
+- **Platform limits**: macOS a non-activating floating panel, also over full-screen apps; Windows copies instead of typing into elevated apps; Wayland copies and says "Press Ctrl+V" ([compatibility](../compatibility.md#platforms-tested-and-targeted)).
 - Hidden Ibis waits for events; nothing polls while it is hidden.
 
 ## Opening observation

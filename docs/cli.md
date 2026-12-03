@@ -5,48 +5,14 @@
 
 ## Install
 
-The desktop app includes the matching `ibis` built from the same commit.
-
-- **macOS and Linux deb/rpm:** the first time the installed app opens, it links
-  `~/.local/bin/ibis` to the command inside its bundle or package, so where
-  that folder is on PATH, installing the app is all it takes. It skips this when another `ibis`
-  (Homebrew, a download, the other Ibis channel) comes first on PATH and while
-  the app still runs from its disk image. After that, Settings › AI Apps › Command line
-  decides: **Install the ibis command** adds it and removing it there is
-  respected at every later launch. The link follows the app's updates.
-  Keep the macOS app in its permanent location. Install creates the link even
-  when the app's PATH omits it. If that directory is missing from the app's
-  PATH, copy this line into your shell profile, then reopen your terminal:
-  `export PATH="$HOME/.local/bin:$PATH"`. Ibis never requests administrator
-  access or changes your profile. Linux packages install no command on PATH
-  as root. On macOS, Finder's PATH can differ from your terminal; Homebrew's
-  standard locations are also checked for conflicts.
-- **Windows:** the per-user NSIS installer adds the app folder to your user
-  PATH without elevation. Open a new terminal after installation. Channel
-  installs serialize their PATH updates and refuse additions that exceed
-  Windows's expanded PATH limit. Successful uninstall removes the installer's
-  entry; cancellation preserves it.
-- **Linux AppImage:** the first launch and the same Settings action install the
-  command as an owned copy in `~/.local/bin`, so it keeps working after the
-  image unmounts. It shows the same profile line when that directory is missing
-  from PATH. When the same AppImage file is updated, its next launch updates
-  the copy; for an AppImage saved under a new name, install again in Settings.
-
-Settings shows the command's location, version and whether it matches this app.
-Another command (including Homebrew) is never overwritten or run to inspect
-its version; its location is shown with version unavailable. Unix PATH lookup
-skips files without executable access. **Remove Command**
-removes only an unchanged Ibis-owned installation and its receipt. Removing the
-app itself on macOS cannot run cleanup: remove the command in Settings first.
-A separately installed `ibis` (Homebrew, winget, Nix or a download) keeps its
-own updates and is never replaced. Both read the libraries chosen in the app.
-Then `ibis agents setup` connects your AI apps; see [AI agents](#ai-agents-mcp).
+The Mac app includes the matching `ibis` command. Install a standalone copy
+to use `ibis` from your terminal and run `ibis agents setup` for your AI apps.
+See [AI agents](#ai-agents-mcp).
 
 Standalone downloads, Homebrew and winget remain available. Download the CLI
-archive from a [release](https://github.com/ibiscite/ibis/releases/latest) or
-[Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly):
-`ibis-macOS-Apple-silicon.tar.gz`, `ibis-macOS-Intel.tar.gz`,
-`ibis-Windows.zip` or `ibis-Linux.tar.gz`. Unpack it onto PATH. From a checkout:
+archive for Apple silicon or Intel from a [release](https://github.com/ibiscite/ibis/releases/latest) or
+[Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly). The
+[0.3.13 release](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) has the Windows and Linux archives. Unpack it onto PATH. From a checkout:
 `cargo run -p ibis -- --help`.
 
 With Nix on Linux or macOS (x86_64 and aarch64),
