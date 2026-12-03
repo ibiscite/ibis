@@ -20,3 +20,13 @@
    primary platform, and everything is built for Windows and Linux too.
    **Core first:** the engine, CLI and backend are built out and standardized
    first; design and interface work follows or runs alongside.
+4. **Intake.** Agents start work only from the tracking issue's Backlog or a
+   task the coordinator gives them, and never open new issues. Findings and
+   follow-ups go as one line each on the running list in #2474. Model-review
+   findings never enter the Backlog on their own; this supersedes the score
+   target and automatic queueing in [0071](0071-native-consolidation.md)
+   point 5.
+5. **Lessons.** A lesson becomes a type, a check or a one-line rule in
+   `AGENTS.md` or [development](../development.md), not a decision record.
+   Decision records are only for product or architecture choices that are
+   expensive to reverse.

@@ -62,7 +62,8 @@ and interface work follows or runs alongside
   move callers, then delete the old path.
 - **Encode lessons in structure.** Use a type, private visibility or generated
   code to rule out mistakes. Add a check next and a prose rule last. Delete
-  checks made redundant by the shared primitive.
+  checks made redundant by the shared primitive. A lesson never needs a new
+  decision record.
 
 ## Milestones
 

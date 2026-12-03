@@ -10,11 +10,11 @@ Then run `bash scripts/check.sh desktop-deps` for Tauri or `bash scripts/cloud-s
 
 ## One way to work, everywhere
 
-1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. File an issue first for untracked work, with the outcome, acceptance criteria, paths, check, dependencies and design.
+1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. Start work only from the Backlog or a task the coordinator gives; never open new issues.
 2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
 3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft. Put the failing signal and next command in the Handoff.
 4. **Hand off** on every push or pause. Record what's left, the next command and blockers in the PR's Handoff. Keep resumption details in GitHub or the repo. Use Waiting for dependencies on the maintainer, a machine or review.
-5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. File leftover work in Backlog.
+5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Put findings and follow-ups as one line each on the running list in #2474.
 
 ## Working in parallel
 
@@ -108,7 +108,8 @@ Public text states the result plainly and leaves out the conversation and mainta
 - Follow [AGENTS.md](../AGENTS.md#trust-and-authority) for decisions reserved for the maintainer. Record approved decisions and answers in the affected file that day and link it from the tracking issue.
 - Explain visible changes in the same PR. Update affected user docs and website copy, [compatibility](compatibility.md) for platform, app, setup or limit changes, [website status](../website/content/status.json) for availability, and [design docs](design/) for approved shared conventions. Put implementation details and fixes that restore documented behaviour in code and tests.
 - Show the running app or mockups for look and feel. Provide one command that sets up and automates hands-on checks and asks only for observations that need a person. Keep updates short and lead with the result or question.
-- Routine review is one pass. Fix its P1 and P2 findings.
+- Routine review is one pass. Fix its P1 and P2 findings. Model-review findings never enter the Backlog on their own.
+- A lesson becomes a type, a check or a one-line rule here or in AGENTS.md, not a decision record. Decision records are only for product or architecture choices that are expensive to reverse.
 
 ### Council brief for major direction or architecture
 
