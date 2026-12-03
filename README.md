@@ -13,6 +13,35 @@ citation where you write. No account, no uploads, no telemetry; sources read wit
 
 ## Install
 
+### Ibis Nightly for Mac
+
+Ibis Nightly is the native Mac app, for macOS 26 and 27. Download the disk image
+for [Apple silicon](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Apple-silicon.dmg)
+or [Intel](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-macOS-Intel.dmg).
+
+1. Open the disk image and drag Ibis Nightly to Applications.
+2. Open it from Applications. It is signed with Ibis's own certificate, not
+   Apple's, so macOS blocks the first opening. Choose System Settings ›
+   Privacy & Security › Open Anyway and confirm with your password or Touch
+   ID. When macOS asks once more, click **Open**.
+3. The picker opens. Choose Zotero or a library file. If Ibis finds no
+   library, press Return to practise with sample references.
+4. Your first real paste asks for Accessibility: turn on Ibis Nightly in the
+   list. Until then Ibis copies the citation for ⌘V.
+
+Updates download in the background, with no switch. A downloaded update
+installs by itself and restarts Ibis Nightly while you are not using it, or
+at once when you close the picker and choose **Restart to Update** in the
+menu bar. If macOS turns off paste permission during an update, Ibis opens
+Accessibility after the restart, but only when the build it updated from had
+recorded the permission as on. If pasting stops after an update, open System
+Settings › Privacy & Security › Accessibility and turn Ibis Nightly on, or add
+it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
+To report a problem, open Settings and choose Help › **Copy Diagnostics**,
+then paste it into the report.
+
+### Numbered release and other systems
+
 Download the numbered [release](https://github.com/ibiscite/ibis/releases/latest) or
 [Ibis Nightly](https://github.com/ibiscite/ibis/releases/tag/nightly).
 They install as separate apps. Both are early previews.

@@ -99,17 +99,24 @@ order; this page stays the design they follow.
 - **Opening Ibis shows the picker** (the maintainer, 2026-11-30,
   [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
   Applications to show the picker, including when Ibis is already running.
-  With no saved library, the picker offers the first-run choices. Open at
+  With no library found, the picker offers sample references: Return starts
+  a practice citation inside Ibis, and **Use Your Own Library** opens the
+  chooser. macOS asks for paste permission at the first real paste. Decision
+  [0071](../decisions/0071-native-consolidation.md) point 3 extends practice
+  to the person's own library, listing the libraries Ibis found and ending by
+  teaching the shortcut ([#2363](https://github.com/ibiscite/ibis/issues/2363)). Open at
   Login starts Ibis quietly in the menu bar. If Settings is the main window,
   clicking Ibis in the Dock brings Settings forward.
 - **Settings open on General.** On 2026-11-30 the maintainer chose General as
   the opening pane. The working shortcut and its status appear on the shortcut
   row, paste readiness on the paste row, and the current and saved sources on
   the Library row. General groups the shortcut, paste access and startup
-  choices. One page per library and one per writing app appear as you use them. An app's page
-  holds its format, paste and text rules, and a library's page holds its
-  location and keys. Depth sits behind each row's **Details…**, and search
-  finds every option.
+  choices. Settings has five panes, each added once it has content: General,
+  Citations, Libraries, Appearance, and AI Apps and Command Line. Citations
+  lists the apps and sites Ibis has learned and Libraries lists every library
+  with its status; each app or library is a row in its pane, never a sidebar
+  entry ([0071](../decisions/0071-native-consolidation.md) point 2). Depth
+  sits behind each row's **Details…**, and search finds every option.
 - **Your clipboard comes back:** a pasted citation is marked transient so
   clipboard managers skip it. **Restore the clipboard after pasting**, off by
   default, puts back what you had copied a second after the paste: no signal
@@ -274,9 +281,11 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   an update in the background. Ibis installs it and relaunches, quietly, once
   the picker is hidden with no citation in progress and no Settings, Library or
   About window, shortcut recording or permission card is open. **Restart to
-  Update** in the menu bar applies it at once when no citation is in progress.
-  If macOS dropped the paste permission during the update, the permission card
-  opens after the relaunch. See [0019](../decisions/0019-updates.md).
+  Update** in the menu bar applies it at once when the picker is closed and no
+  citation is in progress. If macOS dropped the paste permission during the
+  update, the permission card opens after the relaunch, but only when the build
+  it updated from had recorded the permission as on; otherwise the person turns
+  Ibis on again in Accessibility. See [0019](../decisions/0019-updates.md).
 
 ## Platform building blocks
 

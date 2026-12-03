@@ -84,10 +84,12 @@
                         <StackPanel>
                             <TextBlock Text="{x:Bind DisplayTitle}"
                                        Visibility="{x:Bind TitleVisibility}"
+                                       MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock Text="{x:Bind Byline}"
                                        Visibility="{x:Bind BylineVisibility}"
+                                       MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>

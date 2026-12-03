@@ -66,13 +66,22 @@ Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
-  & Security › Open Anyway if Gatekeeper blocks it.
+  & Security › Open Anyway if Gatekeeper blocks it. Ibis Nightly is signed
+  with Ibis's own certificate, not Apple's Developer ID, so macOS blocks its
+  first opening: open it once, choose **Open Anyway** in Privacy & Security,
+  confirm with your password or Touch ID, then click **Open** when macOS asks
+  once more
+  ([code signing](code-signing.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
   pasting, turn on that copy in **Accessibility**. If it is missing, click
   **+** below the app list, choose the file and folder shown on the Ibis card,
   and click **Open**. **Show in Finder** locates the same copy. If Ibis still
   asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
-  Ibis copies citations for Command-V.
+  Ibis copies citations for Command-V. If macOS turns off the grant during a
+  Nightly update, Ibis opens Accessibility and its card after the restart,
+  but only when the build it updated from had recorded the grant as on. If
+  pasting stops after an update, turn Ibis Nightly on again in Accessibility,
+  or add it with **+**.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.
