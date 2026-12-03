@@ -325,7 +325,7 @@ impl Picker<'_> {
 /// Who answers a picker connection, and whether its delivery may paste.
 pub(crate) enum Access<'a> {
     /// The shell's own engine on its standard streams.
-    Private,
+    Private { paste: bool },
     /// The warm daemon. A delivery turn holds its connection's `turn` lock,
     /// so a drain waits for the shell's acknowledgement. Only a shell that
     /// holds the endpoint's `delivery` fence through the turn may be granted
@@ -447,7 +447,7 @@ pub(crate) fn serve(
                 encode(diagnostics::report(diagnostics::Facts {
                     engine: match &access {
                         Access::Warm { .. } => AnsweringEngine::Daemon,
-                        Access::Private => AnsweringEngine::Private,
+                        Access::Private { .. } => AnsweringEngine::Private,
                     },
                     sources: libraries.iter().map(diagnostics::source).collect(),
                     // Opening any library saves the key the same way; inspecting it
@@ -468,7 +468,7 @@ pub(crate) fn serve(
                         *paste,
                         paste.is_some(),
                     ),
-                    Access::Private => (None, None, true),
+                    Access::Private { paste } => (None, None, *paste),
                 };
                 if draining.load(Ordering::Acquire) {
                     return Ok(());

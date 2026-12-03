@@ -637,9 +637,16 @@ pub fn picker_endpoint() -> io::Result<()> {
 /// authenticated socket, holding one picker session from search through Copy,
 /// or, when no daemon can be reached or it is full, an engine of the shell's own.
 pub fn picker_daemon() -> io::Result<()> {
-    match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(Mode::PickerCopy)) {
+    let connection = Endpoint::current().and_then(|endpoint| {
+        // An older daemon can reject PickerCopy before comparing builds.
+        drop(endpoint.connect_or_start(Mode::Rpc)?);
+        endpoint.open(Mode::PickerCopy, Build::here())
+    });
+    match connection {
         Ok(connection) => relay_picker(connection),
-        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => picker_stdio(false),
+        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
+            private_picker(picker::PRIVATE_PROFILE, false)
+        }
         Err(error) => Err(error),
     }
 }
@@ -675,18 +682,22 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
 pub fn picker_stdio(nightly: bool) -> io::Result<()> {
-    ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
-    let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
     let profile = if nightly {
         crate::app_libraries::NIGHTLY_PROFILE.0
     } else {
         picker::PRIVATE_PROFILE
     };
+    private_picker(profile, true)
+}
+
+fn private_picker(profile: &str, paste: bool) -> io::Result<()> {
+    ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
+    let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
     picker::serve(
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
-        picker::Access::Private,
+        picker::Access::Private { paste },
         profile,
     )
 }

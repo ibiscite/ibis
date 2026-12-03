@@ -1116,9 +1116,8 @@ fn replace_strings(value: &mut Value, folders: &[(String, &str)], whole: &std::c
 }
 
 /// The same picker turns, from search through Copy, on an engine of the
-/// shell's own and on the warm daemon through the relay: the same citation,
-/// refusals and outcomes, except that the warm connection copies only and is
-/// never granted a paste, whatever it asks.
+/// shell's own and through the relay: the same citation, refusals and
+/// outcomes. The relay copies only even when it falls back to a private engine.
 #[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
     use ibis_core::destination::{AppId, AppPaste, System};
@@ -1139,8 +1138,12 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     };
     let refusal = |reply: &Value| reply["error"]["data"]["code"].clone();
     let mut outcomes = Vec::new();
-    for mode in ["__picker_stdio", "__picker_daemon"] {
-        let warm = mode == "__picker_daemon";
+    for (mode, warm) in [
+        ("__picker_stdio", false),
+        ("__picker_daemon", true),
+        ("__picker_daemon", false),
+    ] {
+        let copy_only = mode == "__picker_daemon";
         let home = Home::new();
         let library = home.0.path().join("invented.bib");
         std::fs::write(
@@ -1164,7 +1167,14 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         Grants::beside(&settings)
             .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
             .unwrap();
-        let _daemon = warm.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let paste_lock = profile.join("apps.json.delivery.lock");
+        std::fs::remove_file(&paste_lock).unwrap();
+        let _daemon = copy_only.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let _held = if copy_only && !warm {
+            (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
         let pid = warm.then(|| home.connect(Path::new(IBIS)).status().pid);
         let open = json!({"app":id,"identity":identity,"file":library,"language":"en-US"});
         let search = |query: &str| json!({"intent":"type","query":query});
@@ -1218,9 +1228,12 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         }
 
         let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["paste"].as_bool().unwrap());
-        if warm {
+        if copy_only {
             assert_eq!(pasted, [false; 4], "a copy-only connection was granted a paste");
             assert!(!profile.join("deliveries.json").exists());
+            // Even where native paste is unavailable, a copy-only delivery
+            // must leave the app's paste permission alone.
+            assert!(!paste_lock.exists(), "a copy-only delivery leased paste permission");
         } else {
             // The same requests paste on the private engine wherever the
             // system can, so the warm refusal above is not vacuous.
@@ -1233,8 +1246,46 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         }));
     }
     assert_eq!(outcomes[0], outcomes[1]);
+    assert_eq!(outcomes[0], outcomes[2]);
     assert_eq!(outcomes[0]["recorded"], json!([0, 1, 1, 2]), "{}", outcomes[0]);
     assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
+    use std::os::unix::net::UnixListener;
+
+    let home = Home::new();
+    assert!(home.endpoint().connect(Path::new(IBIS)).is_err());
+    let socket = home.socket_path();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let older = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let hello = read_response_frame(&mut reader).unwrap().unwrap();
+        if !matches!(hello["mode"].as_str(), Some("rpc" | "cli")) {
+            // The older process closes the connection on an unknown mode.
+            return false;
+        }
+        write_frame(
+            &mut stream,
+            &json!({"different-build":{"protocol":1,"version":ibis_core::VERSION,"modified_ns":0,"bytes":0}}),
+        )
+        .unwrap();
+        assert_eq!(read_response_frame(&mut reader).unwrap(), Some(json!("drain")));
+        drop(listener);
+        std::fs::remove_file(socket).unwrap();
+        write_frame(&mut stream, &json!("draining")).unwrap();
+        true
+    });
+
+    let mut engine = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let report = engine.call("diagnostics/report", json!({}));
+    engine.close();
+    assert!(older.join().unwrap(), "the older daemon never received a drain");
+    assert_eq!(report["engine"], "daemon", "{report}");
 }
 
 /// A drain from a newer build waits for a delivery's acknowledgement: the
