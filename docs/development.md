@@ -41,9 +41,8 @@ resume where another stopped.
 3. **Build** in the local-first loop below, inside the paths the issue names.
 4. **Hand off on every push or pause.** The pull request keeps the template's
    **Handoff** line current: what is left, the next command, any blocker, or
-   "nothing left". The In flight list is regenerated from those lines whenever
-   a pull request opens, changes or closes, so nobody edits it by hand.
-   **Waiting**, below it, is kept by hand for what waits on the maintainer, a
+   "nothing left". The open pull request list is the live view.
+   The tracking issue's **Waiting** section records what waits on the maintainer, a
    machine or a review.
 5. **Finish.** After the merge, `bash scripts/land.sh end NAME` finds the
    worktree by branch and removes both; GitHub deletes the merged branch and
@@ -104,7 +103,8 @@ and is never waited on.
    part; `bash scripts/check.sh test-app` runs one. CI alone adds the other
    systems, the picture gate, actionlint, `cargo deny` and the release checks.
 3. **Push once and move on.** `bash scripts/land.sh` checks, pushes and requests
-   auto-merge. A successful `check.sh` can be reused on the same clean head and
+   auto-merge. Once the queue is enabled, GitHub queues the PR when its required
+   checks pass and tests the merge group before landing it. A successful `check.sh` can be reused on the same clean head and
    merge base in this worktree, including after independent review. Handoff
    edits leave the build running. Start the next piece from `origin/main`
    if it is independent, or from your branch's head if it builds on it. Never

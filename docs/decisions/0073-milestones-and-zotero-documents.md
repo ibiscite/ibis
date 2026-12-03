@@ -62,8 +62,7 @@ The maintainer decided:
 2. **GitHub milestones are named M0 to M5**, with 1.0 kept for the stable
    release. Version numbers are chosen at release time.
 3. **The tracking issue drops its generated In flight section.** The list of
-   open pull requests is the live view. `scripts/land.sh` and
-   `scripts/inflight.mjs` change in a later pull request.
+   open pull requests is the live view.
 4. **Force-pushes are blocked on every branch** by the repository ruleset "No
    force-push on shared branches". Release Please and Dependabot branches are
    excluded, because their tools rewrite them.

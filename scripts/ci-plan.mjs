@@ -1,6 +1,6 @@
 // Chooses which CI jobs a pull request can affect. Anything this cannot map with
 // certainty runs the full suite. Every PR must first have a portable tree.
-// Main pushes, schedules, manual runs, the `ci:full` label and the repository
+// Merge groups, main pushes, schedules, manual runs, the `ci:full` label and the repository
 // variable CI_SELECTION=full always run everything. CI result checks that every
 // selected job passed and every other one was skipped (decision 0049).
 import { spawnSync } from "node:child_process";
@@ -16,6 +16,8 @@ const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
 // Build inputs can affect jobs outside their own folder.
 const ALWAYS_FULL = [
+  // Contract edits must verify every generated binding, including the native contracts.
+  /^crates\/ibis-core\/src\/contract\/.*\.rs$/,
   /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|build\.rs)$/,
   /(^|\/)\.cargo(\/|$)/,
 ];

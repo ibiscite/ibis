@@ -156,8 +156,11 @@ sccache ([decision 0049](decisions/0049-local-gate.md)).
 After passing, it pushes the checked head, preserves existing PR text or creates
 a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
 ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
-carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges once **CI result**, **Pull request conventions** and **Review gate** pass.
+carry into the squash commit. Until the queue is enabled, GitHub merges once
+**CI result**, **Pull request conventions** and **Review gate** pass. With the
+queue enabled, passing PRs enter the queue and GitHub runs the full CI suite
+on the combined candidate against current main. Conventions and review pass
+for the group because GitHub requires both checks on each PR before entry.
 Keep the worktree until the PR merges, then run
 `land.sh end NAME` or `land.sh end --merged`.
 
@@ -170,11 +173,12 @@ the focused local check is:
 node --test --test-name-pattern='Release Please bumps every workspace crate' scripts/release-config.test.mjs
 ```
 
-**CI result** is the required build check. Script tests, dependency policy
-and commit identities always run. The desktop bundle, frontend tests, app
+**CI result** is the required build check. Script tests and dependency policy
+always run. Commit identities are checked on the PR before queue entry. The desktop bundle, frontend tests, app
 lint and app tests are selected together when the Tauri code or its Rust
 dependencies can change. Generated-file checks use the headless generator
-when only the engine, MCP or CLI files can change. When selected, `Rust and desktop` runs
+when only the engine, MCP or CLI files can change. Rust edits under
+`crates/ibis-core/src/contract/` select the full suite. When selected, `Rust and desktop` runs
 on Ubuntu, macOS and Windows, with one job per system. An app-only Swift change
 runs the native Mac picker on macOS alongside the always-on checks. The Mac
 build also runs when its FFI, bundled CLI, or shared inputs change. The local
@@ -183,8 +187,7 @@ cancels its superseded build. Label edits leave build checks in place.
 Add `ci:full` before the next push to request the full suite.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
 for every author. **Review gate** runs main's code to require an
-[independent review](development.md#landing-pitfalls) of guarded paths. Handoff edits update the In flight list while the build
-continues. After retargeting a PR onto `main`, push a commit to run builds
+[independent review](development.md#landing-pitfalls) of guarded paths. Handoff edits leave the build running. After retargeting a PR onto `main`, push a commit to run builds
 for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks
 when Git verifies identical trees. Known Markdown prose and website copy run
@@ -291,6 +294,3 @@ install/start checks before publishing. Nix and syntax-tool workflows confirm
 after merge. RustSec advisories block dependency changes on PRs and main, release
 publication and the weekly check; other failures warn. Publication details are
 in [RELEASING.md](../RELEASING.md).
-[In flight](../.github/workflows/in-flight.yml) checks nothing: when a pull
-request opens, changes or closes, it rewrites the tracking issue's In flight
-list from the open pull requests' handoffs.
