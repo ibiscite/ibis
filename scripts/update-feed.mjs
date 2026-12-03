@@ -11,13 +11,10 @@
 //   node scripts/update-feed.mjs newer <version> <than>
 //     Exits 0 if <version> is a higher semantic version than <than>, else 1.
 //
-//   node scripts/update-feed.mjs config <version>
-//     Prints the Tauri configuration that turns a build into Ibis Nightly.
+//   node scripts/update-feed.mjs update-packages
+//     Lists the packages whose signatures the numbered release feed needs.
 //
-//   node scripts/update-feed.mjs update-packages <version>
-//     Lists the packages whose signatures the feed for that version needs.
-//
-//   node scripts/update-feed.mjs manifest <dir> <download-base> <version> <notes> [bridge]
+//   node scripts/update-feed.mjs manifest <dir> <download-base> <version> <notes>
 //     Writes <dir>/latest.json from the signed packages in <dir>, after
 //     checking that every signature names the key built into the app.
 
@@ -36,78 +33,11 @@ export const PACKAGES = {
   "linux-x86_64-appimage": "Ibis-Linux.AppImage",
 };
 
-function updatePackages(version, bridge = false) {
-  const packages = Object.entries(PACKAGES);
-  if (bridge || !version.includes("-nightly.")) return packages;
-  return packages.filter(([target]) => !target.startsWith("darwin-"));
-}
-
 export function nightlyVersion(base, commitTime) {
   const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(base);
   if (!match) throw new Error(`workspace version is not plain X.Y.Z: ${base}`);
   if (!/^\d{14}$/.test(commitTime)) throw new Error(`commit time is not YYYYMMDDHHMMSS: ${commitTime}`);
   return `${match[1]}.${match[2]}.${Number(match[3]) + 1}-nightly.${commitTime}`;
-}
-
-/** Ibis Nightly's own update public key (minisign, base64), separate from the
- * stable key in tauri.conf.json, so a key used on every push to main can never
- * sign a stable update (ADR 0019). */
-export const NIGHTLY_PUBKEY = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4NTA5QzM1QzM2NDdEQjkKUldTNWZXVEROWnhRZUJ2RnlScnkvT09BTmFHek1yS21GNWRaWWQzSmpMYUtSMlJYWlNuM3RzdzIK";
-
-/** The public key whose signatures a feed for `version` must carry. */
-export function feedPublicKey(version, stablePubkey) {
-  return version.includes("-nightly.") ? NIGHTLY_PUBKEY : stablePubkey;
-}
-
-/** The key ID that signed a feed's packages; one key signs a whole feed. */
-export function feedKeyId(feed) {
-  const ids = new Set(Object.values(feed.platforms ?? {}).map((p) => keyId(p.signature)));
-  if (ids.size !== 1) throw new Error(`expected one signing key in the feed, found ${ids.size}`);
-  return [...ids][0];
-}
-
-/** Ibis Nightly: a separate app with its own settings and update feed.
- * No .rpm (RPM versions cannot contain "-"). */
-export function nightlyConfig(version, platform = process.platform) {
-  const stable = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
-  const identifier = "com.ibiscite.ibis.nightly";
-  const linux = Object.fromEntries(["deb", "appimage"].map((format) => {
-    const files = stable.bundle.linux[format].files;
-    return [format, {
-      // Tauri applies RFC 7396: null removes inherited Stable destinations.
-      files: Object.fromEntries([
-        ...Object.keys(files).map((path) => [path, null]),
-        ...Object.entries(files).map(([path, source]) => [path.replaceAll(stable.identifier, identifier), source.replaceAll(stable.identifier, identifier)]),
-      ]),
-      ...(format === "deb" ? { desktopTemplate: `icons/source/${identifier}.desktop` } : {}),
-    }];
-  }));
-  return {
-    productName: "Ibis Nightly",
-    version,
-    identifier: "com.ibiscite.ibis.nightly",
-    // The Linux packages must not both own /usr/bin/ibis-desktop or its
-    // automatically generated hicolor icons. Other platforms keep their binary.
-    ...(platform === "linux" ? { mainBinaryName: "ibis-nightly" } : {}),
-    bundle: {
-      targets: ["app", "dmg", "nsis", "deb", "appimage"],
-      icon: stable.bundle.icon.map((path) => path.replaceAll(stable.identifier, identifier)),
-      linux,
-    },
-    plugins: {
-      updater: {
-        endpoints: [`https://github.com/ibiscite/ibis/releases/download/nightly/${platform === "darwin" ? "latest.json" : "tauri-nightly.json"}`],
-        pubkey: NIGHTLY_PUBKEY,
-      },
-    },
-  };
-}
-
-/** Read the literal identity from the previous published source, never execute it. */
-export function previousNightlyIdentity(source) {
-  const matches = [...source.matchAll(/^\s*identifier:\s*"(io\.github\.ibiscite\.ibis\.nightly|com\.ibiscite\.ibis\.nightly)",?\s*$/gm)];
-  if (matches.length !== 1) throw new Error("previous nightly source has no unambiguous supported identity");
-  return matches[0][1];
 }
 
 /** Semantic version precedence (semver.org §11), as the updater compares. */
@@ -141,29 +71,10 @@ export function keyId(wrapped) {
   return raw.subarray(2, 10).toString("hex");
 }
 
-function bridgeAsset(file) {
-  return file.replace(/^Ibis-/, "Ibis-Nightly-bridge-");
-}
-
-export function bridgeNeeded(feed, assets) {
-  const { version, platforms } = feed ?? {};
-  if (typeof version !== "string" || !version.includes("-nightly.") || !platforms || typeof platforms !== "object") {
-    throw new Error("Invalid legacy Nightly manifest");
-  }
-  const entries = Object.entries(PACKAGES).filter(([target, file]) => {
-    return platforms[target]?.url?.endsWith(`/${bridgeAsset(file)}`);
-  });
-  if (!entries.length) return true;
-  if (entries.length !== Object.keys(PACKAGES).length || entries.some(([, file]) => !assets.has(bridgeAsset(file)))) {
-    throw new Error("The published Nightly bridge is missing packages");
-  }
-  return false;
-}
-
-export function manifest({ version, notes, date, base, signatures, publicKey, bridge = false }) {
+export function manifest({ version, notes, date, base, signatures, publicKey }) {
   const expected = keyId(publicKey);
   const platforms = {};
-  for (const [target, file] of updatePackages(version, bridge)) {
+  for (const [target, file] of Object.entries(PACKAGES)) {
     const signature = signatures[file];
     if (!signature) throw new Error(`no signature for ${file}`);
     if (keyId(signature) !== expected) throw new Error(`${file} was not signed with the Ibis update key`);
@@ -174,8 +85,7 @@ export function manifest({ version, notes, date, base, signatures, publicKey, br
       ? comment.slice("trusted comment: ".length).split("\t").find((field) => field.startsWith("version:"))?.slice(8)
       : undefined;
     if (signed !== version) throw new Error(`${file} has no matching signed version`);
-    const asset = bridge ? bridgeAsset(file) : file;
-    platforms[target] = { signature: signature.trim(), url: `${base}/${asset}` };
+    platforms[target] = { signature: signature.trim(), url: `${base}/${file}` };
   }
   return { version, notes, pub_date: date, platforms };
 }
@@ -216,25 +126,13 @@ function main([command, ...args]) {
     process.exitCode = compareVersions(args[0], args[1]) > 0 ? 0 : 1;
   } else if (command === "release") {
     console.log(workspaceVersion());
-  } else if (command === "config" && args.length === 1) {
-    keyId(NIGHTLY_PUBKEY); // refuses to build Ibis Nightly without a real key
-    console.log(JSON.stringify(nightlyConfig(args[0])));
-  } else if (command === "feed-key" && args.length === 1) {
-    console.log(feedKeyId(JSON.parse(readFileSync(args[0], "utf8"))));
-  } else if (command === "previous-identity" && args.length === 1) {
-    console.log(previousNightlyIdentity(readFileSync(args[0], "utf8")));
-  } else if (command === "update-packages" && args.length === 1) {
-    for (const [, file] of updatePackages(args[0])) console.log(file);
-  } else if (command === "bridge-needed" && args.length === 2) {
-    const [feed, assets] = args;
-    console.log(bridgeNeeded(JSON.parse(readFileSync(feed, "utf8")), new Set(assets.split("\n"))));
-  } else if (command === "manifest" && (args.length === 4 || (args.length === 5 && args[4] === "bridge"))) {
-    const [dir, base, version, notes, mode] = args;
-    const bridge = mode === "bridge";
-    if (bridge && !version.includes("-nightly.")) throw new Error("Only Nightly has a bridge feed");
+  } else if (command === "update-packages" && args.length === 0) {
+    console.log(Object.values(PACKAGES).join("\n"));
+  } else if (command === "manifest" && args.length === 4) {
+    const [dir, base, version, notes] = args;
     const config = JSON.parse(readFileSync(join(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8"));
     const signatures = Object.fromEntries(
-      updatePackages(version, bridge).map(([, file]) => [file, readFileSync(join(dir, `${file}.sig`), "utf8")]),
+      Object.values(PACKAGES).map((file) => [file, readFileSync(join(dir, `${file}.sig`), "utf8")]),
     );
     const feed = manifest({
       version,
@@ -242,12 +140,11 @@ function main([command, ...args]) {
       date: new Date().toISOString().replace(/\.\d+Z$/, "Z"),
       base,
       signatures,
-      publicKey: feedPublicKey(version, config.plugins.updater.pubkey),
-      bridge,
+      publicKey: config.plugins.updater.pubkey,
     });
-    writeFileSync(join(dir, bridge ? "bridge/latest.json" : "latest.json"), `${JSON.stringify(feed, null, 2)}\n`);
+    writeFileSync(join(dir, "latest.json"), `${JSON.stringify(feed, null, 2)}\n`);
   } else {
-    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | config <version> | feed-key <latest.json> | update-packages <version> | bridge-needed <latest.json> <assets> | manifest <dir> <download-base> <version> <notes> [bridge]");
+    throw new Error("usage: update-feed.mjs version | release | newer <version> <than> | update-packages | manifest <dir> <download-base> <version> <notes>");
   }
 }
 

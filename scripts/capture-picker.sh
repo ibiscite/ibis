@@ -2,19 +2,15 @@
 # Preview's "Capture the picker (Linux and macOS)" step (preview.yml), from the
 # repository root: start the release app and watch it stay offline for 60
 # seconds, then take a screenshot. Only the offline observer is privileged.
-# TARGET: the Rust target; CONFIG: the Ibis Nightly config, empty for Ibis.
+# TARGET: the Rust target.
 set -eo pipefail
 mkdir -p screenshots
 capture() {
-  local binary=ibis-desktop
-  if [ -n "$CONFIG" ]; then
-    binary=$(node -e 'console.log(JSON.parse(require("node:fs").readFileSync(process.argv[1])).mainBinaryName || "ibis-desktop")' "$CONFIG")
-  fi
   # Complete Linux fd/socket attribution needs a privileged observer.
   local observer=()
   if [ "$RUNNER_OS" = Linux ]; then observer=(sudo -n); fi
   python3 scripts/check-offline.py --record-baseline screenshots/offline-$RUNNER_OS.json
-  "target/$TARGET/release/$binary" > screenshots/startup-$RUNNER_OS.log 2>&1 &
+  "target/$TARGET/release/ibis-desktop" > screenshots/startup-$RUNNER_OS.log 2>&1 &
   app_pid=$!
   trap 'kill "$app_pid" 2>/dev/null || true' EXIT
   # Observe startup as well as the delayed background services.

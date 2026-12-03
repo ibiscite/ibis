@@ -67,12 +67,12 @@
   ],
   "nightly": [
     {
-      "text": "Nightly is Mac only for now",
-      "note": "Windows and Linux Nightly builds are paused until the native Mac beta ships. Their last Nightly downloads stay available as they are."
+      "text": "Nightly is the native Mac app",
+      "note": "On Windows and Linux, use the newest numbered release."
     },
     {
       "text": "Automatic updates for Mac Nightly",
-      "note": "Ibis downloads verified updates in the background, with no switch. An update installs by itself while you are not using Ibis, or at once: close the picker and choose Restart to Update from the menu bar. The earlier Mac Nightly’s final update points to the native app."
+      "note": "Ibis downloads verified updates in the background, with no switch. An update installs by itself while you are not using Ibis, or at once: close the picker and choose Restart to Update from the menu bar."
     },
     {
       "text": "A native picker for macOS",

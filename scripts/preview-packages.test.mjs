@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { nightlyConfig } from "./update-feed.mjs";
 
 // The packaging scripts preview.yml runs, on invented build output in a temporary folder.
 const skip = process.platform === "win32";
@@ -82,9 +81,6 @@ test("desktop packaging stages the matching CLI before every bundle and keeps st
     assert.ok(bundle.resources.includes(`notices/${file}`), file);
     assert.equal(linux.resources[`notices/${file}`], `notices/${file}`, file);
   }
-  const nightlyDeb = nightlyConfig("0.3.4-nightly.20261112000000", "linux").bundle.linux.deb;
-  assert.equal(nightlyDeb.postInstallScript, undefined);
-  assert.equal(nightlyDeb.preRemoveScript, undefined);
   const workflow = read(".github/workflows/preview.yml");
   assert.ok(workflow.indexOf("name: Build the command line") < workflow.indexOf("name: Build the packages"));
   assert.match(workflow, /tauri\.bundle\.conf\.json/);
