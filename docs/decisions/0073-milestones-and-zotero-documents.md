@@ -36,19 +36,7 @@ and translation tests, as removed in #2439.
 
 ## Amended 2026-12-02: the review gate runs from main
 
-A patch ID ignores where a hunk applies, so a review cannot carry over on
-that basis. Running the required gate from main keeps a pull request from
-changing the code that decides its own review. See
-[landing pitfalls](../development.md#landing-pitfalls).
-
-Known gaps, for later steps:
-
-- A pull request's own workflow could add a job also named "Review gate",
-  which the ruleset would accept as the check. The robust fix is the gate
-  reporting through its own GitHub App, with the key held in an environment
-  only `main` can use.
-- Plan the checks loads Vite from `apps/desktop` to find canvas inputs, and so
-  runs the desktop's unguarded Vite configuration.
+Superseded by [0075](0075-solo-project.md), which retires the review gate.
 
 ## Amended 2026-12-03
 
@@ -61,7 +49,5 @@ Known gaps, for later steps:
 - **Before 1.0, break and rebuild.** See [How we build](../../ROADMAP.md#how-we-build)
   for the rule on old paths, formats and settings.
 - **Apple Developer ID is deferred.** The Mac Nightly stays self-signed.
-- **Review changes that can harm people or are hard to undo.** The
-  [guarded path list](../../.github/review-paths) covers signing, publication,
-  updates, workflows, every script a workflow runs, the review gate, paste and
-  delivery, permissions, diagnostics privacy and agent authority files.
+- **Review changes that can harm people or are hard to undo.** Superseded by
+  [0075](0075-solo-project.md): the review is a habit, not a CI gate.
