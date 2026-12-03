@@ -64,6 +64,11 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       throw new Error(`expected one picker request failure message for ${language}`);
     }
     words.requestFailed = requestFailed;
+    for (const id of ["open", "choose", "settings", "quit"]) {
+      const label = pickerWords[language][id];
+      if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker menu label for ${language}: ${id}`);
+      words[id] = label;
+    }
   }
   const pickerSchema = JSON.parse(made("picker-schema.json"));
   // Settings declarations share a module with the contract, so they leave out

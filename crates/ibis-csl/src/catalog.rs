@@ -91,8 +91,6 @@ pub struct StyleEntry {
     /// CSL's citation format, such as `author-date`, `numeric` or `note`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub format: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(!default)]
     pub fields: Vec<String>,
 }
 
@@ -515,5 +513,27 @@ mod tests {
             styles("", 3, 0).unwrap().styles[1].id
         );
         assert_eq!(styles("invented-nothing-here", 10, 0).unwrap().total, 0);
+    }
+
+    #[test]
+    fn a_style_without_fields_still_writes_every_required_member() {
+        let bare = StyleEntry {
+            id: "invented-style".into(),
+            title: "Invented".into(),
+            updated: "2026-01-01".into(),
+            curated: false,
+            parent: None,
+            default_locale: None,
+            format: None,
+            fields: Vec::new(),
+        };
+        let written = serde_json::to_value(&bare).unwrap();
+        let schema = serde_json::to_value(schemars::schema_for!(StyleEntry)).unwrap();
+        for name in schema["required"].as_array().unwrap() {
+            assert!(
+                written.get(name.as_str().unwrap()).is_some(),
+                "{name} is required but not written"
+            );
+        }
     }
 }

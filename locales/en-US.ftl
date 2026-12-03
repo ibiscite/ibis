@@ -1827,6 +1827,7 @@ app-project-citation-conflict = Citation keys { $keys } identify different works
 
 app-settings-error-changed = Settings changed while saving. Try again.
 app-settings-error-busy = Settings are being saved by another Ibis. Wait for it to finish, then try again.
+app-settings-error-still-saving = Settings are still being saved. Check again in a moment.
 app-settings-error-document-format = Choose a style for documents.
 app-settings-error-key-format = Choose a key format for LaTeX, Markdown and Obsidian.
 app-project-error-context-unavailable = The document’s bibliography and citation style could not be read. Try again.

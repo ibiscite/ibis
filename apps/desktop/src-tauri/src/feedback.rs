@@ -22,7 +22,7 @@ pub(crate) fn problem_url(version: &str) -> String {
     )
 }
 
-/// The Ideas form in Discussions, where ideas start (CONTRIBUTING.md).
+/// The Ideas form in Discussions.
 pub(crate) fn idea_url() -> String {
     "https://github.com/ibiscite/ibis/discussions/new?category=ideas".to_owned()
 }
