@@ -1,4 +1,5 @@
 import AppKit
+import CIbisNative
 import Carbon
 import Combine
 import UniformTypeIdentifiers
@@ -111,6 +112,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private var launchToggleRequests: [OpeningToggle]? = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ibis_native_watch_own_copies()
         let event = NSAppleEventManager.shared().currentAppleEvent
         let afterUpdate = UpdateRelaunch.consume()
         if let path = Bundle.main.path(forResource: "ibis-menu-bar", ofType: "png"),

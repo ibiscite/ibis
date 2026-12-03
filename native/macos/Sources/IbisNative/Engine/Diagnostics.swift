@@ -93,10 +93,11 @@ enum Diagnostics {
                           updates: updates)
     }
 
+    /// Through the native clipboard writer, which records it as Ibis's own,
+    /// so a later paste never puts the report back.
     @MainActor
-    static func copy(_ text: String, to pasteboard: NSPasteboard = .general) {
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+    static func copy(_ text: String) {
+        _ = withUtf8(text) { ibis_native_copy_text($0) }
     }
 }
 
