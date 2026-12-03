@@ -19,5 +19,5 @@ files=(LICENSE NOTICE.md THIRD-PARTY-NOTICES.txt)
 for file in "${files[@]}"; do cp "$notices/$file" cli/; done
 cp "target/$TARGET/release/ibis" cli/
 COPYFILE_DISABLE=1 tar -czf "dist/ibis-$platform.tar.gz" -C cli ibis "${files[@]}"
-(cd dist && shasum -a 256 -- *) > "dist/SHA256SUMS-$TARGET.txt"
+(cd dist && shasum -a 256 -- "Ibis-$platform.dmg" "Ibis-$platform.app.tar.gz" "ibis-$platform.tar.gz") > "dist/SHA256SUMS-$TARGET.txt"
 cat "dist/SHA256SUMS-$TARGET.txt"

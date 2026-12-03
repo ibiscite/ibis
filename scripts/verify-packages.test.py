@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import importlib.util
 import io
+import os
 import plistlib
 import shutil
 import struct
@@ -200,6 +201,23 @@ class Packages(unittest.TestCase):
         sums.write_text(f"{digest}  ibis-Linux.tar.gz\n{digest}  extra.bin\n")
         with self.assertRaisesRegex(verify.Failure, "lists"):
             verify.check_sums(dist, "x86_64-unknown-linux-gnu", ["ibis-Linux.tar.gz"])
+
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("shasum"), "needs the package collection tools")
+    def test_collected_mac_packages_have_exact_checksums(self):
+        target = "aarch64-apple-darwin"
+        bundle = self.dir / "bundle"
+        (bundle / "dmg").mkdir(parents=True)
+        (bundle / "dmg/Ibis.dmg").write_bytes(b"invented disk image")
+        (bundle / "macos/Ibis.app").mkdir(parents=True)
+        cli = self.dir / "target" / target / "release/ibis"
+        cli.parent.mkdir(parents=True)
+        cli.write_bytes(b"invented CLI")
+        collector = Path(__file__).with_name("collect-packages.sh").resolve()
+        subprocess.run(["bash", str(collector), str(bundle)], cwd=self.dir, check=True, capture_output=True,
+                       env={**os.environ, "TARGET": target, "GITHUB_REF": "refs/tags/v0.3.13", "NOTICES": str(self.notices)})
+        dist = self.dir / "dist"
+        packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
+        verify.check_sums(dist, target, packages)
 
     def test_executable_headers_name_their_processor(self):
         self.assertEqual(verify.architecture(elf()), "x86_64")
