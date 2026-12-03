@@ -1,8 +1,8 @@
-use super::{DEFAULTS, LibrarySetting, Owner, Portable, SettingsError, ZoteroLibrary, unless_default};
+use super::{LibrarySetting, Owner, Portable, SettingsError, ZoteroLibrary, unless_default};
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::settings::{
-    Appearance, Density, PreviousNightlyZotero, SearchGlyph, SettingsChangeRequest, SettingsLibrary, SettingsPatch,
-    SettingsReadRequest, SettingsResult,
+    Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero, SearchGlyph,
+    SettingsChangeRequest, SettingsLibrary, SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -15,7 +15,7 @@ pub fn read_settings(request: SettingsReadRequest, owner: &Owner) -> Result<Sett
     let settings = loaded.cites().map_err(settings_code)?;
     let mut result = SettingsResult::from(&settings.portable);
     if let SettingsReadRequest::Discover {} = request {
-        if result.library.is_none() {
+        if result.libraries.is_empty() {
             result.previous_nightly_zotero = match previous_nightly_zotero(owner.path()) {
                 Ok(Some(_)) => Some(PreviousNightlyZotero::Available),
                 Ok(None) => None,
@@ -40,9 +40,17 @@ pub fn change_settings(
 ) -> Result<SettingsResult, EngineError> {
     let restore_nightly = matches!(request, SettingsChangeRequest::RestoreNightly {});
     let library = match request {
-        SettingsChangeRequest::Apply { patch } => {
+        SettingsChangeRequest::Set { key, value } => {
+            // A value the row does not offer is refused before anything is written.
+            set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
             return change(owner, |portable| {
-                apply_patch(patch, portable);
+                let _ = set_preference(portable, key, &value);
+                Ok(())
+            });
+        }
+        SettingsChangeRequest::SetShortcut { binding } => {
+            return change(owner, |portable| {
+                portable.shortcut.set_here(binding);
                 Ok(())
             });
         }
@@ -96,34 +104,54 @@ fn change(
     Ok(SettingsResult::from(&saved.portable))
 }
 
-fn apply_patch(patch: SettingsPatch, portable: &mut Portable) {
-    let SettingsPatch {
-        appearance,
-        density,
-        larger_text,
-        paste,
-        search_glyph,
-        shortcut,
-    } = patch;
-    if let Some(appearance) = appearance {
-        portable.appearance = unless_default(appearance, Appearance::default());
-    }
-    if let Some(density) = density {
-        portable.density = unless_default(density, Density::default());
-    }
-    if let Some(larger_text) = larger_text {
-        portable.larger_text = unless_default(larger_text, DEFAULTS.larger_text);
-    }
-    if let Some(paste) = paste {
-        portable.paste = unless_default(paste, DEFAULTS.paste);
-    }
-    if let Some(glyph) = search_glyph {
-        portable.search_glyph = unless_default(glyph, SearchGlyph::default()).map(|glyph| glyph.id().into());
-    }
-    if let Some(shortcut) = shortcut {
-        portable.shortcut.set_here(shortcut.binding);
+/// How a preference is kept in the saved file.
+trait Saved {
+    type As;
+    fn saved(self) -> Self::As;
+}
+
+macro_rules! saved_as_itself {
+    ($($type:ty),*) => {$(
+        impl Saved for $type {
+            type As = Self;
+            fn saved(self) -> Self {
+                self
+            }
+        }
+    )*};
+}
+saved_as_itself!(bool, Appearance, Density);
+
+/// The file keeps a symbol by its id, so one a newer Ibis wrote survives.
+impl Saved for SearchGlyph {
+    type As = String;
+    fn saved(self) -> String {
+        self.id().into()
     }
 }
+
+macro_rules! saved_preferences {
+    ($($variant:ident $field:ident: $type:ty,)*) => {
+        /// Each preference as the saved settings resolve it.
+        fn preferences(portable: &Portable) -> Preferences {
+            Preferences { $($field: portable.$field(),)* }
+        }
+
+        /// Save one preference. The file names only values that differ from
+        /// the default; a value the row does not offer changes nothing.
+        fn set_preference(portable: &mut Portable, key: Preference, value: &PreferenceValue) -> Option<()> {
+            let defaults = Portable::default();
+            match key {
+                $(Preference::$variant => {
+                    let value = <$type as PreferenceType>::read(value)?;
+                    portable.$field = unless_default(value, defaults.$field()).map(Saved::saved);
+                })*
+            }
+            Some(())
+        }
+    };
+}
+ibis_core::preference_table!(saved_preferences);
 
 /// Only the portable library choice from the previous native profile's sibling
 /// is eligible. Reading it never opens Zotero or touches either profile.
@@ -147,17 +175,9 @@ fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, Erro
 impl From<&Portable> for SettingsResult {
     fn from(portable: &Portable) -> Self {
         Self {
-            appearance: portable.appearance(),
-            density: portable.density(),
-            larger_text: portable.larger_text(),
-            paste: portable.paste(),
-            search_glyph: portable
-                .search_glyph
-                .clone()
-                .unwrap_or_else(|| SearchGlyph::default().id().into()),
-            picker_search_glyph: portable.search_glyph(),
+            preferences: preferences(portable),
             shortcut: portable.shortcut.here().map(str::to_owned),
-            library: portable.library.as_ref().map(SettingsLibrary::from),
+            libraries: portable.library.iter().map(SettingsLibrary::from).collect(),
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
             zotero_presence: None,
             previous_nightly_zotero: None,
@@ -189,6 +209,7 @@ impl From<&LibrarySetting> for SettingsLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::DEFAULTS;
 
     use std::sync::{
         Arc,
@@ -212,8 +233,8 @@ mod tests {
             let mutations = count_mutations(&owner);
             drop(read_settings(request, &owner).unwrap()); // First connection lost its reply.
             let retried = read_settings(request, &owner).unwrap();
-            assert_eq!(retried.paste, DEFAULTS.paste);
-            assert!(retried.library.is_none());
+            assert_eq!(retried.preferences.paste, DEFAULTS.paste);
+            assert!(retried.libraries.is_empty());
             assert!(!owner.path().exists());
             assert_eq!(mutations.load(Ordering::Relaxed), 0);
         }
@@ -224,12 +245,9 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("invented.bib");
         for request in [
-            SettingsChangeRequest::Apply {
-                patch: SettingsPatch {
-                    appearance: Some(Appearance::Dark),
-                    paste: Some(false),
-                    ..SettingsPatch::default()
-                },
+            SettingsChangeRequest::Set {
+                key: Preference::Paste,
+                value: PreferenceValue::Switch(false),
             },
             SettingsChangeRequest::ChooseFile {
                 file: file.to_string_lossy().into_owned(),
@@ -248,7 +266,7 @@ mod tests {
             )
             .unwrap();
             let expected_library = match &request {
-                SettingsChangeRequest::Apply { .. } => None,
+                SettingsChangeRequest::Set { .. } | SettingsChangeRequest::SetShortcut { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
                 SettingsChangeRequest::RestoreNightly {} => {
@@ -268,10 +286,9 @@ mod tests {
             let saved = read_settings(SettingsReadRequest::Read {}, &reopened).unwrap();
             assert_eq!(reopened.read().settings.portable.library, expected_library);
             if expected_library.is_none() {
-                assert_eq!(saved.appearance, Appearance::Dark);
-                assert!(!saved.paste);
+                assert!(!saved.preferences.paste);
             } else {
-                assert!(saved.library.is_some());
+                assert_eq!(saved.libraries.len(), 1);
             }
             assert_eq!(mutations.load(Ordering::Relaxed), 1);
         }
@@ -283,16 +300,17 @@ mod tests {
 
         for invalid in [
             json!({}),
-            json!({"operation":"apply","patch":{"paste":false}}),
-            json!({"operation":"discover","patch":{"paste":false}}),
+            json!({"operation":"set","key":"paste","value":false}),
+            json!({"operation":"discover","key":"paste","value":false}),
         ] {
             assert!(from_value::<SettingsReadRequest>(invalid).is_err());
         }
         for invalid in [
             json!({"operation":"read"}),
             json!({"operation":"discover"}),
-            json!({"operation":"apply","patch":{"library_file":"invented.bib"}}),
-            json!({"operation":"choose-zotero","patch":{"paste":false}}),
+            json!({"operation":"set","key":"library_file","value":"invented.bib"}),
+            json!({"operation":"set","key":"paste"}),
+            json!({"operation":"choose-zotero","key":"paste","value":false}),
         ] {
             assert!(from_value::<SettingsChangeRequest>(invalid).is_err());
         }
@@ -300,7 +318,7 @@ mod tests {
 
     #[test]
     fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
-        use crate::settings::declaration::{Binding, Control, Preference, macos};
+        use crate::settings::declaration::{Binding, Control, macos};
         use ibis_core::contract::Language;
 
         let declaration = macos(Language::English).unwrap();
@@ -326,30 +344,32 @@ mod tests {
         let path = directory.path().join("settings.json");
         let read = |owner: &Owner| read_settings(SettingsReadRequest::Read {}, owner).unwrap();
         let owner = Owner::open(path.clone());
-        assert_eq!(read(&owner).search_glyph, default);
+        let set = |id: &str| SettingsChangeRequest::Set {
+            key: Preference::SearchGlyph,
+            value: PreferenceValue::Choice(id.into()),
+        };
+        assert_eq!(read(&owner).preferences.search_glyph.id(), default);
         assert!(!path.exists());
 
         for option in options {
-            let json = serde_json::json!({ "search_glyph": option.id });
-            let patch = serde_json::from_value(json).unwrap();
-            let confirmed = change_settings(SettingsChangeRequest::Apply { patch }, &owner, |_| {
-                panic!("symbol only")
-            })
-            .unwrap();
-            assert_eq!(confirmed.search_glyph, option.id);
-            assert_eq!(read(&Owner::open(path.clone())).search_glyph, option.id);
+            let confirmed = change_settings(set(option.id), &owner, |_| panic!("symbol only")).unwrap();
+            assert_eq!(confirmed.preferences.search_glyph.id(), option.id);
+            assert_eq!(
+                read(&Owner::open(path.clone())).preferences.search_glyph.id(),
+                option.id
+            );
         }
 
+        // A symbol a newer Ibis saved draws as the default here, and the file keeps it.
         let state = r#"{"schema_version":2,"search_glyph":"future-symbol","library":{"zotero":"user"}}"#;
         std::fs::write(&path, state).unwrap();
         let confirmed = read(&owner);
-        assert_eq!(confirmed.search_glyph, "future-symbol");
-        assert_eq!(confirmed.picker_search_glyph, SearchGlyph::default());
-        assert_eq!(confirmed.library.unwrap().name, "Zotero");
+        assert_eq!(confirmed.preferences.search_glyph, SearchGlyph::default());
+        assert_eq!(confirmed.libraries[0].name, "Zotero");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
-        assert!(
-            serde_json::from_value::<SettingsPatch>(serde_json::json!({ "search_glyph": "future-symbol" })).is_err()
-        );
+        let refused = change_settings(set("future-symbol"), &owner, |_| panic!("symbol only"));
+        assert_eq!(refused.err().map(|error| error.code), Some(ErrorCode::BadInput));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
 
         let other = directory.path().join("another.bib");
         let saved = change_settings(
@@ -360,8 +380,9 @@ mod tests {
             |_| Ok(()),
         )
         .unwrap();
-        assert_eq!(saved.search_glyph, "future-symbol");
-        assert_eq!(saved.library.unwrap().name, "another.bib");
+        let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(kept["search_glyph"], "future-symbol");
+        assert_eq!(saved.libraries[0].name, "another.bib");
     }
 
     #[test]
@@ -394,7 +415,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(saved.library.unwrap().name, "Zotero");
+        assert_eq!(saved.libraries[0].name, "Zotero");
         assert_eq!(owner.read().settings.portable.library, Some(selected));
     }
 
@@ -423,8 +444,8 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(saved.library.unwrap().name, "Zotero");
-        assert!(saved.paste);
+        assert_eq!(saved.libraries[0].name, "Zotero");
+        assert!(saved.preferences.paste);
         assert_eq!(std::fs::read_to_string(previous).unwrap(), old);
         assert_eq!(
             serde_json::to_value(owner.read().settings.portable.library).unwrap(),

@@ -112,8 +112,7 @@ final class OpeningShortcuts: ObservableObject {
         saving = true
         issue = nil
         Task {
-            let request = SettingsPatch.patch(shortcut: ShortcutSetting(binding: binding))
-            let saved = try? await engine.applySettings(request, confirming: { $0.shortcut == binding })
+            let saved = try? await engine.setShortcut(binding)
             let confirmed = saved.map { $0.shortcut == binding } ?? false
             if confirmed {
                 hotKey.commitReservation()
