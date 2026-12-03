@@ -21,7 +21,7 @@ struct AppearancePreview: View {
             .frame(height: grid.header * 0.8)
             ForEach(Array(Self.rows.enumerated()), id: \.offset) { index, row in
                 ResultRow(row: row, highlighted: index == 0, emphasized: index == 0, added: false,
-                          note: index == 1 ? "p. 417" : nil, number: nil, density: density, grid: grid)
+                          note: nil, number: nil, density: density, grid: grid)
             }
         }
         .padding(.vertical, 8 * grid.s)
@@ -41,17 +41,22 @@ struct AppearancePreview: View {
         }
     }
 
-    // Invented sample records; nothing here comes from a library.
+    // Invented records from the review library, with the byline choices the
+    // engine writes for them (`bylines` in the engine's picker), longest first.
     private static let rows: [PickerRow] = [
-        sample("shore", "Shorelines in Motion", "Okafor & Lin · Coastal Studies", "2019", .article),
-        sample("tide", "Reading the Tide Line", "Vale · Harbour Press", "2021", .book),
+        sample("okafor2019", "Shorelines in motion: sediment, memory and the invented coast",
+               authors: ["Adaeze Okafor", "Wei Lin"], journal: "Journal of Imaginary Coasts", year: "2019",
+               bylines: ["Adaeze Okafor, Wei Lin · Journal of Imaginary Coasts", "Okafor, Lin · Journal of Imaginary Coasts",
+                         "Adaeze Okafor, Wei Lin", "Okafor, Lin", "Okafor et al.", "Okafor"], kind: .article),
+        sample("vale2021", "Reading the tide line", authors: ["Mira Vale"], journal: "Harbour Press", year: "2021",
+               bylines: ["Mira Vale · Harbour Press", "Vale · Harbour Press", "Mira Vale", "Vale"], kind: .book),
     ]
 
-    private static func sample(_ key: String, _ title: String, _ byline: String, _ year: String?,
-                               _ kind: PickerRowKind) -> PickerRow {
-        PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, dateText: year,
-                  firstAuthor: nil,
-                  fullByline: byline, id: ItemRef(key: key, library: "sample"), itemType: nil, journal: nil,
+    private static func sample(_ key: String, _ title: String, authors: [String], journal: String, year: String,
+                               bylines: [String], kind: PickerRowKind) -> PickerRow {
+        PickerRow(authorCount: UInt64(authors.count), authors: authors, bylines: bylines, citationKey: key, cite: key,
+                  dateText: year, firstAuthor: authors.first, fullByline: "\(authors.joined(separator: ", ")) · \(year) · \(journal)",
+                  id: ItemRef(key: key, library: "sample"), itemType: nil, journal: journal,
                   kind: kind, kindLabel: "", matchReasons: [], title: title, year: year)
     }
 }
