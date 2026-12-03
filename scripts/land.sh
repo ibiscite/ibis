@@ -297,7 +297,7 @@ if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 # refuses the merge until a review covers them.
 guarded=$(git diff --no-renames --name-only -z "origin/main...$sha" | node scripts/review-check.mjs --guarded)
 gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
-printf 'Auto-merge requested for %s; it merges once the required checks pass.\n' "$number"
+printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"
 if [ -n "$guarded" ]; then
   printf 'Guarded paths changed. A session that did not write them reviews %s and comments "Independent review: no P1 or P2 at %s" on the PR; the Review gate check then passes.\n' "$sha" "$sha"
 fi

@@ -1,18 +1,15 @@
 // Lists the work in flight from each open pull request's Handoff, and this checkout's worktrees.
-// --write replaces the generated section of the tracking issue (label `tracking`).
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const REPO = process.env.GITHUB_REPOSITORY || "ibiscite/ibis";
 // Only the maintainer's own branches and the release app count (AGENTS.md › Trust and authority).
 const TRUSTED = new Set(["diyanko", "ibis-release[bot]"]);
-export const START = "<!-- in-flight:start -->";
-export const END = "<!-- in-flight:end -->";
 const LIMIT = 500;
 const TEMPLATE = /^what is left, the next command, any blocker/i;
 const plain = (text) => text.replace(/<!--|-->/g, "");
 
-const gh = (args, input) => execFileSync("gh", ["api", ...args], { encoding: "utf8", input, maxBuffer: 1 << 26 });
+const gh = (args) => execFileSync("gh", ["api", ...args], { encoding: "utf8", maxBuffer: 1 << 26 });
 
 // The text after a "Handoff" line (plain, bold or a heading) up to the end of its paragraph.
 export function handoff(body = "") {
@@ -33,8 +30,8 @@ export function handoff(body = "") {
   return text.length > LIMIT ? `${text.slice(0, text.lastIndexOf(" ", LIMIT))} …` : text;
 }
 
-export function section(pulls) {
-  const rows = pulls
+export function openPullRequests(pulls) {
+  return pulls
     .filter((p) => TRUSTED.has(p.user.login) && p.head.repo?.full_name === REPO)
     .sort((a, b) => b.number - a.number)
     .map((p) => {
@@ -42,20 +39,6 @@ export function section(pulls) {
       const note = handoff(p.body ?? "") || (p.user.login === "ibis-release[bot]" ? "Release pull request." : "No handoff yet.");
       return `- #${p.number} ${plain(p.title)} (${state}, \`${p.head.ref}\`). ${note[0].toUpperCase()}${note.slice(1)}`;
     });
-  return [
-    START,
-    "Generated from each open pull request's **Handoff** by `scripts/inflight.mjs`; change the pull request, not this list.",
-    "",
-    ...(rows.length ? rows : ["Nothing is in flight."]),
-    END,
-  ].join("\n");
-}
-
-export function replace(body, generated) {
-  const from = body.indexOf(START);
-  const to = body.indexOf(END);
-  if (from < 0 || to < from) throw new Error(`the tracking issue needs ${START} and ${END} around its In flight list`);
-  return body.slice(0, from) + generated + body.slice(to + END.length);
 }
 
 function local(open) {
@@ -77,15 +60,6 @@ function local(open) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const pulls = JSON.parse(gh([`repos/${REPO}/pulls?state=open&per_page=100`]));
-  const generated = section(pulls);
-  if (process.argv.includes("--write")) {
-    const [issue] = JSON.parse(gh([`repos/${REPO}/issues?labels=tracking&state=open&per_page=1`]));
-    if (!issue) throw new Error("no open issue has the tracking label");
-    const body = replace(issue.body ?? "", generated);
-    if (body !== issue.body) gh(["-X", "PATCH", `repos/${REPO}/issues/${issue.number}`, "--input", "-"], JSON.stringify({ body }));
-    console.log(`#${issue.number} ${body === issue.body ? "already up to date" : "updated"}.`);
-  } else {
-    console.log(generated.split("\n").slice(3, -1).join("\n"));
-    console.log(local(new Map(pulls.map((p) => [p.head.ref, p.number]))));
-  }
+  console.log(openPullRequests(pulls).join("\n") || "No open pull requests.");
+  console.log(local(new Map(pulls.map((p) => [p.head.ref, p.number]))));
 }
