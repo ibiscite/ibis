@@ -174,6 +174,26 @@ class CiResultTest(unittest.TestCase):
             self.assertIn("needs.sbom.result == 'success'", jobs[name]["if"])
             self.assertTrue(any("bash scripts/verify-sboms.sh" in step.get("run", "") for step in jobs[name]["steps"]))
 
+    def test_native_windows_and_linux_apps_ship_checked_in_the_nightly_only(self):
+        workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
+        jobs = workflow["jobs"]
+        checks = {"build-windows": ["package.py verify", "check-picker.py"],
+                  "build-linux": ['deb/check.sh "dist/$PACKAGE" screenshots "$IBIS_VERSION"']}
+        for name, commands in checks.items():
+            job = jobs[name]
+            self.assertTrue(job["if"].startswith("${{ !cancelled() && !startsWith(github.ref, 'refs/tags/v') && "), name)
+            self.assertIn(name, jobs["nightly"]["needs"])
+            self.assertIn(f"needs.{name}.result == 'success'", jobs["nightly"]["if"])
+            self.assertNotIn(name, jobs["publish"]["needs"])
+            self.assertNotIn("secrets.", str(job))
+            self.assertNotIn("continue-on-error", str(job))
+            steps = [step.get("run", "") + str(step.get("uses", "")) for step in job["steps"]]
+            attest = next(i for i, step in enumerate(steps) if "actions/attest-build-provenance@" in step)
+            for command in commands:
+                check = next(i for i, step in enumerate(steps) if command in step)
+                self.assertLess(check, attest, f"{name}: {command}")
+            self.assertTrue(any("actions/attest@" in step for step in steps), name)
+
     def test_signed_appcasts_are_checked_before_upload(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))
         steps = workflow["jobs"]["nightly"]["steps"]

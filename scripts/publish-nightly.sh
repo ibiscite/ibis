@@ -14,11 +14,17 @@ if [ "$decision" != publish ]; then exit 0; fi
 built=$(date -u '+%Y-%m-%d %H:%M UTC')
 version=$(node scripts/release-version.mjs version)
 cat > notes.md <<EOF
-**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. The Nightly is native Mac only for now. On Windows and Linux, use the [0.3.13 release](https://github.com/$REPO/releases/tag/v0.3.13) until native Nightlies are available.
+**Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken.
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
+**Mac:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
 
-**Command line:** \`ibis-<system>.tar.gz\` holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
+**Windows:** \`Ibis-Windows-x64.zip\` holds the native app for Windows 10 and 11. Unpack it, keep the folder together and open \`IbisPicker.exe\`.
+
+**Linux:** \`Ibis-Linux-x64.deb\` installs the native app on Ubuntu 26.04: \`sudo apt install ./Ibis-Linux-x64.deb\`, then open Ibis Nightly.
+
+**Updates on Windows and Linux:** these apps do not update themselves yet. To update, download the newest file from this page: replace the Windows folder, or install the newer \`.deb\` over the old one.
+
+**Command line:** \`ibis-<system>.tar.gz\` holds the Mac \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH. On Windows, \`ibis.exe\` is in the unpacked folder; on Linux, the package installs \`/usr/lib/ibis-nightly/ibis\`.
 
 **First launch.** macOS may say the app cannot be checked for malicious software: open System Settings → Privacy & Security and choose Open Anyway.
 

@@ -1,7 +1,7 @@
 name: Preview builds
 
-# Builds the native Mac app and command line with checksums and
-# build-provenance attestations.
+# Builds the native Mac app and command line, and for the Nightly the native
+# Windows and Linux apps, with checksums and build-provenance attestations.
 #
 # - At 02:07 UTC the rolling "nightly" pre-release is rebuilt from main's head,
 #   if its push CI passed and the nightly does not have it yet. Main's CI is
@@ -24,8 +24,8 @@ name: Preview builds
 #
 # Builds from a v tag are the app "Ibis". Every other build is "Ibis Nightly",
 # a separate app with a version such as
-# 0.1.1-nightly.20261019223000 and its own update feed. Only the native Mac
-# app and its command line are built for Nightly.
+# 0.1.1-nightly.20261019223000 and its own update feed. The Nightly also
+# carries the native Windows zip and Linux deb, which do not update themselves.
 
 on:
   push:
@@ -167,7 +167,8 @@ jobs:
           ref: ${{ github.sha }}
 
       # cargo-about's own release build, pinned by its SHA-256 digest.
-      - name: Install cargo-about
+      - &install-cargo-about
+        name: Install cargo-about
         env:
           VERSION: 0.9.3
           DIGEST: 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4
@@ -340,6 +341,172 @@ jobs:
           - { name: macOS (Apple silicon), os: *macos, target: aarch64-apple-darwin }
     defaults: *bash-defaults
     steps: *build-steps
+
+  # The native Windows and Linux apps ship in the Nightly only, each with
+  # the ibis command it bundles. Each job builds its package, checks it the
+  # way its README describes (unpack or install, run ibis, drive the picker),
+  # then attests it with its provenance and SBOM. Neither holds a secret.
+  build-windows:
+    name: Build (Windows)
+    needs: *build-needs
+    if: &native-nightly-if ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/v') && needs.inputs.result == 'skipped' && (github.event_name != 'schedule' || needs.nightly-commit.outputs.build == 'true') && needs.notices.result == 'success' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    defaults: *bash-defaults
+    env:
+      TARGET: x86_64-pc-windows-msvc
+      PACKAGE: Ibis-Windows-x64.zip
+    steps:
+      - &native-checkout
+        name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - &native-provenance
+        name: Verify provenance source commit
+        env:
+          WORKFLOW_SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$WORKFLOW_SHA" ]; then
+            echo "::error::Nightly and workflow commits differ."
+            exit 1
+          fi
+
+      - &native-node
+        name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      # The command line and Settings report this, so a report names the build.
+      - &native-version
+        name: Choose the Nightly version
+        run: |
+          version=$(node scripts/release-version.mjs expected "$GITHUB_REF")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IBIS_VERSION=$version+${GITHUB_SHA:0:7}" >> "$GITHUB_ENV"
+
+      - &native-notices
+        name: Download the notices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-notices
+          path: target/notices
+
+      - name: Build the picker zip and its ibis
+        run: |
+          rustup target add "$TARGET"
+          cargo build --locked --release -p ibis --target "$TARGET"
+          python native/windows/package/package.py build "target/$TARGET/release/ibis.exe" target/notices "dist/$PACKAGE"
+
+      - name: Unpack the zip and run its ibis
+        run: python native/windows/package/package.py verify "dist/$PACKAGE" "$IBIS_VERSION"
+
+      - name: Drive the unpacked picker
+        shell: pwsh
+        run: |
+          $destination = Join-Path $env:RUNNER_TEMP picker
+          Expand-Archive "dist/$env:PACKAGE" $destination
+          python -B native/windows/qualification/check-picker.py (Join-Path $destination IbisPicker.exe)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - &native-checksums
+        name: Write the checksums and SBOM
+        run: |
+          (cd dist && sha256sum "$PACKAGE") > "SHA256SUMS-$TARGET.txt"
+          mv "SHA256SUMS-$TARGET.txt" dist/
+          cat "dist/SHA256SUMS-$TARGET.txt"
+          python=python3
+          if [ "$RUNNER_OS" = Windows ]; then python=python; fi
+          "$python" scripts/sbom.py sbom "$TARGET" "$VERSION"
+          "$python" scripts/sbom.py --check "$VERSION" sbom/*.cdx.json
+
+      - &native-provenance-attestation
+        name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - &native-sbom-attestation
+        name: Attest the package's SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/Ibis-*
+          sbom-path: sbom/Ibis-*.cdx.json
+
+      - &native-keep-sboms
+        name: Keep the SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ env.TARGET }}
+          path: sbom/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - &native-keep-packages
+        name: Keep the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ibis-${{ env.TARGET }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  build-linux:
+    name: Build (Linux)
+    needs: *build-needs
+    if: *native-nightly-if
+    runs-on: *linux
+    timeout-minutes: 60
+    permissions: *attest-permissions
+    defaults: *bash-defaults
+    env:
+      TARGET: x86_64-unknown-linux-gnu
+      PACKAGE: Ibis-Linux-x64.deb
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+    steps:
+      - *native-checkout
+      - *native-provenance
+      - *native-node
+      - *native-version
+
+      - name: Install GTK and the package check's tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev dpkg-dev fakeroot \
+            desktop-file-utils libgtk-3-bin xvfb xauth x11-utils openbox xdotool xclip imagemagick \
+            dbus-daemon at-spi2-core python3-gi gir1.2-atspi-2.0 python3-pyatspi
+
+      # The package's notices also cover the GTK shell's crates.
+      - *install-cargo-about
+
+      - name: Build the picker package and its ibis
+        run: |
+          cargo build --locked --release -p ibis
+          cargo build --locked --release --manifest-path native/linux/Cargo.toml --features nightly
+          python3 native/linux/deb/notices.py . target/gtk-notices
+          bash native/linux/deb/build.sh --nightly target/release target/gtk-notices "dist/$PACKAGE"
+
+      - name: Install the package, run its ibis and drive the picker
+        run: bash native/linux/deb/check.sh "dist/$PACKAGE" screenshots "$IBIS_VERSION"
+
+      - name: Keep the picker screenshot
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: picker-${{ env.TARGET }}
+          path: screenshots/*
+          if-no-files-found: warn
+          retention-days: 14
+
+      - *native-checksums
+      - *native-provenance-attestation
+      - *native-sbom-attestation
+      - *native-keep-sboms
+      - *native-keep-packages
 
   release-checks:
     name: Release checks (Linux)
@@ -842,8 +1009,10 @@ jobs:
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
-      && needs.sbom.result == 'success' && needs.install.result == 'success' }}
-    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install]
+      && needs.sbom.result == 'success' && needs.install.result == 'success'
+      && needs.build-windows.result == 'success' && needs.build-linux.result == 'success' }}
+    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install,
+            build-windows, build-linux]
     runs-on: *macos
     timeout-minutes: 15
     # Holds the Sparkle update signing key.
