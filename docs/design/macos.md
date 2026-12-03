@@ -21,52 +21,51 @@ The [native app](../../native/macos/README.md) is layout over the system's own
 parts ([0066](../decisions/0066-native-shells-use-system-parts.md)). It draws
 nothing that macOS already draws.
 
-- **Window:** a non-activating `NSPanel` on Liquid Glass (`NSGlassEffectView`),
-  and an opaque window under Reduce Transparency. Like Spotlight it closes when
+- **Window:** a non-activating `NSPanel`. Like Spotlight it closes when
   focus leaves it, except while its details popover or the library chooser is
-  open. Its corners are 26 pt. Increase
-  Contrast adds a separator outline. The app targets macOS 26 and later: any
+  open. The search field and the footer sit on Liquid Glass and the results on
+  a standard material (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). The material is chosen from a
+  capture over a real wallpaper and a document window, never the review
+  gradient. Reduce Transparency and Increase Contrast are the system's to
+  apply. Corners are concentric with the window. The app targets macOS 26 and later: any
   API newer than 26 goes through a shared part with an availability check
   (`SystemGlass`, `.systemGlass(corner:)`), never a screen alone.
-- **Content:** SwiftUI. It uses standard buttons (`.borderedProminent`,
-  `.borderless` and `.link`), `Menu`, `Picker`, popovers, `ProgressView`,
+- **Content:** SwiftUI. It uses standard buttons (`.borderedProminent` for
+  the one default action, `.bordered` otherwise), `Menu`, `Picker`, popovers, `ProgressView`,
   `ContentUnavailableView`, `Form` with the grouped style and
   `NavigationSplitView`. Text fields that need exact focus and caret control
   are `NSTextField`s.
 - **Colour and symbols:** semantic system colours and the person's accent.
   Icons are SF Symbols. The bird is the brand's: the menu bar, the app icon
   and, by default, the search field. The search field shows the colour bird by
-  default, on the icon column; Settings › Appearance offers the magnifying glass
-  or none (the maintainer, 2026-11-28). More appearance choices later, in the
-  spirit of Alfred's themes.
-- **Menus:** Actions (⌘K), the format menu and row menus are `NSMenu`s, opened
-  at the control that owns them, with system section headers.
-- **Grid:** one scale multiplies every size, so Larger Text and ⌘+ scale the
-  whole picker. One grid (`PickerGrid`) sets every x: icons, section headings
-  and the footer start on `edge` (18 pt); the search glyph, kind symbols and
-  status symbol share the 30 pt icon column; the query, hint, titles and
-  bylines start on `title` (58 pt); the selection fill keeps `rowInset` (8 pt).
-  Review shots fail when the glyph and the first row's icon, or the query and
-  its title, differ by more than half a point. On a short display, the
+  default; Settings › Appearance offers the magnifying glass or none (the
+  maintainer, 2026-11-28, confirmed 2026-12-03). Layout places the icon
+  against the search text, on its baseline and optical centre at every text
+  size and in both directions, never by offsets tuned to one size. More
+  appearance choices later, in the spirit of Alfred's themes.
+- **Menus and keys:** the format is a pop-up of formats only, and Actions
+  (⌘K) a pull-down menu with every command, unavailable ones dimmed. Each
+  command shows its key in its menu, and a control names its key in its help
+  tag; no control draws a key cap (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)).
+- **Layout:** the system's text styles, controls and padding set every
+  height and edge; nothing is a fixed point value. Larger Text and ⌘+ scale
+  the picker. On a short display, the
   results viewport takes the space left after search, status and delivery.
   After the engine accepts an arrow key move, a clipped row scrolls fully into
   view at the nearest edge. Moving to a row already in view keeps the scroll position.
-- **Type on glass:** named styles in `PickerGrid` set the font and ink for
-  the picker and Peek. Text starts at 12 pt. Headings, bylines, dates and
-  notices use quiet ink derived from the system label and kept opaque over
-  glass. Settings blends its quiet ink against the Settings card. On the selection,
-  the system accent determines which ink has stronger contrast. Inline text
-  actions use medium-weight label ink with an underline. Filled buttons and
-  menu controls keep their native cues.
+- **Type:** the system text styles (Title 1 for search, then Headline, Body,
+  Callout and Subheadline) in the semantic colours (primary, secondary,
+  tertiary) (the maintainer, 2026-12-03, [0066](../decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). The system draws text on the selection
+  and on materials. Actions are buttons, never underlined text.
 - **Footer:** the footer stays while a library is ready. The citation uses
-  primary text on the panel's own glass. Pending references use the quiet
-  style, and the count includes added references. The delivery button owns
-  the ↩ key cap. A click opens Details for one reference and the references
-  menu for several. The delivery button falls back to one word ("Paste",
-  "Copy") rather than clip, reads "Copy Citation ⌥↩" while Option is held, and
-  sits beside a labelled "Actions ⌘K". Without a citation, the bar shows a
-  disabled Copy Citation action. A removal says "Removed Vale · Undo ⌘Z"
-  for four seconds.
+  primary text. Pending references use secondary text, and the count includes
+  added references. The delivery action is the default button, so Return is
+  implied. A click on the citation opens Details for one reference and the
+  references menu for several. The delivery button falls back to one word
+  ("Paste", "Copy") rather than clip, offers Copy Citation (⌥↩) as its Option
+  alternative, and sits beside Actions. Without a citation, the bar shows a
+  disabled Copy Citation action. A removal says "Removed Vale" with Undo for
+  four seconds.
 - **Empty states:** a search that misses keeps the previous results height and
   offers Clear Search and Open Library. Before a library is chosen, the search
   field says “Choose a library to search” and typing opens the chooser. When
@@ -112,10 +111,10 @@ order; this page stays the design they follow.
   location and keys. Depth sits behind each row's **Details…**, and search
   finds every option.
 - **Your clipboard comes back:** a pasted citation is marked transient so
-  clipboard managers skip it. Restoring what you had copied waits for a
-  setting, off by default: no signal says when the app has read the paste,
-  and restoring too early would paste the old contents
-  ([delivery](delivery.md)).
+  clipboard managers skip it. **Restore the clipboard after pasting**, off by
+  default, puts back what you had copied a second after the paste: no signal
+  says when the app has read the paste, and restoring too early would paste
+  the old contents ([delivery](delivery.md)).
 - **The opening key is a chord** (as ⌥ Space is), offered with an
   alternative when it is taken.
 - **Selected words start the search:** in a Mac app that can receive Paste,
@@ -178,7 +177,7 @@ placement and focus.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
   less than 10 minutes after the picker hides. One line says “Where you left
-  off, 3 minutes ago · Start Over ⌘⌫”. Clicking away, toggling the picker closed, or Esc when nothing
+  off, 3 minutes ago” with Start Over, also in Actions; Start Over has no key. Clicking away, toggling the picker closed, or Esc when nothing
   remains to close or clear hides it. Closing Peek or the details popover
   leaves it open. Start Over or a successful copy or paste clears the draft.
 - **Keep Open** (⌘K): a small floating picker beside the document that stays
@@ -253,9 +252,9 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   dividers between its children. Keep a single floating layer open and fit it
   to the region it belongs to. The result of a Settings search stays visible
   when its form settles. See [0062](../decisions/0062-closed-parts-owned-space-fitted-layers.md).
-- **Make commands discoverable from the keyboard and pointer.** Show a
-  command’s key beside its control and include the command in the appropriate
-  menu. Preserve the Mac’s standard key equivalents and modifier order
+- **Make commands discoverable from the keyboard and pointer.** Put every
+  command in the appropriate menu with its key equivalent, and name the key in
+  the control’s help tag. Preserve the Mac’s standard key equivalents and modifier order
   (⌃⌥⇧⌘). Support Full Keyboard Access and give controls a visible press
   state and meaningful accessible names. See [Keyboards](https://developer.apple.com/design/human-interface-guidelines/keyboards).
 - **Follow the person’s appearance and accessibility settings.** Follow the
@@ -269,8 +268,8 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 - **VoiceOver follows the picker.** Moving through results reads the title and
   first author. Holding an arrow key reads the latest selection when movement
   settles. VoiceOver reads the result count after typing, new notices and
-  changes to the citation, including Undo and Start Over. Tab reads the
-  reference it added.
+  changes to the citation, including Undo and Start Over. ⇧↩ reads the
+  reference it added; Tab moves focus.
 - **Updates apply when nobody is using Ibis.** Sparkle downloads and verifies
   an update in the background. Ibis installs it and relaunches, quietly, once
   the picker is hidden with no citation in progress and no Settings, Library or
@@ -284,7 +283,7 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 | Block | Rule | Current Tauri owner |
 | --- | --- | --- |
 | Windows and toolbars | Use the system window controls and keep working content clear of them. Group related toolbar commands and give the primary action its own place. Keep the window title meaningful to the current view. [Windows](https://developer.apple.com/design/human-interface-guidelines/windows), [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) | `panel.rs`, `settings_window.rs`, `ui/Frame`, `ui/Window.css` |
-| Settings and sidebar | Open Settings with `⌘,`. Keep its leading sidebar with search. Use short labels, grouped rows, inset dividers and a detail line where the label needs it. Separate navigation groups with space. [Settings](https://developer.apple.com/design/human-interface-guidelines/settings), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) | `ui/SideNavigation`, `ui/SettingsSearch`, `Section`, `Group` and `Row` in `ui/Layout.tsx` |
+| Settings and sidebar | Open Settings with `⌘,`. On the Mac, use the standard `Settings` scene: a toolbar of tabs, each a grouped `Form`, until Settings has a page per library, then a leading sidebar with search. Use short labels, grouped rows, inset dividers and a detail line where the label needs it. Separate navigation groups with space. [Settings](https://developer.apple.com/design/human-interface-guidelines/settings), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) | `ui/SideNavigation`, `ui/SettingsSearch`, `Section`, `Group` and `Row` in `ui/Layout.tsx` |
 | Search and lists | Name what the field finds, show results on input and make clearing discoverable. Keep row alignment and geometry through hover, focus and selection. [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields), [Focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection) | `ui/SearchBar`, `ui/Option`, `ui/Band` |
 | Menus and pop-ups | Use short command names and an ellipsis when the command needs more input. Dim unavailable menu commands and use checkmarks for their state. A pop-up shows the current choice from a list of mutually exclusive values. [Menus](https://developer.apple.com/design/human-interface-guidelines/menus), [Pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) | `ui/Menu`, `ui/PopupButton`, `ui/Layer`, native `menu_bar.rs` |
 | Popovers and sheets | Keep brief detail adjacent to the control that opened it. Use a window-modal sheet for a scoped task. Use a panel when the person needs to watch the results while editing. Give modal tasks one clear route to finish and one to cancel. [Popovers](https://developer.apple.com/design/human-interface-guidelines/popovers), [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets) | `ui/Drawer`, `ui/Sheet`, `ui/ViewFrame`, `ui/layers` |
@@ -325,8 +324,8 @@ AppKit or SwiftUI supply the metrics for the running system.
 | Footnote and captions | 10 / 13 | Regular or Medium | |
 
 Apple recommends 13 pt by default and a 10 pt minimum for custom type on
-macOS. Both Ibis shells follow Ibis’s readability floor, target sizes and
-contrast rules.
+macOS. The native app uses these styles as they are; the Tauri app keeps
+Ibis’s 12 px floor.
 See [Typography](https://developer.apple.com/design/human-interface-guidelines/typography)
 and [Ibis accessibility](foundations.md#accessibility).
 
@@ -336,19 +335,9 @@ and [Ibis accessibility](foundations.md#accessibility).
 | --- | --- | --- |
 | Push button and pop-up heights | 16 mini, 20 small, 24 regular, 28 large | AppKit |
 | Search field heights | 24 small, 25 regular, 28 large | AppKit |
-| Settings switch | 36 × 16, thumb about 22 × 14 | Capture |
 | Menu | 24 row, 10 extra padding total, 11 separator | AppKit |
 | Plain window title bar | 32 high, close button 14 × 14 at (9, 9) | AppKit |
-| System Settings toolbar | 52 high, title 15 bold, window buttons centred at 25 | Capture |
-| Sidebar | About 232 wide including 10 inset. Row pitch 32 medium, 24 small, 40 large. Icon 20 with an 8 gap. Groups add about 12. | Capture and AppKit source list |
-| Settings content and cards | 20 margin, radius about 10, quaternary grouped fill, 10 between cards | Capture |
-| Settings section heading | 13 semibold primary, about 8 above the card and 30 below the preceding card | Capture |
-| Settings row | 10 side inset, inset hairline divider, about 38 for one line, 52–58 with detail, 49 with icon and chevron | Capture |
 
-Spotlight’s result row pitch, the menu’s padding split, and popover and menu
-corners and shadows still need measurements. `NSSwitch.sizeToFit` reported
-54 × 24 across control sizes, so the mini Settings switch uses the capture as
-its reference.
 
 ### Semantic colours
 

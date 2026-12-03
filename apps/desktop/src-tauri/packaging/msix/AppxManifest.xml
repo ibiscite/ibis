@@ -27,6 +27,7 @@
     <DisplayName>{{product}}</DisplayName>
     <PublisherDisplayName>{{publisher_name}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
+    <Description>{{description}}</Description>
     <virtualization:FileSystemWriteVirtualization>
       <virtualization:ExcludedDirectories>
         <virtualization:ExcludedDirectory>$(KnownFolder:RoamingAppData)\com.ibiscite.ibis</virtualization:ExcludedDirectory>
@@ -44,7 +45,7 @@
   </Resources>
   <Applications>
     <Application Id="Ibis" Executable="ibis-desktop.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="{{product}}" Description="Your next citation, a shortcut away."
+      <uap:VisualElements DisplayName="{{product}}" Description="{{description}}"
         BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png" />
       <Extensions>

@@ -123,12 +123,33 @@ catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotF
     failures.Add($"named values: {thrown.GetType().Name}: {thrown.Message}");
 }
 
+CheckBadReply("string error code", """{"id":1,"error":{"code":"-32602"}}"""u8.ToArray());
+CheckBadReply("fractional error code", """{"id":1,"error":{"code":-32602.5}}"""u8.ToArray());
+CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8.ToArray());
+
 foreach (string failure in failures)
     Console.Error.WriteLine(failure);
 Console.WriteLine(failures.Count == 0
     ? $"Decoded and re-encoded {turns.Count} shell turns with the generated contract."
     : $"{failures.Count} shell reply fixture checks failed.");
 return failures.Count == 0 ? 0 : 1;
+
+void CheckBadReply(string name, byte[] frame)
+{
+    try
+    {
+        PickerEngine.Reply(EngineMethods.PickerOpen, 1, frame);
+        failures.Add($"{name}: accepted a malformed reply");
+    }
+    catch (Exception thrown) when (thrown is JsonException || thrown.GetType() == typeof(IOException))
+    {
+        // The picker reconnects on either of these exceptions.
+    }
+    catch (Exception thrown)
+    {
+        failures.Add($"{name}: expected a connection failure, received {thrown.GetType().Name}");
+    }
+}
 
 static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> failures)
 {

@@ -185,6 +185,9 @@ enum PickerWord {
     case pickerNativeSearchGlyphMagnifier
     case pickerNativeSearchGlyphNone
     case pickerNativeSearchGlyphWords
+    case pickerNativeSettingsGiveBack
+    case pickerNativeSettingsGiveBackDescription
+    case pickerNativeSettingsGiveBackWords
     case pickerNativeSettingsLibraries
     case pickerNativeSettingsLibraryDescription
     case pickerNativeSettingsPasteAccess
@@ -308,7 +311,7 @@ enum PickerWords {
             .pasteSecureInput: "Secure Keyboard Entry is on.",
             .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
             .pasteTargetChanged: "The target app or window changed.",
-            .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
+            .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
@@ -347,7 +350,7 @@ enum PickerWords {
             .settingsSourceUnreadable: "File could not be opened",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
-            .shortcutNeedsModifier: "Include Control, Alt or Command. Shift alone is not enough.",
+            .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
             .shortcutNotAssigned: "Not assigned",
             .shortcutNotSaved: "Ibis could not confirm that the shortcut was saved.",
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
@@ -399,6 +402,9 @@ enum PickerWords {
             .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
+            .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
             .pickerNativeSettingsPasteAccess: "Paste access",

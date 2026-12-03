@@ -228,12 +228,17 @@ app-file-dialog-formats = { -library-formats }
 app-window-settings = Ibis Settings
 picker-native-settings-libraries = Libraries
 picker-native-settings-paste-access = Paste access
+picker-native-settings-give-back = Restore the clipboard after pasting
+picker-native-settings-give-back-description = A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.
+picker-native-settings-give-back-words = clipboard restore earlier history manager
 picker-native-settings-library-description = Choose the library Ibis searches.
 picker-native-settings-picker = Picker
 picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
+picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
+picker-native-shortcut-needs-modifier = Include Control, Option or Command. Shift alone is not enough.
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
@@ -1824,6 +1829,7 @@ app-project-citation-conflict = Citation keys { $keys } identify different works
 
 app-settings-error-changed = Settings changed while saving. Try again.
 app-settings-error-busy = Settings are being saved by another Ibis. Wait for it to finish, then try again.
+app-settings-error-still-saving = Settings are still being saved. Check again in a moment.
 app-settings-error-document-format = Choose a style for documents.
 app-settings-error-key-format = Choose a key format for LaTeX, Markdown and Obsidian.
 app-project-error-context-unavailable = The document’s bibliography and citation style could not be read. Try again.

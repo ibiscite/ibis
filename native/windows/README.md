@@ -18,7 +18,9 @@ to restore the engine's usual format.
 
 The picker opens as a borderless Acrylic popup near the upper third of
 the active display. Use Ctrl+Shift+Y to reopen it when the shortcut is
-available. Clicking outside the picker or pressing Escape with an empty
+available, or choose **Open Ibis** from the Ibis notification-area icon.
+The same menu opens the library chooser and Settings. Choose **Quit Ibis**
+to remove the icon and release the shortcut. Clicking outside the picker or pressing Escape with an empty
 search dismisses it. Escape clears a typed search first. Alt+F4 quits the picker. Search uses the Ibis mark
 and follows Windows text size and contrast settings. Results put the date
 at the trailing edge and leave it blank when the source has no date.
@@ -48,15 +50,16 @@ Start-Process (Join-Path $bundle 'IbisPicker.exe')
 ```
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
-bundled CLI runs the picker session on its private standard streams so search,
-preview, checked copy and acknowledgement share one turn sequence. Paste
-delivery and an installed MSIX package are future work.
+bundled CLI relays the picker session to the warm engine, or runs one of its
+own when none can be reached, so search, preview, checked copy and
+acknowledgement share one turn sequence. Paste delivery and an installed MSIX
+package are future work.
 
 ## Compare the two transports
 
 The console probe compares search, keyboard movement and preview text through
-the daemon and the private standard-stream engine. It checks that the private
-engine refuses a superseded preview and can copy again after a refused write.
+the daemon and the private standard-stream engine. It checks that both
+refuse a superseded preview and can copy again after a refused write.
 The private-stream probe also checks that a library warning takes priority
 over the copy explanation and that the match stays copyable.
 A Unix host exercises the daemon turns through its local socket.

@@ -956,7 +956,9 @@ final class PickerStore: ObservableObject {
         return { grant in
             withUtf8(grant.text) { text in
                 withUtf8(grant.html) { html in
-                    withUtf8(grant.rtf) { rtf in ibis_native_write(token, text, html, rtf, grant.paste) }
+                    withUtf8(grant.rtf) { rtf in
+                        ibis_native_write(token, text, html, rtf, grant.paste, grant.giveBack)
+                    }
                 }
             }
         }

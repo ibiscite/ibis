@@ -1,16 +1,10 @@
 # Decisions
 
-Lasting, hard-to-reverse decisions: licence, persisted formats, the public
-engine contract, network use, security boundaries and platforms. Everything
-else is decided in the pull request. Each decision is one file in
-[`decisions/`](decisions/) holding the current decision only; to change one,
-edit it in place with the date and the reason, and the old text stays in git
-history. Numbers match the ADRs these entries replaced, so older references
-still find them. Read only the file your task needs.
+Read the record for the decision and its rationale. The linked guides own current procedures.
 
 - [0002 Licence](decisions/0002-licence.md)
 - [0028 Engine first (replaces 0003 and 0005)](decisions/0028-engine-first.md)
-- [0004 Desktop shell (with 0012)](decisions/0004-desktop-shell.md)
+- [0004 Desktop shell (shell choice superseded by 0065)](decisions/0004-desktop-shell.md)
 - [0006 Sources](decisions/0006-sources.md)
 - [0007 Formatting (with 0028)](decisions/0007-formatting.md)
 - [0008 Offline by default](decisions/0008-offline-by-default.md)
@@ -19,7 +13,7 @@ still find them. Read only the file your task needs.
 - [0010 Search](decisions/0010-search.md)
 - [0016 Settings (with 0018, 0020, 0022, 0023 and 0027)](decisions/0016-settings.md)
 - [0031 What Ibis remembers per app](decisions/0031-what-ibis-remembers-per-app.md)
-- [0019 Updates](decisions/0019-updates.md)
+- [0019 Updates (Nightly switch superseded by 0071)](decisions/0019-updates.md)
 - [0021 Interface foundation](decisions/0021-interface-foundation.md)
 - [0024 Window permissions](decisions/0024-window-permissions.md)
 - [0030 Links and launchers](decisions/0030-links-and-launchers.md)
@@ -35,7 +29,7 @@ still find them. Read only the file your task needs.
 - [0041 System appearance follows the Linux desktop's dark preference](decisions/0041-linux-system-appearance.md)
 - [0042 Formats, apps and projects](decisions/0042-formats-apps-and-writings.md)
 - [0043 RIS and CSV libraries](decisions/0043-ris-and-csv-libraries.md)
-- [0044 One Lucide icon primitive](decisions/0044-lucide-icon-primitive.md)
+- [0044 One Lucide icon primitive (superseded by 0053)](decisions/0044-lucide-icon-primitive.md)
 - [0045 The citation line is a token field](decisions/0045-citation-line-token-field.md)
 - [0046 Official names and listings](decisions/0046-official-names-and-listings.md)
 - [0027 Process until 1.0 (with 0011, 0015 and 0017)](decisions/0027-process-until-1-0.md)
@@ -67,3 +61,4 @@ still find them. Read only the file your task needs.
 - [0072 Standards first, and reliability first](decisions/0072-standards-and-reliability-first.md)
 - [0073 Milestones, Zotero's document format, a merge queue and duplicate rows](decisions/0073-milestones-and-zotero-documents.md)
 - [0074 A narrow support window, the latest systems first](decisions/0074-latest-os-first.md)
+- [0075 A solo project, tested on the maintainer's machines, core first](decisions/0075-solo-project.md)
