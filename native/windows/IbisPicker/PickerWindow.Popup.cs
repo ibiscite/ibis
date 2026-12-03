@@ -19,6 +19,7 @@ public sealed partial class PickerWindow
 
     private WindowSubclass? popupSubclass;
     private bool shortcutRegistered;
+    private NotificationArea? notificationArea;
 
     private nint Handle => WinRT.Interop.WindowNative.GetWindowHandle(this);
 
@@ -44,6 +45,8 @@ public sealed partial class PickerWindow
         {
             popupSubclass = subclass;
             shortcutRegistered = RegisterHotKey(Handle, OpenPickerHotKey, ControlShiftNoRepeat, (uint)VirtualKey.Y);
+            notificationArea = new NotificationArea(Handle, shortcutRegistered, command =>
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command)));
         }
     }
 
@@ -129,9 +132,9 @@ public sealed partial class PickerWindow
 
     private void DismissPopup()
     {
-        if (shortcutRegistered)
+        if (shortcutRegistered || notificationArea?.IsRegistered == true)
             HidePopup();
-        else
+        else if (notificationArea?.WasRegistered != true)
         {
             // A conflicting shortcut must not leave an unreachable window running.
             Close();
@@ -147,6 +150,7 @@ public sealed partial class PickerWindow
 
     private void ReleasePopupShortcut()
     {
+        notificationArea?.Dispose();
         if (shortcutRegistered)
             UnregisterHotKey(Handle, OpenPickerHotKey);
         if (popupSubclass is { } subclass)
@@ -162,7 +166,43 @@ public sealed partial class PickerWindow
             return 0;
         }
 
+        if (notificationArea is { } area)
+        {
+            bool hadIcon = area.IsRegistered;
+            bool handled = area.HandleMessage(message, key, data);
+            if (hadIcon && !area.IsRegistered && !shortcutRegistered)
+                ShowPopup();
+            if (handled)
+                return 0;
+        }
+
         return DefSubclassProc(hwnd, message, key, data);
+    }
+
+    private void RunNotificationCommand(NotificationArea.Command command)
+    {
+        if (closing.IsCancellationRequested)
+            return;
+
+        switch (command)
+        {
+            case NotificationArea.Command.Open:
+                ShowPopup(fromShortcut: true);
+                break;
+            case NotificationArea.Command.ChooseLibrary:
+            case NotificationArea.Command.Settings:
+                OpenSettings(OpenSettingsButton);
+                if (settingsWindow is { } settings)
+                {
+                    SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
+                    if (command == NotificationArea.Command.ChooseLibrary)
+                        settings.ChooseLibraryWhenReady();
+                }
+                break;
+            case NotificationArea.Command.Quit:
+                Close();
+                break;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]
