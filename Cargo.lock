@@ -2343,6 +2343,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ibis-shell"
+version = "0.3.13"
+dependencies = [
+ "ibis-core",
+]
+
+[[package]]
 name = "ibis-sources"
 version = "0.3.13"
 dependencies = [
