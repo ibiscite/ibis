@@ -149,7 +149,7 @@ final class PickerAppearanceTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client())
         var chooserCalls = 0
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in }, defaults: TestDefaults())
         defer { withExtendedLifetime(panel) { store.dismiss() } }
 
         store.present(app: "com.example.invented-writer")

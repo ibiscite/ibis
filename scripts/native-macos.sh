@@ -137,10 +137,8 @@ if [[ "$mode" == test ]]; then
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
     hang_log="$root/screenshots/native-macos-test-hang.txt"
   fi
-  # Core Foundation uses CFFIXED_USER_HOME for preferences on macOS.
-  test_home=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
-  trap 'rm -rf "$test_home"' EXIT
-  mkdir -p "$test_home/Library/Preferences"
+  test_snapshot=$(mktemp -d "${TMPDIR:-/tmp}/ibis-native-tests.XXXXXXXX")
+  trap 'rm -rf "$test_snapshot"' EXIT
   preferences="$HOME/Library/Preferences"
   snapshot_preferences() {
     if [[ -d "$preferences" ]]; then
@@ -149,13 +147,12 @@ if [[ "$mode" == test ]]; then
         -exec shasum -a 256 {} + | LC_ALL=C sort
     fi
   }
-  snapshot_preferences > "$test_home/before"
+  snapshot_preferences > "$test_snapshot/before"
   test_status=0
-  HOME="$test_home" CFFIXED_USER_HOME="$test_home" \
-    python3 scripts/native-macos-watchdog.py "$hang_log" \
+  python3 scripts/native-macos-watchdog.py "$hang_log" \
       swift test --package-path "$package" --jobs 3 "${link_sdk[@]}" "$@" || test_status=$?
-  snapshot_preferences > "$test_home/after"
-  if ! cmp -s "$test_home/before" "$test_home/after"; then
+  snapshot_preferences > "$test_snapshot/after"
+  if ! cmp -s "$test_snapshot/before" "$test_snapshot/after"; then
     echo "Native Mac tests changed preferences in the real home directory." >&2
     exit 1
   fi

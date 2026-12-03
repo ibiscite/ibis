@@ -1,12 +1,23 @@
-import XCTest
+@testable import IbisNative
 
-extension XCTestCase {
-    func makeTestDefaults() throws -> UserDefaults {
-        let suite = "IbisNativeTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock {
-            defaults.removePersistentDomain(forName: suite)
-        }
-        return defaults
+final class TestDefaults: PreferenceStore {
+    private var values: [String: Any] = [:]
+
+    func dictionary(forKey key: String) -> [String: Any]? {
+        values[key] as? [String: Any]
     }
+
+    func integer(forKey key: String) -> Int {
+        values[key] as? Int ?? 0
+    }
+
+    func set(_ value: Any?, forKey key: String) {
+        values[key] = value
+    }
+
+    func removeObject(forKey key: String) {
+        values.removeValue(forKey: key)
+    }
+
+    func synchronize() -> Bool { true }
 }

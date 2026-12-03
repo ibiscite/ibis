@@ -16,7 +16,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
     private let visibleFrame: (NSScreen) -> NSRect
-    private var placement = PickerPlacement(defaults: .standard)
+    private var placement: PickerPlacement
     private var shown = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
@@ -36,11 +36,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+         defaults: PreferenceStore = UserDefaults.standard,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
         opener = useLibrary
         self.visibleFrame = visibleFrame
+        placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
         peek = PeekPanel()
         host.safeAreaRegions = []
