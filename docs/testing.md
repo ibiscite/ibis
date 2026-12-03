@@ -173,18 +173,21 @@ the focused local check is:
 node --test --test-name-pattern='Release Please bumps every workspace crate' scripts/release-config.test.mjs
 ```
 
-**CI result** is the required build check. Script tests and dependency policy
-always run. Commit identities are checked on the PR before queue entry. The desktop bundle, frontend tests, app
-lint and app tests are selected together when the Tauri code or its Rust
-dependencies can change. Generated-file checks use the headless generator
-when only the engine, MCP or CLI files can change. Rust edits under
-`crates/ibis-core/src/contract/` select the full suite. When selected, `Rust and desktop` runs
-on Ubuntu, macOS and Windows, with one job per system. An app-only Swift change
-runs the native Mac picker on macOS alongside the always-on checks. The Mac
-build also runs when its FFI, bundled CLI, or shared inputs change. The local
-gate runs the same Mac build and tests on macOS. A newer push to a PR
-cancels its superseded build. Label edits leave build checks in place.
-Add `ci:full` before the next push to request the full suite.
+**CI result** requires every selected job to pass. Unknown inputs select all
+applicable checks. A newer push cancels superseded PR checks. Add `ci:full`
+before the next push to select every PR check.
+
+| Job | Where it runs |
+| --- | --- |
+| Plan, web scripts and CI result | Every PR, merge group and main run. The plan checks checkout portability before selecting builds. |
+| Public commit identities | PRs and main pushes. |
+| Dependency policy and workflow validation | Changes to dependency metadata, workflows or other inputs that require the full plan, plus scheduled and manual runs. |
+| Rust and native builds | Selected Rust and platform inputs. Linux checks the workspace and generated files. Windows checks affected workspace and WinUI inputs. macOS checks the native picker when its app, FFI or bundled CLI changes. |
+| Tauri bundle and desktop checks | Tauri changes and changes to its build inputs, with coverage on Linux, Windows and macOS. |
+| Picture gate and CSL suite | Changes to canvas inputs and CSL inputs, respectively. |
+| Release qualification and broad workspace tests | Affected main pushes and scheduled or manual qualification. Release qualification includes performance budgets and minimum Rust. |
+| CodeQL, fuzzing and system WebKit | CodeQL scans main, release tags and its schedule. Fuzzing and system WebKit run on the CI schedule and manual runs. |
+
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
 for every author. **Review gate** runs main's code to require an
 [independent review](development.md#landing-pitfalls) of guarded paths. Handoff edits leave the build running. After retargeting a PR onto `main`, push a commit to run builds
@@ -259,6 +262,9 @@ qualification result** and each journey's evidence. Its tools come from the
 workflow's own commit, so a tooling fix applies before the next Nightly. On a
 hosted Mac it grants paste permission to the staged bundle only
 (`scripts/macos-grant-paste.sh`), since nobody can answer the prompt there.
+Ubuntu and Windows are qualified only when that Nightly's run published them
+(`NIGHTLY_TAURI` in `preview.yml` at the Nightly's commit); while the Windows
+and Linux Nightly is paused, the result requires the Mac alone.
 The macOS installed job launches the verified nightly with 10,000 generated
 BibTeX references and samples it after four minutes hidden. It sums physical
 footprint across the app and its WebKit helpers and reports interrupt wake-ups (`ri_interrupt_wkups`) per
