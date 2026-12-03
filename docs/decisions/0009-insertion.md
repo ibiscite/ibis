@@ -12,7 +12,8 @@ is therefore a Mac setting, off by default (Settings › General › Pasting): a
 second after the paste keys, the earlier items come back with every type,
 unless something was copied meanwhile or the paste became a copy. Where macOS
 would ask before Ibis reads the clipboard, nothing is read and the citation
-stays. Native proof, timing and permission rules are in
+stays, as it does when the earlier clipboard cannot be read whole within a
+short budget. Native proof, timing and permission rules are in
 [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,

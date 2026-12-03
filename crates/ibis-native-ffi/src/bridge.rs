@@ -1,4 +1,4 @@
-use crate::clipboard::{self, GIVE_BACK_AFTER, Marked};
+use crate::clipboard::{self, GIVE_BACK_AFTER, Marked, Saver};
 use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
 use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
@@ -58,6 +58,8 @@ thread_local! {
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The pasted citation, until its paste settles.
     static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
+    /// Reads the clipboard a paste replaces, one read at a time.
+    static SAVER: Saver = Saver::new();
 }
 
 #[derive(Clone)]
@@ -344,12 +346,14 @@ unsafe extern "C" fn ibis_native_write(
     let content = ClipboardContent { text, html, rtf };
     // Nothing is read where macOS would ask the person first.
     let give_back = paste && give_back && clipboard::readable_without_asking(&board);
-    let (receipt, marked) = clipboard::write_citation(&board, MARKED.take(), content, paste, give_back, |publish| {
-        TARGET
-            .write_copy(paste.then_some(attempt), || {
-                Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
-            })
-            .unwrap_or(0)
+    let (receipt, marked) = SAVER.with(|saver| {
+        clipboard::write_citation(&board, saver, MARKED.take(), content, paste, give_back, |publish| {
+            TARGET
+                .write_copy(paste.then_some(attempt), || {
+                    Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+                })
+                .unwrap_or(0)
+        })
     });
     MARKED.set(marked);
     receipt

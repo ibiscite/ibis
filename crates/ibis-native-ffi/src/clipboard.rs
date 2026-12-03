@@ -1,11 +1,12 @@
 use ibis_core::contract::ClipboardContent;
-use objc2::rc::Retained;
+use objc2::rc::autoreleasepool;
 use objc2::runtime::{NSObjectProtocol, ProtocolObject};
 use objc2::sel;
-use objc2_app_kit::{
-    NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardType, NSPasteboardWriting,
-};
+use objc2_app_kit::{NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardItem, NSPasteboardWriting};
 use objc2_foundation::{NSArray, NSData, NSString};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::thread;
 use std::time::Duration;
 
 /// Marks a pasted citation for clipboard managers to skip
@@ -15,6 +16,11 @@ const TRANSIENT: &str = "org.nspasteboard.TransientType";
 
 /// Nothing larger is held in memory to give back; the citation then stays.
 const SAVED_LIMIT: usize = 64 * 1024 * 1024;
+
+/// How long a paste waits to read the clipboard it replaces: one native
+/// query's 50 ms (decision 0029). Past it the paste goes ahead and the
+/// citation stays.
+const SAVE_BUDGET: Duration = Duration::from_millis(50);
 
 /// How long after the paste keys the destination has to read the citation.
 /// macOS reports no moment when a paste is read, so text expanders wait
@@ -83,31 +89,108 @@ pub(crate) fn readable_without_asking(board: &NSPasteboard) -> bool {
     !board.respondsToSelector(sel!(accessBehavior)) || board.accessBehavior() == NSPasteboardAccessBehavior::AlwaysAllow
 }
 
-/// Every item the clipboard held, with every type it could be read as. It
-/// lives only in memory until it is given back, and is never logged.
-struct Saved(Vec<Vec<(Retained<NSPasteboardType>, Retained<NSData>)>>);
+/// Every item the clipboard held, with every type it could be read as, in
+/// plain bytes so it can leave the reading thread. It lives only in memory
+/// until it is given back, and is never logged.
+struct Saved(Vec<Vec<(String, Vec<u8>)>>);
 
-/// Read what the clipboard holds now, or nothing when an item cannot be read
-/// or the whole is too large to hold.
-fn save(board: &NSPasteboard) -> Option<Saved> {
+/// Reads the clipboard a paste replaces, on its own thread, so a source app
+/// that supplies a type slowly, or never, cannot hold up the paste
+/// (decision 0029). One read runs at a time: while a read outlives its
+/// paste, later pastes read nothing.
+pub(crate) struct Saver {
+    busy: Arc<AtomicBool>,
+    budget: Duration,
+    limit: usize,
+}
+
+impl Saver {
+    pub(crate) fn new() -> Self {
+        Self::with(SAVE_BUDGET, SAVED_LIMIT)
+    }
+
+    fn with(budget: Duration, limit: usize) -> Self {
+        Self {
+            busy: Arc::new(AtomicBool::new(false)),
+            budget,
+            limit,
+        }
+    }
+
+    /// What `board` holds now, or nothing when it is not read whole within
+    /// the budget and the limit.
+    fn save(&self, board: &NSPasteboard) -> Option<Saved> {
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        let busy = Busy(Arc::clone(&self.busy));
+        let name = board.name().to_string();
+        let count = board.changeCount();
+        let limit = self.limit;
+        let abandoned = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&abandoned);
+        let (sender, receiver) = mpsc::sync_channel(1);
+        // A thread that cannot start drops `busy` with it.
+        thread::Builder::new()
+            .name("ibis-clipboard-save".to_owned())
+            .spawn(move || {
+                let _busy = busy;
+                let saved = autoreleasepool(|_| {
+                    read(
+                        &NSPasteboard::pasteboardWithName(&NSString::from_str(&name)),
+                        count,
+                        limit,
+                        &stop,
+                    )
+                });
+                let _ = sender.send(saved);
+            })
+            .ok()?;
+        let saved = receiver.recv_timeout(self.budget).ok().flatten();
+        if saved.is_none() {
+            abandoned.store(true, Ordering::Release);
+        }
+        // Copied while it was read: what was saved is not what the paste replaces.
+        saved.filter(|_| board.changeCount() == count)
+    }
+}
+
+/// Frees the reader when its thread ends.
+struct Busy(Arc<AtomicBool>);
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+/// Every item and type on `board` while it still holds the write counted
+/// `count`, or nothing when any type cannot be read, so a restore is never
+/// partial. AppKit tells no size before a read, so each type is measured as
+/// it arrives, before Ibis copies it, and reading stops at the first that
+/// brings the total over `limit`; the budget bounds a single large type.
+fn read(board: &NSPasteboard, count: isize, limit: usize, stop: &AtomicBool) -> Option<Saved> {
     let mut size = 0usize;
     let mut items = Vec::new();
     for item in board.pasteboardItems()?.to_vec() {
         let mut flavors = Vec::new();
         for kind in item.types().to_vec() {
-            let Some(data) = item.dataForType(&kind) else { continue };
-            size = size.saturating_add(data.len());
-            if size > SAVED_LIMIT {
+            if stop.load(Ordering::Acquire) {
                 return None;
             }
-            flavors.push((kind, data));
+            let data = item.dataForType(&kind)?;
+            size = size.saturating_add(data.len());
+            if size > limit {
+                return None;
+            }
+            flavors.push((kind.to_string(), data.to_vec()));
         }
         if flavors.is_empty() {
             return None;
         }
         items.push(flavors);
     }
-    Some(Saved(items))
+    (board.changeCount() == count).then_some(Saved(items))
 }
 
 /// Put `saved` back while the clipboard still holds the write counted
@@ -120,7 +203,7 @@ fn give_back(board: &NSPasteboard, saved: &Saved, written: isize) -> Option<isiz
     for flavors in &saved.0 {
         let item = NSPasteboardItem::new();
         for (kind, data) in flavors {
-            if !item.setData_forType(data, kind) {
+            if !item.setData_forType(&NSData::with_bytes(data), &NSString::from_str(kind)) {
                 return None;
             }
         }
@@ -155,11 +238,12 @@ impl Marked {
 /// Write a citation through `commit`, which calls the given publish at most
 /// once and returns the write's receipt, or 0. A paste write carries the
 /// transient marker; a copy does not. With `give_back`, which the caller
-/// grants only where macOS would not ask, a paste saves what it replaces;
-/// a paste over an earlier pasted citation still owes what came before that
-/// one. Returns the receipt and the pasted citation still to settle.
+/// grants only where macOS would not ask, a paste saves what it replaces
+/// through `saver`; a paste over an earlier pasted citation still owes what
+/// came before that one. Returns the receipt and the pasted citation still to settle.
 pub(crate) fn write_citation(
     board: &NSPasteboard,
+    saver: &Saver,
     marked: Option<Marked>,
     content: ClipboardContent<'_>,
     paste: bool,
@@ -171,7 +255,7 @@ pub(crate) fn write_citation(
         .as_ref()
         .is_some_and(|marked| marked.written == board.changeCount());
     let fresh = if paste && give_back && !over_citation {
-        save(board)
+        saver.save(board)
     } else {
         None
     };
@@ -265,9 +349,12 @@ fn next((owner, written): (u32, isize), receipt: u32, current: isize, pasted: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2::rc::Retained;
+    use provider::Provider;
     use std::sync::{Mutex, MutexGuard, PoisonError};
+    use std::time::Instant;
 
-    /// AppKit's pasteboards are used from one thread in the app; tests take turns.
+    /// AppKit's pasteboards are written from one thread in the app; tests take turns.
     static SERIAL: Mutex<()> = Mutex::new(());
 
     fn private_board() -> (MutexGuard<'static, ()>, Retained<NSPasteboard>) {
@@ -309,9 +396,57 @@ mod tests {
         give_back: bool,
         receipt: u32,
     ) -> (u32, Option<Marked>) {
-        write_citation(board, marked, content(), paste, give_back, |publish| {
+        write_through(board, &Saver::new(), marked, paste, give_back, receipt)
+    }
+
+    fn write_through(
+        board: &NSPasteboard,
+        saver: &Saver,
+        marked: Option<Marked>,
+        paste: bool,
+        give_back: bool,
+        receipt: u32,
+    ) -> (u32, Option<Marked>) {
+        write_citation(board, saver, marked, content(), paste, give_back, |publish| {
             publish().ok().flatten().map_or(0, |_| receipt)
         })
+    }
+
+    /// A paste with the setting on, which must take no longer than the
+    /// budget and some slack for a busy machine, and must owe nothing back.
+    fn paste_owes_nothing(board: &NSPasteboard, saver: &Saver) {
+        let start = Instant::now();
+        let (receipt, mut marked) = write_through(board, saver, None, true, true, 7);
+        let took = start.elapsed();
+        assert!(took < Duration::from_millis(500), "the paste waited {took:?}");
+        assert_eq!(receipt, 7);
+        assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
+        assert_eq!(settle(board, &mut marked, 7, true), None);
+        assert_eq!(text(board, "public.utf8-plain-text").as_deref(), Some(content().text));
+    }
+
+    /// Waits for a read that outlived its paste to end, as a hung source's does once it answers.
+    fn wait_idle(saver: &Saver) {
+        let start = Instant::now();
+        while saver.busy.load(Ordering::Acquire) {
+            assert!(start.elapsed() < Duration::from_secs(10), "the read never ended");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// One invented item with rich text, and an invented type that
+    /// `provider` supplies only when read and AppKit cannot convert.
+    fn copy_lazily(board: &NSPasteboard, provider: &Provider) {
+        board.clearContents();
+        let item = NSPasteboardItem::new();
+        item.setData_forType(
+            &NSData::with_bytes(b"{\\rtf1 invented note}"),
+            &NSString::from_str("public.rtf"),
+        );
+        let kinds = NSArray::from_retained_slice(&[NSString::from_str("org.example.invented-note")]);
+        assert!(item.setDataProvider_forTypes(ProtocolObject::from_ref(provider), &kinds));
+        let items = [ProtocolObject::<dyn NSPasteboardWriting>::from_retained(item)];
+        assert!(board.writeObjects(&NSArray::from_retained_slice(&items)));
     }
 
     /// Two invented items, the first with two flavors and its own concealed marker.
@@ -430,7 +565,7 @@ mod tests {
     fn a_write_that_publishes_nothing_leaves_the_earlier_paste_to_settle() {
         let (_turn, board) = private_board();
         let (_, marked) = write(&board, None, true, 7);
-        let (receipt, mut marked) = write_citation(&board, marked, content(), false, false, |_| 0);
+        let (receipt, mut marked) = write_citation(&board, &Saver::new(), marked, content(), false, false, |_| 0);
         assert_eq!(receipt, 0);
         assert!(settle(&board, &mut marked, 7, false).is_some());
         assert_eq!(text(&board, TRANSIENT), None);
@@ -440,8 +575,58 @@ mod tests {
     fn with_the_setting_off_nothing_is_saved_or_given_back() {
         let (_turn, board) = private_board();
         copy_two_items(&board);
-        let (_, marked) = write(&board, None, true, 7);
+        let (_, mut marked) = write(&board, None, true, 7);
         assert!(marked.as_ref().is_some_and(|marked| !marked.gives_back(7)));
+        assert_eq!(settle(&board, &mut marked, 7, true), None);
+        assert!(marked.is_none());
+        assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content().text));
+    }
+
+    #[test]
+    fn a_source_slower_than_the_budget_gives_nothing_back() {
+        let (_turn, board) = private_board();
+        let (provider, _release) = Provider::new(Duration::from_secs(1), true);
+        copy_lazily(&board, &provider);
+        let saver = Saver::new();
+        paste_owes_nothing(&board, &saver);
+        wait_idle(&saver);
+    }
+
+    #[test]
+    fn a_source_that_never_answers_holds_up_no_paste() {
+        let (_turn, board) = private_board();
+        let (provider, release) = Provider::new(Duration::from_secs(60), true);
+        copy_lazily(&board, &provider);
+        let saver = Saver::new();
+        paste_owes_nothing(&board, &saver);
+        // The read still waits on the source: the next paste reads nothing.
+        copy_two_items(&board);
+        paste_owes_nothing(&board, &saver);
+        drop(release);
+        wait_idle(&saver);
+        copy_two_items(&board);
+        let (_, marked) = write_through(&board, &saver, None, true, true, 8);
+        assert!(marked.is_some_and(|marked| marked.gives_back(8)), "reading resumes");
+    }
+
+    #[test]
+    fn a_type_that_cannot_be_read_gives_nothing_back() {
+        let (_turn, board) = private_board();
+        let (provider, _release) = Provider::new(Duration::ZERO, false);
+        copy_lazily(&board, &provider);
+        paste_owes_nothing(&board, &Saver::new());
+    }
+
+    #[test]
+    fn a_clipboard_over_the_limit_gives_nothing_back() {
+        let (_turn, board) = private_board();
+        copy_two_items(&board);
+        let saver = Saver::with(SAVE_BUDGET, 16);
+        paste_owes_nothing(&board, &saver);
+        assert!(
+            Saver::with(SAVE_BUDGET, 4096).save(&board).is_some(),
+            "the same clipboard fits a larger limit"
+        );
     }
 
     #[test]
@@ -545,7 +730,7 @@ mod tests {
         copy_two_items(&board);
         let before = flavors(&board);
         let (_, marked) = write_with(&board, None, true, true, 7);
-        let (receipt, mut marked) = write_citation(&board, marked, content(), true, true, |_| 0);
+        let (receipt, mut marked) = write_citation(&board, &Saver::new(), marked, content(), true, true, |_| 0);
         assert_eq!(receipt, 0);
         assert!(settle(&board, &mut marked, 7, true).is_some());
         assert_eq!(flavors(&board), before);
@@ -561,5 +746,61 @@ mod tests {
         // The clipboard still holds the citation.
         assert_eq!(next((7, 40), 7, 40, true), Next::GiveBack);
         assert_eq!(next((7, 40), 7, 40, false), Next::KeepCitation);
+    }
+
+    /// An invented source app that supplies its copy only when it is read.
+    #[allow(unsafe_code)]
+    mod provider {
+        use objc2::rc::Retained;
+        use objc2::runtime::{NSObject, NSObjectProtocol};
+        use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send};
+        use objc2_app_kit::{NSPasteboard, NSPasteboardItem, NSPasteboardItemDataProvider, NSPasteboardType};
+        use objc2_foundation::NSData;
+        use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+        use std::sync::{Mutex, PoisonError};
+        use std::time::Duration;
+
+        pub(super) struct Answer {
+            /// The longest the source takes to answer.
+            wait: Duration,
+            /// Answers early once the test drops its sender.
+            release: Mutex<Receiver<()>>,
+            /// Whether the answer carries data.
+            supplies: bool,
+        }
+
+        define_class!(
+            #[unsafe(super(NSObject))]
+            #[ivars = Answer]
+            pub(super) struct Provider;
+
+            unsafe impl NSObjectProtocol for Provider {}
+
+            unsafe impl NSPasteboardItemDataProvider for Provider {
+                #[unsafe(method(pasteboard:item:provideDataForType:))]
+                fn provide(&self, _board: Option<&NSPasteboard>, item: &NSPasteboardItem, kind: &NSPasteboardType) {
+                    let answer = self.ivars();
+                    let release = answer.release.lock().unwrap_or_else(PoisonError::into_inner);
+                    let _ = release.recv_timeout(answer.wait);
+                    if answer.supplies {
+                        item.setData_forType(&NSData::with_bytes(b"invented note"), kind);
+                    }
+                }
+            }
+        );
+
+        impl Provider {
+            /// A source that answers after `wait`, or once the returned sender is dropped.
+            pub(super) fn new(wait: Duration, supplies: bool) -> (Retained<Self>, SyncSender<()>) {
+                let (sender, release) = sync_channel(0);
+                let this = Self::alloc().set_ivars(Answer {
+                    wait,
+                    release: Mutex::new(release),
+                    supplies,
+                });
+                // SAFETY: NSObject's designated initializer, called once on a fresh allocation.
+                (unsafe { msg_send![super(this), init] }, sender)
+            }
+        }
     }
 }
