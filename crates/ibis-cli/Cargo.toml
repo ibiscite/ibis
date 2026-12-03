@@ -36,6 +36,7 @@ tokio = { version = "1.54.1", features = ["net", "rt-multi-thread", "sync", "tim
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading"] }
 
 [dev-dependencies]
+ibis-engine = { path = "../ibis-engine", features = ["test-support"] }
 insta = "1.49.0"
 tempfile = "3.27.0"
 # Builds and reads invented office documents in the format tests.

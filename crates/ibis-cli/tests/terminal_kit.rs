@@ -1,5 +1,6 @@
 //! Terminal scenarios use invented files and pipes; diagnostics never need a TTY.
 #![cfg(test)]
+use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::{path::PathBuf, process::Command};
 
@@ -9,26 +10,12 @@ fn directory(name: &str) -> PathBuf {
     path
 }
 
-/// Runs `ibis` in an invented, empty home, so the machine's own settings and
-/// libraries never decide a result (or reach a test's output).
-fn ibis() -> Command {
-    let home = directory("home");
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
-    for name in [
-        "HOME",
-        "USERPROFILE",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "XDG_CONFIG_HOME",
-        "XDG_CACHE_HOME",
-    ] {
-        command.env(name, &home);
-    }
-    command
-}
+const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 
 fn doctor(args: &[&str]) -> (i32, Value) {
-    let output = ibis()
+    let output = TestHome::new()
+        .unwrap()
+        .command(IBIS)
         .args(["doctor", "--json"])
         .args(args)
         .output()
@@ -140,7 +127,7 @@ fn doctor_leaves_an_entire_invented_home_and_selected_sources_unchanged() {
         entries.sort();
         entries
     }
-    let home = tempfile::tempdir().unwrap();
+    let home = TestHome::new().unwrap();
     let config = home.path().join("settings.json");
     let file = home.path().join("invented.bib");
     std::fs::write(&config, b"{invalid invented settings").unwrap();
@@ -153,11 +140,8 @@ fn doctor_leaves_an_entire_invented_home_and_selected_sources_unchanged() {
     std::fs::create_dir_all(home.path().join("Documents")).unwrap();
     std::fs::write(home.path().join("Documents/unselected.bib"), "not reference data").unwrap();
     let before = contents(home.path());
-    let output = ibis()
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("APPDATA", home.path())
-        .env("XDG_CONFIG_HOME", home.path())
+    let output = home
+        .command(IBIS)
         .args(["doctor", "--json", "--zotero", "--zotero-group", "42", "--config"])
         .arg(config)
         .arg("--file")
@@ -175,11 +159,9 @@ fn doctor_leaves_an_entire_invented_home_and_selected_sources_unchanged() {
 
 #[test]
 fn zotero_without_a_running_service_is_explicitly_unchecked_and_does_not_read_home() {
-    let home = directory("unused-home");
-    let output = ibis()
-        .env("HOME", &home)
-        .env("USERPROFILE", &home)
-        .env("APPDATA", &home)
+    let home = TestHome::new().unwrap();
+    let output = home
+        .command(IBIS)
         .args(["doctor", "--zotero", "--zotero-group", "42", "--json"])
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
@@ -191,7 +173,7 @@ fn zotero_without_a_running_service_is_explicitly_unchecked_and_does_not_read_ho
     assert_eq!(report["data"]["sources"][0]["freshness"]["state"], "unknown");
     assert!(output.stderr.is_empty());
     assert_eq!(
-        std::fs::read_dir(home)
+        std::fs::read_dir(home.path())
             .unwrap_or_else(|error| panic!("{error}"))
             .count(),
         0
@@ -201,7 +183,9 @@ fn zotero_without_a_running_service_is_explicitly_unchecked_and_does_not_read_ho
 #[cfg(unix)]
 #[test]
 fn bash_completes_commands_flags_and_values_in_their_real_contexts() {
-    let generated = ibis()
+    let generated = TestHome::new()
+        .unwrap()
+        .command(IBIS)
         .args(["completions", "bash"])
         .output()
         .unwrap_or_else(|error| panic!("{error}"));
@@ -242,7 +226,9 @@ fn bash_completes_commands_flags_and_values_in_their_real_contexts() {
 fn a_non_utf8_source_path_is_reported_without_a_panic_or_path_disclosure() {
     use std::{ffi::OsString, os::unix::ffi::OsStringExt};
     let path = directory("non-utf8").join(OsString::from_vec(b"invented-\xff.bib".to_vec()));
-    let output = ibis()
+    let output = TestHome::new()
+        .unwrap()
+        .command(IBIS)
         .args(["doctor", "--json", "--file"])
         .arg(&path)
         .output()

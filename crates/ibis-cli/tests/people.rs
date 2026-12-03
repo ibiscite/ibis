@@ -1,8 +1,7 @@
 //! What a person reads in a terminal: each message must be true, and each next
 //! step must work when followed. Runs the program with an empty home folder.
 #![cfg(test)]
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use ibis_engine::test_support::TestHome;
 
 const BIB: &str = r"@article{vale2024lanterns,
   title = {Lanterns on the Tidal Marsh},
@@ -16,27 +15,22 @@ const BIB: &str = r"@article{vale2024lanterns,
 @article{same, title={Second}, year=2001}
 ";
 
-struct Lab(PathBuf);
+struct Lab(TestHome);
 
 impl Lab {
-    fn new(name: &str) -> Self {
-        let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("people-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self(root)
+    fn new() -> Self {
+        Self(TestHome::new().unwrap())
     }
     fn file(&self, name: &str, contents: &str) -> String {
-        let path = self.0.join(name);
+        let path = self.0.path().join(name);
         std::fs::write(&path, contents).unwrap();
         path.to_str().unwrap().to_owned()
     }
     fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .0
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
-            .env("HOME", &self.0)
-            .env("USERPROFILE", &self.0)
-            .env("APPDATA", self.0.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.0.join("config"))
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
@@ -50,7 +44,7 @@ impl Lab {
 
 #[test]
 fn ibis_alone_shows_what_it_can_do() {
-    let lab = Lab::new("alone");
+    let lab = Lab::new();
     let (code, stdout, stderr) = lab.run(&[]);
     assert_eq!((code, stdout.as_str()), (2, ""));
     assert!(stderr.contains("Commands:") && stderr.contains("search"), "{stderr}");
@@ -71,7 +65,7 @@ fn ibis_alone_shows_what_it_can_do() {
 
 #[test]
 fn a_file_with_no_entries_is_not_called_a_failed_search() {
-    let lab = Lab::new("text");
+    let lab = Lab::new();
     // A `.txt` must be RIS (#1531); a `.bib` with no entries is only empty.
     let file = lab.file("notes.bib", "Shopping list\nno references here\n");
     let (code, stdout, _) = lab.run(&["search", "shopping", "--file", &file]);
@@ -82,7 +76,7 @@ fn a_file_with_no_entries_is_not_called_a_failed_search() {
 
 #[test]
 fn an_unknown_file_is_refused_with_supported_formats_and_a_next_step() {
-    let lab = Lab::new("unknown-format");
+    let lab = Lab::new();
     let file = lab.file("notes.xyz", "Invented notes without references.\n");
     let (code, stdout, stderr) = lab.run(&["search", "x", "--file", &file]);
     assert_eq!((code, stdout.as_str()), (3, ""), "{stderr}");
@@ -108,7 +102,7 @@ fn an_unknown_file_is_refused_with_supported_formats_and_a_next_step() {
 
 #[test]
 fn show_prints_a_reference_for_reading_and_json_keeps_everything() {
-    let lab = Lab::new("show");
+    let lab = Lab::new();
     let file = lab.file("refs.bib", BIB);
     let (_, stdout, _) = lab.run(&["show", "vale2024lanterns", "--file", &file]);
     for line in [
@@ -137,7 +131,7 @@ fn show_prints_a_reference_for_reading_and_json_keeps_everything() {
 
 #[test]
 fn a_damaged_entry_says_why_it_was_skipped_and_which_field_to_fix() {
-    let lab = Lab::new("damage-causes");
+    let lab = Lab::new();
     let damaged = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/damaged.bib");
     let file = damaged.to_str().unwrap();
     let (code, stdout, stderr) = lab.run(&["libraries", "--file", file]);
@@ -189,7 +183,7 @@ fn a_damaged_entry_says_why_it_was_skipped_and_which_field_to_fix() {
 
 #[test]
 fn damaged_library_diagnostics_do_not_echo_unknown_field_names() {
-    let lab = Lab::new("private-warning-field");
+    let lab = Lab::new();
     let file = lab.file(
         "refs.json",
         r#"[{"id":"one","type":"book","title":"Invented reference","invented-private-field":true}]"#,
@@ -205,7 +199,7 @@ fn damaged_library_diagnostics_do_not_echo_unknown_field_names() {
 
 #[test]
 fn a_key_past_the_part_ibis_could_read_says_the_library_was_cut_short() {
-    let lab = Lab::new("cut-short");
+    let lab = Lab::new();
     let entries: String = (0..=200_000)
         .map(|i| format!("@misc{{k{i}, title={{T {i}}}}}\n"))
         .collect();
@@ -218,7 +212,7 @@ fn a_key_past_the_part_ibis_could_read_says_the_library_was_cut_short() {
 
 #[test]
 fn attachment_results_name_available_missing_and_unchecked_references() {
-    let lab = Lab::new("attachment-probing");
+    let lab = Lab::new();
     lab.file("available.pdf", "invented attachment");
     let records: Vec<_> = (0..500)
         .map(|index| {

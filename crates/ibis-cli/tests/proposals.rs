@@ -2,6 +2,7 @@
 //! rejects them; nothing here can apply one (decision 0055).
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -12,27 +13,19 @@ use serde_json::{Value, json};
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 
 struct Home {
-    root: PathBuf,
+    home: TestHome,
 }
 
 impl Home {
-    fn new(name: &str) -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("proposals-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join("refs.bib"), BIB).unwrap();
-        Self { root }
+    fn new() -> Self {
+        Self {
+            home: TestHome::new().unwrap(),
+        }
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
-        command
-            .args(args)
-            .current_dir(&self.root)
-            .env("HOME", &self.root)
-            .env("USERPROFILE", &self.root)
-            .env("APPDATA", self.root.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.root.join("config"));
+        let mut command = self.home.command(env!("CARGO_BIN_EXE_ibis"));
+        command.args(args).current_dir(self.home.path());
         command
     }
 
@@ -47,13 +40,7 @@ impl Home {
     }
 
     fn proposal_file(&self, id: &str) -> PathBuf {
-        let config = if cfg!(target_os = "macos") {
-            self.root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            self.root.join("AppData")
-        } else {
-            self.root.join("config")
-        };
+        let config = self.home.config_dir();
         config.join("com.ibiscite.ibis/proposals").join(format!("{id}.json"))
     }
 
@@ -106,7 +93,7 @@ fn names(reply: &serde_json::Value) -> Vec<String> {
 
 #[test]
 fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
-    let home = Home::new("flow");
+    let home = Home::new();
     let replies = home.mcp(&["mcp", "--file", "refs.bib"], &[list(1), propose(2)]);
     assert!(!names(&replies[1]).iter().any(|name| name.starts_with("propose")));
     assert_eq!(replies[2]["error"]["message"], "Unknown tool");
@@ -119,7 +106,7 @@ fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
     let id = answer["proposal"].as_str().unwrap().to_owned();
     assert_eq!(answer["status"], "pending");
     assert!(answer["bibtex"].as_str().unwrap().starts_with("@book{lee2024second,"));
-    assert_eq!(std::fs::read_to_string(home.root.join("refs.bib")).unwrap(), BIB);
+    assert_eq!(std::fs::read_to_string(home.home.path().join("refs.bib")).unwrap(), BIB);
 
     let (status, stdout, _) = home.run(&["proposals", "list"]);
     assert_eq!(status, 0);
@@ -142,13 +129,13 @@ fn agents_propose_and_the_command_line_shows_and_rejects_but_never_applies() {
     assert!(stderr.contains("applied or rejected already"), "{stderr}");
     let (status, _, _) = home.run(&["proposals", "show", "0000000000000000"]);
     assert_ne!(status, 0);
-    assert_eq!(std::fs::read_to_string(home.root.join("refs.bib")).unwrap(), BIB);
+    assert_eq!(std::fs::read_to_string(home.home.path().join("refs.bib")).unwrap(), BIB);
 }
 
 #[test]
 fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
-    let home = Home::new("mcp-problems");
-    std::fs::write(home.root.join("other.bib"), BIB.replace("lee2024", "other2024")).unwrap();
+    let home = Home::new();
+    std::fs::write(home.home.path().join("other.bib"), BIB.replace("lee2024", "other2024")).unwrap();
     let mcp = ["mcp", "--allow-writes", "--file", "refs.bib", "--file", "other.bib"];
     let mut call = propose(1);
     let replies = home.mcp(&mcp, std::slice::from_ref(&call));
@@ -174,7 +161,7 @@ fn mcp_keeps_the_choose_library_recovery_until_a_library_is_named() {
 
 #[test]
 fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
-    let home = Home::new("mcp-field");
+    let home = Home::new();
     let mut call = propose(1);
     call["params"]["arguments"]["fields"]["note"] = json!("Invented note");
     let replies = home.mcp(&["mcp", "--allow-writes", "--file", "refs.bib"], &[call]);
@@ -198,11 +185,11 @@ fn mcp_keeps_the_named_field_in_the_problem_and_the_error_text() {
 
 #[test]
 fn cli_preview_shows_and_serializes_the_problem_when_the_library_disappears() {
-    let home = Home::new("missing-library");
+    let home = Home::new();
     let replies = home.mcp(&["mcp", "--allow-writes", "--file", "refs.bib"], &[propose(1)]);
     let id = replies[1]["result"]["structuredContent"]["proposal"].as_str().unwrap();
 
-    std::fs::remove_file(home.root.join("refs.bib")).unwrap();
+    std::fs::remove_file(home.home.path().join("refs.bib")).unwrap();
     let (status, stdout, _) = home.run(&["proposals", "show", id, "--json"]);
     assert_eq!(status, 0);
     assert_eq!(
@@ -220,7 +207,7 @@ fn cli_preview_shows_and_serializes_the_problem_when_the_library_disappears() {
 
 #[test]
 fn cli_unknown_proposal_preserves_the_problem_and_points_to_the_list() {
-    let home = Home::new("unknown-proposal");
+    let home = Home::new();
     let (status, stdout, stderr) = home.run(&["proposals", "show", "0000000000000000", "--json"]);
     assert_eq!(status, 4);
     let error = &serde_json::from_str::<Value>(&stdout).unwrap()["error"];
@@ -232,7 +219,7 @@ fn cli_unknown_proposal_preserves_the_problem_and_points_to_the_list() {
 
 #[test]
 fn cli_corrupt_proposal_keeps_its_exit_category_and_can_be_proposed_again() {
-    let home = Home::new("corrupt-proposal");
+    let home = Home::new();
     let mcp = ["mcp", "--allow-writes", "--file", "refs.bib"];
     let replies = home.mcp(&mcp, &[propose(1)]);
     let id = replies[1]["result"]["structuredContent"]["proposal"].as_str().unwrap();
