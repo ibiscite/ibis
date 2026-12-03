@@ -454,21 +454,31 @@ struct ResultRow: View {
 }
 
 /// The people, venue, locator and match reason can share the room left by the date.
-private struct RowByline: View {
+struct RowByline: View {
     let options: [String]
     let note: String?
     let matchReasons: [String]
+    @Environment(\.layoutDirection) private var direction
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Byline(options: options)
             if let note {
-                Text(verbatim: options.isEmpty ? note : " · " + note)
+                Text(verbatim: Self.line([note], after: options.isEmpty ? "" : " · ", direction))
                     .lineLimit(1)
             }
             if !matchReasons.isEmpty {
-                Text(verbatim: "  " + matchReasons.joined(separator: " · ")).italic().lineLimit(1)
+                Text(verbatim: Self.line(matchReasons, after: "  ", direction)).italic().lineLimit(1)
             }
         }
+    }
+
+    /// `parts` joined by " · " after `lead`. A direction mark sets the line in the layout's
+    /// direction and each part is isolated, so the separators stay between the parts in either
+    /// direction, whatever script each part is in.
+    static func line(_ parts: [String], after lead: String, _ direction: LayoutDirection) -> String {
+        let mark = direction == .rightToLeft ? "\u{200F}" : "\u{200E}"
+        return mark + lead + parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
     }
 }
 
