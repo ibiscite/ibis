@@ -84,7 +84,6 @@ struct Return {
     seen: Option<ItemRef>,
     delivery: DeliveryId,
     paste: bool,
-    early: bool,
 }
 
 #[derive(Default)]
@@ -97,6 +96,7 @@ pub struct Session {
     pending_return: Option<Return>,
     latest: Option<Snapshot>,
     recovering: bool,
+    after_write: Option<Input>,
 }
 
 struct Snapshot {
@@ -166,7 +166,9 @@ impl Session {
                 }
                 self.reset(&mut actions);
                 actions.push(Action::View(View::Disconnected));
-                if !self.recovering {
+                if let Some(input) = self.after_write.take() {
+                    self.input(input, &mut actions);
+                } else if !self.recovering {
                     self.resume(&mut actions);
                 }
             }
@@ -205,7 +207,11 @@ impl Session {
                 {
                     self.phase = Some(Phase::Idle);
                     actions.push(Action::View(View::DeliveryFinished { copied }));
-                    self.queue.push_back(PickerIntent::Move { step: 0 });
+                    if let Some(input) = self.after_write.take() {
+                        self.input(input, &mut actions);
+                    } else {
+                        self.queue.push_back(PickerIntent::Move { step: 0 });
+                    }
                 }
             }
             _ => {}
@@ -216,6 +222,11 @@ impl Session {
 
     fn input(&mut self, input: Input, actions: &mut Vec<Action>) {
         match input {
+            Input::Open(_) | Input::Close
+                if matches!(self.phase, Some(Phase::Writing(_) | Phase::Acknowledging(..))) =>
+            {
+                self.after_write = Some(input);
+            }
             Input::Open(request) => {
                 self.reset(actions);
                 self.opening = Some(request);
@@ -236,10 +247,7 @@ impl Session {
                 ) {
                     self.pending_return = None;
                 }
-                if matches!(
-                    (&intent, self.queue.back()),
-                    (PickerIntent::Type { .. }, Some(PickerIntent::Type { .. }))
-                ) {
+                if self.queue.back().is_some_and(|previous| replaces(&intent, previous)) {
                     self.queue.pop_back();
                 }
                 self.queue.push_back(intent);
@@ -255,7 +263,6 @@ impl Session {
                     seen,
                     delivery,
                     paste,
-                    early: self.phase != Some(Phase::Idle) || !self.queue.is_empty(),
                 });
             }
             _ => {}
@@ -304,7 +311,7 @@ impl Session {
         };
         let Some(state) = self.latest.as_mut() else { return };
         if state.query != press.query
-            || (press.early && !state.decided && (press.seen.is_none() || press.seen != state.highlight))
+            || (!state.decided && (press.seen.is_none() || press.seen != state.highlight))
             || !(if press.paste { state.deliver } else { state.copy })
         {
             return;
@@ -351,6 +358,17 @@ impl Session {
     fn token(&mut self) -> Token {
         self.serial += 1;
         Token(self.serial)
+    }
+}
+
+fn replaces(intent: &PickerIntent, previous: &PickerIntent) -> bool {
+    use PickerIntent::{Details, NoticeContext, Presentation, Type};
+    match (intent, previous) {
+        (Type { .. }, Type { .. })
+        | (NoticeContext { .. }, NoticeContext { .. })
+        | (Presentation { .. }, Presentation { .. }) => true,
+        (Details { item, .. }, Details { item: previous, .. }) => item == previous,
+        _ => false,
     }
 }
 

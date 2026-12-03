@@ -251,3 +251,45 @@ fn reconnect_does_not_repeat_a_write_when_the_ack_is_lost() {
     assert!(session.advance(Event::Written(token, true)).is_empty());
     assert!(session.advance(Event::Acknowledged(token)).is_empty());
 }
+
+#[test]
+fn settled_return_uses_the_highlight_actually_shown() {
+    let mut session = ready();
+    let search = turn(&session.advance(typing("lanterns")));
+    let _ = session.advance(Event::State(search, state(1, "lanterns", false)));
+    assert!(session.advance(enter("lanterns", Some(item("another")))).is_empty());
+    assert!(matches!(
+        &session.advance(enter("lanterns", Some(item("lanterns"))))[..],
+        [Action::Deliver(..)]
+    ));
+}
+
+#[test]
+fn correcting_queued_details_preserves_other_references() {
+    use ibis_core::contract::{Locator, LocatorTerm};
+    let mut session = ready();
+    let details = |key: &str, page: &str| {
+        Event::Input(Input::Intent(PickerIntent::Details {
+            item: item(key),
+            details: ibis_core::contract::picker::PickerDetails {
+                locator: Some(Locator {
+                    term: LocatorTerm::Page,
+                    value: page.into(),
+                }),
+                ..Default::default()
+            },
+        }))
+    };
+    let first = turn(&session.advance(details("lanterns", "1")));
+    let _ = session.advance(details("lanterns", "12"));
+    let _ = session.advance(details("lanterns", "1"));
+    let _ = session.advance(details("another", "3"));
+    let actions = session.advance(Event::State(first, state(1, "", true)));
+    assert!(
+        matches!(&actions[..], [Action::Act(_, PickerIntent::Details { item, details })]
+        if item.key == "lanterns" && details.locator.as_ref().is_some_and(|locator| locator.value == "1"))
+    );
+    let second = turn(&actions);
+    let actions = session.advance(Event::State(second, state(2, "", true)));
+    assert!(matches!(&actions[..], [Action::Act(_, PickerIntent::Details { item, .. })] if item.key == "another"));
+}
