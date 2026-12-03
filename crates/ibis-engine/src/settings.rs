@@ -261,6 +261,7 @@ pub struct Defaults {
     pub recent_citations: bool,
     pub small_surprises: bool,
     pub larger_text: bool,
+    pub give_back_clipboard: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
@@ -268,6 +269,7 @@ pub const DEFAULTS: Defaults = Defaults {
     recent_citations: true,
     small_surprises: true,
     larger_text: false,
+    give_back_clipboard: false,
 };
 
 /// A choice as the file stores it: nothing when it is the default.
@@ -285,6 +287,9 @@ macro_rules! resolved {
             pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
             pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }
             pub fn larger_text(&self) -> bool { self.larger_text.unwrap_or(DEFAULTS.larger_text) }
+            pub fn give_back_clipboard(&self) -> bool {
+                self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
+            }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
             pub fn search_glyph(&self) -> SearchGlyph {
@@ -412,6 +417,9 @@ pub struct Portable {
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paste: Option<bool>,
+    /// Whether a Mac paste puts back what was copied before. `None` means off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub give_back_clipboard: Option<bool>,
     /// The menu bar item; absent means shown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bar: Option<bool>,
@@ -531,6 +539,7 @@ impl Default for Portable {
             picker_placement: None,
             larger_text: None,
             paste: None,
+            give_back_clipboard: None,
             menu_bar: None,
             recent_citations: None,
         }
@@ -595,6 +604,7 @@ pub struct Interface {
     pub picker_placement: Option<PickerPlacement>,
     pub larger_text: Option<bool>,
     pub paste: Option<bool>,
+    pub give_back_clipboard: Option<bool>,
     pub menu_bar: Option<bool>,
     pub recent_citations: Option<bool>,
     pub small_surprises: Option<bool>,
@@ -616,6 +626,7 @@ impl From<&Settings> for Interface {
             picker_placement: portable.picker_placement,
             larger_text: portable.larger_text,
             paste: portable.paste,
+            give_back_clipboard: portable.give_back_clipboard,
             menu_bar: portable.menu_bar,
             recent_citations: portable.recent_citations,
             small_surprises: portable.small_surprises,

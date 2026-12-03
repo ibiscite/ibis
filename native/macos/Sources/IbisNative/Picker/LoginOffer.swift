@@ -5,13 +5,13 @@ import Foundation
 @MainActor
 final class LoginOffer {
     private static let deliveryCountKey = "completedCitationDeliveries"
-    private let defaults: UserDefaults
+    private let defaults: PreferenceStore
     private let loginItem: LoginItem
     private(set) var completedDeliveries: UInt64 {
         didSet { defaults.set(Int(completedDeliveries), forKey: Self.deliveryCountKey) }
     }
 
-    init(loginItem: LoginItem, defaults: UserDefaults = .standard) {
+    init(loginItem: LoginItem, defaults: PreferenceStore = UserDefaults.standard) {
         self.loginItem = loginItem
         self.defaults = defaults
         completedDeliveries = UInt64(max(0, defaults.integer(forKey: Self.deliveryCountKey)))

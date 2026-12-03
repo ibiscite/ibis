@@ -36,7 +36,13 @@ pub enum SourceError {
     Cancelled,
     #[error("the library file was moved, renamed or removed")]
     Missing,
-    #[error("the library file is unavailable; download any online-only file to this computer first")]
+    /// The file's own metadata says its data is in the cloud: the only
+    /// error that asks for a download.
+    #[error("the library file is online-only; download it to this computer first")]
+    OnlineOnly,
+    #[error("Ibis is not allowed to open the library file; check its permissions")]
+    PermissionDenied,
+    #[error("the library file could not be read")]
     Unavailable,
     #[error("the library file did not finish reading in time; try again")]
     TimedOut,
@@ -48,7 +54,7 @@ pub enum SourceError {
     Unreadable,
     #[error("the library file contains an unfinished entry")]
     Incomplete,
-    #[error("the library file is still changing")]
+    #[error("the library file is still being saved; try again once it is saved")]
     Changing,
     #[error("automatic library updates are unavailable; use Reload to try again")]
     WatchUnavailable,
@@ -65,6 +71,8 @@ pub enum SourceError {
 impl SourceError {
     /// A failure that can pass by itself, such as a brief I/O failure, a
     /// sharing lock or a read that stalled, so one more read may succeed.
+    /// An online-only file or a refused permission stays so until the
+    /// person acts, and a watch sees that change by itself.
     pub(crate) fn is_transient(self) -> bool {
         matches!(self, Self::Unavailable | Self::TimedOut)
     }
@@ -89,10 +97,10 @@ impl TransientRetry {
 }
 
 fn file_io_error(error: std::io::Error) -> SourceError {
-    if error.kind() == std::io::ErrorKind::NotFound {
-        SourceError::Missing
-    } else {
-        SourceError::Unavailable
+    match error.kind() {
+        std::io::ErrorKind::NotFound => SourceError::Missing,
+        std::io::ErrorKind::PermissionDenied => SourceError::PermissionDenied,
+        _ => SourceError::Unavailable,
     }
 }
 
@@ -215,7 +223,7 @@ fn read_text(file: impl Read, expected: u64, advance: &dyn Fn()) -> Result<Strin
     let file = io::Reporting::new(file, advance);
     file.take(MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| SourceError::Unavailable)?;
+        .map_err(file_io_error)?;
     if bytes.len() as u64 > MAX_LIBRARY_BYTES {
         return Err(SourceError::TooLarge);
     }
@@ -717,7 +725,8 @@ pub(crate) fn attachment_path(
         let resolved = match canonical_path_sync(&path) {
             Ok(resolved) => resolved,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(file_io_error(error)),
+            // The attachment's own failure: never worded as the library file's.
+            Err(_) => return Err(SourceError::Unavailable),
         };
         if !resolved.starts_with(canonical_path_sync(&base).map_err(file_io_error)?) {
             return Err(SourceError::AttachmentOutsideLibrary);
@@ -1022,7 +1031,7 @@ fn open_readonly(path: &Path) -> std::io::Result<std::fs::File> {
 }
 #[allow(clippy::disallowed_methods)]
 fn read_open_file(file: std::fs::File, advance: &dyn Fn()) -> Result<String, SourceError> {
-    let metadata = file.metadata().map_err(|_| SourceError::Unavailable)?;
+    let metadata = file.metadata().map_err(file_io_error)?;
     if !metadata.is_file() {
         return Err(SourceError::NotRegular);
     }
@@ -1059,9 +1068,67 @@ mod tests {
         assert!(retry.retry(Some(SourceError::Unavailable), Some(SourceError::TimedOut)));
         // Failures that will not pass by themselves are reported at once.
         assert!(!retry.retry(None, None));
-        for error in [SourceError::Missing, SourceError::Unreadable, SourceError::TooLarge] {
+        for error in [
+            SourceError::Missing,
+            SourceError::OnlineOnly,
+            SourceError::PermissionDenied,
+            SourceError::Unreadable,
+            SourceError::TooLarge,
+        ] {
             assert!(!error.is_transient());
             assert!(!retry.retry(Some(error), None), "{error:?}");
+        }
+    }
+
+    #[test]
+    fn each_read_failure_keeps_its_own_cause_and_only_an_online_only_file_asks_for_a_download() {
+        use std::io::{Error, ErrorKind};
+        assert_eq!(file_io_error(Error::from(ErrorKind::NotFound)), SourceError::Missing);
+        assert_eq!(
+            file_io_error(Error::from(ErrorKind::PermissionDenied)),
+            SourceError::PermissionDenied
+        );
+        for kind in [ErrorKind::Other, ErrorKind::InvalidData, ErrorKind::UnexpectedEof] {
+            assert_eq!(file_io_error(Error::from(kind)), SourceError::Unavailable);
+        }
+        for error in [
+            SourceError::Cancelled,
+            SourceError::Missing,
+            SourceError::OnlineOnly,
+            SourceError::PermissionDenied,
+            SourceError::Unavailable,
+            SourceError::TimedOut,
+            SourceError::NotRegular,
+            SourceError::TooLarge,
+            SourceError::Unreadable,
+            SourceError::Incomplete,
+            SourceError::Changing,
+            SourceError::WatchUnavailable,
+            SourceError::InvalidData,
+            SourceError::CsvTemplate,
+            SourceError::UnknownFormat,
+            SourceError::AttachmentOutsideLibrary,
+        ] {
+            let said = error.to_string();
+            assert_eq!(
+                said.contains("download") || said.contains("online-only"),
+                error == SourceError::OnlineOnly,
+                "{error:?}: {said}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_library_file_ibis_may_not_open_says_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap_or_else(|_| panic!("invented library folder"));
+        let path = dir.path().join("invented.bib");
+        assert!(std::fs::write(&path, "@book{invented, title={Invented}}\n").is_ok());
+        assert!(std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).is_ok());
+        // A superuser reads it anyway, so there is no refusal to name.
+        if std::fs::File::open(&path).is_err() {
+            assert_eq!(load_file(&path).err(), Some(SourceError::PermissionDenied));
         }
     }
 

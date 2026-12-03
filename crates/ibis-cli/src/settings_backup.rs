@@ -232,6 +232,7 @@ fn setting_label(setting: &str) -> String {
         "density" => "Row density",
         "larger_text" => "Larger text",
         "paste" => "Enter pastes",
+        "give_back_clipboard" => "Restore the clipboard after pasting",
         "menu_bar" => "Menu bar item",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",

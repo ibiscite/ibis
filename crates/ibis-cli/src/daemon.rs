@@ -82,15 +82,18 @@ impl Build {
 enum Mode {
     Rpc,
     Cli,
-    PickerPreview,
+    /// A picker that writes the clipboard itself: search through Copy, never a paste.
+    PickerCopy,
     #[cfg(target_os = "macos")]
     Picker,
 }
 
+/// The daemon reads the mode only once the builds match, so a client that
+/// names a mode this build lacks still gets the build reply and can drain it.
 #[derive(Serialize, Deserialize)]
-struct Hello {
+struct Hello<M = Mode> {
     build: Build,
-    mode: Mode,
+    mode: M,
 }
 
 /// Identifies the running engine and counts file parses for diagnostics.
@@ -551,10 +554,10 @@ fn serve(
     stream: Stream,
     host: &crate::headless::Host,
     connections: &Connections,
-    _delivery: &Mutex<()>,
+    delivery: &Mutex<()>,
 ) -> io::Result<()> {
     let mut framed = Framed::hello(stream)?;
-    let Some(hello): Option<Hello> = framed.request()? else {
+    let Some(hello): Option<Hello<Value>> = framed.request()? else {
         return Ok(());
     };
     let local = Build::here();
@@ -571,6 +574,7 @@ fn serve(
         }
         return Ok(());
     }
+    let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
     framed.send(&Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
@@ -578,31 +582,36 @@ fn serve(
         mcp_sessions: connections.mcp_sessions.load(Ordering::Relaxed),
     }))?;
     framed.session()?;
-    match hello.mode {
+    match mode {
         Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        Mode::PickerPreview => picker::serve(
-            &mut framed,
-            host,
-            &connections.draining,
-            picker::Access::Preview,
-            picker::PRIVATE_PROFILE,
-        ),
-        #[cfg(target_os = "macos")]
-        Mode::Picker => {
-            let endpoint = Endpoint::current()?;
-            let fence = picker::Fence {
-                turn: _delivery,
-                endpoint: &endpoint,
+        Mode::PickerCopy => {
+            let access = picker::Access::Warm {
+                turn: delivery,
+                paste: None,
             };
             picker::serve(
                 &mut framed,
                 host,
                 &connections.draining,
-                picker::Access::Full(Some(fence)),
+                access,
+                picker::PRIVATE_PROFILE,
+            )
+        }
+        #[cfg(target_os = "macos")]
+        Mode::Picker => {
+            let endpoint = Endpoint::current()?;
+            picker::serve(
+                &mut framed,
+                host,
+                &connections.draining,
+                picker::Access::Warm {
+                    turn: delivery,
+                    paste: Some(&endpoint),
+                },
                 picker::PRIVATE_PROFILE,
             )
         }
@@ -624,21 +633,41 @@ pub fn picker_endpoint() -> io::Result<()> {
     serde_json::to_writer(io::stdout().lock(), &result).map_err(io::Error::other)
 }
 
-/// Use the authenticated local daemon for picker turns that only draw the picker.
+/// A picker shell's engine on its standard streams: the warm daemon over its
+/// authenticated socket, holding one picker session from search through Copy,
+/// or, when no daemon can be reached or it is full, an engine of the shell's own.
 pub fn picker_daemon() -> io::Result<()> {
+    match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(Mode::PickerCopy)) {
+        Ok(connection) => relay_picker(connection),
+        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => picker_stdio(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Relay the shell's frames in order. A granted delivery waits for the
+/// shell's word that its clipboard write ended and passes it on; a shell that
+/// never gives it closes the connection, as on the private engine's streams.
+fn relay_picker(mut engine: Connection) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
     use ibis_engine::PickerMethod;
     use picker::Wire;
 
-    let mut engine = Endpoint::current()?.connect_or_start(Mode::PickerPreview)?;
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        let reply = match rpc::parse_message_for(&frame, PickerMethod::parse) {
-            Message::Request(Request { id: Some(_), .. }) => engine.exchange(frame)?,
-            Message::Reply(reply) => reply,
-            _ => continue,
-        };
-        shell.send(&reply)?;
+        match rpc::parse_message_for(&frame, PickerMethod::parse) {
+            Message::Request(Request {
+                id: Some(_), method, ..
+            }) => {
+                let reply: Value = engine.exchange(frame)?;
+                let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
+                shell.send(&reply)?;
+                if acknowledge {
+                    engine.send(&Value::Bool(shell.acknowledgement()?))?;
+                }
+            }
+            Message::Reply(reply) => shell.send(&reply)?,
+            _ => {}
+        }
     }
     Ok(())
 }
@@ -657,7 +686,7 @@ pub fn picker_stdio(nightly: bool) -> io::Result<()> {
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
-        picker::Access::Full(None),
+        picker::Access::Private,
         profile,
     )
 }

@@ -759,7 +759,7 @@ jobs:
         shell: bash
         run: bash scripts/build-web.sh
       - name: Verify the owned Notepad destination
-        run: cargo test -p ibis-desktop --release --locked --target x86_64-pc-windows-msvc one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
+        run: cargo test -p ibis-native --release --locked --target x86_64-pc-windows-msvc one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
 
   # Signs the macOS app with Ibis's own certificate (#1242, scripts/macos-sign.sh),
   # to preserve paste permission across updates (qualification: #1242). The
