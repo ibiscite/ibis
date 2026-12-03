@@ -137,7 +137,11 @@ class CiResultTest(unittest.TestCase):
         self.assertFalse(checkout["with"]["persist-credentials"])
         lint = next(step for step in job["steps"] if "pr-lint.mjs" in step.get("run", ""))
         self.assertEqual(lint["run"], "node scripts/pr-lint.mjs --base HEAD^1")
-        self.assertNotIn("if", lint)
+        self.assertEqual(lint["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(events["merge_group"]["types"], ["checks_requested"])
+        self.assertEqual(job["steps"][0]["if"], "github.event_name == 'merge_group'")
+        ci_events = self.workflow.get("on", self.workflow.get(True))
+        self.assertEqual(ci_events["merge_group"]["types"], ["checks_requested"])
         self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
 
 

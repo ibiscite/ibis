@@ -92,7 +92,7 @@ compete, reliability of an existing flow wins over new breadth
 ([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
-tracking issue holds the order and what is in flight.
+tracking issue holds the order. The open pull request list shows active work.
 
 Every capability says what a person gets at each rung. **Rung 0:** Ibis with
 files, PDFs or a `.bib`. **Rung 1:** plus Zotero. **Rung 2:** plus Better

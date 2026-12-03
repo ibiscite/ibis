@@ -16,6 +16,8 @@ const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
 // Build inputs can affect jobs outside their own folder.
 const ALWAYS_FULL = [
+  // Contract edits must verify every generated binding, including the native contracts.
+  /^crates\/ibis-core\/src\/contract\/.*\.rs$/,
   /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|build\.rs)$/,
   /(^|\/)\.cargo(\/|$)/,
 ];

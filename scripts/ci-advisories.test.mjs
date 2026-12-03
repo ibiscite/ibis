@@ -35,7 +35,7 @@ done
 
 test("only dependency changes block pull request and main advisory failures; unreadable ranges enforce the policy", posix, (t) => {
   const run = fixture(t);
-  for (const event of ["push", "pull_request"]) {
+  for (const event of ["push", "pull_request", "merge_group"]) {
     assert.equal(run("policy", { EVENT: event }).stdout, "blocking=false\n");
     for (const file of ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/example/Cargo.toml"]) {
       assert.equal(run("policy", { EVENT: event, FILES: file }).stdout, "blocking=true\n");
@@ -75,7 +75,7 @@ test("main diffs include nested manifests and both sides of renames", posix, (t)
     ["deny.toml", true], ["docs/deny.toml", false], ["Cargo.toml.orig", false],
   ]) {
     const head = commit(path, "synthetic content\n");
-    for (const event of ["push", "pull_request"]) assert.equal(run(event, head), `blocking=${blocking}\n`, path);
+    for (const event of ["push", "pull_request", "merge_group"]) assert.equal(run(event, head), `blocking=${blocking}\n`, path);
     base = head;
   }
   git("mv", "Cargo.toml", "old-manifest"); git("commit", "-qm", "synthetic rename away");

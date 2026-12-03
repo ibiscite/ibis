@@ -495,6 +495,7 @@ jobs:
           node-version: 26
           package-manager-cache: false
 
+      # Each PR has already checked its commits. GitHub creates the queue commit.
       - name: Public commit identities
         if: github.event_name != 'merge_group'
         env:

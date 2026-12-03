@@ -420,3 +420,9 @@ test("hosted checks preserve platform coverage and qualify releases after merge"
     assert.equal(hostedChecks(full, env).policy, true);
   }
 });
+
+test("Rust contract edits select the full generated check without generated files in the diff", () => {
+  const chosen = plan(["crates/ibis-core/src/contract/envelope.rs"], []);
+  assert.equal(chosen.full, true);
+  assert.equal(chosen.desktop, true);
+});
