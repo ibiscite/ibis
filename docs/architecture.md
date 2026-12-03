@@ -42,8 +42,8 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
 | `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
-| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_stdio`, a child with its own engine, and speaks the framed picker stream over its pipes (`IbisPicker/PickerEngine.cs`). |
-| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio` the same way and reads its replies with the core and engine types (`src/engine.rs`). |
+| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio`, a child with its own engine, and reads its replies with the core and engine types (`src/engine.rs`). |
 | `apps/desktop/src-tauri` | The Tauri app, in maintenance: native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
 | `apps/desktop/src` | The Tauri app's React interface, shared controls in `ui/`, tokens in `tokens.css`. |
 
@@ -81,9 +81,9 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
-The WinUI and GTK pickers do not use the daemon yet: each starts its own
-`ibis __picker_stdio` child. [M1](../ROADMAP.md#m1-one-contract-for-all-shells)
-plans to move them to it.
+The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
+picker still starts its own `ibis __picker_stdio` child.
+[M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
@@ -136,10 +136,17 @@ every answer reads the file and every change rewrites it under
 that times out waiting for the delivery lock retries once if another writer
 saved during the wait.
 
-The [WinUI picker](../native/windows/README.md) uses `ibis __picker_stdio`
-for search, preview, and checked clipboard delivery in one connection. The
-Windows probe also exercises `ibis __picker_daemon`, which authenticates the
-same-user named pipe and relays opening and picker intents.
+A shell that writes the clipboard itself, such as the
+[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`
+(with `--nightly` for the Linux Nightly's profile). It authenticates the
+same-user socket or named pipe and relays one picker session, from search
+through Copy, to the warm engine. The engine checks the same preview ticket
+as on the private stream and waits for the shell's word on its clipboard
+write, which the relay passes on; a shell that never answers closes the
+connection. Such a connection copies only: the engine never grants it a
+paste, whatever it asks. While a delivery waits for that word, a drain for a
+newer build waits too. When no daemon can be reached, the relay serves the
+shell with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
@@ -150,9 +157,9 @@ started (`PrivateEngine` in `Engine/DaemonSocket.swift`). It never stands in
 for a newer engine, or for a runtime directory or socket that is not the
 person's own: those are reported instead. The engine keeps the search and
 highlight in the picker's connection. A summon less than ten minutes after
-the window hides can resume the session. With Recent citations on, full picker
+the window hides can resume the session. With Recent citations on, picker
 connections save added references and their details to `picker-draft.json`
-as they change. Preview connections keep their citations in memory. The Mac
+as they change. The Mac
 shell continues with `resume` after a reconnect, and the replacement engine
 reads each saved reference afresh.
 Every Return carries a new

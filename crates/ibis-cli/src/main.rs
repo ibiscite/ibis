@@ -63,7 +63,10 @@ fn main() -> std::process::ExitCode {
         [_, mode, profile] if cfg!(target_os = "linux") && mode == "__picker_stdio" && profile == "--nightly" => {
             Some(ibis::daemon::picker_stdio(true))
         }
-        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
+        [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon(false)),
+        [_, mode, profile] if cfg!(target_os = "linux") && mode == "__picker_daemon" && profile == "--nightly" => {
+            Some(ibis::daemon::picker_daemon(true))
+        }
         _ => None,
     };
     if let Some(result) = picker {
