@@ -421,6 +421,22 @@ test("hosted checks preserve platform coverage and qualify releases after merge"
   }
 });
 
+test("workspace Rust reaches a Mac in the merge queue but not on a pull request", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  // A workspace crate that neither the Mac app nor the desktop builds.
+  const engine = { ...plan(["crates/ibis-engine/src/lib.rs"], workspace), macos: false, desktop: false };
+  assert.equal(engine.workspace, true);
+  const pr = hostedChecks(engine, { ...runners, EVENT: "pull_request" });
+  assert.equal(pr.broad, false);
+  assert.ok(!JSON.parse(pr.images).includes("mac"));
+  for (const EVENT of ["merge_group", "push", "schedule"]) {
+    const after = hostedChecks(engine, { ...runners, EVENT });
+    assert.equal(after.broad, true);
+    assert.ok(JSON.parse(after.images).includes("mac"));
+    assert.equal(after.release, EVENT !== "merge_group");
+  }
+});
+
 test("Rust contract edits select the full generated check without generated files in the diff", () => {
   const chosen = plan(["crates/ibis-core/src/contract/envelope.rs"], []);
   assert.equal(chosen.full, true);

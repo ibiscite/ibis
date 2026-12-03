@@ -29,7 +29,7 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       rev-list) echo "$SHA";;
       show) if [ "$3" = --format=%s ]; then echo 'ci: simplify the pipeline'; else printf 'Synthetic change.\\n\\nCloses #7\\n\\nSigned-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n'; fi;;
       interpret-trailers) exec /usr/bin/git "$@";;
-      log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\n';;
+      log) printf 'Signed-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\nCo-authored-by: Model <model@example.org>\\n';;
       show-ref) [ "$BRANCH_EXISTS" = 1 ];;
       worktree) case "$2" in
         list) printf 'worktree %s\\0branch refs/heads/main\\0\\0worktree %s\\0branch refs/heads/%s\\0\\0' "$ROOT/checkout" "$ROOT/checkout/.worktrees/fix-shelf" "\${REGISTERED_BRANCH:-fix-shelf}";;
@@ -53,21 +53,20 @@ if [ "$MOVE_HEAD" = 1 ]; then touch "$ROOT/changed"; fi
       'repo view') echo example/ibis;;
       'api repos/example/ibis/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1') case "$MAIN_CI" in failure) echo https://example.invalid/actions/runs/9;; error) exit 1;; esac;;
       'pr list') if [[ "$*" == *'--state merged'* ]]; then [ "$MERGED" = 0 ] || echo "$SHA"; elif [ "$HAS_PR" = 1 ]; then printf '42\\t%s\\t%s\\t%s\\n' "$AUTHOR" "$FORK" "$DRAFT"; fi;;
-      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf 'Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n';; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
+      'pr view') case "$*" in *--json\\ title*) echo "$PR_TITLE";; *--json\\ body*) printf '%b' "$PR_BODY";; *--json\\ headRefOid*) if [ -n "$STALE_PR_SHA" ] && [ ! -f "$ROOT/stale-pr-head" ]; then touch "$ROOT/stale-pr-head"; echo "$STALE_PR_SHA"; else echo "$PR_SHA"; fi;; *) echo https://example.invalid/pull/42;; esac;;
       'pr create'|'pr edit') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/body"; fi; shift; done; echo https://example.invalid/pull/42;;
       'pr ready') exit "$READY_STATUS";;
-      'pr merge') while [ "$#" -gt 0 ]; do if [ "$1" = --body-file ]; then cp "$2" "$ROOT/merge-body"; fi; shift; done; exit "$MERGE_STATUS";;
+      'pr merge') exit "$MERGE_STATUS";;
     esac`,
   })) writeFileSync(join(bin, name), `#!/usr/bin/env bash\nprintf '${name} %s\\n' "$*" >> "$CALLS"\n${body}\n`, { mode: 0o755 });
   return (overrides = {}, args = []) => {
-    for (const path of ["changed", "body", "merge-body", "stale-pr-head", "checked-head"]) rmSync(join(root, path), { force: true });
+    for (const path of ["changed", "body", "stale-pr-head", "checked-head"]) rmSync(join(root, path), { force: true });
     if (overrides.CHECKED_GATE) writeFileSync(join(root, "checked-head"), overrides.CHECKED_GATE);
     writeFileSync(calls, "");
     const result = spawnSync("bash", [fileURLToPath(new URL("./land.sh", import.meta.url)), ...args], { cwd: root, encoding: "utf8", timeout: 15000,
-      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
+      env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, ROOT: root, CALLS: calls, REAL_NODE: process.execPath, BRANCH: "ci/synthetic", BRANCH_EXISTS: "1", SHA: sha, PR_SHA: sha, STALE_PR_SHA: "", PUBLISHED_SHA: sha, PR_TITLE: "fix: preserve the reviewed title", PR_BODY: "Reviewed body.\\n\\n## Handoff\\nExisting instructions.\\n", DIRTY: "0", MOVE_HEAD: "0", STATUS_ERROR: "0", GH_ACTOR: "diyanko", PUSH_STATUS: "0", HAS_PR: "1", MERGED: "1", AUTHOR: "diyanko", FORK: "false", DRAFT: "false", READY_STATUS: "0", MERGE_STATUS: "0", FAIL_CHECK: "", MAIN_CI: "success", ...overrides } });
     let body = ""; try { body = readFileSync(join(root, "body"), "utf8"); } catch {}
-    let mergeBody = ""; try { mergeBody = readFileSync(join(root, "merge-body"), "utf8"); } catch {}
-    return { ...result, calls: readFileSync(calls, "utf8"), body, mergeBody };
+    return { ...result, calls: readFileSync(calls, "utf8"), body };
   };
 }
 
@@ -77,11 +76,14 @@ test("CI's local checks precede push and a new PR requests hosted auto-merge", p
   assert.ok(result.calls.includes("check \n"), result.calls);
   assert.ok(result.calls.indexOf("check \n") < result.calls.indexOf("git push"));
   assert.match(result.calls, new RegExp(`git push -q -u origin ${sha}:refs/heads/ci/synthetic`));
-  assert.match(result.calls, new RegExp(`gh pr merge .*--auto --squash --body-file .* --match-head-commit ${sha}`));
+  assert.match(result.calls, new RegExp(`gh pr merge .*--auto --squash --match-head-commit ${sha}\\n`));
+  assert.doesNotMatch(result.calls, /gh pr merge .*--body/);
   assert.doesNotMatch(result.calls, /ssh |statuses\/|--admin|--delete-branch|cargo (clippy|test|deny)|vitest|pnpm .* install/);
   assert.match(result.body, /Synthetic change\.[\s\S]*Closes #7/);
-  assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
-  assert.equal(result.mergeBody.match(/Signed-off-by:/g).length, 1);
+  // The queue's squash commit is the PR body, so the trailers are written there.
+  assert.match(result.body, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
+  assert.equal(result.body.match(/Signed-off-by:/g).length, 1);
+  assert.match(result.body, /Co-authored-by: Model <model@example.org>/);
   assert.match(result.stdout, /Auto-merge requested/);
 });
 
@@ -327,13 +329,20 @@ test("existing PR text survives caller overrides; drafts become ready for auto-m
   for (const author of ["diyanko", "ibis-release[bot]"]) {
     const result = run({ AUTHOR: author, DRAFT: "true" }, ["--title", "ci: caller title", "--body-file", "supplied-body"]);
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    assert.match(result.mergeBody, /^Reviewed body\.\n\n## Handoff\nExisting instructions\./);
-    assert.match(result.mergeBody, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
+    assert.match(result.body, /^Reviewed body\.\n\n## Handoff\nExisting instructions\./);
+    assert.match(result.body, /Signed-off-by: Synthetic <synthetic@example.org>\nAssisted-by: Codex/);
     assert.match(result.calls, /gh pr ready 42/);
     assert.match(result.calls, /pr-lint.mjs --title fix: preserve the reviewed title/);
-    assert.doesNotMatch(result.calls, /gh pr (create|edit)/);
-    assert.doesNotMatch(result.mergeBody, /Caller supplied body/);
+    assert.match(result.calls, /gh pr edit 42 .*--body-file/);
+    assert.ok(result.calls.indexOf("gh pr edit") < result.calls.indexOf("gh pr merge"));
+    assert.doesNotMatch(result.calls, /gh pr create/);
+    assert.doesNotMatch(result.body, /Caller supplied body/);
   }
+  // A body that already carries every trailer is left as it is.
+  const signed = run({ PR_BODY: "Reviewed body.\\n\\nSigned-off-by: Synthetic <synthetic@example.org>\\nAssisted-by: Codex\\nCo-authored-by: Model <model@example.org>\\n" });
+  assert.equal(signed.status, 0, signed.stdout + signed.stderr);
+  assert.doesNotMatch(signed.calls, /gh pr (create|edit)/);
+  assert.match(signed.calls, /gh pr merge 42/);
   const created = run({ HAS_PR: "0" }, ["--title", "ci: caller title", "--body-file", "supplied-body"]);
   assert.equal(created.status, 0, created.stdout + created.stderr);
   assert.match(created.body, /^Caller supplied body\./);

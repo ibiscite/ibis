@@ -267,16 +267,21 @@ if [ -n "$number" ]; then
 elif [ -n "$body_file" ]; then cp "$body_file" "$body"
 else git show -s --format=%b "$commit" > "$body"
 fi
-trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
+trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,key=Co-authored-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
 trailer_args=(--if-exists addIfDifferent)
 while IFS= read -r trailer; do
   [ -z "$trailer" ] || trailer_args+=(--trailer "$trailer")
 done <<< "$trailers"
+# The merge queue writes the squash commit from the PR title and body, so the
+# commits' sign-offs and AI disclosure go into the PR body itself.
 body_text=$(git interpret-trailers "${trailer_args[@]}" < "$body")
-printf '%s\n' "$body_text" > "$body"
 if [ -z "$number" ]; then
+  printf '%s\n' "$body_text" > "$body"
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
+elif [ "$body_text" != "$(cat -- "$body")" ]; then
+  printf '%s\n' "$body_text" > "$body"
+  gh pr edit "$number" --repo "$repo" --body-file "$body"
 fi
 # The push can reach the branch before GitHub updates the PR's cached head.
 confirm_pr_head() {
@@ -293,5 +298,5 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
+gh pr merge "$number" --repo "$repo" --auto --squash --match-head-commit "$sha"
 printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"
