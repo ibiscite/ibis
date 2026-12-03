@@ -17,7 +17,7 @@ pub mod declaration;
 use ibis_core::contract::settings::{Appearance, Density, SearchGlyph};
 pub mod native;
 mod owner;
-pub use owner::{Owner, Pending, Watching};
+pub use owner::{Owner, Pending, Waited, Watching};
 pub mod writings;
 
 use std::collections::BTreeMap;
