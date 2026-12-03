@@ -1148,6 +1148,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             concat!(
                 "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
                 "@book{bridge,title={Invented Bridge},author={Fen, Mira},year={2024}}\n",
+                "@book{harbor,title={Invented Harbor},author={Oro, Teo},year={2025}}\n",
             ),
         )
         .unwrap();
@@ -1203,10 +1204,11 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         child.wait().unwrap();
         let after_disconnect = recorded(&profile);
 
-        // The next connection finds the same engine and copies afresh.
+        // The next connection finds the same engine and copies afresh. The
+        // reference left unanswered above must still be missing at the end.
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
-        let preview = engine.call("picker/act", search("lantern"))["preview"].clone();
+        let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
         let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
         write_frame(&mut engine.input, &json!(true)).unwrap();
         engine.call("picker/act", search("bridge"));
@@ -1225,7 +1227,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             assert_eq!(pasted.contains(&true), system != System::Linux, "{pasted:?}");
         }
         outcomes.push(json!({
-            "lantern":lantern["text"],"bridge":bridge["text"],"fresh":fresh["text"],
+            "lantern":lantern["text"],"bridge":bridge["text"],"harbor":fresh["text"],
             "stale":stale,"spent":spent,
             "recorded":[after_refusal, after_copy, after_disconnect, recorded(&profile)],
         }));

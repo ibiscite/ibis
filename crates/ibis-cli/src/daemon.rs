@@ -84,16 +84,16 @@ enum Mode {
     Cli,
     /// A picker that writes the clipboard itself: search through Copy, never a paste.
     PickerCopy,
-    #[cfg(target_os = "linux")]
-    PickerCopyNightly,
     #[cfg(target_os = "macos")]
     Picker,
 }
 
+/// The daemon reads the mode only once the builds match, so a client that
+/// names a mode this build lacks still gets the build reply and can drain it.
 #[derive(Serialize, Deserialize)]
-struct Hello {
+struct Hello<M = Mode> {
     build: Build,
-    mode: Mode,
+    mode: M,
 }
 
 /// Identifies the running engine and counts file parses for diagnostics.
@@ -557,7 +557,7 @@ fn serve(
     delivery: &Mutex<()>,
 ) -> io::Result<()> {
     let mut framed = Framed::hello(stream)?;
-    let Some(hello): Option<Hello> = framed.request()? else {
+    let Some(hello): Option<Hello<Value>> = framed.request()? else {
         return Ok(());
     };
     let local = Build::here();
@@ -574,6 +574,7 @@ fn serve(
         }
         return Ok(());
     }
+    let mode: Mode = serde_json::from_value(hello.mode).map_err(|_| io::ErrorKind::InvalidData)?;
     framed.send(&Welcome::Ready(Status {
         pid: std::process::id(),
         library_loads: host.library_loads(),
@@ -581,15 +582,25 @@ fn serve(
         mcp_sessions: connections.mcp_sessions.load(Ordering::Relaxed),
     }))?;
     framed.session()?;
-    match hello.mode {
+    match mode {
         Mode::Rpc => crate::server::serve(host.rpc_engine(), framed.reader, framed.writer).map_err(frame_error),
         Mode::Cli => {
             connections.cli_connections.fetch_add(1, Ordering::Relaxed);
             serve_cli(framed, host, connections)
         }
-        #[cfg(target_os = "linux")]
-        Mode::PickerCopyNightly => copy_picker(&mut framed, host, connections, delivery, true),
-        Mode::PickerCopy => copy_picker(&mut framed, host, connections, delivery, false),
+        Mode::PickerCopy => {
+            let access = picker::Access::Warm {
+                turn: delivery,
+                paste: None,
+            };
+            picker::serve(
+                &mut framed,
+                host,
+                &connections.draining,
+                access,
+                picker::PRIVATE_PROFILE,
+            )
+        }
         #[cfg(target_os = "macos")]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
@@ -605,18 +616,6 @@ fn serve(
             )
         }
     }
-}
-
-/// A picker that writes the clipboard itself is never granted a paste.
-fn copy_picker(
-    framed: &mut Framed,
-    host: &crate::headless::Host,
-    connections: &Connections,
-    turn: &Mutex<()>,
-    nightly: bool,
-) -> io::Result<()> {
-    let access = picker::Access::Warm { turn, paste: None };
-    picker::serve(framed, host, &connections.draining, access, picker_profile(nightly))
 }
 
 /// Start or join the daemon using the normal locks and skew policy. The app
@@ -636,19 +635,11 @@ pub fn picker_endpoint() -> io::Result<()> {
 
 /// A picker shell's engine on its standard streams: the warm daemon over its
 /// authenticated socket, holding one picker session from search through Copy,
-/// or, when no daemon can be reached, an engine of the shell's own.
-pub fn picker_daemon(nightly: bool) -> io::Result<()> {
-    #[cfg(target_os = "linux")]
-    let mode = if nightly {
-        Mode::PickerCopyNightly
-    } else {
-        Mode::PickerCopy
-    };
-    #[cfg(not(target_os = "linux"))]
-    let mode = Mode::PickerCopy;
-    match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(mode)) {
+/// or, when no daemon can be reached or it is full, an engine of the shell's own.
+pub fn picker_daemon() -> io::Result<()> {
+    match Endpoint::current().and_then(|endpoint| endpoint.connect_or_start(Mode::PickerCopy)) {
         Ok(connection) => relay_picker(connection),
-        Err(error) if unavailable(&error) => picker_stdio(nightly),
+        Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => picker_stdio(false),
         Err(error) => Err(error),
     }
 }
@@ -686,21 +677,18 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
 pub fn picker_stdio(nightly: bool) -> io::Result<()> {
     ibis_engine::identity::use_saved_key(true).map_err(io::Error::other)?;
     let host = crate::headless::Host::new().map_err(|_| io::Error::other("engine unavailable"))?;
+    let profile = if nightly {
+        crate::app_libraries::NIGHTLY_PROFILE.0
+    } else {
+        picker::PRIVATE_PROFILE
+    };
     picker::serve(
         &mut picker::Pipes::standard(),
         &host,
         &AtomicBool::new(false),
         picker::Access::Private,
-        picker_profile(nightly),
+        profile,
     )
-}
-
-fn picker_profile(nightly: bool) -> &'static str {
-    if nightly {
-        crate::app_libraries::NIGHTLY_PROFILE.0
-    } else {
-        picker::PRIVATE_PROFILE
-    }
 }
 
 fn serve_cli(framed: Framed, host: &crate::headless::Host, connections: &Connections) -> io::Result<()> {

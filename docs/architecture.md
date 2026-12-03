@@ -137,16 +137,16 @@ that times out waiting for the delivery lock retries once if another writer
 saved during the wait.
 
 A shell that writes the clipboard itself, such as the
-[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`
-(with `--nightly` for the Linux Nightly's profile). It authenticates the
+[WinUI picker](../native/windows/README.md), starts `ibis __picker_daemon`.
+It authenticates the
 same-user socket or named pipe and relays one picker session, from search
 through Copy, to the warm engine. The engine checks the same preview ticket
 as on the private stream and waits for the shell's word on its clipboard
 write, which the relay passes on; a shell that never answers closes the
 connection. Such a connection copies only: the engine never grants it a
 paste, whatever it asks. While a delivery waits for that word, a drain for a
-newer build waits too. When no daemon can be reached, the relay serves the
-shell with an engine of its own, as `ibis __picker_stdio` does.
+newer build waits too. When no daemon can be reached or it is full, the relay
+serves the shell with an engine of its own, as `ibis __picker_stdio` does.
 The engine interprets captured app identifiers on the running operating
 system for both format selection and paste policy.
 
