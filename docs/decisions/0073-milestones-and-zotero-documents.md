@@ -49,3 +49,19 @@ Known gaps, for later steps:
   only `main` can use.
 - Plan the checks loads Vite from `apps/desktop` to find canvas inputs, and so
   runs the desktop's unguarded Vite configuration.
+
+## Amended 2026-12-03
+
+- **Native shells in parallel.** WinUI 3 and GTK 4 work in M4 runs alongside
+  the native Mac app in M2. The beta starts on the Mac Nightly. Windows and
+  Linux join Nightly as each native app becomes usable. The maintainer and
+  agents test on the maintainer's Windows and Linux machines. Tauri takes
+  only fixes until each native app closes its parity ledger. WinUI, GTK and
+  relay work still leave the Mac free to proceed.
+- **Before 1.0, break and rebuild.** See [How we build](../../ROADMAP.md#how-we-build)
+  for the rule on old paths, formats and settings.
+- **Apple Developer ID is deferred.** The Mac Nightly stays self-signed.
+- **Review changes that can harm people or are hard to undo.** The
+  [guarded path list](../../.github/review-paths) covers signing, publication,
+  updates, workflows and their critical scripts, the review gate, paste and
+  delivery, permissions, diagnostics privacy and AGENTS.md.
