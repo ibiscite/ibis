@@ -256,7 +256,7 @@ deleted; a Windows lock Ibis cannot open reports its own error with the
 "Open Zotero, then reload" recovery.
 Missing Zotero groups fail instead of falling back; several closed profiles require a named choice. Disagreeing citation keys stay visible and block key output.
 
-Readers accept a change after two identical reads; network and unknown mounts use manual refresh and report `live-refresh-off`. Cloud placeholders are refused before reading. Each file load shares one two-second filesystem deadline; calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.
+Readers accept a change after two identical reads; network and unknown mounts use manual refresh and report `live-refresh-off`. Cloud placeholders are refused before reading. Each file load shares two seconds of waiting on filesystem calls; its own work between calls (comparing reads, settling, parsing) does not count, and a library read that delivers at least 1 MiB every two seconds keeps going, so each read at the 64 MiB limit waits at most about 130 seconds, and a reload, which reads twice, about 260. A read that runs out of time reports `file-read-timeout`, never the online-only advice. Calls share eight slots and optional attachment batches can hold at most four slots and skip immediately when capacity is unavailable, leaving availability `unknown`. Desktop loads carry the request's cancellation token through every file open and have a two-minute deadline, four per source family. Decoding is pure: the source probes attachments in one batch under the load's deadline, capped at 256, and unchecked ones stay with `unknown` availability. A failed refresh keeps the previous snapshot and reports its health; stale results cannot publish.
 
 ## Citations
 
@@ -363,8 +363,9 @@ older stamps, whose updates then never run. There is no setter and no way to
 ask whether work is still current.
 
 `locales/en-US.ftl` supplies interface text and messages for the CLI, MCP and
-native app; `de.ftl` and `ar.ftl` hold the same messages for the app, which
-speaks one language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
+native app. Until the wording is frozen it is the only catalogue; a
+translation is another file with the same messages, and the app speaks one
+language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
 do not maintain separate output vocabularies.
 
 `ibis_engine::settings::Owner` serializes settings changes; engine settings hold

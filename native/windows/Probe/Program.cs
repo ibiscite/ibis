@@ -38,7 +38,7 @@ async Task CheckLibraryWarning()
 
         using var engine = new PickerEngine(cli, useDaemon: false);
         var opened = await engine.OpenAsync(file, CancellationToken.None);
-        if (opened.Library?.Condition != PickerLibraryCondition.Ready)
+        if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
             throw new InvalidOperationException("The library with a damaged entry did not open.");
 
         await engine.SetCopyPresentationAsync(PickerNoticeCopyReason.CopyOnly, CancellationToken.None);
@@ -57,7 +57,7 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
 {
     using var engine = new PickerEngine(cli, useDaemon);
     var opened = await engine.OpenAsync(library, CancellationToken.None);
-    if (opened.Library?.Condition != PickerLibraryCondition.Ready)
+    if (opened.Libraries.FirstOrDefault()?.Condition != PickerLibraryCondition.Ready)
         throw new InvalidOperationException("The sample library did not open.");
 
     try

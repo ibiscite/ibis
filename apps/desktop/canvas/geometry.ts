@@ -398,7 +398,8 @@ function live(node: Element): boolean {
   return getComputedStyle(node).pointerEvents !== "none";
 }
 
-/** The part of a node a person can see: clipped by the window and by every clipping ancestor. */
+/** The part of a node a person can see: clipped by the window, by every clipping
+ * ancestor and by a sticky header or footer that ancestor's content scrolls under. */
 function seen(node: Element): DOMRect | null {
   let { left, top, right, bottom } = node.getBoundingClientRect();
   left = Math.max(left, 0); top = Math.max(top, 0);
@@ -408,6 +409,12 @@ function seen(node: Element): DOMRect | null {
     if (style.overflowX === "visible" && style.overflowY === "visible") continue;
     const clip = part.getBoundingClientRect();
     left = Math.max(left, clip.left); top = Math.max(top, clip.top); right = Math.min(right, clip.right); bottom = Math.min(bottom, clip.bottom);
+    for (const stuck of part.children) {
+      if (stuck.contains(node) || getComputedStyle(stuck).position !== "sticky") continue;
+      const edge = stuck.getBoundingClientRect();
+      if (edge.top <= clip.top + 1) top = Math.max(top, edge.bottom);
+      else if (edge.bottom >= clip.bottom - 1) bottom = Math.min(bottom, edge.top);
+    }
   }
   return right - left >= 4 && bottom - top >= 4 ? new DOMRect(left, top, right - left, bottom - top) : null;
 }

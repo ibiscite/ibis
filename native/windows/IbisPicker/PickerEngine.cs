@@ -75,8 +75,9 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
 
-    public Task<SettingsResult> ApplySettingsAsync(SettingsPatch patch, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestApply(patch), cancellation);
+    // A Settings row sends its preference key and the value it shows.
+    public Task<SettingsResult> SetPreferenceAsync(SettingsPreference key, PreferenceValue value, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSet(key, value), cancellation);
 
     public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);

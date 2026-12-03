@@ -63,7 +63,7 @@ final class OpeningShortcutTests: XCTestCase {
         let fixture = try Fixture()
         let custom = try OpeningShortcut.parse("Control+Alt+Shift+Command+F17")
         let original = try fixture.identifyDaemon()
-        let saved = try await fixture.client().applySettings(.patch(shortcut: ShortcutSetting(binding: custom.savedValue)))
+        let saved = try await fixture.client().setShortcut(custom.savedValue)
         XCTAssertEqual(saved.shortcut, custom.savedValue)
         fixture.stop(signal: SIGKILL)
 

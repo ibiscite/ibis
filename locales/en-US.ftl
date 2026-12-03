@@ -59,6 +59,7 @@ reason-missing-file = The library file was moved, renamed or removed.
     .cli = Choose its current location with --file.
     .agent = Ask the user to locate the library file, then start a new session.
     .app = Locate the library file.
+reason-file-read-timeout = The library file did not finish reading in time.
 reason-app-missing = The Ibis app was not found.
     .cli = Install it, or give its location with --app <path>.
 reason-not-ibis = The program given as the Ibis app is not Ibis.
@@ -232,6 +233,9 @@ picker-native-settings-picker = Picker
 picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
+picker-native-help-menu = Help
+picker-native-copy-diagnostics = Copy Diagnostics
+picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
 app-window-notice = Ibis notice
 app-open-link-title = Open Link
@@ -412,6 +416,7 @@ app-saved-page = References cited since opening
 # Most are joined into a longer line, so they start in lower case.
 
 app-library-file-unavailable = the library file is unavailable; download any online-only file to this computer first
+app-library-file-timed-out = the library file did not finish reading in time
 app-library-file-invalid = the library file does not contain valid reference data
 app-library-file-too-large = the library file is larger than 64 MiB
 app-library-file-unfinished = the library file contains an unfinished entry
@@ -478,14 +483,6 @@ general-login-refused = The system did not let { $name } change this. You can ch
 general-login-unreadable = { $name } could not check whether it starts when you { general-login-when }. Look in { general-login-place }.
 
 general-menu-bar-label = Show in menu bar
-general-language = Language
-general-language-description = Menus, Settings and messages, from the next time Ibis opens. Citations keep their style’s language.
-general-language-system = Same as the system
-general-language-words = language interface translation english german deutsch arabic
-# Each language by its own name, the same in every catalogue.
-language-english = English
-language-german = Deutsch
-language-arabic = العربية
 general-placement = Where Ibis opens
 general-placement-description = On the display you’re working on, unless you’ve moved Ibis there.
 general-placement-words = position screen display corner centre center opens

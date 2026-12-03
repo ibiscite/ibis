@@ -742,7 +742,7 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
-                    picker.apply_search_glyph(saved.picker_search_glyph);
+                    picker.apply_search_glyph(saved.preferences.search_glyph);
                     if let Some(view) = picker.settings.get() {
                         view.saved(&saved, picker.active_library.borrow().as_ref());
                     }
@@ -752,10 +752,10 @@ impl Picker {
                 Ok(Reply::Opened(opened, saved)) => {
                     picker.apply_search_glyph(opened.search_glyph);
                     let needs_library = opened
-                        .library
-                        .as_ref()
+                        .libraries
+                        .first()
                         .is_none_or(|library| library.condition != "ready");
-                    picker.active_library.replace(opened.library);
+                    picker.active_library.replace(opened.libraries.into_iter().next());
                     if let Some(saved) = saved {
                         picker.file.take();
                         picker

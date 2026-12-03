@@ -893,8 +893,8 @@ fn shell_replies_match_their_fixtures() {
         "settings-change.refused",
         shell_turn(engine, "settings/change", missing),
     ));
-    let patch = json!({"operation":"apply","patch":{"appearance":"dark","density":"compact","paste":false}});
-    transcripts.push(("settings-change", shell_turn(engine, "settings/change", patch)));
+    let dark = json!({"operation":"set","key":"appearance","value":"dark"});
+    transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
     let app = json!({"app":"com.example.writer"});
     transcripts.push((
         "picker-capture-policy",
@@ -960,6 +960,27 @@ fn shell_replies_match_their_fixtures() {
     ));
     private.close();
 
+    // The report on an engine of its own, before any library or refusal, so
+    // it is the same on every run.
+    let report_home = Home::new();
+    let mut reporting = PrivateEngine::start(&report_home);
+    let shell = json!({
+        "system":"macos","app_version":"0.0.1-invented","app_build":"1.1-invented","os_version":"26.1",
+        "last_connection_error":"no-engine","paste_permission":true,"secure_input":false,"shortcut_registered":true,
+        "updates":{"staged":false,"last_grant_check":{
+            "from_build":"1.0-invented","to_build":"1.1-invented","before":true,"after":true,"at_ms":1_764_000_000_000_u64
+        }},
+        "deliveries":[
+            {"app":"com.example.writer","app_version":"14.2","outcome":"pasted"},
+            {"app":"com.example.notes","outcome":"secure-input"}
+        ]
+    });
+    transcripts.push((
+        "diagnostics-report",
+        shell_turn(&mut reporting, "diagnostics/report", json!({"shell":shell})),
+    ));
+    reporting.close();
+
     // Values that change from run to run become fixed invented ones. Paths
     // are replaced wherever they appear, the library before the folder it
     // sits in. The version and the values a run derives (tickets, content
@@ -969,6 +990,10 @@ fn shell_replies_match_their_fixtures() {
         (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
         (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
         (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+        (report_home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
+        // The diagnostics report names the build and the system it runs on.
+        (ibis_core::VERSION.to_owned(), FIXED_VERSION),
+        (ibis_engine::diagnostics::platform(), "invented-platform"),
     ];
     let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
     for frame in transcripts.iter().flat_map(|(_, frames)| frames) {
@@ -1018,6 +1043,40 @@ fn shell_replies_match_their_fixtures() {
         } else {
             assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
         }
+    }
+}
+
+/// A refusal reaches the diagnostics report as its method and `Problem` code,
+/// before the turn flattens it, and the open library only by kind and counts.
+#[test]
+fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
+    let home = Home::new();
+    let library = home.0.path().join("Wombat Secret.bib");
+    let entry = "@book{zzqLantern,title={Zephyrine Lantern},author={Quokka, Ada},year={2026}}\n";
+    std::fs::write(&library, entry).unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
+    assert!(chosen.get("result").is_some(), "{chosen}");
+    engine.reply("picker/open", json!({"app":"com.example.writer","language":"en-US"}));
+    let typed = engine.reply("picker/act", json!({"intent":"type","query":"lantern"}));
+    let hash = typed["result"]["preview"]["content_hash"].clone();
+    assert!(hash.is_string(), "{typed}");
+    let unknown = json!({"ticket":"unknown","content_hash":hash,"item":0});
+    let refused = engine.reply("picker/forms", unknown);
+    assert_eq!(refused["error"]["data"]["code"], "cancelled", "{refused}");
+    let report = engine.reply("diagnostics/report", json!({}));
+    engine.close();
+
+    let result = &report["result"];
+    assert_eq!(result["engine"], "private", "{report}");
+    assert_eq!(result["sources"].as_array().map(Vec::len), Some(1), "{report}");
+    assert_eq!(result["sources"][0]["references"], 1, "{report}");
+    assert_eq!(result["problems"][0]["method"], "picker/forms", "{report}");
+    assert_ne!(result["problems"][0]["code"], "cancelled", "{report}");
+    let raw = report.to_string();
+    let folder = serde_json::to_string(&home.0.path()).unwrap();
+    for secret in ["zzq", "Zephyrine", "Quokka", "Wombat", folder.trim_matches('"')] {
+        assert!(!raw.contains(secret), "{secret:?} reached the report: {raw}");
     }
 }
 
@@ -1095,7 +1154,7 @@ fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
         ("settings/read", json!({"operation":"read"}), "usage"),
         (
             "settings/change",
-            json!({"operation":"apply","patch":{"appearance":"dark"}}),
+            json!({"operation":"set","key":"appearance","value":"dark"}),
             "usage",
         ),
     ];
@@ -1115,18 +1174,17 @@ fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
 fn native_settings_read_back_a_change_whose_reply_was_lost() {
     let home = Home::new();
     let mut engine = PrivateEngine::start(&home);
-    let patch = json!({"operation":"apply","patch":{"appearance":"dark","paste":false}});
+    let paste = json!({"operation":"set","key":"paste","value":false});
     write_frame(
         &mut engine.input,
-        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":patch}),
+        &json!({"jsonrpc":"2.0","id":1,"method":"settings/change","params":paste}),
     )
     .unwrap();
     engine.close(); // Let the engine finish without receiving its reply.
 
     let mut reconnected = PrivateEngine::start(&home);
     let saved = reconnected.call("settings/read", json!({"operation":"read"}));
-    assert_eq!(saved["appearance"], "dark");
-    assert_eq!(saved["paste"], false);
+    assert_eq!(saved["preferences"]["paste"], false);
     reconnected.close();
 }
 
@@ -1270,14 +1328,20 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         assert_eq!(saved_files(), before);
 
         let ordinary = engine.call("picker/open", open());
-        assert_eq!(ordinary["library"].is_object(), saved_library);
+        assert_eq!(
+            ordinary["libraries"].as_array().map(Vec::len),
+            Some(usize::from(saved_library))
+        );
         let closed = engine.reply("picker/practice", json!({"action":"type","query":"lantern"}));
         assert_eq!(closed["error"]["data"]["code"], "bad-input", "{closed}");
         engine.close();
 
         let mut reopened = PrivateEngine::start(&home);
         let opened = reopened.call("picker/open", open());
-        assert_eq!(opened["library"].is_object(), saved_library);
+        assert_eq!(
+            opened["libraries"].as_array().map(Vec::len),
+            Some(usize::from(saved_library))
+        );
         if saved_library {
             let ordinary = reopened.call("picker/act", search());
             let preview = &ordinary["preview"];

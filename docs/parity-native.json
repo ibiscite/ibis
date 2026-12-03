@@ -519,7 +519,7 @@
         {
           "outcome": "Follow the system language and use Ibis in English, German or Arabic with right-to-left layout.",
           "tauri": "apps/desktop/src-tauri/src/language.rs",
-          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/PickerWords.swift"},
+          "macos": {"state": "open", "note": "English only until the string freeze (decision 0073)."},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
         },

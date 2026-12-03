@@ -4,6 +4,7 @@
 //! connection closing.
 use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
+use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsRequest};
 use ibis_core::contract::picker::{
     PickerCapturePolicyRequest, PickerChangeFormatRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
     PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
@@ -14,7 +15,7 @@ use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
 use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::{Cancellation, Engine, PickerMethod, protocol, settings};
+use ibis_engine::{Cancellation, Engine, PickerMethod, diagnostics, protocol, settings};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read};
@@ -271,9 +272,9 @@ impl Picker<'_> {
             },
         );
         let ready = result
-            .library
-            .as_ref()
-            .is_some_and(|library| library.condition == PickerLibraryCondition::Ready);
+            .libraries
+            .iter()
+            .any(|library| library.condition == PickerLibraryCondition::Ready);
         // A ready opening writes what it holds, so a restored citation is as
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
@@ -382,6 +383,8 @@ pub(crate) fn serve(
             continue;
         }
         let params = request.params;
+        // A refusal is kept for diagnostics once, before an arm flattens it.
+        let mut noted = false;
         let result = match request.method {
             PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest>(params)
                 .and_then(|request| encode(picker::capture_policy(&request, &picker.settings)?)),
@@ -439,8 +442,32 @@ pub(crate) fn serve(
             }),
             PickerMethod::Forms => decode(params).and_then(|params| {
                 encode(
-                    picker::forms(&picker.engine, params, Cancellation::default()).map_err(|_| ErrorCode::Cancelled)?,
+                    picker::forms(&picker.engine, params, Cancellation::default()).map_err(|error| {
+                        host.problems.note(request.method.as_str(), error.problem());
+                        noted = true;
+                        ErrorCode::Cancelled
+                    })?,
                 )
+            }),
+            PickerMethod::Diagnostics => decode::<DiagnosticsRequest>(params).and_then(|request| {
+                let cancel = Cancellation::default();
+                let (_, libraries) = picker.engine.health()?;
+                encode(diagnostics::report(diagnostics::Facts {
+                    engine: match &access {
+                        Access::Full(Some(_)) => AnsweringEngine::Daemon,
+                        _ => AnsweringEngine::Private,
+                    },
+                    sources: libraries.iter().map(diagnostics::source).collect(),
+                    // Opening any library saves the key the same way; inspecting it
+                    // instead would fix an unsaved key for this whole process.
+                    checks: diagnostics::checks(
+                        Some(picker.settings.clone()),
+                        Ok(ibis_engine::identity::ids_last()),
+                        &cancel,
+                    ),
+                    problems: host.problems.latest(),
+                    shell: request.shell,
+                }))
             }),
             PickerMethod::Deliver => {
                 let _turn = match &access {
@@ -504,7 +531,11 @@ pub(crate) fn serve(
                             }
                             continue;
                         }
-                        Err(_) => Err(ErrorCode::Cancelled.into()),
+                        Err(error) => {
+                            host.problems.note(request.method.as_str(), error.problem());
+                            noted = true;
+                            Err(ErrorCode::Cancelled.into())
+                        }
                     }
                 } else {
                     Err(ErrorCode::BadInput.into())
@@ -513,7 +544,12 @@ pub(crate) fn serve(
         };
         wire.send(&match result {
             Ok(value) => rpc::success(&id, value),
-            Err(error) => rpc::failure(Some(&id), error),
+            Err(error) => {
+                if !noted {
+                    host.problems.note(request.method.as_str(), error);
+                }
+                rpc::failure(Some(&id), error)
+            }
         })?;
     }
     Ok(())

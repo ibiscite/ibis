@@ -107,11 +107,50 @@ export function csharpBindings(schemas) {
     ].join("\n");
   }
 
+  // A value of one of several scalar kinds: one record per kind, read by its
+  // JSON token and written back as the bare value.
+  function scalars(name, kinds) {
+    const scalar = {
+      boolean: { type: "bool", tokens: "JsonTokenType.True or JsonTokenType.False", read: "reader.GetBoolean()", write: "WriteBooleanValue" },
+      string: { type: "string", tokens: "JsonTokenType.String", read: "reader.GetString()!", write: "WriteStringValue" },
+      integer: { type: "long", tokens: "JsonTokenType.Number", read: "reader.GetInt64()", write: "WriteNumberValue" },
+    };
+    const members = unique(name, kinds).map((member) => `${name}${member}`);
+    for (const member of members) {
+      if (names.has(member)) throw new Error(`${name}: case ${member} would share a contract type's name`);
+      names.add(member);
+    }
+    return [
+      `[JsonConverter(typeof(${name}Converter))]`,
+      `public abstract partial record ${name};`,
+      ...kinds.map((kind, index) => `public sealed partial record ${members[index]}(${scalar[kind].type} Value) : ${name};`),
+      "",
+      `internal sealed class ${name}Converter : JsonConverter<${name}>`,
+      "{",
+      `    public override ${name} Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => reader.TokenType switch`,
+      "    {",
+      ...kinds.map((kind, index) => `        ${scalar[kind].tokens} => new ${members[index]}(${scalar[kind].read}),`),
+      `        _ => throw new JsonException("Unknown ${name}"),`,
+      "    };",
+      "",
+      `    public override void Write(Utf8JsonWriter writer, ${name} value, JsonSerializerOptions options)`,
+      "    {",
+      "        switch (value)",
+      "        {",
+      ...kinds.map((kind, index) => `            case ${members[index]} item: writer.${scalar[kind].write}(item.Value); break;`),
+      `            default: throw new JsonException("Unknown ${name}");`,
+      "        }",
+      "    }",
+      "}",
+    ].join("\n");
+  }
+
   function declaration(name, shape) {
     switch (shape.kind) {
       case "enum": return enumeration(name, shape.values);
       case "record": return record(name, shape.fields);
       case "union": return union(name, shape);
+      case "scalars": return scalars(name, shape.kinds);
       case "alias": return undefined;
       default: throw new Error(`unsupported picker type ${shape.kind}`);
     }

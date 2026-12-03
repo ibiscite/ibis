@@ -8,21 +8,25 @@ import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { OUTPUTS } from "./generated-paths.mjs";
 
 export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
-// Build inputs and generated files can affect jobs outside their own folder.
+// Build inputs can affect jobs outside their own folder.
 const ALWAYS_FULL = [
   /(^|\/)(Cargo\.(toml|lock)|rust-toolchain(\.toml)?|build\.rs)$/,
   /(^|\/)\.cargo(\/|$)/,
-  /^docs\/cli\.md$/,
-  /^apps\/desktop\/src\/bindings\.ts$/,
-  /^native\/macos\/Sources\/IbisNative\/(EngineContract|PickerWords)\.swift$/,
 ];
-// These content files are outside the canvas graph. Generated files take the
-// ALWAYS_FULL path before this classification is used.
+// Every file gen.mjs derives from the crates runs everything, which includes the
+// Linux check that regenerates and compares them. The parity page is not one:
+// the script tests compare it on every pull request.
+const GENERATED = new Set(Object.values(OUTPUTS));
+const runsEverything = (path) => typeof path !== "string" || path === "" ||
+  GENERATED.has(path) || ALWAYS_FULL.some((rule) => rule.test(path));
+// These content files are outside the canvas graph. Generated files run
+// everything before this classification is used.
 const CONTENT = [
   /^docs\/.+\.md$/,
   /^docs\/parity-native\.json$/,
@@ -134,7 +138,7 @@ export function plan(paths, workspace) {
   let interfaceChanged = false;
   const nativeShells = new Set();
   for (const path of paths) {
-    if (typeof path !== "string" || path === "" || ALWAYS_FULL.some((rule) => rule.test(path))) return { ...FULL, full: true, reason: `${path} affects more than one part` };
+    if (runsEverything(path)) return { ...FULL, full: true, reason: `${path} affects more than one part` };
     if (DOCS.some((rule) => rule.test(path))) continue;
     if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
     const shell = path.match(NATIVE_SHELL)?.[1];
@@ -298,8 +302,7 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
   try {
     const paths = read.changedPaths();
     if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
-    const isContent = (path) => typeof path === "string" &&
-      !ALWAYS_FULL.some((rule) => rule.test(path)) && CONTENT.some((rule) => rule.test(path));
+    const isContent = (path) => !runsEverything(path) && CONTENT.some((rule) => rule.test(path));
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
     const chosen = plan(paths, read.workspaceCrates());
     if (chosen.pictures) return chosen;

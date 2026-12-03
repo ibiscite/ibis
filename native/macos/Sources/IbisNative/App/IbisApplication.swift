@@ -137,7 +137,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             menuState.seed(from: saved)
             statusMenu.update()
             // macOS dropped the paste grant during the update: ask again now, not at the next paste.
-            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.paste) }
+            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.preferences.paste) }
         }
         layoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),
@@ -208,7 +208,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         let windowItem = NSMenuItem()
         windowItem.submenu = windows
         root.addItem(windowItem)
+        let help = NSMenu(title: PickerWords.text(.helpMenu))
+        help.addItem(item(PickerWords.text(.copyDiagnostics), action: #selector(copyDiagnostics)))
+        let helpItem = NSMenuItem()
+        helpItem.submenu = help
+        root.addItem(helpItem)
         NSApp.mainMenu = root
+        NSApp.helpMenu = help
     }
 
     private func activateAppWindow() {
@@ -251,6 +257,17 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         }
         libraryWindow = window
         window.showWindow(nil)
+    }
+
+    /// One plain-text report to paste into a bug report: codes and counts,
+    /// never titles, keys, paths or citations.
+    @objc private func copyDiagnostics() {
+        let facts = Diagnostics.facts(shortcutRegistered: shortcuts.active != nil && shortcuts.registrationIssue == nil,
+                                      updates: updates.diagnostics)
+        Task { [engine] in
+            Diagnostics.copy(await engine.diagnostics(facts))
+            NoticeHUD.shared.show(PickerWords.text(.diagnosticsCopied))
+        }
     }
 
     @objc private func showSettings() {

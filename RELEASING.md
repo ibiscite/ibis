@@ -74,12 +74,15 @@ release app token, starting
 5. `stable-feed` replaces packages, then `latest.json` on the fixed `stable`
    tag. Older versions cannot replace a newer feed. That tag is not a source ref.
 
-Once a day (02:07 UTC) Preview builds the nightly from main's head if its push
-CI passed and the nightly lacks it, then verifies the packages and that CI again
-before replacing downloads; otherwise the preceding nightly stays.
-Main CI confirms the full platform matrix. Daily/manual CI adds installed nightly journeys, WebKit,
-release-mode/MSRV checks and bounded fuzzing; failures update one issue. Run
-`ci.yml` with `workflow_dispatch` on main for qualification before a stable release.
+At 02:07 UTC, and again at 08:07, 14:07 and 20:07 (GitHub often starts these
+hours late), Preview builds the nightly from main's head if its push CI passed
+and the nightly lacks it, then verifies the packages and that CI again before
+replacing downloads; otherwise the preceding nightly stays.
+Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
+checks and bounded fuzzing of the source; Nightly qualification (`nightly.yml`) installs the
+published Nightly and runs the installed journeys. Each failure updates its own issue
+([testing](docs/testing.md#where-checks-run)). Run both with `workflow_dispatch` on main
+before a stable release.
 On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS

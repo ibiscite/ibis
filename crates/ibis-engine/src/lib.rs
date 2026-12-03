@@ -60,6 +60,7 @@ pub mod outputs;
 
 /// Each delivery pastes at most once, across processes and restarts.
 pub mod delivered;
+pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
 

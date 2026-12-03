@@ -98,7 +98,8 @@ predecessor and attaches changed style IDs to the release notes.
 ## Native journeys and installed updates
 
 Real-app journeys and the installed-update qualification are specified in the
-headers of `scripts/smoke-native.py` and `scripts/update-e2e.py`; hosted runner
+headers of `scripts/smoke-native.py`, `scripts/update-e2e.py` and
+`scripts/mac-update-e2e.sh`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
 
@@ -156,7 +157,7 @@ After passing, it pushes the checked head, preserves existing PR text or creates
 a PR from `--title`/`--body-file` or the first non-merge commit, marks drafts
 ready and requests squash auto-merge. Signed-off-by and Assisted-by trailers
 carry into the squash commit. There is no merge queue and no up-to-date rule:
-GitHub merges once **CI result** and **Pull request conventions** pass.
+GitHub merges once **CI result**, **Pull request conventions** and **Review gate** pass.
 Keep the worktree until the PR merges, then run
 `land.sh end NAME` or `land.sh end --merged`.
 
@@ -181,7 +182,8 @@ gate runs the same Mac build and tests on macOS. A newer push to a PR
 cancels its superseded build. Label edits leave build checks in place.
 Add `ci:full` before the next push to request the full suite.
 **Pull request conventions** checks the title and the Tauri freeze on PR edits
-for every author. Handoff edits update the In flight list while the build
+for every author. **Review gate** runs main's code to require an
+[independent review](development.md#landing-pitfalls) of guarded paths. Handoff edits update the In flight list while the build
 continues. After retargeting a PR onto `main`, push a commit to run builds
 for the new base. **Plan the checks** (`scripts/ci-plan.mjs`) checks
 checkout portability for every PR. An empty claim runs the always-on checks
@@ -236,16 +238,24 @@ for every outside contributor's workflow run. Keep those runs unapproved while
 the runner is registered. Windows and Linux stay hosted. The Notepad paste
 test needs an unlocked desktop and the Linux job installs packages with sudo.
 
-Daily/manual runs add WebKit, two minutes of fuzzing for every parser in the
+Daily/manual CI runs add WebKit and two minutes of fuzzing for every parser in the
 [threat model](threat-model.md) (`ibis-fuzz`, with the grown corpus cached between
-nights; seeds run with `cargo test -p ibis-fuzz`) and
-installed journeys against the published nightly. The macOS WebKit job also
+nights; seeds run with `cargo test -p ibis-fuzz`). The WebKit job keeps a picture
+of every scenario a guard fails on, with the WebKit version, as an artifact. It also
 runs ten shuffled desktop Vitest passes with two workers and no retries. It
 logs each fixed seed and Vitest names any failing tests. Any failed pass fails
 qualification. Reproduce a single pass with
 `pnpm -C apps/desktop exec vitest run --sequence.shuffle --sequence.seed SEED --maxWorkers=2 --retry=0`
 or run the first three seeds with `bash scripts/ci-flake-hunt.sh 3`.
 
+[Nightly qualification](../.github/workflows/nightly.yml) installs the published
+Nightly packages on Ubuntu, macOS and Windows, as a person would, and runs the
+installed journeys. It reads the Nightly tag once, verifies every package's
+attestation against that commit and names it in each job, its **Nightly
+qualification result** and each journey's evidence. Its tools come from the
+workflow's own commit, so a tooling fix applies before the next Nightly. On a
+hosted Mac it grants paste permission to the staged bundle only
+(`scripts/macos-grant-paste.sh`), since nobody can answer the prompt there.
 The macOS installed job launches the verified nightly with 10,000 generated
 BibTeX references and samples it after four minutes hidden. It sums physical
 footprint across the app and its WebKit helpers and reports interrupt wake-ups (`ri_interrupt_wkups`) per
@@ -256,11 +266,26 @@ not fail qualification. Hosted runners do not establish shortcut-to-typeable
 latency on a real desktop. The combined memory and summon gate waits for
 phase 2 of [0065](decisions/0065-one-warm-engine-thin-shells.md).
 
-Qualification failures update one issue.
-**CI result** also protects publication: the one nightly a day is built from
-main's head only once its push CI passed, so a red or unfinished main keeps the
-preceding nightly.
-Run manual qualification before a stable release.
+Which result gates what:
+
+- Main's push **CI result** judges the source alone. It gates publication: the
+  one nightly a day is built from main's head only once its push CI passed, so
+  a red or unfinished main keeps the preceding nightly. `land.sh`'s red-main
+  rule reads the same push result.
+- The daily CI run adds WebKit and fuzzing of the same source; a failure
+  updates the "Daily checks failing on main" issue.
+- **Nightly qualification result** judges the published Nightly; a failure
+  updates the "Nightly qualification failing on main" issue. It never blocks a
+  merge or the next Nightly. A manual run can start from any branch to try a
+  qualification change; only runs on main report.
+- A job GitHub never started, or whose runner it lost, says nothing about the
+  code. When that is a first attempt's only failure,
+  [Retry lost runners](../.github/workflows/retry-lost-runners.yml) reruns the
+  lost job and the jobs that need it once (the whole run when several were
+  lost), and that first attempt reports nothing. A job that ran and
+  failed is never retried.
+
+Run CI and Nightly qualification manually on main before a stable release.
 [Preview](../.github/workflows/preview.yml) keeps full builds, signing and
 install/start checks before publishing. Nix and syntax-tool workflows confirm
 after merge. RustSec advisories block dependency changes on PRs and main, release

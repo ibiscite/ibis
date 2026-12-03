@@ -2,7 +2,14 @@ import { contractShapes } from "./gen-contract.mjs";
 
 const camel = (name) => name.replace(/[-_]([a-zA-Z])/g, (_, letter) => letter.toUpperCase());
 const identifier = /^[a-zA-Z_]\w*$/;
-const keywords = new Set(["case", "default", "enum", "let", "protocol", "repeat", "self", "struct", "subscript", "switch", "typealias", "var"]);
+// Swift's reserved words, which a wire name such as `private` must escape.
+const keywords = new Set([
+  "Any", "Self", "as", "associatedtype", "break", "case", "catch", "class", "continue", "default", "defer", "deinit",
+  "do", "else", "enum", "extension", "fallthrough", "false", "fileprivate", "for", "func", "guard", "if", "import",
+  "in", "init", "inout", "internal", "is", "let", "nil", "operator", "private", "protocol", "public",
+  "repeat", "rethrows", "return", "self", "static", "struct", "subscript", "super", "switch", "throw", "throws",
+  "true", "try", "typealias", "var", "where", "while",
+]);
 export function fieldName(wire) {
   const name = camel(wire);
   if (!identifier.test(name)) throw new Error(`invalid Swift name ${wire}`);
@@ -39,9 +46,35 @@ function declaration(name, shape) {
       ] : [];
       return [`struct ${name}: Codable, Hashable, Sendable {`, ...fields.map(({ line }) => line), ...codingKeys, "}"].join("\n");
     }
+    case "scalars": return scalarCases(name, shape.kinds);
     case "alias": return `typealias ${name} = ${type(shape.type)}`;
     default: throw new Error(`unsupported picker type ${shape.kind}`);
   }
+}
+
+const scalars = { boolean: "Bool", string: "String", integer: "Int64" };
+
+// One case per scalar kind, decoded by trying each in turn.
+function scalarCases(name, kinds) {
+  return [
+    `enum ${name}: Codable, Hashable, Sendable {`,
+    ...kinds.map((kind) => `    case ${kind}(${scalars[kind]})`),
+    "",
+    "    init(from decoder: Decoder) throws {",
+    "        let container = try decoder.singleValueContainer()",
+    ...kinds.slice(0, -1).map((kind) =>
+      `        if let value = try? container.decode(${scalars[kind]}.self) { self = .${kind}(value); return }`),
+    `        self = .${kinds.at(-1)}(try container.decode(${scalars[kinds.at(-1)]}.self))`,
+    "    }",
+    "",
+    "    func encode(to encoder: Encoder) throws {",
+    "        var container = encoder.singleValueContainer()",
+    "        switch self {",
+    ...kinds.map((kind) => `        case let .${kind}(value): try container.encode(value)`),
+    "        }",
+    "    }",
+    "}",
+  ].join("\n");
 }
 
 // An internally tagged enum: requests only, so encode.
@@ -131,7 +164,7 @@ export function swiftWords(languages) {
     "enum PickerWords {",
     "    static let language: Language = Locale.preferredLanguages.lazy.compactMap { tag in",
     '        let primary = tag.split(whereSeparator: { "-_".contains($0) }).first?.lowercased()',
-    '        return ["en": .enUS, "de": .de, "ar": .ar][primary ?? ""]',
+    `        return [${Object.keys(languages).map((tag) => `${JSON.stringify(tag.split("-")[0].toLowerCase())}: .${fieldName(tag)}`).join(", ")}][primary ?? ""]`,
     "    }.first ?? .enUS",
     "",
     "    static func text(_ key: PickerWord, _ value: String? = nil) -> String {",

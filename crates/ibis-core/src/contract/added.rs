@@ -46,6 +46,14 @@ pub fn added_date(raw: &str) -> Option<String> {
         .then(|| format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z"))
 }
 
+/// A Unix time in milliseconds as UTC `YYYY-MM-DDTHH:MMZ`.
+pub fn utc_minute(unix_ms: u64) -> String {
+    let minutes = i64::try_from(unix_ms / 60_000).unwrap_or(i64::MAX / 2);
+    let (year, month, day) = civil_from_days(minutes.div_euclid(1440));
+    let (hour, minute) = (minutes.rem_euclid(1440) / 60, minutes.rem_euclid(60));
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}Z")
+}
+
 /// `Z`, `+HHMM`, `+HH:MM` or the same with `-`, as minutes east of UTC.
 fn offset_minutes(tail: &str) -> Option<i64> {
     if tail == "Z" {

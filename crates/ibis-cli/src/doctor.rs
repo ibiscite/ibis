@@ -9,11 +9,12 @@ use super::{Defaults, Failure, OutputMode, source_values};
 use crate::app_libraries::{self, AppLibraries};
 use crate::human::cli;
 use clap::ArgMatches;
+use ibis_core::contract::diagnostics::{AnsweringEngine, CheckName, CheckStatus, code_name};
 use ibis_core::contract::*;
 use ibis_engine::settings;
-use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, health};
+use ibis_engine::{Cancellation, DispatchResult, Engine, LibraryInfo, Method, diagnostics, health};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 pub(super) fn run(
     engine: &Engine,
@@ -45,64 +46,15 @@ pub(super) fn run(
         })
     });
     let cancel = Cancellation::default();
-    let ids_last = health::inspect_identity(&cancel)?;
-    let mut config = args.get_one::<PathBuf>("config").map_or_else(
-        || check("not-checked", "config-not-requested"),
-        |path| config_report(health::inspect_config(path.clone(), &cancel)),
-    );
-    // Capture existing state once. A later check cannot relabel this observation.
-    let (_, sources) = engine.health()?;
-    let mut sources: Vec<_> = sources.iter().map(library_report).collect();
-    // Each selected file owns its result; late native I/O cannot revise the report.
-    sources.extend(files.iter().map(|path| file_report(path, &cancel)));
-    for _ in 0..usize::from(personal) + groups.len() {
-        sources.push(unavailable("zotero", "not-checked", "zotero-not-checked"));
-    }
-    let mut app_problem = None;
-    match app {
-        Some(Ok(chosen)) => {
-            if config["code"] == "config-not-requested" {
-                config = check("ok", "app-settings-ok");
-                config["message"] = json!(format!(
-                    "{}'s settings were read. Its chosen libraries follow.",
-                    chosen.app
-                ));
-            }
-            sources.extend(app_reports(&chosen, &cancel));
-        }
-        Some(Err(failure)) => app_problem = Some(failure),
-        None => {}
-    }
-    for (index, source) in sources.iter_mut().enumerate() {
-        // Stable within this report; no private location is needed to identify a check.
-        source["index"] = json!(index + 1);
-    }
-    let library_check = match app_problem {
-        // Why the app's libraries could not be read, in the words other commands use.
-        Some(failure) if asked || failure.code() != ErrorCode::Usage => {
-            let mut result = check("failed", "no-library");
-            if failure.code() != ErrorCode::Usage {
-                result["code"] = serde_json::to_value(failure.code()).unwrap_or(Value::Null);
-            }
-            result["message"] = json!(failure.sentence());
-            result
-        }
-        // Nothing chosen anywhere is the usual first run, not a broken setting.
-        _ if sources.is_empty() => check("failed", "no-library"),
-        _ => check("ok", "sources-reported"),
-    };
-    let source_adapters = if defaults == Defaults::App {
-        crate::sources::configuration_report()
+    let checks = Checks::run(engine, matches, &files, app.as_ref(), defaults, &cancel)?;
+    let exit_code = if checks.findings() {
+        ExitCode::Findings
     } else {
-        Value::Null
+        ExitCode::Ok
     };
-    // A check that was skipped on purpose is not a problem.
-    let findings = library_check["status"] == "failed"
-        || config["status"] == "failed"
-        || source_adapters["status"] == "failed"
-        || sources
-            .iter()
-            .any(|source| !matches!(source["status"].as_str(), Some("ok" | "not-checked")));
+    if args.get_flag("report") {
+        return report(&checks, exit_code);
+    }
     let key_outputs: Vec<_> = ibis_core::syntax::CAPABILITIES
         .iter()
         .map(|capability| {
@@ -113,11 +65,11 @@ pub(super) fn run(
         })
         .collect();
     let styles = engine.styles(&ibis_engine::request::StylesRequest::default())?;
-    let library_ids = if ids_last {
-        check("ok", "ids-last")
-    } else {
-        check("not-checked", "ids-this-run")
-    };
+    let mut sources = checks.sources;
+    for (index, source) in sources.iter_mut().enumerate() {
+        // Stable within this report; no private location is needed to identify a check.
+        source["index"] = json!(index + 1);
+    }
     let data = json!({
         "contract_version": Version,
         "cli_version": ibis_core::VERSION,
@@ -126,20 +78,111 @@ pub(super) fn run(
             "count":styles.total, "locales":styles.locales.len(),
             "styles_release":styles.styles_release, "locales_release":styles.locales_release,
         }},
-        "config":config,
-        "library_check":library_check,
-        "library_ids":library_ids,
+        "config":checks.config,
+        "library_check":checks.libraries,
+        "library_ids":checks.library_ids,
         "sources":sources,
-        "source_adapters":source_adapters,
+        "source_adapters":checks.adapters,
     });
     let text = report_text(&data, unix_ms());
     Ok(DispatchResult {
         data,
         text: Some(text),
-        exit_code: if findings { ExitCode::Findings } else { ExitCode::Ok },
+        exit_code,
         // The report already includes warnings; do not emit a second generic diagnostic.
         source_findings: false,
     })
+}
+
+/// Every check doctor makes, made once, each with one outcome. Plain doctor
+/// prints these; `--report` renders the same outcomes through the report's
+/// types, so the two cannot disagree on a check, a code or the exit status.
+struct Checks {
+    config: Value,
+    libraries: Value,
+    library_ids: Value,
+    /// `null` when this command does not read the app's adapter settings.
+    adapters: Value,
+    /// Each library and its outcome, in the same order.
+    looked: Vec<Looked>,
+    sources: Vec<Value>,
+}
+
+impl Checks {
+    fn run(
+        engine: &Engine,
+        matches: &ArgMatches,
+        files: &[PathBuf],
+        app: Option<&Result<AppLibraries, Failure>>,
+        defaults: Defaults,
+        cancel: &Cancellation,
+    ) -> Result<Self, Failure> {
+        let args = matches
+            .subcommand_matches("doctor")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let zotero_named =
+            usize::from(matches.get_flag("zotero")) + source_values::<u64>(matches, "zotero-group").len();
+        let ids_last = health::inspect_identity(cancel)?;
+        let mut config = args.get_one::<PathBuf>("config").map_or_else(
+            || check("not-checked", "config-not-requested"),
+            |path| config_report(health::inspect_config(path.clone(), cancel)),
+        );
+        let looked = look(engine, files, zotero_named, app, cancel)?;
+        let sources: Vec<_> = looked.iter().map(seen_report).collect();
+        if let Some(Ok(chosen)) = app
+            && config["code"] == "config-not-requested"
+        {
+            config = check("ok", "app-settings-ok");
+            config["message"] = json!(format!(
+                "{}'s settings were read. Its chosen libraries follow.",
+                chosen.app
+            ));
+        }
+        let libraries = match app {
+            // Why the app's libraries could not be read, in the words other commands use.
+            Some(Err(failure)) if matches.get_flag("app-libraries") || failure.code() != ErrorCode::Usage => {
+                let mut result = check("failed", "no-library");
+                if failure.code() != ErrorCode::Usage {
+                    result["code"] = json!(code_name(failure.code()));
+                }
+                result["message"] = json!(failure.sentence());
+                result
+            }
+            // Nothing chosen anywhere is the usual first run, not a broken setting.
+            _ if sources.is_empty() => check("failed", "no-library"),
+            _ => check("ok", "sources-reported"),
+        };
+        let library_ids = if ids_last {
+            check("ok", "ids-last")
+        } else {
+            check("not-checked", "ids-this-run")
+        };
+        let adapters = if defaults == Defaults::App {
+            crate::sources::configuration_report()
+        } else {
+            Value::Null
+        };
+        Ok(Self {
+            config,
+            libraries,
+            library_ids,
+            adapters,
+            looked,
+            sources,
+        })
+    }
+
+    /// The one exit rule: a failed check or a library that needs attention.
+    /// A check that was skipped on purpose is not a problem.
+    fn findings(&self) -> bool {
+        [&self.libraries, &self.config, &self.adapters]
+            .iter()
+            .any(|check| check["status"] == "failed")
+            || self
+                .sources
+                .iter()
+                .any(|source| !matches!(source["status"].as_str(), Some("ok" | "not-checked")))
+    }
 }
 
 fn unix_ms() -> u64 {
@@ -244,14 +287,17 @@ fn age(elapsed_ms: u64) -> String {
     format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
 }
 
-fn check(status: &str, reason: &str) -> Value {
-    let code = match reason {
+/// The code a reason is reported under, the same in both forms of the report.
+fn code(reason: &str) -> &str {
+    match reason {
         "path-not-utf8" => "library-invalid",
         "library-permission" => "library-unavailable",
-        "config-timeout" => "config-unreadable",
-        "config-not-found" => "config-missing",
-        _ => reason,
-    };
+        _ => diagnostics::settings_code(reason),
+    }
+}
+
+fn check(status: &str, reason: &str) -> Value {
+    let code = code(reason);
     let message = match reason {
         "no-library" => {
             "No library selected. Choose one in the Ibis app, or give --file <library.bib> (repeat for several libraries)."
@@ -293,60 +339,129 @@ fn check(status: &str, reason: &str) -> Value {
 }
 
 fn config_report(loaded: Option<settings::Loaded>) -> Value {
-    let Some(loaded) = loaded else {
-        let mut result = check("failed", "config-timeout");
-        result["from_backup"] = json!(false);
-        return result;
-    };
-    let reason = match loaded.problem.as_ref() {
-        Some(problem) => config_problem(problem),
-        None if loaded.primary_read == settings::PrimaryRead::Missing => "config-missing",
-        None => "config-ok",
-    };
+    let reason = diagnostics::settings_reason(loaded.as_ref());
     let mut result = check(if reason == "config-ok" { "ok" } else { "failed" }, reason);
-    result["from_backup"] = json!(loaded.from_backup);
+    result["from_backup"] = json!(loaded.is_some_and(|loaded| loaded.from_backup));
     result
 }
 
-fn config_problem(problem: &settings::SettingsError) -> &'static str {
-    match problem {
-        settings::SettingsError::Changed => "config-changed",
-        settings::SettingsError::Busy => "config-busy",
-        settings::SettingsError::Invalid(_) | settings::SettingsError::InvalidZoteroLibraryEntry { .. } => {
-            "config-invalid"
-        }
-        settings::SettingsError::NewerVersion(_) => "config-newer-format",
-        settings::SettingsError::Backup(problem) => config_problem(problem),
-        settings::SettingsError::Unreadable(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            "config-not-found"
-        }
-        settings::SettingsError::Unreadable(_) => "config-unreadable",
+/// One library doctor looked at: read offline, or why it was not.
+struct Looked {
+    library: Result<LibraryInfo, (LibraryKind, &'static str, &'static str)>,
+    /// The app whose settings chose it.
+    chosen_in: Option<&'static str>,
+}
+
+/// Every library doctor reports, in order: those this engine already holds,
+/// the named files, named Zotero libraries, then the app's chosen ones. Files
+/// are checked offline; Zotero is named, never opened.
+fn look(
+    engine: &Engine,
+    files: &[PathBuf],
+    zotero_named: usize,
+    app: Option<&Result<AppLibraries, Failure>>,
+    cancel: &Cancellation,
+) -> Result<Vec<Looked>, Failure> {
+    let file = |path: &PathBuf, chosen_in| Looked {
+        library: health::inspect_file(health::InspectionPolicy::ReadOnly, path, cancel)
+            .map_err(|reason| (LibraryKind::File, "failed", reason)),
+        chosen_in,
+    };
+    let zotero = |chosen_in| Looked {
+        library: Err((LibraryKind::Zotero, "not-checked", "zotero-not-checked")),
+        chosen_in,
+    };
+    // Capture existing state once. A later check cannot relabel this observation.
+    let (_, held) = engine.health()?;
+    let mut looked: Vec<_> = held
+        .into_iter()
+        .map(|library| Looked {
+            library: Ok(library),
+            chosen_in: None,
+        })
+        .collect();
+    // Each selected file owns its result; late native I/O cannot revise the report.
+    looked.extend(files.iter().map(|path| file(path, None)));
+    looked.extend((0..zotero_named).map(|_| zotero(None)));
+    if let Some(Ok(chosen)) = app {
+        looked.extend(chosen.files.iter().map(|path| file(path, Some(chosen.app))));
+        looked.extend(chosen.zotero.iter().map(|_| zotero(Some(chosen.app))));
+    }
+    Ok(looked)
+}
+
+fn status(status: &str) -> CheckStatus {
+    match status {
+        "ok" => CheckStatus::Ok,
+        "findings" => CheckStatus::Findings,
+        "not-checked" => CheckStatus::NotChecked,
+        _ => CheckStatus::Failed,
     }
 }
 
-/// The app's chosen libraries: files checked offline, Zotero named but not
-/// opened. No chosen path is shown; agents read this report too.
-fn app_reports(chosen: &AppLibraries, cancel: &Cancellation) -> Vec<Value> {
-    let mut reports: Vec<_> = chosen.files.iter().map(|path| file_report(path, cancel)).collect();
-    for _ in &chosen.zotero {
-        let mut report = unavailable("zotero", "not-checked", "zotero-not-checked");
-        report["message"] = json!(format!(
-            "Chosen in {}. Doctor does not open Zotero: reading it can contact Zotero and copy its database, and doctor sends and writes nothing. `ibis libraries` reads it.",
-            chosen.app
-        ));
-        reports.push(report);
+/// The offline report Copy Diagnostics copies, made from doctor's own checks
+/// and their outcomes: only their kinds, statuses, codes and counts, so no
+/// titles, keys, paths or document text reach it.
+fn report(checks: &Checks, exit_code: ExitCode) -> Result<DispatchResult, Failure> {
+    let outcome = |name, check: &Value| {
+        diagnostics::check(
+            name,
+            status(check["status"].as_str().unwrap_or("failed")),
+            check["code"].as_str().unwrap_or("internal"),
+        )
+    };
+    let mut list = vec![
+        outcome(CheckName::Settings, &checks.config),
+        outcome(CheckName::Libraries, &checks.libraries),
+        outcome(CheckName::LibraryIds, &checks.library_ids),
+    ];
+    if !checks.adapters.is_null() {
+        list.push(outcome(CheckName::SourceAdapters, &checks.adapters));
     }
-    for report in &mut reports {
-        report["chosen_in"] = json!(chosen.app);
-    }
-    reports
+    let sources = checks
+        .looked
+        .iter()
+        .zip(&checks.sources)
+        .map(|(looked, checked)| match &looked.library {
+            Ok(library) => diagnostics::source(library),
+            Err((kind, _, _)) => diagnostics::unread_source(
+                *kind,
+                status(checked["status"].as_str().unwrap_or("failed")),
+                checked["code"].as_str().unwrap_or("internal"),
+            ),
+        })
+        .collect();
+    let report = diagnostics::report(diagnostics::Facts {
+        engine: AnsweringEngine::InProcess,
+        sources,
+        checks: list,
+        problems: Vec::new(),
+        shell: None,
+    });
+    Ok(DispatchResult {
+        data: serde_json::to_value(&report).map_err(|_| EngineError::new(ErrorCode::Internal))?,
+        text: Some(report.text.trim_end().to_owned()),
+        exit_code,
+        source_findings: false,
+    })
 }
 
-fn file_report(path: &Path, cancel: &Cancellation) -> Value {
-    health::inspect_file(health::InspectionPolicy::ReadOnly, path, cancel).map_or_else(
-        |reason| unavailable("file", "failed", reason),
-        |info| library_report(&info),
-    )
+/// One library in plain doctor's report. No chosen path is shown; agents read
+/// this report too.
+fn seen_report(looked: &Looked) -> Value {
+    let mut report = match &looked.library {
+        Ok(library) => library_report(library),
+        Err((kind, checked, reason)) => unavailable(&code_name(kind), checked, reason),
+    };
+    if let Some(app) = looked.chosen_in {
+        if report["code"] == "zotero-not-checked" {
+            report["message"] = json!(format!(
+                "Chosen in {app}. Doctor does not open Zotero: reading it can contact Zotero and copy its database, and doctor sends and writes nothing. `ibis libraries` reads it."
+            ));
+        }
+        report["chosen_in"] = json!(app);
+    }
+    report
 }
 
 fn unavailable(kind: &str, status: &str, code: &str) -> Value {

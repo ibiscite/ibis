@@ -127,6 +127,23 @@ Ibis writes no diagnostic log file. `IBIS_MAC_PASTE_DIAGNOSTICS=1` enables fixed
 paste stages, numeric errors/timings and ownership booleans, without text,
 paths or native object descriptions. OS reporting follows system settings.
 
+**Copy Diagnostics** (Help menu in the Mac app; `ibis doctor --report` on the
+command line) copies one plain-text report for you to paste into a bug report.
+It is made on this computer and sent nowhere. It holds the Ibis build and
+system versions, which engine answered, the settings, libraries, library-id
+and source-adapter checks as codes (never an adapter's name), each library by
+kind with its status, reference count, last read time, warning and error codes
+and how Zotero was read, or the code for why it could not be read, the latest refusals by method and code, the last
+connection error code, whether paste permission, secure input and the
+shortcut are on, whether an update is staged, the updater's last failure as its
+error domain, number and time, whether the paste permission survived the last
+update with the builds before and after it and when it was checked, and the
+app's last 20 deliveries as the destination's bundle id and version and how
+each ended. It never holds titles,
+keys, citations, document text, file names or paths: every field is a fixed
+code, a number or a short identifier, and anything else is replaced by
+`redacted`. The delivery list lives in memory and is gone when Ibis quits.
+
 ## Network and diagnostics
 
 **Telemetry:** none, ever. Ibis never sends your libraries, search queries, selected references,
@@ -171,6 +188,10 @@ Windows and Linux Nightly builds and earlier Tauri Mac Nightlies use
 
 XDG overrides, folder redirection and runtime policy can change these paths.
 macOS can also keep `<id>.plist` preferences and `<id>.savedState` state.
+In the native Mac Nightly's preferences, the updater keeps its last failure
+(error domain, number and time) and, after an update, the builds before and
+after with whether the paste permission was on before and after; Copy
+Diagnostics reads both.
 Updates/installers use temporary files; interrupted operations may leave
 staging or previous-app copies. OS crash reports and logs have separate
 retention. This is a code/default-path inventory, not a complete runtime

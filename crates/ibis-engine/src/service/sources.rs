@@ -177,6 +177,9 @@ pub(super) fn source_error(error: SourceError) -> EngineError {
     use ibis_core::contract::ErrorReason;
     super::error(match error {
         SourceError::Missing => return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::MissingFile),
+        SourceError::TimedOut => {
+            return EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::FileReadTimeout);
+        }
         SourceError::UnknownFormat => return EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat),
         SourceError::CsvTemplate => return EngineError::because(ErrorCode::BadInput, ErrorReason::CsvTemplate),
         SourceError::AttachmentOutsideLibrary => {
@@ -209,6 +212,7 @@ pub(super) fn info(loaded: &LoadedLibrary) -> LibraryInfo {
         duplicate_keys: loaded.duplicate_keys.clone(),
         damaged_keys: loaded.damaged_keys.clone(),
         cut_short: loaded.cut_short,
+        zotero_read: None,
     }
 }
 impl Engine {
@@ -965,6 +969,14 @@ impl Engine {
                     .map(|(loaded, library)| {
                         let mut info = info(loaded);
                         info.zotero = Some(library);
+                        info.zotero_read = target.mode().map(|mode| {
+                            use ibis_core::contract::diagnostics::ZoteroRead as Read;
+                            match mode {
+                                ZoteroMode::Live => Read::Live,
+                                ZoteroMode::Closed => Read::Closed,
+                                ZoteroMode::Cached { .. } => Read::Cached,
+                            }
+                        });
                         if let Some(ZoteroMode::Cached { read_at_ms }) = target.mode() {
                             let sharing = zotero_error(LiveError::NotAllowed.into());
                             info.refresh_error = Some(sharing.code);
@@ -1176,6 +1188,20 @@ mod tests {
                 "recovery":{"action":"upgrade-ibis"},"focus":"recovery-action"
             })
         );
+    }
+
+    #[test]
+    fn a_library_read_that_ran_out_of_time_says_so_instead_of_asking_for_a_download() {
+        let failure = source_error(SourceError::TimedOut);
+        assert_eq!(failure.code, ErrorCode::SourceUnavailable);
+        assert_eq!(failure.reason, Some(ibis_core::contract::ErrorReason::FileReadTimeout));
+        for load in [
+            crate::library::LoadError::File(failure),
+            crate::library::LoadError::FileRefresh(failure),
+        ] {
+            assert_eq!(load.message_id(), "app-library-file-timed-out");
+            assert!(!load.to_string().contains("online-only"), "{load}");
+        }
     }
 
     use super::*;

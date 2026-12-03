@@ -140,6 +140,12 @@ and plain summaries; `--json` keeps the engine's full results and
 library and the local time of the retained read, for example:
 `ibis: note: Zotero could not be refreshed; showing results from 2:14 PM`.
 Entry warnings stay in `libraries` and the diagnostic counts in `doctor`.
+`ibis doctor --report` prints the offline diagnostics report the Mac app copies
+with Help › Copy Diagnostics, for the libraries and checks plain `doctor` reports:
+the build, the same checks with the same codes and exit status, and each library by
+kind with its status and counts, or the code for why it could not be read. It holds no titles, keys,
+paths or document text, so it can be pasted into a bug report as it is;
+`--json` gives the same report typed.
 Terminal `libraries` groups actionable warnings under aligned library names,
 shows the entry key (or title) and any known field, and lists the first 10
 per library followed by `and N more; see --json`. Warning JSON adds an
@@ -352,6 +358,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 | Option | Does |
 | --- | --- |
 | `--config PATH` | Check a chosen Ibis settings file without repairing it or loading its libraries |
+| `--report` | Print the offline diagnostics report the Mac app copies, with no titles, keys or paths |
 
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 

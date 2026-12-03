@@ -183,9 +183,9 @@ impl Settings {
 
     pub fn saved(&self, state: &SettingsState, active: Option<&OpenedLibrary>) {
         if let Some(symbol) = &self.symbol {
-            symbol.confirm(&state.search_glyph);
+            symbol.confirm(state.preferences.search_glyph.id());
         }
-        let name = match &state.library {
+        let name = match state.libraries.first() {
             Some(library) if library.missing => {
                 catalogue::text("app-tray-file-missing", None, &[("name", &library.name)])
                     .unwrap_or_else(|| library.name.clone())
@@ -194,13 +194,13 @@ impl Settings {
                 .unwrap_or_else(|| library.name.clone()),
             None => word("library-none-chosen"),
         };
-        let label = if state.library.as_ref().is_some_and(|library| library.missing) {
+        let label = if state.libraries.first().is_some_and(|library| library.missing) {
             "picker-find-source-unnamed"
         } else {
             "picker-choose-library-menu"
         };
         self.choose.set_label(&word(label));
-        let file = state.library.as_ref().and_then(|library| library.file.as_deref());
+        let file = state.libraries.first().and_then(|library| library.file.as_deref());
         self.files.replace(FileOptions {
             extensions: state.library_extensions.clone(),
             folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
@@ -210,8 +210,8 @@ impl Settings {
         let active = active.filter(|active| {
             active.condition == "ready"
                 && state
-                    .library
-                    .as_ref()
+                    .libraries
+                    .first()
                     .is_none_or(|saved| active.name != saved.name || active.file != saved.file)
         });
         if let Some(active) = active {

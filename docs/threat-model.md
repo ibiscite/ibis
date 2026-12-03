@@ -157,7 +157,9 @@ by any other key (`scripts/update-feed.test.mjs`), and release packages carry
 build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../RELEASING.md), which also covers the keys). The
 daily installed-update qualification (`scripts/update-e2e.py`) updates one
-nightly to the next.
+nightly to the next, and `scripts/mac-update-e2e.sh` has Sparkle update an
+installed native Mac build to the next over loopback HTTPS on a discarded
+GitHub-hosted runner.
 
 ## Extensions
 
@@ -174,6 +176,6 @@ code to the app.
 `cargo test -p ibis-fuzz` runs every target's seed corpus. Every night CI runs
 it, then fuzzes each target for two minutes, keeping the
 grown corpus in its cache between nights; a crash or a slow input fails the run,
-keeps the input as an artifact and updates the nightly qualification issue. A
+keeps the input as an artifact and updates the daily checks issue. A
 new reader is added to the table above and to `ibis_fuzz::TARGETS` in the same
 change; the seed test fails for a target without its file or seeds.

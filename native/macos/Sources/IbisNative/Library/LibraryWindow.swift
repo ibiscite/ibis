@@ -10,7 +10,7 @@ struct LibrarySelection: Equatable {
 extension PickerStore {
     var librarySelection: LibrarySelection? {
         guard settled, !isDelivering, !choosingLibrary, libraryReady,
-              let path = catalog?.library?.file, let highlight,
+              let path = catalog?.libraries.first?.file, let highlight,
               let row = rows.first(where: { $0.id == highlight }) else { return nil }
         let source = LibrarySource(item: row.id, title: row.title ?? PickerWords.text(.untitled),
                                    citeFingerprint: row.cite)

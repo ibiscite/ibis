@@ -33,7 +33,6 @@ internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Titl
 internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Appearance }
-internal enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste }
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
 internal enum SettingsRowId { Shortcut, Paste, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
@@ -118,56 +117,6 @@ internal static partial class SettingsDeclaration {
     ];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
-        ["ar"] = new() {
-            ["palette-words-choose-source"] = "مكتبة ملف bib zotero فتح تبديل تغيير",
-            ["picker-find-source-unnamed"] = "بحث…",
-            ["picker-library-region"] = "المكتبة",
-            ["picker-native-open"] = "فتح Ibis",
-            ["picker-native-search-glyph"] = "رمز حقل البحث",
-            ["picker-native-search-glyph-bird"] = "طائر Ibis",
-            ["picker-native-search-glyph-help"] = "اختر الرمز الذي يظهر في بداية حقل البحث.",
-            ["picker-native-search-glyph-magnifier"] = "عدسة مكبّرة",
-            ["picker-native-search-glyph-none"] = "بلا",
-            ["picker-native-search-glyph-words"] = "رمز شعار طائر عدسة شريط البحث",
-            ["picker-native-settings-libraries"] = "المكتبات",
-            ["picker-native-settings-library-description"] = "اختر المكتبة التي يبحث فيها Ibis.",
-            ["picker-native-settings-picker"] = "منتقي الاستشهادات",
-            ["picker-native-settings-replace-library"] = "استبدال المكتبة…",
-            ["picker-native-settings-session-source"] = "مكتبة هذه الجلسة",
-            ["settings-general"] = "عام",
-            ["settings-look"] = "المظهر",
-            ["settings-shortcut-words"] = "لوحة مفاتيح اختصار مفتاح ربط",
-            ["settings-shortcuts"] = "الاختصارات",
-            ["shortcuts-action-open"] = "من أي تطبيق",
-            ["shortcuts-refusal-unavailable"] = "قد يكون تطبيق آخر يستخدم هذا الاختصار. افتح Ibis من قائمة ابدأ.",
-            ["shortcuts-use-default"] = "استخدام الافتراضي",
-            ["requestFailed"] = "تعذّر على Ibis إكمال الطلب. حاول مجددًا.",
-        },
-        ["de"] = new() {
-            ["palette-words-choose-source"] = "bibliothek datei bib zotero öffnen wechseln ändern",
-            ["picker-find-source-unnamed"] = "Suchen…",
-            ["picker-library-region"] = "Bibliothek",
-            ["picker-native-open"] = "Ibis öffnen",
-            ["picker-native-search-glyph"] = "Symbol im Suchfeld",
-            ["picker-native-search-glyph-bird"] = "Ibis-Vogel",
-            ["picker-native-search-glyph-help"] = "Wähle das Symbol am Anfang des Suchfelds.",
-            ["picker-native-search-glyph-magnifier"] = "Lupe",
-            ["picker-native-search-glyph-none"] = "Keins",
-            ["picker-native-search-glyph-words"] = "Symbol Logo Vogel Lupe Suchleiste",
-            ["picker-native-settings-libraries"] = "Bibliotheken",
-            ["picker-native-settings-library-description"] = "Wähle die Bibliothek, in der Ibis sucht.",
-            ["picker-native-settings-picker"] = "Auswahlfenster",
-            ["picker-native-settings-replace-library"] = "Bibliothek ersetzen…",
-            ["picker-native-settings-session-source"] = "Bibliothek für diese Sitzung",
-            ["settings-general"] = "Allgemein",
-            ["settings-look"] = "Erscheinungsbild",
-            ["settings-shortcut-words"] = "tastatur tastenkürzel tastenbelegung kurzbefehl",
-            ["settings-shortcuts"] = "Tastenkürzel",
-            ["shortcuts-action-open"] = "Aus jeder App",
-            ["shortcuts-refusal-unavailable"] = "Eine andere App verwendet dieses Tastenkürzel möglicherweise. Öffnen Sie Ibis über das Startmenü.",
-            ["shortcuts-use-default"] = "Standard verwenden",
-            ["requestFailed"] = "Ibis konnte die Anfrage nicht abschließen. Versuchen Sie es erneut.",
-        },
         ["en-US"] = new() {
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
             ["picker-find-source-unnamed"] = "Find…",
