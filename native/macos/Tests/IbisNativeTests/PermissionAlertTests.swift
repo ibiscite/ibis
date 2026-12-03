@@ -9,7 +9,7 @@ final class PermissionAlertTests: XCTestCase {
 
         XCTAssertEqual(alert.buttons.map(\.title), [PickerWords.text(.openSystemSettings), PickerWords.text(.cancel)])
         XCTAssertEqual(alert.buttons.first?.keyEquivalent, "\r")
-        XCTAssertEqual(alert.informativeText, PickerWords.text(.accessWhy))
+        XCTAssertEqual(alert.informativeText, PickerWords.text(.accessWhy, AppIconDrag.appName))
         XCTAssertNil(alert.accessoryView, "the alert shows the app's icon once; the guide carries the one to drag")
     }
 

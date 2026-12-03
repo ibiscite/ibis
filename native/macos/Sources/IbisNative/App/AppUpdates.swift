@@ -6,7 +6,7 @@ final class AppUpdates {
     private let isIdle: () -> Bool
 
     /// `isIdle` says nobody is working in Ibis outside the picker: no Settings,
-    /// Library or About window, shortcut recording or permission card.
+    /// Library or About window, shortcut recording or the paste permission alert or guide.
     init(picker: @escaping () -> (PickerPanel, PickerStore)?, isIdle: @escaping () -> Bool) {
         self.picker = picker
         self.isIdle = isIdle

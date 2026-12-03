@@ -4,7 +4,7 @@ import CIbisNative
 /// macOS lets no app switch on its own Accessibility access. The first paste
 /// that needs it shows the system's own prompt; Settings, the menu bar and an
 /// update that lost the grant show one alert that says why and opens the list.
-/// While the list is open, a small guide beside it shows what to turn on.
+/// After the alert opens the list, a small guide beside it shows what to turn on.
 @MainActor
 final class PermissionHelper {
     static let shared = PermissionHelper()
@@ -28,7 +28,7 @@ final class PermissionHelper {
         if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
-        guide.start(now: true)
+        guide.start()
         watchGrant(granted)
     }
 
@@ -38,7 +38,6 @@ final class PermissionHelper {
         askedAtPaste = true
         guard !isGranted else { return }
         ibis_native_request_paste_access()
-        guide.start(now: false)
         watchGrant {}
     }
 
@@ -57,7 +56,7 @@ final class PermissionHelper {
     static func alert() -> NSAlert {
         let alert = NSAlert()
         alert.messageText = PickerWords.text(.accessTitle, AppIconDrag.appName)
-        alert.informativeText = PickerWords.text(.accessWhy)
+        alert.informativeText = PickerWords.text(.accessWhy, AppIconDrag.appName)
         alert.addButton(withTitle: PickerWords.text(.openSystemSettings))
         alert.addButton(withTitle: PickerWords.text(.cancel))
         return alert

@@ -13,15 +13,12 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
     private var panel: NSPanel?
     private var side: Side?
     private var active = false
-    private var early = false
     private var sawSettings = false
 
-    /// Starts following System Settings. After Ibis's own alert opens the list
-    /// the guide shows at once; after the system prompt it waits for the list.
-    func start(now: Bool) {
+    /// Starts once Ibis's alert opens the list, and follows System Settings.
+    func start() {
         close()
         active = true
-        early = now
         tick()
     }
 
@@ -31,13 +28,15 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
         guard active else { return }
         let settings = Self.settingsFrame()
         if settings != nil { sawSettings = true }
-        guard settings != nil || (early && !sawSettings) else {
+        guard settings != nil || !sawSettings else {
             if sawSettings { close() }
             return
         }
-        let screen = settings.flatMap { frame in NSScreen.screens.first { $0.frame.intersects(frame) } } ?? NSScreen.main
+        let screens = NSScreen.screens
+        let screen = settings.flatMap { PanelPlacement.displayIndex(for: $0, in: screens.map(\.frame)) }
+            .map { screens[$0] } ?? NSScreen.main
         guard let area = screen?.visibleFrame else { return }
-        let side = settings.map { Self.side(of: $0, in: area, guide: Self.size) } ?? .leading
+        let side = settings.map { Self.side(of: $0, in: area, guide: panel?.frame.size ?? Self.size) } ?? .leading
         let panel = self.panel ?? Self.makePanel()
         panel.delegate = self
         if self.side != side {
@@ -52,7 +51,6 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
 
     func close() {
         active = false
-        early = false
         sawSettings = false
         side = nil
         panel?.delegate = nil
@@ -121,14 +119,15 @@ final class PermissionGuide: NSObject, NSWindowDelegate {
         return .above
     }
 
-    /// Level with the top of the list, which sits in the upper part of the window.
+    /// Level with the top of the list, which sits in the upper part of the
+    /// window; below the window when neither side has room.
     static func origin(size: NSSize, beside settings: NSRect?, side: Side, in area: NSRect) -> NSPoint {
         guard let settings else { return NSPoint(x: area.maxX - size.width - 24, y: area.midY - size.height / 2) }
         let listTop = settings.maxY - settings.height / 4
         let point: NSPoint = switch side {
         case .leading: NSPoint(x: settings.maxX, y: listTop - size.height / 2)
         case .trailing: NSPoint(x: settings.minX - size.width, y: listTop - size.height / 2)
-        case .above: NSPoint(x: settings.midX - size.width / 2, y: settings.minY + 24)
+        case .above: NSPoint(x: settings.midX - size.width / 2, y: settings.minY - size.height)
         }
         return NSPoint(x: min(max(point.x, area.minX), area.maxX - size.width),
                        y: min(max(point.y, area.minY), area.maxY - size.height))

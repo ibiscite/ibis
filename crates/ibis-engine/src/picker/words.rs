@@ -8,7 +8,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
         ("accessDrag", "picker-native-access-drag"),
-        ("accessWhy", "picker-native-access-why"),
         ("about", "settings-about"),
         ("settings", "app-tray-settings"),
         ("settingsSaveFailed", "settings-choice-failed"),
@@ -163,6 +162,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("paste", "picker-bar-paste", "app", VALUE),
         ("removedToken", "undo-removed", "reference", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
+        ("accessWhy", "picker-native-access-why", "app", VALUE),
         ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
         ("referenceCount", "picker-native-reference-count", "count", VALUE),
         ("findLibrary", "picker-native-find-library", "name", VALUE),
