@@ -237,6 +237,8 @@ picker-native-login-item-remove = Remove Login Item
 picker-native-window-menu = Window
 picker-native-close-window = Close Window
 picker-native-help-menu = Help
+picker-native-paste-step-return = Return to your document and open Ibis again. Press Return to try again.
+picker-native-shortcut-needs-modifier = Include Control, Option or Command. Shift alone is not enough.
 picker-native-copy-diagnostics = Copy Diagnostics
 picker-native-diagnostics-copied = Diagnostics copied. They hold no titles, keys or file paths.
 # Read by screen readers; never the citation.
