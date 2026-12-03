@@ -102,7 +102,7 @@ predecessor and attaches changed style IDs to the release notes.
 Confirm paste permission survives the first real native Nightly update.
 
 Real-app journeys and the installed-update qualification are specified in the
-headers of `scripts/smoke-native.py`, `scripts/update-e2e.py` and
+headers of `scripts/smoke-native.py` and
 `scripts/mac-update-e2e.sh`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
@@ -154,7 +154,7 @@ Runner images are pinned in the workflows under the [latest OS policy](decisions
 
 - **Main push CI** gates Nightly publication. A red or pending head keeps the preceding Nightly.
 - **Daily CI** adds WebKit evidence, fuzzing and shuffled Vitest. Use the logged seed to reproduce a failure or run `bash scripts/ci-flake-hunt.sh 3`. A failure updates the daily tracking issue.
-- **[Nightly qualification](../.github/workflows/nightly.yml)** verifies package attestations against one Nightly head and runs installed journeys on all three platforms. It reports failures on main without blocking merges or publication. While the Windows and Linux Nightly is paused (`NIGHTLY_TAURI` in `preview.yml`), it qualifies the Mac alone. The hosted Mac grants paste only to the staged bundle and reports hidden memory and wake-ups against the [release budgets](decisions/0032-release-gates.md). Shortcut latency needs a real desktop.
+- **[Nightly qualification](../.github/workflows/nightly.yml)** verifies package attestations against one Nightly head and runs the installed Mac journey. It reports failures on main without blocking merges or publication. The hosted Mac grants paste only to the staged bundle and reports hidden memory and wake-ups against the [release budgets](decisions/0032-release-gates.md). Shortcut latency needs a real desktop.
 - **[Retry lost runners](../.github/workflows/retry-lost-runners.yml)** retries once if the only failure is infrastructure loss before a job completes. Jobs that ran and failed require diagnosis. The merge queue drops a pull request as soon as its group fails, so a failed group is not rerun; instead `ci-ubuntu-deps.sh` retries a failed mirror refresh or install once after a minute before it exits 75.
 
 Run CI and Nightly qualification manually on main before stable release. [Preview](../.github/workflows/preview.yml) runs full builds, signing and install/start checks. Nix and syntax-tool workflows confirm after merge. RustSec advisories block dependency changes and publication and fail the weekly check. See [RELEASING.md](../RELEASING.md).
