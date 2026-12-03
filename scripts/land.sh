@@ -267,16 +267,21 @@ if [ -n "$number" ]; then
 elif [ -n "$body_file" ]; then cp "$body_file" "$body"
 else git show -s --format=%b "$commit" > "$body"
 fi
-trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
+trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,key=Co-authored-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
 trailer_args=(--if-exists addIfDifferent)
 while IFS= read -r trailer; do
   [ -z "$trailer" ] || trailer_args+=(--trailer "$trailer")
 done <<< "$trailers"
+# The merge queue writes the squash commit from the PR title and body, so the
+# commits' sign-offs and AI disclosure go into the PR body itself.
 body_text=$(git interpret-trailers "${trailer_args[@]}" < "$body")
-printf '%s\n' "$body_text" > "$body"
 if [ -z "$number" ]; then
+  printf '%s\n' "$body_text" > "$body"
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
+elif [ "$body_text" != "$(cat -- "$body")" ]; then
+  printf '%s\n' "$body_text" > "$body"
+  gh pr edit "$number" --repo "$repo" --body-file "$body"
 fi
 # The push can reach the branch before GitHub updates the PR's cached head.
 confirm_pr_head() {
@@ -296,7 +301,7 @@ if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
 # .github/review-paths lists the guarded paths; the required Review gate check
 # refuses the merge until a review covers them.
 guarded=$(git diff --no-renames --name-only -z "origin/main...$sha" | node scripts/review-check.mjs --guarded)
-gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
+gh pr merge "$number" --repo "$repo" --auto --squash --match-head-commit "$sha"
 printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"
 if [ -n "$guarded" ]; then
   printf 'Guarded paths changed. A session that did not write them reviews %s and comments "Independent review: no P1 or P2 at %s" on the PR; the Review gate check then passes.\n' "$sha" "$sha"
