@@ -76,6 +76,7 @@ macro_rules! preference_table {
             Density density: Density,
             LargerText larger_text: bool,
             Paste paste: bool,
+            GiveBackClipboard give_back_clipboard: bool,
         }
     };
 }

@@ -51,8 +51,10 @@ size_t ibis_native_take_selection(uint8_t *out, size_t capacity);
 void ibis_native_cancel(void);
 uint32_t ibis_native_begin(void);
 // Borrow UTF-8 for this call only. NULL with length 0 means absent.
-// A return value of 0 means no delivery receipt.
-uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste);
+// A return value of 0 means no delivery receipt. With give_back, a paste saves
+// what the clipboard held, where macOS would not ask, to put back once it lands.
+uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste,
+                           bool give_back);
 // IbisPasted means a paste can be offered. Other values explain Copy.
 // This passive decision does not grant permission to post a key event.
 IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled, bool preserving_selection);
@@ -64,7 +66,8 @@ void ibis_native_request_paste_access(void);
 // Worker thread, after the panel has been hidden. Consumes the write receipt.
 // The nonblocking liveness callback is borrowed through the final native post.
 // Call it for every nonzero receipt of a paste write, with a NULL callback when
-// the engine is gone: a paste that becomes a copy loses its transient marker.
+// the engine is gone: a paste that becomes a copy loses its transient marker,
+// and a landed paste gives back the clipboard it saved a second later.
 IbisDelivery ibis_native_paste(uint32_t token, void *peer, bool (*peer_open)(void *));
 
 #endif

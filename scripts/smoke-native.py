@@ -3,7 +3,7 @@
 
 Exit 1 means a failed assertion; exit 2 means the session lacks a required native
 capability. Only synthetic test text is recorded, never the accessibility tree or
-clipboard contents. See ../CONTRIBUTING.md before running on a personal desktop.
+clipboard contents. Run it in a test session, not on a personal desktop.
 
 Journeys (Nightly qualification and Preview run them on the installed nightly):
 
