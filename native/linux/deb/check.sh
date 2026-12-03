@@ -46,10 +46,12 @@ citation=$(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" \
   "$engine" cite Example2026 --file "$root/fixtures/formatted/citation-review.bib" --style apa)
 test "$citation" = '(Taylor, 2026)'
 
+# GIO_USE_VFS=local keeps the file chooser from starting GVfs helpers, which
+# outlive the session and hold the caller's output open.
 env -i PATH="$installed/usr/bin:/usr/bin:/bin" HOME="$scratch/home" \
   XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" XDG_STATE_HOME="$scratch/state" \
   XDG_RUNTIME_DIR="$scratch/runtime" XDG_DATA_HOME="$installed/usr/share" XDG_DATA_DIRS=/usr/share \
-  IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo \
+  IBIS_CONFIG_DIR="$scratch/profile" LANG=C.UTF-8 GDK_BACKEND=x11 GSK_RENDERER=cairo GIO_USE_VFS=local \
   PYTHONDONTWRITEBYTECODE=1 \
   xvfb-run -a dbus-run-session -- /usr/bin/python3 "$here/check-launch.py" \
     "$installed" "$package" "${desktop##*/}" "$root/fixtures/formatted/citation-review.bib" "$evidence"

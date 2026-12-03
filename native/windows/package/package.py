@@ -46,7 +46,8 @@ def check(folder):
 
 def verify(archive, version):
     """Unpack the zip as a person would, check it and run its ibis.exe."""
-    with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-") as scratch:
+    # Windows can hold a just-run executable open for a moment after it exits.
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as scratch:
         folder = Path(scratch) / "Ibis"
         with zipfile.ZipFile(archive) as bundle:
             bundle.extractall(folder)
