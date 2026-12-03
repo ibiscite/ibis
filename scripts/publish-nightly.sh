@@ -18,7 +18,7 @@ cat > notes.md <<EOF
 
 **Mac:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Ibis Nightly installs as a separate app.
 
-**Windows:** \`Ibis-Windows-x64.zip\` holds the native app for Windows 10 and 11. Unpack it, keep the folder together and open \`IbisPicker.exe\`.
+**Windows:** \`Ibis-Windows-x64.zip\` holds the native app for Windows 10 22H2 and Windows 11 on x64. Unpack it, keep the folder together and open \`IbisPicker.exe\`.
 
 **Linux:** \`Ibis-Linux-x64.deb\` installs the native app on Ubuntu 26.04: \`sudo apt install ./Ibis-Linux-x64.deb\`, then open Ibis Nightly.
 
