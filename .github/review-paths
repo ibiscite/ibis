@@ -5,60 +5,27 @@
 # the pull request's for the required Review gate check, and this copy for
 # scripts/land.sh.
 
-# Every script is guarded: check.sh, CI and release jobs run them, often through
-# globs or other scripts. gen.mjs and the generators it calls are not: any
-# change to them runs every job, which regenerates their output and fails on
-# a difference from the committed files and contract fixtures.
-# native-parity.mjs, which gen.mjs also imports, stays guarded as a gate.
-!scripts/gen.mjs
-!scripts/gen-csharp.mjs
-!scripts/gen-settings.mjs
-!scripts/gen-swift.mjs
-.github/*
+# Review gate.
+.github/workflows/review-gate.yml
+.github/workflows/review-rerun.yml
+scripts/review-check.mjs
+.github/review-paths
+
+# Workflows and scripts used by checks, landing, signing and publishing.
+.github/workflows/*
 scripts/*
+brand/build.py
+apps/desktop/gallery/*
+
+# Signing, publication, updater and appcasts.
 release-please-config.json
 .release-please-manifest.json
 version.txt
-
-# Agent instructions and skills (decision 0073).
-.claude/*
-.agents/*
-AGENTS.md
-
-# Dependency and build inputs used by CI and release builds.
-.cargo/config.toml
-deny.toml
-rust-toolchain.toml
-Cargo.toml
-*/Cargo.toml
-Cargo.lock
-*/Cargo.lock
-apps/desktop/package.json
-apps/desktop/pnpm-lock.yaml
-flake.nix
-nix/*
-apps/desktop/src-tauri/build.rs
-
-# Signing, publication, bundle permissions, and update configuration.
 !native/windows/package/README.md
 !native/linux/deb/README.md
 native/windows/package/*
 native/linux/deb/*
-native/windows/IbisPicker/*.csproj
-native/windows/IbisPicker/app.manifest
-native/linux/*.desktop
-apps/desktop/src-tauri/*.desktop
-apps/desktop/src-tauri/capabilities/*
-apps/desktop/src-tauri/permissions/*
 apps/desktop/src-tauri/packaging/*
-apps/desktop/src-tauri/tauri.*
-apps/desktop/src-tauri/Info.plist
-apps/desktop/src-tauri/*.entitlements
-native/macos/Package.swift
-native/macos/Package.resolved
-native/macos/*.entitlements
-native/macos/Info.plist
-native/macos/*/Info.plist
 native/macos/NightlyUpdate.plist
 native/macos/*/NightlyUpdater.swift
 native/macos/*/AppUpdates.swift
@@ -66,70 +33,61 @@ native/macos/*/UpdateRelaunch.swift
 apps/desktop/src-tauri/src/updater.rs
 apps/desktop/src-tauri/src/updater/*
 
-# The authenticated local transport, native permissions, and citation delivery.
-crates/ibis-cli/src/daemon.rs
-crates/ibis-cli/src/daemon/*
-crates/ibis-cli/src/toggle.rs
-crates/ibis-os/src/toggle.rs
-native/macos/*/DaemonSocket.swift
-native/macos/*/OpeningToggle.swift
+# Paste and delivery, including shell files that perform delivery.
 crates/ibis-core/src/destination/*
-crates/ibis-core/src/contract/citation.rs
-crates/ibis-core/src/contract/picker.rs
 crates/ibis-engine/src/delivered.rs
 crates/ibis-engine/src/delivered/*
-crates/ibis-engine/src/grants.rs
-crates/ibis-engine/src/grants/*
-crates/ibis-engine/src/citations.rs
-crates/ibis-engine/src/service/sources.rs
-crates/ibis-engine/src/app_context/project.rs
-crates/ibis-engine/src/settings.rs
-crates/ibis-engine/src/settings/native.rs
 crates/ibis-native/src/paste.rs
 crates/ibis-native/src/paste/*
 crates/ibis-native/src/site.rs
 crates/ibis-native/src/site/*
-crates/ibis-native/src/shortcut_portal.rs
 crates/ibis-native-ffi/src/*
-native/macos/Sources/CIbisNative/*
-native/macos/*/PermissionHelper.swift
-native/macos/*/AccessibilityWindow.swift
-native/macos/*/LoginItem.swift
 apps/desktop/src-tauri/src/paste/*
 apps/desktop/src-tauri/src/delivery.rs
 apps/desktop/src-tauri/src/copy.rs
 apps/desktop/src-tauri/src/copy/*
 apps/desktop/src-tauri/src/destination.rs
 apps/desktop/src-tauri/src/destination/*
-apps/desktop/src-tauri/src/notice.rs
-apps/desktop/src-tauri/src/app_context.rs
-apps/desktop/src-tauri/src/project.rs
 apps/desktop/src-tauri/src/editor_endpoint.rs
-apps/desktop/src-tauri/src/instance.rs
-apps/desktop/src-tauri/src/picker/layout.rs
 apps/desktop/src-tauri/src/picker/x11_focus.rs
-apps/desktop/src-tauri/src/login_item.rs
-apps/desktop/src-tauri/src/login_item/*
-apps/desktop/src-tauri/src/placement/macos.rs
-apps/desktop/src-tauri/src/placement/linux.rs
-apps/desktop/src-tauri/src/placement/windows.rs
-apps/desktop/src-tauri/src/preferences.rs
-apps/desktop/src-tauri/src/settings_window.rs
 apps/desktop/src/features/picker/session.ts
 apps/desktop/src/features/picker/sessionController.ts
 apps/desktop/src/features/picker/destination.ts
-apps/desktop/src/features/picker/usePickerDelights.ts
-apps/desktop/src-tauri/src/main.rs
-native/linux/src/shortcut.rs
-
-# Keep mixed files guarded until their delivery and permission code moves out.
+crates/ibis-engine/src/citations.rs
 crates/ibis-engine/src/picker.rs
-native/macos/*/IbisApplication.swift
-native/macos/*/PickerStore.swift
-native/macos/*/PickerPanel.swift
+native/macos/Sources/CIbisNative/*
 native/macos/*/EngineClient.swift
-native/macos/*/SettingsWindow.swift
+native/macos/*/PickerStore.swift
 native/linux/src/main.rs
 native/linux/src/engine.rs
 native/windows/IbisPicker/PickerEngine.cs
 native/windows/IbisPicker/PickerWindow.xaml.cs
+
+# Permissions and entitlements.
+apps/desktop/src-tauri/capabilities/*
+apps/desktop/src-tauri/permissions/*
+apps/desktop/src-tauri/tauri.*
+apps/desktop/src-tauri/Info.plist
+apps/desktop/src-tauri/*.entitlements
+native/macos/*.entitlements
+native/macos/*/AccessibilityWindow.swift
+native/macos/Info.plist
+native/macos/*/Info.plist
+native/macos/*/PermissionHelper.swift
+native/windows/IbisPicker/app.manifest
+crates/ibis-engine/src/grants.rs
+crates/ibis-engine/src/grants/*
+crates/ibis-native/src/shortcut_portal.rs
+native/linux/src/shortcut.rs
+
+# Diagnostics privacy.
+crates/ibis-core/src/contract/diagnostics.rs
+crates/ibis-core/src/contract/diagnostics/*
+crates/ibis-engine/src/diagnostics.rs
+apps/desktop/src-tauri/src/diagnostics.rs
+native/macos/*/Diagnostics.swift
+
+# Repository authority rules.
+AGENTS.md
+CLAUDE.md
+.claude/settings.json

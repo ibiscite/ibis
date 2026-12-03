@@ -10,6 +10,7 @@ names the Nightly it installed. Reporters are outside the results.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -629,6 +630,41 @@ class CiResultTest(unittest.TestCase):
                     outputs = dict(line.split("=", 1) for line in output.read_text(encoding="utf-8").splitlines())
                     self.assertEqual(json.loads(outputs["macos_runner"]), expected)
                     self.assertEqual(outputs["macos_image"], hosted)
+
+    def test_workflow_scripts_require_independent_review(self):
+        # Read YAML for step boundaries. Within commands, collect literal script
+        # paths across shells, including scripts passed as interpreter arguments.
+        script = re.compile(
+            r"(?<![\w./-])(?:[\w.-]+[/\\])*[\w.-]+\.(?:sh|ps1|py|mjs|cjs|js|swift)(?![\w./-])"
+        )
+        sources = {}
+        for workflow_path in (ROOT / ".github/workflows").glob("*.yml"):
+            workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+            for job in workflow["jobs"].values():
+                defaults = job.get("defaults", workflow.get("defaults", {}))
+                for step in job.get("steps", []):
+                    directory = step.get("working-directory", defaults.get("run", {}).get("working-directory", "."))
+                    for name in script.findall(step.get("run", "")):
+                        name = name.replace("\\", "/")
+                        for base in (ROOT / directory, ROOT):
+                            path = (base / name).resolve()
+                            if path.is_relative_to(ROOT) and path.is_file():
+                                sources.setdefault(path.relative_to(ROOT).as_posix(), set()).add(workflow_path.name)
+
+        # Use the same glob semantics as the gate, including first-match exemptions.
+        unguarded = subprocess.run(
+            ["node", "--input-type=module", "-e", """
+                import { readFileSync } from "node:fs";
+                import { isGuarded, parseRules } from "./scripts/review-check.mjs";
+                const rules = parseRules(readFileSync(".github/review-paths", "utf8"));
+                const paths = JSON.parse(readFileSync(0, "utf8"));
+                console.log(JSON.stringify(paths.filter(path => !isGuarded(path, rules))));
+            """],
+            cwd=ROOT, input=json.dumps(sorted(sources)), text=True, capture_output=True, check=True,
+        )
+        self.assertEqual(
+            {path: sorted(sources[path]) for path in json.loads(unguarded.stdout)}, {},
+        )
 
     def test_actions_are_pinned_to_immutable_revisions(self):
         for path in (ROOT / ".github/workflows").glob("*.yml"):
