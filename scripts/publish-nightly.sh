@@ -2,8 +2,10 @@
 # Preview's "Replace the nightly pre-release" step (preview.yml), from the
 # repository root: replaces the rolling nightly release TAG with dist/ and
 # the signed update feeds, unless it already holds this commit SHA or a later one.
-# GH_TOKEN, REPO, SHA, TAG come from the workflow.
+# GH_TOKEN, REPO, SHA, TAG come from the workflow, and NIGHTLY_TAURI: false
+# while the Windows and Linux Nightly is paused, whose files then stay as they are.
 set -euo pipefail
+: "${NIGHTLY_TAURI:?NIGHTLY_TAURI must be true or false}"
 node scripts/ci-main.mjs
 # An older run must not replace a newer nightly, but a newer merge
 # to main must not stop this one either: with frequent merges that
@@ -13,10 +15,14 @@ decision=$(node scripts/publication-guard.mjs nightly)
 if [ "$decision" != publish ]; then exit 0; fi
 built=$(date -u '+%Y-%m-%d %H:%M UTC')
 version=$(node scripts/update-feed.mjs version)
+others="Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available)."
+if [ "$NIGHTLY_TAURI" != true ]; then
+  others="Windows and Linux Nightly builds are paused until the native Mac beta ships. \`Ibis-Windows-setup.exe\`, \`Ibis-Linux.AppImage\`, \`Ibis-Linux.deb\` and their command lines stay here from an earlier Nightly and keep their own update feed."
+fi
 cat > notes.md <<EOF
 **Ibis Nightly $version**, built from \`${SHA:0:12}\` on main at $built. This development build is replaced after changes to main and may be unfinished or broken. For the steadier version, use the [newest numbered preview release](https://github.com/$REPO/releases/latest).
 
-**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. Use \`Ibis-Windows-setup.exe\` on Windows and \`Ibis-Linux.AppImage\` on Linux (\`.deb\` also available). Ibis Nightly installs beside the stable Ibis and uses its own settings.
+**Which file:** \`Ibis-macOS-Apple-silicon.dmg\` (M1 and later) or \`Ibis-macOS-Intel.dmg\` installs the native app on macOS 26 and later. It downloads verified updates in the background. Choose Restart to Update in the menu bar when it is ready. $others Ibis Nightly installs beside the stable Ibis and uses its own settings.
 
 **Command line:** \`ibis-<system>.tar.gz\` (\`ibis-Windows.zip\` on Windows) holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
 
@@ -52,7 +58,9 @@ for asset in feed/*.app.tar.gz; do
     gh release upload "$TAG" "$asset" --repo "$REPO"
   fi
 done
-gh release upload "$TAG" feed/tauri-nightly.json feed/appcast-*.xml --repo "$REPO" --clobber
+feeds=(feed/appcast-*.xml)
+if [ "$NIGHTLY_TAURI" = true ]; then feeds=(feed/tauri-nightly.json "${feeds[@]}"); fi
+gh release upload "$TAG" "${feeds[@]}" --repo "$REPO" --clobber
 # The old URL must always offer the exact bridge version. Existing Windows
 # and Linux clients take it once to learn their new rolling feed URL.
 if [ -f feed/bridge/latest.json ]; then
@@ -63,6 +71,9 @@ fi
 names=$(gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name')
 while IFS= read -r name; do
   case "$name" in latest.json|Ibis-Nightly-bridge-*) continue ;; esac
+  if [ "$NIGHTLY_TAURI" != true ]; then
+    case "$name" in tauri-nightly.json|*Windows*|*Linux*|SHA256SUMS-x86_64-pc-windows-msvc.txt|SHA256SUMS-x86_64-unknown-linux-gnu.txt) continue ;; esac
+  fi
   if [ -n "$name" ] && [ ! -e "dist/$name" ] && [ ! -e "feed/$name" ] && [ ! -e "sbom/$name" ]; then gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes; fi
 done <<< "$names"
 # Move the tag (or create it, on the first run or if it was removed),
