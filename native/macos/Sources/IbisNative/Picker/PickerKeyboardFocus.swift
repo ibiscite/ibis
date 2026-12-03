@@ -22,6 +22,12 @@ extension PickerStore {
         }
     }
 
+    /// Moves the keyboard from search to `control` when it can hold it now.
+    func moveKeyboardFocus(to control: PickerControl) {
+        guard canHoldFocus(control, focused: nil) else { return }
+        panel?.keyboardFocus?.wrappedValue = control
+    }
+
     /// The panel runs this after every state change. SwiftUI can keep naming a control
     /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {
