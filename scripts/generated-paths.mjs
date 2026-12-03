@@ -1,6 +1,5 @@
 // The files node scripts/gen.mjs writes. CI selection reads this list, so it
-// lives apart from the generators: the planner loads no code that
-// .github/review-paths exempts from review.
+// lives apart from the generators.
 
 /**
  * Every file gen.mjs derives from the crates' output, in the order it writes
