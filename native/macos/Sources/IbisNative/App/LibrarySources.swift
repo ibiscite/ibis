@@ -18,7 +18,7 @@ final class LibrarySources: ObservableObject {
     func read(_ source: SettingsLibrary?) {
         // A newer existence check can disprove the last opening's condition.
         // A present file still needs an opening to confirm that it can be read.
-        if let source, let file = source.file, let library = opened?.library,
+        if let source, let file = source.file, let library = opened?.libraries.first,
            library.isFile(at: URL(fileURLWithPath: file)), (library.condition == .missing) != source.missing {
             opened = nil
         }
@@ -47,7 +47,7 @@ final class LibrarySources: ObservableObject {
 
     var savedCondition: PickerLibraryCondition? {
         guard let saved else { return nil }
-        if let library = opened?.library {
+        if let library = opened?.libraries.first {
             if let file = saved.file, library.isFile(at: URL(fileURLWithPath: file)) {
                 return library.condition
             }
@@ -59,7 +59,7 @@ final class LibrarySources: ObservableObject {
     }
 
     var sessionLibrary: PickerLibrary? {
-        guard let sessionFile, let library = opened?.library, library.isFile(at: sessionFile) else { return nil }
+        guard let sessionFile, let library = opened?.libraries.first, library.isFile(at: sessionFile) else { return nil }
         return library
     }
 

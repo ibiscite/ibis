@@ -88,7 +88,7 @@ class CiResultTest(unittest.TestCase):
 
     def test_rust_tests_all_three_systems_when_selected(self):
         events = self.workflow.get("on", self.workflow.get(True))
-        self.assertEqual(set(events), {"push", "pull_request", "schedule", "workflow_dispatch"})
+        self.assertEqual(set(events), {"push", "pull_request", "merge_group", "schedule", "workflow_dispatch"})
         self.assertEqual(events["push"], {"branches": ["main"]})
         self.assertEqual(events["pull_request"], {"branches": ["main"], "types": ["opened", "synchronize", "reopened"]})
         jobs = self.workflow["jobs"]
@@ -142,7 +142,11 @@ class CiResultTest(unittest.TestCase):
         self.assertFalse(checkout["with"]["persist-credentials"])
         lint = next(step for step in job["steps"] if "pr-lint.mjs" in step.get("run", ""))
         self.assertEqual(lint["run"], "node scripts/pr-lint.mjs --base HEAD^1")
-        self.assertNotIn("if", lint)
+        self.assertEqual(lint["if"], "github.event_name == 'pull_request'")
+        self.assertEqual(events["merge_group"]["types"], ["checks_requested"])
+        self.assertEqual(job["steps"][0]["if"], "github.event_name == 'merge_group'")
+        ci_events = self.workflow.get("on", self.workflow.get(True))
+        self.assertEqual(ci_events["merge_group"]["types"], ["checks_requested"])
         self.assertFalse(any("pr-lint.mjs" in step.get("run", "") for step in self.workflow["jobs"]["plan"]["steps"]))
 
 
@@ -298,7 +302,7 @@ class CiResultTest(unittest.TestCase):
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")
         self.assertEqual(identity["run"], "bash scripts/check.sh identities")
-        self.assertNotIn("if", identity)
+        self.assertEqual(identity["if"], "github.event_name != 'merge_group'")
 
     def test_weekly_advisory_run_reuses_the_dependency_job(self):
         events = self.workflow.get("on", self.workflow.get(True))

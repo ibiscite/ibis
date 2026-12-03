@@ -95,8 +95,8 @@ var requests = new Dictionary<string, Func<long, byte[]>>
     ["picker-practice.type.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
     ["settings-change.choose-file.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile("/invented/library.bib")),
-    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestApply(
-        new SettingsPatch(Appearance: Appearance.Dark, Density: Density.Compact, Paste: false))),
+    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
+        SettingsPreference.Appearance, new PreferenceValueString("dark"))),
     ["settings-change.refused.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile("/invented/missing.bib")),
     ["settings-read.json turn 0"] = id => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
@@ -144,10 +144,10 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     }
 
     var settings = Reply(EngineMethods.SettingsChange, "settings-change.choose-file.json");
-    Expect(settings.Library?.File == "/invented/library.bib", "the chosen library file");
+    Expect(settings.Libraries.FirstOrDefault()?.File == "/invented/library.bib", "the chosen library file");
     Expect(settings.Version == "0.0.0-fixture", "the engine version");
     var opened = Reply(EngineMethods.PickerOpen, "picker-open.json");
-    Expect(opened.Library?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
+    Expect(opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
     var both = Reply(EngineMethods.PickerAct, "picker-act.type-more.json");
     Expect(both.Citation.Length == 2, "two added references");
     Expect(both.Citation.FirstOrDefault()?.Row.Title == "Invented Lantern", "the first added title");

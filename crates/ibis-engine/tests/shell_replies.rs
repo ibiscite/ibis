@@ -189,17 +189,16 @@ fn reply_fixtures_decode_to_the_invented_library() {
         report.text
     );
     let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file.json")).unwrap();
-    let library = settings.library.unwrap();
+    let [library] = settings.libraries.as_slice() else {
+        panic!("one library")
+    };
     assert_eq!(
         (library.name.as_str(), library.file.as_deref()),
         ("invented.bib", Some("/invented/library.bib"))
     );
     assert_eq!(settings.version, "0.0.0-fixture");
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open.json")).unwrap();
-    assert!(matches!(
-        opened.library.unwrap().condition,
-        PickerLibraryCondition::Ready
-    ));
+    assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     let lantern = typed("picker-act.json");
     assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
     let both = typed("picker-act.type-more.json");

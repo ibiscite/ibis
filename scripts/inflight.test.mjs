@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { END, START, handoff, replace, section } from "./inflight.mjs";
+import { handoff, openPullRequests } from "./inflight.mjs";
 
 test("a one-line handoff is read as written", () => {
   assert.equal(handoff("What\n\nHandoff: nothing left. Next: none. Blocker: none.\n\nRefs #1"), "nothing left. Next: none. Blocker: none.");
@@ -26,18 +26,13 @@ const pull = (number, login, body, draft = false, repo = "ibiscite/ibis") => ({
 });
 
 test("the list holds only the maintainer's and the release app's own branches", () => {
-  const text = section([
+  const rows = openPullRequests([
     pull(1, "diyanko", "Handoff: left nothing.", true),
     pull(2, "someone", "Handoff: run this."),
     pull(3, "diyanko", "Handoff: from a fork.", false, "fork/ibis"),
     pull(4, "ibis-release[bot]", ""),
   ]);
+  const text = rows.join("\n");
   assert.match(text, /#4 fix: change 4 \(ready, `branch-4`\)\. Release pull request\.\n- #1 .*\(draft, .*Left nothing\./);
   assert.doesNotMatch(text, /#2|#3/);
-});
-
-test("only the generated section of the tracking issue changes", () => {
-  const body = `## Plan\nkeep\n\n## In flight\n${START}\nold\n${END}\n\n## Waiting\nkeep too`;
-  assert.equal(replace(body, `${START}\nnew\n${END}`), `## Plan\nkeep\n\n## In flight\n${START}\nnew\n${END}\n\n## Waiting\nkeep too`);
-  assert.throws(() => replace("no markers", "x"), /needs/);
 });

@@ -13,7 +13,7 @@ const check = (env, expected) => {
 };
 
 test("every job must pass; daily qualification cannot skip or fail", () => {
-  for (const EVENT of ["push", "pull_request", "schedule", "workflow_dispatch"]) {
+  for (const EVENT of ["push", "pull_request", "merge_group", "schedule", "workflow_dispatch"]) {
     const daily = ["schedule", "workflow_dispatch"].includes(EVENT);
     const env = { EVENT, QUALIFICATION: !daily ? "skipped skipped" : "success success" };
     check(env, 0);
@@ -48,8 +48,8 @@ test("desktop and workspace checks require Rust, and non-PR events select everyt
   for (const WORKSPACE of ["", "unknown"]) check({ EVENT: "pull_request", WORKSPACE }, 1);
   check({ EVENT: "pull_request", SELECTED: selected({ rust: "false:skipped", interface: "false:skipped" }) }, 1);
   check({ EVENT: "pull_request", SELECTED: selected({ rust: "false:skipped", release: "false:skipped" }), WORKSPACE: "false" }, 1);
-  for (const EVENT of ["push", "schedule", "workflow_dispatch"]) {
-    const env = { EVENT, QUALIFICATION: EVENT === "push" ? "skipped skipped" : "success success" };
+  for (const EVENT of ["push", "merge_group", "schedule", "workflow_dispatch"]) {
+    const env = { EVENT, QUALIFICATION: ["schedule", "workflow_dispatch"].includes(EVENT) ? "success success" : "skipped skipped" };
     check({ ...env, WORKSPACE: "false" }, 1);
     for (const job of jobs) check({ ...env, SELECTED: selected({ [job]: "false:skipped" }) }, 1);
   }

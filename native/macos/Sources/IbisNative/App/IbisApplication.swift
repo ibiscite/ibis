@@ -137,7 +137,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             menuState.seed(from: saved)
             statusMenu.update()
             // macOS dropped the paste grant during the update: ask again now, not at the next paste.
-            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.paste) }
+            if afterUpdate?.lost == true { PermissionHelper.shared.show(ifEnabled: saved.preferences.paste) }
         }
         layoutObserver = DistributedNotificationCenter.default().addObserver(
             forName: Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String),

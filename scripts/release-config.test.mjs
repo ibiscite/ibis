@@ -80,7 +80,14 @@ function fakeGithub() {
       return;
     }
     // Nightly publication moves its tag only after replacing the assets.
-    if (args.includes("--method")) return;
+    if (args.includes("--method")) {
+      // GitHub refuses the workflow token a tag at a commit whose workflow files no branch holds.
+      if (state.refusedSha && args.includes(`sha=${state.refusedSha}`)) {
+        console.error("gh: Resource not accessible by integration (HTTP 403)");
+        process.exit(1);
+      }
+      return;
+    }
     if (args[1] !== "repos/example/ibis/releases/latest") process.exit(1);
     console.log(state.latest);
     if (state.failLatest) process.exit(1); // Even plausible partial output is not success.
@@ -428,7 +435,26 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
       assert.ok(packageUpload >= 0 && feedUpload > packageUpload);
     }
     assert.equal(calls.some((args) => args[1]?.startsWith("repos/example/ibis/compare/")), currentSha !== undefined);
+    // The tag is tried and removed before the first upload, then moved last.
+    const refCalls = calls.filter((args) => args.includes("--method")).map((args) => `${args[2]} ${args[3]}`.replace(/preflight-.+$/, "preflight"));
+    assert.deepEqual(refCalls, [
+      "POST repos/example/ibis/git/refs",
+      "DELETE repos/example/ibis/git/refs/tags/nightly-preflight",
+      currentSha ? "PATCH repos/example/ibis/git/refs/tags/nightly" : "POST repos/example/ibis/git/refs",
+    ]);
+    const tried = calls.findIndex((args) => args.includes("--method"));
+    assert.ok(tried < calls.findIndex((args) => args[0] === "release" && args[1] !== "view"));
   }
+});
+
+test("nightly uploads nothing when GitHub refuses a tag at the commit", { skip }, (t) => {
+  const assets = { "tauri-nightly.json": '{"version":"0.2.2"}' };
+  const f = fixture(t, { currentSha: "b".repeat(40), refusedSha: "a".repeat(40), releases: { nightly: { isDraft: false, assets } } });
+  const result = f.run("nightly", { TAG: "nightly" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout, /::error::GitHub refused a tag at aaaaaaaaaaaa/);
+  assert.deepEqual(f.state().releases.nightly.assets, assets);
+  assert.ok(f.state().calls.every((args) => args[0] === "api"), "no release mutations after a refused tag");
 });
 
 test("nightly publishes a signed-version bridge once and keeps its feed and archives", { skip }, (t) => {

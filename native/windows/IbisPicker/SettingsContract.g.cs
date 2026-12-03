@@ -33,7 +33,6 @@ internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Titl
 internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Appearance }
-internal enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste }
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
 internal enum SettingsRowId { Shortcut, Paste, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);

@@ -46,8 +46,101 @@ macro_rules! declared_choice {
                 }
             }
         }
+
+        impl PreferenceType for $name {
+            fn read(value: &PreferenceValue) -> Option<Self> {
+                match value {
+                    PreferenceValue::Choice(id) => Self::from_id(id),
+                    PreferenceValue::Switch(_) => None,
+                }
+            }
+
+            fn value(self) -> PreferenceValue {
+                PreferenceValue::Choice(self.id().to_owned())
+            }
+        }
     };
 }
+
+/// Every preference a Settings row binds, in one place. Each row names the
+/// key shells send, the field it fills in [`Preferences`] and the saved
+/// settings, and its type. The engine expands the same table to read and
+/// write the saved file, so a preference added here is complete everywhere
+/// or does not compile.
+#[macro_export]
+macro_rules! preference_table {
+    ($then:ident) => {
+        $then! {
+            SearchGlyph search_glyph: SearchGlyph,
+            Appearance appearance: Appearance,
+            Density density: Density,
+            LargerText larger_text: bool,
+            Paste paste: bool,
+        }
+    };
+}
+
+/// A value as a Settings row sends it: a switch's state or a choice's id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum PreferenceValue {
+    Switch(bool),
+    Choice(String),
+}
+
+/// How one preference's type reads and writes a row's value.
+pub trait PreferenceType: Sized {
+    /// The value, if it is one this type holds.
+    fn read(value: &PreferenceValue) -> Option<Self>;
+    fn value(self) -> PreferenceValue;
+}
+
+impl PreferenceType for bool {
+    fn read(value: &PreferenceValue) -> Option<Self> {
+        match value {
+            PreferenceValue::Switch(on) => Some(*on),
+            PreferenceValue::Choice(_) => None,
+        }
+    }
+
+    fn value(self) -> PreferenceValue {
+        PreferenceValue::Switch(self)
+    }
+}
+
+macro_rules! wire_preferences {
+    ($($variant:ident $field:ident: $type:ty,)*) => {
+        /// A preference, named as Settings rows bind it and `settings/change` sets it.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        #[serde(rename_all = "snake_case")]
+        #[schemars(rename = "SettingsPreference")]
+        pub enum Preference {
+            $($variant,)*
+        }
+
+        impl Preference {
+            pub const ALL: &'static [Self] = &[$(Self::$variant,)*];
+        }
+
+        /// Each preference's saved value, or its default when unset.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        #[schemars(rename = "SettingsPreferences")]
+        pub struct Preferences {
+            $(pub $field: $type,)*
+        }
+
+        impl Preferences {
+            /// One preference's value, as its row shows it.
+            pub fn value(&self, key: Preference) -> PreferenceValue {
+                match key {
+                    $(Preference::$variant => self.$field.value(),)*
+                }
+            }
+        }
+    };
+}
+
+preference_table!(wire_preferences);
 
 declared_choice! {
     SearchGlyph,
@@ -79,21 +172,20 @@ pub enum SettingsReadRequest {
 #[derive(Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsChangeRequest {
-    Apply { patch: SettingsPatch },
-    ChooseFile { file: String },
+    /// Set one preference to a value its row offers.
+    Set {
+        key: Preference,
+        value: PreferenceValue,
+    },
+    /// Save the opening shortcut here; none returns to the default.
+    SetShortcut {
+        binding: Option<String>,
+    },
+    ChooseFile {
+        file: String,
+    },
     ChooseZotero {},
     RestoreNightly {},
-}
-
-#[derive(Default, Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SettingsPatch {
-    pub appearance: Option<Appearance>,
-    pub density: Option<Density>,
-    pub larger_text: Option<bool>,
-    pub paste: Option<bool>,
-    pub search_glyph: Option<SearchGlyph>,
-    pub shortcut: Option<ShortcutSetting>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -103,23 +195,12 @@ pub enum PreviousNightlyZotero {
     Unreadable,
 }
 
-/// An omitted patch leaves the shortcut alone. An empty patch uses the default.
-#[derive(Deserialize, Serialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ShortcutSetting {
-    pub binding: Option<String>,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
-    pub appearance: Appearance,
-    pub density: Density,
-    pub larger_text: bool,
-    pub paste: bool,
-    pub search_glyph: String,
-    pub picker_search_glyph: SearchGlyph,
+    pub preferences: Preferences,
     pub shortcut: Option<String>,
-    pub library: Option<SettingsLibrary>,
+    /// The saved libraries: one today, or none before one is chosen.
+    pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zotero_presence: Option<ZoteroPresence>,
