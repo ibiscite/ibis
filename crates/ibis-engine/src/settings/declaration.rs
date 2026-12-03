@@ -552,7 +552,7 @@ mod tests {
                 .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
                 .collect();
             if matches!(platform, Platform::MacOS) {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
                 assert!(declaration.words["general-paste-description"].contains("⌘V"));
             } else {
                 assert!(paste_rows.is_empty());

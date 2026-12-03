@@ -56,6 +56,7 @@ struct SettingsRow: Hashable, Sendable {
 enum SettingsRowId: String, Hashable, Sendable {
     case shortcut = "shortcut"
     case paste = "paste"
+    case giveBackClipboard = "give-back-clipboard"
     case pasteAccess = "paste-access"
     case loginItem = "login-item"
     case library = "library"
@@ -100,6 +101,15 @@ enum SettingsDeclaration {
                             id: .paste,
                             label: "general-paste-label",
                             searchWords: ["settings-paste-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .giveBackClipboard),
+                            capability: .nativePaste,
+                            control: .`switch`(default: false),
+                            help: "general-give-back-description",
+                            id: .giveBackClipboard,
+                            label: "general-give-back-label",
+                            searchWords: ["settings-give-back-words"]
                         ),
                         SettingsRow(
                             binding: .native(key: .pasteAccess),
@@ -233,7 +243,8 @@ enum SettingsDeclaration {
     static let generalPage = pages[0]
     static let shortcut = pages[0].groups[0].rows[0]
     static let paste = pages[0].groups[1].rows[0]
-    static let pasteAccess = pages[0].groups[1].rows[1]
+    static let giveBackClipboard = pages[0].groups[1].rows[1]
+    static let pasteAccess = pages[0].groups[1].rows[2]
     static let loginItem = pages[0].groups[2].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
@@ -251,6 +262,8 @@ enum SettingsDeclaration {
         "backup-setting-larger-text": .backupSettingLargerText,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
+        "general-give-back-description": .generalGiveBackDescription,
+        "general-give-back-label": .generalGiveBackLabel,
         "general-login-description": .generalLoginDescription,
         "general-login-label": .generalLoginLabel,
         "general-paste-description": .generalPasteDescription,
@@ -284,6 +297,7 @@ enum SettingsDeclaration {
         "picker-native-settings-session-source": .pickerNativeSettingsSessionSource,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-general": .settingsGeneral,
+        "settings-give-back-words": .settingsGiveBackWords,
         "settings-look": .settingsLook,
         "settings-paste-words": .settingsPasteWords,
         "settings-shortcut-words": .settingsShortcutWords,

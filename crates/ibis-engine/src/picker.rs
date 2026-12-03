@@ -930,3 +930,48 @@ fn delivery_uses_the_destination_platform() {
         assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
     }
 }
+
+#[cfg(test)]
+#[test]
+fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
+    use serde_json::json;
+
+    for (setting, paste, expected) in [
+        (None, true, false),
+        (Some(true), true, true),
+        (Some(true), false, false),
+        (Some(false), true, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        if let Some(on) = setting {
+            std::fs::write(&settings_path, json!({ "give_back_clipboard": on }).to_string()).unwrap();
+        }
+        let app = AppId {
+            system: System::Macos,
+            id: "com.apple.TextEdit".into(),
+        };
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, None)),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        assert_eq!(grant.paste, paste, "{setting:?}");
+        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
+    }
+}

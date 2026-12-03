@@ -435,10 +435,19 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let giveBack: Bool
     let html: String?
     let paste: Bool
     let rtf: String?
     let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case giveBack = "give_back"
+        case html = "html"
+        case paste = "paste"
+        case rtf = "rtf"
+        case text = "text"
+    }
 }
 
 struct PickerDetails: Codable, Hashable, Sendable {
@@ -1114,11 +1123,13 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case density = "density"
     case largerText = "larger_text"
     case paste = "paste"
+    case giveBackClipboard = "give_back_clipboard"
 }
 
 struct SettingsPreferences: Codable, Hashable, Sendable {
     let appearance: Appearance
     let density: Density
+    let giveBackClipboard: Bool
     let largerText: Bool
     let paste: Bool
     let searchGlyph: SearchGlyph
@@ -1126,6 +1137,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
         case density = "density"
+        case giveBackClipboard = "give_back_clipboard"
         case largerText = "larger_text"
         case paste = "paste"
         case searchGlyph = "search_glyph"

@@ -160,6 +160,8 @@ enum PickerWord {
     case backupSettingLargerText
     case generalDensityComfortable
     case generalDensityCompact
+    case generalGiveBackDescription
+    case generalGiveBackLabel
     case generalLoginDescription
     case generalLoginLabel
     case generalPasteDescription
@@ -193,6 +195,7 @@ enum PickerWord {
     case pickerNativeSettingsSessionSource
     case settingsAppearanceWords
     case settingsGeneral
+    case settingsGiveBackWords
     case settingsLook
     case settingsPasteWords
     case settingsShortcutWords
@@ -374,6 +377,8 @@ enum PickerWords {
             .backupSettingLargerText: "Larger text",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
+            .generalGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. An app that is slow to read a paste could get your earlier copy instead.",
+            .generalGiveBackLabel: "Restore the clipboard after pasting",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
             .generalLoginLabel: "Open at login",
             .generalPasteDescription: "Otherwise Ibis copies and you press ⌘V.",
@@ -407,6 +412,7 @@ enum PickerWords {
             .pickerNativeSettingsSessionSource: "Library for this session",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsGeneral: "General",
+            .settingsGiveBackWords: "clipboard restore earlier copy history manager",
             .settingsLook: "Appearance",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsShortcutWords: "keyboard hotkey keybinding",
