@@ -142,7 +142,7 @@ regression at the layer that owns the cause.
 
 [CI](../.github/workflows/ci.yml) runs for repository PRs and pushes to main. Push a testable draft and check its head's run before visual signoff or final review. After changing the PR base to main, push a commit to start builds for that base. Use `ci:full` before the next push to request full CI. A new push supersedes the previous build.
 
-**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules and manual runs get full CI. Forks receive read-only title feedback and cannot pass **CI result**. See [landing](development.md#landing) for the title, freeze and review gates.
+**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules and manual runs get full CI. Forks cannot pass **CI result**. See [landing](development.md#landing) for the title and freeze gates.
 
 For a new workspace crate, run:
 
@@ -151,8 +151,6 @@ node --test --test-name-pattern='Release Please bumps every workspace crate' scr
 ```
 
 Runner images are pinned in the workflows under the [latest OS policy](decisions/0074-latest-os-first.md). PRs and Preview use fresh hosted runners. On main, `RUNNERS` can route the macOS job to the maintainer's runner with `{"macos":["self-hosted","ibis-mac"]}`. An unset variable or `{}` keeps it hosted. Keep outside contributors' workflow runs unapproved while that runner is registered.
-
-**Plan the checks** (`scripts/ci-plan.mjs`) selects jobs from the changed paths, and **CI result** requires each selected job to pass and each other job to be skipped. Known prose and website copy run only the link, decision-index and website checks. Rust source confined to `crates/` skips canvas discovery. The GTK and WinUI builds run when their shell or shared engine inputs change. Shared inputs (Cargo files, toolchain, `build.rs`, `fixtures/`, `.github/`, `scripts/`, `locales/`, `website/`, `brand/`), unreadable diffs, main, schedules, manual runs, the `ci:full` label and `CI_SELECTION=full` run everything. A newer push cancels superseded PR checks. Fork PRs skip every job.
 
 - **Main push CI** gates Nightly publication. A red or pending head keeps the preceding Nightly.
 - **Daily CI** adds WebKit evidence, fuzzing and shuffled Vitest. Use the logged seed to reproduce a failure or run `bash scripts/ci-flake-hunt.sh 3`. A failure updates the daily tracking issue.

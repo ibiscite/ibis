@@ -12,7 +12,7 @@ as a whole. This refines the shell part of
   copies of the web icons, a scarlet accent and a 70% tint over the glass.
   It rebuilt the web view's imitation one level down, so it inherited the
   same drift.
-- Spotlight, Raycast and Alfred feel native because their parts are the
+- Spotlight and System Settings feel native because their parts are the
   system's: the window material, text, symbols, menus, popovers, focus and
   accent all come from the OS, and the app only decides layout and content.
 - Every system has one first-party toolkit that owns those parts: SwiftUI and
@@ -76,6 +76,14 @@ as a whole. This refines the shell part of
    and actions hold in light and dark, with larger text, high contrast and the
    native screen reader. Use the system integrations that help people cite,
    and measure each shell against the performance baseline linked in point 4.
+8. **The platform's own guidelines are the authority** (the maintainer,
+   2026-12-03). Apple's Human Interface Guidelines decide the Mac app and
+   Microsoft's Windows app design guidance (Fluent, WinUI) decide the Windows
+   app. When a guideline recommends a pattern, control or behaviour, use it.
+   Never tune hard-coded sizes, colours or timings to imitate a look: fix the
+   structure so the system part does the work. Features stay at full parity
+   and the design stays the same concept on each system; elegance comes from
+   doing it each platform's way.
 
 ## Consequences
 
@@ -84,3 +92,27 @@ as a whole. This refines the shell part of
 - Design review on the Mac is the running app, not the web playground; the
   playground stays for the Tauri shell.
 - [macOS design guide](../design/macos.md) records the native recipe.
+
+## The Mac app's parts
+
+The maintainer, 2026-12-03, after a review of every native Mac screen against
+Apple's guidelines. Each is built as its own change; until then the app may
+still show the old part.
+
+- **Shortcuts live in menus.** The footer and notices draw no key caps. The
+  delivery action is the window's default button, so Return is implied; every
+  other command's key appears in its menu and in the control's help tag.
+- **Settings is Apple's standard `Settings` scene**: a toolbar of tabs, each a
+  grouped `Form`. It moves to a sidebar once Settings has a page per library.
+- **Text uses the system text styles and semantic colours.** No custom type
+  scale, no 12 pt floor and no hand-mixed inks.
+- **Materials:** glass for the search field and the footer, a standard
+  material under the results. The exact material is chosen from a capture over
+  a real wallpaper and a document window, not the review harness's gradient.
+- **Search icon:** the bird (the default), the magnifier or none. The icon is
+  placed by layout against the search text, never by offsets tuned to one size.
+- **Keys follow Mac conventions on every system.** The engine's command table
+  binds them, so the Windows and Linux pickers change with the Mac: Start
+  Over has no key and lives in Actions; nothing binds ⌘⌫ or ⌃⌫; ⌘I opens
+  details and ⌘O chooses a library; Tab moves focus and ⇧↩ or the command's
+  menu key adds a reference; Redo joins Undo; engine words never spell a key.
