@@ -171,8 +171,8 @@ fn delivery_waits_for_native_effect_and_acknowledgement() {
         assert!(session.advance(Event::Written(token, copied)).is_empty());
         assert!(matches!(&session.advance(Event::Acknowledged(token))[..], [
             Action::View(View::DeliveryFinished { copied: result }),
-            Action::Act(_, PickerIntent::Move { step: 0 }),
-        ] if *result == copied));
+            Action::Act(_, PickerIntent::Type { query }),
+        ] if *result == copied && query == if copied { "" } else { "lanterns" }));
     }
 }
 

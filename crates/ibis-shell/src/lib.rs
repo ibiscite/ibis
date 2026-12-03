@@ -210,7 +210,7 @@ impl Session {
                     if let Some(input) = self.after_write.take() {
                         self.input(input, &mut actions);
                     } else {
-                        self.queue.push_back(PickerIntent::Move { step: 0 });
+                        self.refresh_after_delivery(copied);
                     }
                 }
             }
@@ -289,11 +289,21 @@ impl Session {
             }
             Some(Phase::Delivering(active)) if active == token => {
                 self.phase = Some(Phase::Idle);
-                self.queue.push_back(PickerIntent::Move { step: 0 });
+                self.refresh_after_delivery(false);
             }
             _ => return,
         }
         actions.push(Action::View(View::RequestFailed));
+    }
+
+    fn refresh_after_delivery(&mut self, copied: bool) {
+        if let Some(state) = &self.latest {
+            // A successful acknowledgement clears the engine's query. After a
+            // failure, rerun the same search to obtain a fresh preview ticket.
+            // Typing preserves a still-present highlight and its chosen status.
+            let query = if copied { String::new() } else { state.query.clone() };
+            self.queue.push_back(PickerIntent::Type { query });
+        }
     }
 
     fn pump(&mut self, actions: &mut Vec<Action>) {
