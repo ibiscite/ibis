@@ -60,6 +60,18 @@ reason-missing-file = The library file was moved, renamed or removed.
     .agent = Ask the user to locate the library file, then start a new session.
     .app = Locate the library file.
 reason-file-read-timeout = The library file did not finish reading in time.
+reason-online-only-file = The library file is online-only.
+    .cli = Download it to this computer, then try again.
+    .agent = Ask the person to download the library file to this computer, then try again.
+    .app = Download it to this computer, then try again.
+reason-file-changing = The library file is still being saved.
+    .cli = Try again once it is saved.
+    .agent = Try again shortly.
+    .app = Try again once it is saved.
+reason-file-permission = Ibis is not allowed to open the library file.
+    .cli = Check the file’s permissions, then try again.
+    .agent = Ask the person to check that Ibis may open the library file.
+    .app = Check the file’s permissions, then try again.
 reason-app-missing = The Ibis app was not found.
     .cli = Install it, or give its location with --app <path>.
 reason-not-ibis = The program given as the Ibis app is not Ibis.
@@ -426,7 +438,11 @@ app-saved-page = References cited since opening
 ## The app’s own words when a library cannot be read or a command fails.
 # Most are joined into a longer line, so they start in lower case.
 
-app-library-file-unavailable = the library file is unavailable; download any online-only file to this computer first
+app-library-file-unavailable = the library file could not be read
+app-library-file-online-only = the library file is online-only; download it to this computer first
+app-library-file-changing = the library file is still being saved; try again once it is saved
+app-library-file-permission = Ibis is not allowed to open the library file; check its permissions
+app-library-file-moved = the library file was moved, renamed or removed
 app-library-file-timed-out = the library file did not finish reading in time
 app-library-file-invalid = the library file does not contain valid reference data
 app-library-file-too-large = the library file is larger than 64 MiB
