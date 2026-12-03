@@ -677,10 +677,10 @@ impl PickerSession {
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())
             }
             _ => {
-                // Nothing can be delivered now, so neither can the ticket shown before.
-                if self.rendered.take().is_some() {
-                    engine.citations().invalidate(SessionId::PICKER);
-                }
+                // Nothing can be delivered now, so neither can a ticket shown
+                // before, even one Start Over or a delivery already let go of.
+                self.rendered = None;
+                engine.citations().invalidate(SessionId::PICKER);
                 None
             }
         };

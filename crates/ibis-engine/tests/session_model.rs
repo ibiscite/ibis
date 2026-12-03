@@ -688,3 +688,21 @@ fn a_blocked_citation_withdraws_the_ticket_shown_before() {
     assert!(model.newest().preview.is_none() && model.older(1).preview.is_some());
     assert_eq!((model.connection.deliveries, model.connection.delivered), (1, 0));
 }
+
+/// Start Over discards the citation, and with it the ticket it showed.
+#[test]
+fn start_over_withdraws_the_ticket_shown_before() {
+    let mut model = Model::new();
+    let steps = [
+        Op::Type(TYPED.iter().position(|typed| *typed == "vale").unwrap()),
+        Op::StartOver,
+        Op::DeliverOld(1),
+    ];
+    for op in steps {
+        model
+            .step(op)
+            .unwrap_or_else(|error| panic!("{error}\nafter {}", model.log.join(", ")));
+    }
+    assert!(model.older(1).preview.is_some());
+    assert_eq!((model.connection.deliveries, model.connection.delivered), (1, 0));
+}
