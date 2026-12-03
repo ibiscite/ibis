@@ -717,7 +717,7 @@ jobs:
   daily-report:
     name: Report daily checks
     needs: result
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.result.result == 'failure')) && github.ref == 'refs/heads/main'
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(fromJSON('["success", "failure"]'), needs.result.result))) && github.ref == 'refs/heads/main'
     runs-on: *linux
     timeout-minutes: 5
     permissions:
