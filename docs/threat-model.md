@@ -156,10 +156,8 @@ last good snapshot.
 
 ## Updates
 
-Update packages are signed with a key built into the app, separate for Ibis and
-Ibis Nightly, and checks read an HTTPS feed from GitHub
-([decision 0019](decisions/0019-updates.md)). The Mac Nightly verifies its Sparkle appcast and archive against the embedded public key. The release packages carry
-build provenance attestations, verified before publishing and verifiable by
+The Mac Nightly verifies its Sparkle appcast and archive against its embedded
+public key. Published packages carry build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../RELEASING.md), which also covers the keys).
 `scripts/mac-update-e2e.sh` has Sparkle update an
 installed native Mac build to the next over loopback HTTPS on a discarded

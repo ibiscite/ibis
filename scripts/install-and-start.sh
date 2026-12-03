@@ -27,7 +27,7 @@ journey() {
   [ "${IBIS_INSTALLED_JOURNEY:-0}" = 1 ] || return 0
   local revision=()
   if [ -n "${ARTIFACT_REVISION:-}" ]; then revision=(--artifact-revision "$ARTIFACT_REVISION"); fi
-  bash scripts/ci-native-journey.sh python3 scripts/smoke-native.py --journey --app "$1" --output "screenshots/journey-$RUNNER_OS" --identifier "$2" "${revision[@]}"
+  bash scripts/ci-native-journey.sh python3 scripts/smoke-native.py --app "$1" --output "screenshots/journey-$RUNNER_OS" --identifier "$2" "${revision[@]}"
 }
 
 macos_budget() (

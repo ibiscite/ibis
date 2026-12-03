@@ -70,6 +70,7 @@ if [ "$#" -eq 0 ]; then
   echo "$plan"
   parts=(identities)
   parts+=(scripts)
+  case "$plan" in "Full suite"*) [ "$(uname -s)" != Linux ] || parts+=(brand);; esac
   case "$plan" in *rust=true*) parts+=(format);; esac
   case "$plan" in *workspace=true*) parts+=(lint);; esac
   case "$plan" in *workspace=true*) parts+=(test);; esac
@@ -85,7 +86,7 @@ else
   parts=("$@")
 fi
 for part in "${parts[@]}"; do
-  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: ${ALL[*]} generated-headless)"; exit 2; }
+  declare -F "part_${part//-/_}" >/dev/null || { echo "Unknown part: $part (parts: ${ALL[*]})"; exit 2; }
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done

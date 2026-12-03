@@ -1,10 +1,7 @@
 # Architecture
 
-Ibis has a Rust engine, a command line, native desktop shells for macOS
-(AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita), and
-the Tauri desktop app, which gets maintenance only until the native shell
-replaces it on each system
-([0065](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover)).
+Ibis shares a Rust engine across the CLI and native desktop shells for macOS
+(AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita).
 This page describes this checkout. Plans live in [ROADMAP.md](../ROADMAP.md).
 
 ## Layers

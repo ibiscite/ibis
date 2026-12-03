@@ -68,7 +68,7 @@ test("the installed Mac journey takes the native identity and app bundle from th
   const result = f.run({ IBIS_INSTALLED_JOURNEY: "1", IDENTIFIER: "com.ibiscite.ibis.native" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.deepEqual(readFileSync(join(f.dir, "journey-args"), "utf8").trim().split("\n"), [
-    "python3", "scripts/smoke-native.py", "--journey",
+    "python3", "scripts/smoke-native.py",
     "--app", join(f.dir, "temp/Applications/Ibis Nightly.app"),
     "--output", "screenshots/journey-macOS",
     "--identifier", "com.ibiscite.ibis.native",

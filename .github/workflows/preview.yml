@@ -23,7 +23,7 @@ name: Preview builds
 # Sparkle updates.
 #
 # Builds from a v tag are the app "Ibis". Every other build is "Ibis Nightly",
-# a separate app with its own settings, a version such as
+# a separate app with a version such as
 # 0.1.1-nightly.20261019223000 and its own update feed. Only the native Mac
 # app and its command line are built for Nightly.
 
@@ -165,11 +165,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
 
       # cargo-about's own release build, pinned by its SHA-256 digest.
       - name: Install cargo-about
