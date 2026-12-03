@@ -25,17 +25,15 @@ choice recorded in #2137.
    and ends by teaching the shortcut. macOS asks for paste permission at the
    first real paste. This replaces the native rule that offered practice only
    with no library.
-4. **Faster interface work.** Separate guarded effects from ordinary UI work
-   so review can focus on the security boundary. See
-   [landing pitfalls](../development.md#landing-pitfalls) for the current guard
-   and [0073](0073-milestones-and-zotero-documents.md) for the string freeze.
-5. **Working order and checks (2026-12-01).** Every Mac screen reaches a
-   score of 9 before the same outcomes move to Windows and Linux; engine work
-   stays shared. See [installed update checks](../testing.md#native-journeys-and-installed-updates)
-   and [the release scope](../../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release). When
-   independent reviewers score the product, the fixes they agree on go into
-   the backlog in order without a separate approval; disagreements about
-   direction go to the maintainer.
+4. **Faster interface work.** Separate risky effects from ordinary UI work
+   so review can focus on the security boundary. The review gate is retired
+   by [0075](0075-solo-project.md); see
+   [0073](0073-milestones-and-zotero-documents.md) for the string freeze.
+5. **Working order and checks (2026-12-01).** Engine work stays shared. See
+   [installed update checks](../testing.md#native-journeys-and-installed-updates)
+   and [the release scope](../../ROADMAP.md#m2-the-native-mac-app-the-first-numbered-release).
+   The per-screen score target and the automatic queueing of review findings
+   are superseded by [0075](0075-solo-project.md).
 
 Ordered into milestones by [0073](0073-milestones-and-zotero-documents.md)
 (2026-12-01): new Mac features wait for M1's contract steps, narrowed on
