@@ -24,6 +24,17 @@ cat > notes.md <<EOF
 
 Verify a download: compare \`shasum -a 256 <file>\` (macOS, Linux) or \`Get-FileHash <file>\` (Windows) with the \`SHA256SUMS-*.txt\` files below, and check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`; add \`--predicate-type https://cyclonedx.org/bom\` for the SBOM attached as \`*.cdx.json\`.
 EOF
+# GitHub was seen to refuse the workflow token a tag at a commit unless a
+# branch holds all of that commit's workflow files (otherwise it needs the
+# workflows permission, which this token never has). It happens when main changes a
+# workflow while the nightly builds. Ask before uploading, so a refusal
+# leaves the previous nightly whole (#2475).
+preflight="tags/nightly-preflight-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-1}"
+if ! gh api --method POST "repos/$REPO/git/refs" -f ref="refs/$preflight" -f sha="$SHA" > /dev/null; then
+  echo "::error::GitHub refused a tag at ${SHA:0:12}. This is seen when main changed a workflow file after that commit (#2475). The previous nightly is unchanged; the next nightly builds main's head."
+  exit 1
+fi
+gh api --method DELETE "repos/$REPO/git/refs/$preflight" > /dev/null
 # The first run starts from a draft, so an empty release is never public.
 if ! gh release view "$TAG" --repo "$REPO" > /dev/null 2>&1; then
   # A rolling release is never created under immutable releases (#50).
@@ -55,8 +66,11 @@ while IFS= read -r name; do
   if [ -n "$name" ] && [ ! -e "dist/$name" ] && [ ! -e "feed/$name" ] && [ ! -e "sbom/$name" ]; then gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes; fi
 done <<< "$names"
 # Move the tag (or create it, on the first run or if it was removed),
-# then publish the notes last, so they never name a commit early.
-if ! gh api --method PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null; then
+# then publish the notes last, so they never name a commit early. A refusal
+# here leaves the tag behind, so the next nightly publishes again.
+if gh api "repos/$REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+  gh api --method PATCH "repos/$REPO/git/refs/tags/$TAG" -f sha="$SHA" -F force=true > /dev/null
+else
   gh api --method POST "repos/$REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$SHA" > /dev/null
 fi
 gh release edit "$TAG" --repo "$REPO" --prerelease --draft=false --latest=false --title "Ibis Nightly" --notes-file notes.md
