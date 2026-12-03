@@ -399,7 +399,8 @@ the target, picker presentation and clipboard generation:
   field values. Selected text is read separately for search. Foreign-window
   checks and posting are sequential, so programmatic changes inside one
   surface are not fully detectable.
-- **Windows:** captures HWND, process and integrity level. A guarded Ctrl+V
+- **Windows:** the Tauri shell calls `ibis-native` to write the clipboard
+  and to capture the HWND, process and integrity level. A guarded Ctrl+V
   requires that target in front, an unchanged clipboard sequence and no held
   keys. Elevated targets, password fields and uncertain checks copy instead.
 - **Linux:** copies and reports why; the person pastes.

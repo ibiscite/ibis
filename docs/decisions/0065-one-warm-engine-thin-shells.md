@@ -87,6 +87,12 @@ cutover](#tauri-maintenance-and-native-cutover) for the transition policy.
    - **Windows and Linux: native apps follow the Mac** (amended 2026-11-28,
      [0066](0066-native-shells-use-system-parts.md) point 4): WinUI 3 after
      Mac parity, then GTK 4 with libadwaita, each over the same socket.
+   - **Windows and Linux delivery** (amendment, #2497): Windows delivery
+     lives in shared Rust `ibis-native`. WinUI will load it as a DLL with
+     generated bindings. Linux GTK writes the GDK clipboard itself and
+     stays copy-only. The daemon decides and performs no desktop effects.
+     Windows and Linux leave the citation on the clipboard
+     ([0009](0009-insertion.md)).
    - **Measurement is the baseline:** whole-process memory, idle wake-ups,
      and summon time to typeable on a 10k and a 100k library, for every
      shell, measured against 0032's budgets. Each native app must beat the

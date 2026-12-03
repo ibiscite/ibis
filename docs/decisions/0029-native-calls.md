@@ -61,7 +61,7 @@ A boundary with no safe binding gets one scoped module allowance, a crate-level
   blocking pool so `run_on_main_thread` enqueues rather than running inline.
 - `macos_notifications.rs` registers process-lifetime layout and appearance
   notifications, ignores payloads and requests fresh native-thread reads.
-- Test-only `paste/windows_bstr_test.rs` reads a VARIANT's checked VT_BSTR member
+- Test-only `ibis-native/src/paste/windows/windows_bstr_test.rs` reads a VARIANT's checked VT_BSTR member
   while its immutable owner lives. SDK byte counts and bounded UTF-16 length
   must agree; malformed UTF-16 and odd byte counts refuse. No borrowed reference
   escapes or production allowance follows from this fixture.

@@ -2206,7 +2206,6 @@ version = "0.3.13"
 dependencies = [
  "auto-launch",
  "block2",
- "clipboard-win",
  "dunce",
  "getrandom 0.3.4",
  "gtk",
@@ -2237,7 +2236,6 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "tokio",
- "uiautomation",
  "window-vibrancy",
  "windows",
  "winsafe",
@@ -2299,6 +2297,7 @@ name = "ibis-native"
 version = "0.3.13"
 dependencies = [
  "block2",
+ "clipboard-win",
  "ibis-core",
  "objc2",
  "objc2-app-kit",
