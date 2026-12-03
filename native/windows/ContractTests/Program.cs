@@ -59,6 +59,22 @@ foreach (var turn in turns)
 foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => turn.Method != method)))
     failures.Add($"{method}: no fixture replies to this method");
 
+var turnsByName = turns.ToDictionary(turn => turn.Name);
+
+// The recorder splits one picker session across several fixture files.
+(string Ticket, string ContentHash) RecordedPreview(string turnName)
+{
+    var preview = turnsByName[turnName].Reply["result"]?["preview"];
+    if (preview?["ticket"]?.GetValue<string>() is not string ticket ||
+        preview?["content_hash"]?.GetValue<string>() is not string contentHash)
+        throw new InvalidDataException($"{turnName}: expected a preview with a ticket and content hash");
+    return (ticket, contentHash);
+}
+
+var lanternPreview = RecordedPreview("picker-act.json turn 0");
+var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
+var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
+
 // Each request the shells send, built from the generated records, writes the fixture's frame.
 var requests = new Dictionary<string, Func<long, byte[]>>
 {
@@ -76,17 +92,17 @@ var requests = new Dictionary<string, Func<long, byte[]>>
     ["picker-capture-policy.json turn 0"] = id => Request(EngineMethods.PickerCapturePolicy, id,
         new PickerCapturePolicyRequest(App: "com.example.writer")),
     ["picker-deliver.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
-        ContentHash: "0000000000000000000000000000000000000000000000000000000000000008",
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-7")),
+        ContentHash: bridgePreview.ContentHash,
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
     ["picker-deliver.json turn 1"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
     ["picker-deliver.refused.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
-        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003",
-        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: "ticket-10")),
+        ContentHash: afterDeliveryPreview.ContentHash,
+        Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
     ["picker-format.json turn 0"] = id => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
     ["picker-forms.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
-        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003", Item: 0, Ticket: "ticket-2")),
+        ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
-        ContentHash: "0000000000000000000000000000000000000000000000000000000000000003", Item: 0, Ticket: "unknown")),
+        ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
     ["picker-open.json turn 0"] = id => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
     ["picker-practice.complete.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
@@ -116,7 +132,7 @@ foreach (var turn in turns)
 
 try
 {
-    CheckInventedLibrary(turns.ToDictionary(turn => turn.Name), failures);
+    CheckInventedLibrary(turnsByName, failures);
 }
 catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotFoundException or InvalidOperationException)
 {
