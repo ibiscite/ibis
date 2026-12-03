@@ -1763,8 +1763,15 @@ fn run_method<R: BufRead>(
             let mut notes = human::search_notes(&search.source_health, &libraries.libraries, &names);
             let mut result = if args.get_flag("keys") {
                 let hits = &search.hits;
+                // A row whose libraries hold different keys has no single key to print.
+                let mut ambiguous = 0;
                 let keys: Vec<_> = hits
                     .iter()
+                    .filter(|hit| {
+                        let differ = ibis_engine::row_keys_differ(&hit.row);
+                        ambiguous += usize::from(differ);
+                        !differ
+                    })
                     .filter_map(|hit| match &hit.item.object {
                         LibraryObject::Record(record) => record
                             .citation_keys
@@ -1774,8 +1781,7 @@ fn run_method<R: BufRead>(
                         _ => None,
                     })
                     .collect();
-                let missing = hits.len() - keys.len();
-                let mut ambiguous = 0;
+                let missing = hits.len() - ambiguous - keys.len();
                 let mut emitted = std::collections::BTreeSet::new();
                 let keys: Vec<_> = keys
                     .into_iter()
