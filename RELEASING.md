@@ -83,9 +83,21 @@ as when main changes a workflow during the build. Publication checks this
 before uploading, stops with the preceding nightly whole, and the next run builds main's head.
 Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
 checks and bounded fuzzing of the source; Nightly qualification (`nightly.yml`) installs the
-published Nightly and runs the installed journeys. Each failure updates its own issue
+published Nightly and runs the installed journeys on each system that Nightly published. Each failure updates its own issue
 ([testing](docs/testing.md#where-checks-run)). Run both with `workflow_dispatch` on main
 before a stable release.
+
+Until the native Mac beta ships, the Nightly builds and publishes only the
+native Mac app (Apple silicon and Intel, with its appcasts) and its command
+line ([0074](docs/decisions/0074-latest-os-first.md)). One switch,
+`NIGHTLY_TAURI` at the top of `preview.yml`, pauses the Tauri apps for Windows
+and Linux with their command lines and `tauri-nightly.json`, the Tauri Mac
+pointer, the Windows paste test, the installed-update test and their
+qualification in `nightly.yml`. The files they last published stay on the
+Nightly release as they are, and the release notes say so. Windows and Linux
+share one signed feed, so they resume together: set the switch to `true`.
+Numbered releases always build every platform.
+
 On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
@@ -136,7 +148,8 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
-The daily installed-update check uses the previous Windows and Linux Nightly.
+The daily installed-update check uses the previous Windows and Linux Nightly,
+so it pauses with them.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store
