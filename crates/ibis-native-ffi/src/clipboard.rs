@@ -51,17 +51,17 @@ pub fn macos_html(fragment: &str) -> String {
 
 /// Publish the engine's representations and prove the pasteboard is still ours.
 /// Returns no count if another process changed ownership during the write.
+/// The Tauri app's writer, which restores no clipboard. Only its `desktop`
+/// feature builds it, so the native app writes only through [`publish_own`].
+#[cfg(feature = "desktop")]
 pub fn publish_macos(board: &NSPasteboard, content: ClipboardContent<'_>) -> Result<Option<isize>, String> {
     publish(board, content, false)
 }
 
-/// As [`publish_macos`]; a `transient` citation is marked for clipboard
-/// managers to skip.
-pub(crate) fn publish(
-    board: &NSPasteboard,
-    content: ClipboardContent<'_>,
-    transient: bool,
-) -> Result<Option<isize>, String> {
+/// Every clipboard write of a citation; a `transient` one is marked for
+/// clipboard managers to skip. It records nothing, so only [`publish_own`]
+/// and the Tauri app's `publish_macos` call it.
+fn publish(board: &NSPasteboard, content: ClipboardContent<'_>, transient: bool) -> Result<Option<isize>, String> {
     let failed = || "The clipboard could not be written.".to_owned();
     let owned_count = board.clearContents();
     // The marker goes first, so no reader sees the citation without it.
@@ -292,9 +292,6 @@ fn read(board: &NSPasteboard, count: isize, limit: usize, stop: &AtomicBool) -> 
 /// `written`. Returns the new count, or nothing when someone wrote since.
 /// What comes back is the person's again, so a later paste may give it back.
 fn give_back(board: &NSPasteboard, saver: &Saver, saved: &Saved, written: isize) -> Option<isize> {
-    if board.changeCount() != written {
-        return None;
-    }
     let mut items = Vec::with_capacity(saved.0.len());
     for flavors in &saved.0 {
         let item = NSPasteboardItem::new();
@@ -304,6 +301,10 @@ fn give_back(board: &NSPasteboard, saver: &Saver, saved: &Saved, written: isize)
             }
         }
         items.push(ProtocolObject::<dyn NSPasteboardWriting>::from_retained(item));
+    }
+    // Checked last, after the items are built, so a copy made meanwhile is not wiped.
+    if board.changeCount() != written {
+        return None;
     }
     let count = board.clearContents();
     if !items.is_empty() {
@@ -347,10 +348,9 @@ pub(crate) fn write_citation(
     give_back: bool,
     commit: impl FnOnce(&mut dyn FnMut() -> Result<Option<isize>, String>) -> u32,
 ) -> (u32, Option<Marked>) {
+    let expected = board.changeCount();
     // The clipboard still holds an earlier pasted citation, never the person's copy.
-    let over_citation = marked
-        .as_ref()
-        .is_some_and(|marked| marked.written == board.changeCount());
+    let over_citation = marked.as_ref().is_some_and(|marked| marked.written == expected);
     let fresh = if paste && give_back && !over_citation {
         saver.save(board)
     } else {
@@ -358,6 +358,10 @@ pub(crate) fn write_citation(
     };
     let mut written = None;
     let receipt = commit(&mut || {
+        // Copied while the clipboard was read: that copy stays, and nothing is written.
+        if board.changeCount() != expected {
+            return Err("The clipboard changed.".to_owned());
+        }
         let count = publish_own(board, saver, content, paste)?;
         written = count;
         Ok(count)
@@ -621,7 +625,7 @@ mod tests {
     fn shares_the_same_text_in_every_native_flavor() -> Result<(), String> {
         let (_turn, board) = private_board();
         let content = content();
-        assert_eq!(publish_macos(&board, content)?, Some(board.changeCount()));
+        assert_eq!(publish(&board, content, false)?, Some(board.changeCount()));
         assert_eq!(text(&board, "public.utf8-plain-text").as_deref(), Some(content.text));
         let html = text(&board, "public.html");
         assert!(html.is_some_and(|value| value.contains("charset=utf-8") && value.contains(content.text)));
@@ -738,6 +742,32 @@ mod tests {
         copy_two_items(&board);
         let (_, marked) = write_through(&board, &saver, None, true, true, 8);
         assert!(marked.is_some_and(|marked| marked.gives_back(8)), "reading resumes");
+    }
+
+    #[test]
+    fn a_copy_made_while_the_clipboard_is_read_is_never_written_over() {
+        let (_turn, board) = private_board();
+        let (provider, release) = Provider::new(Duration::from_secs(3), true);
+        copy_lazily(&board, &provider);
+        let name = board.name().to_string();
+        let copier = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(30));
+            copy(
+                &NSPasteboard::pasteboardWithName(&NSString::from_str(&name)),
+                "copied meanwhile",
+            );
+        });
+        let saver = Saver::with(SHORT, SAVED_LIMIT);
+        let (receipt, marked) = write_through(&board, &saver, None, true, true, 7);
+        assert!(copier.join().is_ok());
+        assert_eq!(receipt, 0, "no citation is written");
+        assert!(marked.is_none());
+        assert_eq!(
+            text(&board, "public.utf8-plain-text").as_deref(),
+            Some("copied meanwhile")
+        );
+        drop(release);
+        wait_idle(&saver);
     }
 
     #[test]
@@ -913,6 +943,8 @@ mod tests {
         copy_two_items(&board);
         let before = flavors(&board);
         let (_, mut marked) = write_through(&board, &saver, None, true, true, 7);
+        // An Ibis window is key while the earlier clipboard comes back.
+        saver.key_changed(board.changeCount(), true);
         assert!(settle(&board, &saver, &mut marked, 7, true).is_some());
         let (_, mut marked) = write_through(&board, &saver, None, true, true, 8);
         assert!(marked.as_ref().is_some_and(|marked| marked.gives_back(8)));

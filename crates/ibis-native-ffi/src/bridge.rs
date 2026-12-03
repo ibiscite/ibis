@@ -6,14 +6,17 @@ use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermiss
 use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
-use objc2_app_kit::{NSApplication, NSEvent, NSPasteboard, NSWindow};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSPasteboard, NSWindow, NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification,
+};
 use objc2_core_graphics::{
     CGEvent, CGEventFlags, CGEventSource, CGEventSourceStateID, CGPreflightPostEventAccess, CGRequestPostEventAccess,
 };
-use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSString};
+use objc2_foundation::{MainThreadMarker, NSNotification, NSNotificationCenter, NSNotificationName};
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_picker_draft_retention_seconds() -> u64 {
@@ -46,6 +49,9 @@ unsafe extern "C" fn ibis_native_diagnostics_unreachable(facts: IbisUtf8, out: *
     text.len()
 }
 
+/// Whether Ibis's windows are followed for its own copies.
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
 fn write_token() -> Result<u32, String> {
     NEXT.with(|sequence| sequence.get().checked_add(1).map(|next| sequence.replace(next)))
@@ -62,8 +68,6 @@ thread_local! {
     static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
     /// Reads the clipboard a paste replaces, one read at a time.
     static SAVER: Saver = Saver::new();
-    /// Whether Ibis's windows are followed for its own copies.
-    static WATCHING: Cell<bool> = const { Cell::new(false) };
     /// The Ibis window that is key, by address, while one is.
     static KEY_WINDOW: Cell<Option<usize>> = const { Cell::new(None) };
 }
@@ -365,27 +369,18 @@ unsafe extern "C" fn ibis_native_write(
     receipt
 }
 
-/// Main thread, once at launch: follows Ibis's windows becoming and leaving
-/// key, so a paste never gives back what Ibis's text fields copied ([`Saver`]).
+/// Once at launch: follows Ibis's windows becoming and leaving key, so a
+/// paste never gives back what Ibis's text fields copied ([`Saver`]). AppKit
+/// posts window notifications on the main thread, which pastes, so the
+/// observers keep that thread's state whichever thread installs them.
 // SAFETY: This unique symbol only installs process-local observers.
 #[unsafe(no_mangle)]
 extern "C" fn ibis_native_watch_own_copies() {
-    if MainThreadMarker::new().is_some() {
-        watch_own_copies();
-    }
-}
-
-const BECAME_KEY: &str = "NSWindowDidBecomeKeyNotification";
-const RESIGNED_KEY: &str = "NSWindowDidResignKeyNotification";
-
-/// Follows key windows on the thread that posts their notifications, which
-/// for AppKit's windows is the main thread, the one that pastes.
-fn watch_own_copies() {
-    if WATCHING.replace(true) {
+    if WATCHING.swap(true, Ordering::AcqRel) {
         return;
     }
     let center = NSNotificationCenter::defaultCenter();
-    let follow = |name: &str, became: bool| {
+    let follow = |name: &NSNotificationName, became: bool| {
         let block = RcBlock::new(move |notification: NonNull<NSNotification>| {
             // SAFETY: The center passes a live notification for this call.
             let window = unsafe { notification.as_ref() }
@@ -406,13 +401,13 @@ fn watch_own_copies() {
         // SAFETY: No object filter or operation queue, so the block runs on
         // the posting thread and touches only that thread's state. The center
         // retains the copied block and observer for this process's lifetime.
-        let observer = unsafe {
-            center.addObserverForName_object_queue_usingBlock(Some(&NSString::from_str(name)), None, None, &block)
-        };
+        let observer = unsafe { center.addObserverForName_object_queue_usingBlock(Some(name), None, None, &block) };
         std::mem::forget(observer);
     };
-    follow(BECAME_KEY, true);
-    follow(RESIGNED_KEY, false);
+    // SAFETY: AppKit's constant notification names, alive for the process.
+    let (became, resigned) = unsafe { (NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification) };
+    follow(became, true);
+    follow(resigned, false);
 }
 
 /// Main thread: Ibis's own plain-text copy, such as Copy Diagnostics,
@@ -637,23 +632,25 @@ mod tests {
 
     #[test]
     fn window_notifications_mark_copies_made_while_ibis_is_key() {
-        watch_own_copies();
+        ibis_native_watch_own_copies();
         let center = NSNotificationCenter::defaultCenter();
-        let post = |name: &str, window: &NSObject| {
+        let post = |name: &NSNotificationName, window: &NSObject| {
             // SAFETY: An invented object stands for the window; observers read only its address.
-            unsafe { center.postNotificationName_object(&NSString::from_str(name), Some(window)) };
+            unsafe { center.postNotificationName_object(name, Some(window)) };
         };
+        // SAFETY: AppKit's constant notification names, alive for the process.
+        let (became, resigned) = unsafe { (NSWindowDidBecomeKeyNotification, NSWindowDidResignKeyNotification) };
         // A copy would move the clipboard to the next count; nothing is copied here.
         let copied = || NSPasteboard::generalPasteboard().changeCount() + 1;
         let owns = || SAVER.with(|saver| saver.ibis_owns(copied()));
         let (first, second) = (NSObject::new(), NSObject::new());
         assert!(!owns());
-        post(BECAME_KEY, &first);
+        post(became, &first);
         assert!(owns(), "a copy while an Ibis window is key is Ibis's");
-        post(BECAME_KEY, &second);
-        post(RESIGNED_KEY, &first);
+        post(became, &second);
+        post(resigned, &first);
         assert!(owns(), "the second window is still key");
-        post(RESIGNED_KEY, &second);
+        post(resigned, &second);
         assert!(!owns(), "a copy made after Ibis left key is the person's");
     }
 

@@ -124,7 +124,9 @@ Swift and the bridge have no other way to write the clipboard. AppKit's own
 copies from Ibis's text fields, whose promised data AppKit would ask Ibis's
 text view for off the main thread, happen while an Ibis window is key, so a
 count that moved meanwhile is Ibis's too. A copy another app makes while an
-Ibis window is key is then not restored. A source
+Ibis window is key is then not restored. A copy made while the clipboard is
+read wins: the change count is checked again just before the citation is
+written, and again just before the earlier clipboard comes back. A source
 app that supplies a type late, or never, holds up only that thread: past the
 budget or 64 MB, or with any type unreadable, the paste goes ahead and nothing
 comes back. AppKit tells no size before a read, so each type is measured as it
