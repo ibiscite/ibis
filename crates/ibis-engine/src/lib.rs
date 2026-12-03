@@ -47,8 +47,8 @@ pub const SYSTEM: System = if cfg!(target_os = "macos") {
 };
 pub mod discovery;
 mod method;
-pub use method::PickerMethod;
 pub use method::{Method, Needs, Network, Row, Selection, methods};
+pub use method::{PickerMethod, PickerRow, picker_methods};
 
 pub mod cayw;
 
