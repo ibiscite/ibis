@@ -67,11 +67,10 @@ Operating-system signing and updater signatures are separate; see
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
   & Security › Open Anyway if Gatekeeper blocks it.
   Open Ibis from Applications after copying it off the disk image. To allow
-  pasting, turn on that copy in **Accessibility**. If it is missing, click
-  **+** below the app list, choose the file and folder shown on the Ibis card,
-  and click **Open**. **Show in Finder** locates the same copy. If Ibis still
-  asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
-  Ibis copies citations for Command-V.
+  pasting, turn on that copy in **Accessibility**. If it is missing, drag the
+  icon from the small Ibis window beside System Settings into the list. If
+  Ibis still asks after you switch it on, quit and reopen Ibis. Until the
+  grant is visible, Ibis copies citations for Command-V.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.

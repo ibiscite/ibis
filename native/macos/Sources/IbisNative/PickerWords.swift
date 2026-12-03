@@ -3,9 +3,10 @@ import Foundation
 
 enum PickerWord {
     case about
-    case accessAdd
+    case accessDrag
     case accessTitle
-    case accessWait
+    case accessTurnOn
+    case accessWhy
     case actionsTitle
     case add
     case after
@@ -139,7 +140,6 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
-    case showInFinder
     case startOver
     case system
     case token
@@ -217,9 +217,10 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .enUS: [
             .about: "About Ibis",
-            .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
+            .accessDrag: "Not there? Drag this icon in.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
-            .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
+            .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
+            .accessWhy: "Ibis needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
@@ -353,7 +354,6 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
-            .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
             .token: "Citation: {IBIS_VALUE}",

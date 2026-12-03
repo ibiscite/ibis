@@ -7,6 +7,8 @@ pub(super) const COPIED: &str = "picker-native-copied";
 pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     let fixed = [
         ("app", "picker-native-app"),
+        ("accessDrag", "picker-native-access-drag"),
+        ("accessWhy", "picker-native-access-why"),
         ("about", "settings-about"),
         ("settings", "app-tray-settings"),
         ("settingsSaveFailed", "settings-choice-failed"),
@@ -161,9 +163,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("paste", "picker-bar-paste", "app", VALUE),
         ("removedToken", "undo-removed", "reference", VALUE),
         ("accessTitle", "picker-native-access-title", "app", VALUE),
-        ("accessAdd", "picker-native-access-add", "app", VALUE),
-        ("showInFinder", "picker-show-source-folder", "platform", "macos"),
-        ("accessWait", "picker-native-access-wait", "app", VALUE),
+        ("accessTurnOn", "picker-native-access-turn-on", "app", VALUE),
         ("referenceCount", "picker-native-reference-count", "count", VALUE),
         ("findLibrary", "picker-native-find-library", "name", VALUE),
         ("libraryMissing", "picker-native-library-missing", "name", VALUE),
