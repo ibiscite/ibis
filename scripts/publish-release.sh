@@ -10,7 +10,7 @@ set -euo pipefail
 # before any draft is published or its packages are replaced.
 latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
 latest_flag=--latest=false
-if [ "$TAG" = "$latest" ] || node scripts/update-feed.mjs newer "${TAG#v}" "${latest#v}"; then
+if [ "$TAG" = "$latest" ] || node scripts/release-version.mjs newer "${TAG#v}" "${latest#v}"; then
   latest_flag=--latest
 fi
 # Release Please drafts the release with its generated change list;

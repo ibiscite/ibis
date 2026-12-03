@@ -1,6 +1,6 @@
 # Source checks, passages and cited references
 
-Every sheet uses [`ui/Sheet`](../../apps/desktop/src/ui/README.md), built on the same `ViewFrame` as the palettes. Its content composes the [layout parts](../design.md#how-the-design-changes); the screen supplies no spacing or separate overlay frame.
+Use the platform’s sheet or dialog for a scoped choice.
 
 Back is a 32 px square (44 px with a coarse pointer, scaled with text), with the shared control-size chevron centred on the search bird and the rows' tile column, vertically centred on the search field. It is transparent at rest, with neutral hover and a keyboard-only focus ring, and has an accessible label without a native tooltip. The search placeholder names a palette visually; its title only names the dialog for accessibility. A sheet without search keeps its title on the label column. The footer's Back and Esc keep one baseline without wrapping. Back or Esc restores the parent's query, selection, scroll and focus; reveal the parent before returning focus, without scrolling it.
 

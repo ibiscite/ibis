@@ -15,12 +15,10 @@ const DOWNLOADS = [
   ["macOS, Apple silicon (M1 and later)", "Ibis-macOS-Apple-silicon.dmg"],
   // Checked before publishing but never started: no Intel Mac runs the release (#227).
   ["macOS, Intel", "Ibis-macOS-Intel.dmg", " (built and checked, but not run on an Intel Mac before release)"],
-  ["Windows", "Ibis-Windows-setup.exe"],
-  ["Linux", "Ibis-Linux.AppImage", " (also `.deb` and `.rpm` below)"],
 ];
 
 // The command line on its own, for people, scripts and AI agents.
-const COMMAND_LINE = ["ibis-macOS-Apple-silicon.tar.gz", "ibis-macOS-Intel.tar.gz", "ibis-Windows.zip", "ibis-Linux.tar.gz"];
+const COMMAND_LINE = ["ibis-macOS-Apple-silicon.tar.gz", "ibis-macOS-Intel.tar.gz"];
 
 const GITHUB_RELEASE_BODY_LIMIT = 125_000;
 
@@ -71,9 +69,9 @@ ${rows.join("\n")}
 
 **Command line:** ${commandLine}. Unpack it and put \`ibis\` on your PATH; \`ibis --help\` lists what it does.
 
-**Preview build. Not signed.** Ibis is not signed by Apple or Microsoft yet. On macOS, if it says the app cannot be checked, open System Settings → Privacy & Security and choose Open Anyway. On Windows, if SmartScreen warns, choose More info, then Run anyway. In-app updates are opt-in and signed, and Ibis checks the signature before installing one.
+On Windows and Linux, use [Ibis 0.3.13](https://github.com/${repo}/releases/tag/v0.3.13) until native Nightlies are available.
 
-**Windows installation:** if Microsoft WebView2 Runtime is missing, the installer downloads it once, which needs an internet connection. Ibis works offline after that.
+If macOS says it cannot check the app, open System Settings → Privacy & Security and choose Open Anyway.
 ${upgrade}
 
 Tell us what works and what doesn't: [report a problem or suggest an idea](https://github.com/${repo}/issues/new/choose).
@@ -83,7 +81,7 @@ ${list ? `\n${list}\n` : "\nSee the commits since the previous release.\n"}${[st
 <details>
 <summary>Verify a download</summary>
 
-- Checksums: compare \`shasum -a 256 <file>\` (macOS, Linux) or \`Get-FileHash <file>\` (Windows) with the \`SHA256SUMS-*.txt\` files below.
+- Checksums: compare \`shasum -a 256 <file>\` with the \`SHA256SUMS-*.txt\` files below.
 - Provenance: \`gh attestation verify <file> --repo ${repo} --source-ref refs/tags/${tag} --signer-workflow ${repo}/.github/workflows/preview.yml\`
 - What it contains: each package's CycloneDX SBOM is attached below (\`Ibis-<system>.cdx.json\` for the app, \`ibis-<system>-cli.cdx.json\` for the command line) and attested to it: add \`--predicate-type https://cyclonedx.org/bom\` to the command above.
 

@@ -36,19 +36,6 @@ const LAYERS: [(&str, &[&str]); 11] = [
     // The macOS C ABI uses ibis-os for the shared CLI toggle receipt. It
     // links no engine or library code.
     ("crates/ibis-native-ffi", &["ibis-core", "ibis-native", "ibis-os"]),
-    (
-        "apps/desktop/src-tauri",
-        &[
-            "ibis-core",
-            "ibis-desktop-macros",
-            "ibis-engine",
-            "ibis-native",
-            "ibis-native-ffi",
-            "ibis-os",
-        ],
-    ),
-    // Records each command's types for the generated bindings; ships nothing else.
-    ("apps/desktop/src-tauri/macros", &[]),
     // The fuzzing harness ships nothing; it reads BibTeX and PDFs with the
     // readers alone.
     ("fuzz", &["ibis-core", "ibis-os", "ibis-sources"]),

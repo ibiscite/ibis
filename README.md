@@ -47,21 +47,11 @@ Download the numbered [release](https://github.com/ibiscite/ibis/releases/latest
 They install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
-| System | Ibis download |
-| --- | --- |
-| macOS Apple silicon | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Apple-silicon.dmg) |
-| macOS Intel | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Intel.dmg) |
-| Windows x64 | [Installer](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Windows-setup.exe) |
-| Linux x64 | [AppImage](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Linux.AppImage); `.deb` on the release page |
+For macOS, choose the Apple silicon or Intel disk image from the
+[latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
+Move Ibis to Applications before opening it.
 
-On macOS, drag Ibis to Applications. On Windows, run the installer. On Linux,
-make the AppImage executable (`chmod +x Ibis-Linux.AppImage`) and open it.
-See [installation help and tested systems](docs/compatibility.md) for security
-warnings, WebView2, FUSE and Wayland shortcuts.
-
-[Install with Nix](docs/nix.md): `nix profile add github:ibiscite/ibis` installs
-the CLI on Linux and macOS (x86_64 and aarch64). Add `#ibis-desktop` for the
-Linux desktop app.
+Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 ## First use
 
@@ -105,10 +95,8 @@ Ibis reads local changes automatically where file notifications work.
 
 ## Command line
 
-The desktop app puts the matching `ibis` command in `~/.local/bin` on macOS and
-Linux (Settings shows the line to add if that folder is not on your PATH) and on
-PATH on Windows. The command also installs on its own (Homebrew, winget, Nix
-or a download) and works without the app:
+The `ibis` command installs through Homebrew, winget, Nix or a download and
+works without the desktop app:
 
 ```sh
 ibis search lantern --file refs.bib

@@ -95,8 +95,11 @@ test("Get shows every download, installation notes and shared setup steps withou
     assert.equal((section.match(/<ol class="install">([\s\S]*?)<\/ol>/)[1].match(/<li>/g) || []).length, 2);
     assert.doesNotMatch(section, /type="checkbox"|\shidden(?:[\s=>])/);
   }
-  assert.deepEqual([...html.matchAll(/releases\/download\/stable\/([^"/]+)/g)].map(m => m[1]),
-    ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Intel.dmg", "Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
+  assert.deepEqual([...html.matchAll(/releases\/latest\/download\/(Ibis-macOS-[^"/]+)/g)].map(m => m[1]),
+    ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Intel.dmg"]);
+  assert.deepEqual([...html.matchAll(/releases\/download\/v0\.3\.13\/([^"/]+)/g)].map(m => m[1]),
+    ["Ibis-Windows-setup.exe", "Ibis-Linux.AppImage", "Ibis-Linux.deb"]);
+  assert.ok(platforms.slice(1).every(([section]) => section.includes("Use Ibis 0.3.13 until")));
   const setup = html.match(/<ol class="setup">([\s\S]*?)<\/ol>/)[1];
   assert.deepEqual([...setup.matchAll(/<h3>([^<]+)<\/h3>/g)].map(m => m[1]), ["Choose your library", "Press your shortcut"]);
   assert.match(setup, /Zotero/);
