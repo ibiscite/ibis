@@ -462,6 +462,16 @@ pub(crate) fn serve(
             CapturePolicy => |request| picker::capture_policy(&request, &picker.settings),
             Open => |params| picker.open(params),
             Practice => |params| picker.practice(params),
+            Format => |_| {
+                let owner = host.settings_for(picker.settings.clone(), |_| {});
+                let scope = picker::read_format(&owner, picker.target.as_ref(), picker.site.as_ref())?;
+                if picker.session.scope() != Some(&scope) {
+                    picker.engine.citations().invalidate(SessionId::PICKER);
+                }
+                let state = picker.session.set_scope(&picker.engine, scope);
+                picker.keep();
+                Ok(state)
+            },
             ChangeFormat => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
