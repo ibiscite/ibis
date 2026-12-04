@@ -20,6 +20,10 @@ $ ibis --file work-one.json --file work-two.json cite work --format apa
 exit 0
 stdout| (Taylor, 2026)
 
+$ ibis --file work-one.json --file work-two.json cite work --format pandoc
+exit 0
+stdout| [@work]
+
 $ ibis --file /invented/missing.bib search x
 exit 5
 stderr| ibis: cannot open /invented/missing.bib: The library file was moved, renamed or removed. Choose its current location with --file.

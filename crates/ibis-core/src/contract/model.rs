@@ -75,25 +75,6 @@ impl ItemRef {
     }
 }
 
-/// The records a search row can cite. All identifiers are safe to pass back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SearchRow {
-    pub id: String,
-    pub reference: String,
-    pub doi: Option<String>,
-    pub representative: String,
-    pub candidates: Vec<SearchCandidate>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SearchCandidate {
-    pub record_id: String,
-    pub library_id: LibraryId,
-    pub source_label: String,
-    pub key: Option<String>,
-    pub fingerprint: Fingerprint,
-}
-
 /// Lowercase hexadecimal, the form every fingerprint has always used.
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
@@ -567,7 +548,7 @@ impl Snapshot {
             if let LibraryObject::Record(record) = &object.object {
                 for key in record.lookup_keys() {
                     let owner = key_owners.entry(key.to_owned()).or_insert(Some(position));
-                    // The first copy of a work answers for its key, as its search row does.
+                    // The first copy of a work answers for its key.
                     let same_work = |owner: usize| matches!(&objects[owner].object, LibraryObject::Record(first) if first.same_work_as(record, key));
                     if owner.is_some_and(|owner| owner != position && !same_work(owner)) {
                         *owner = None;

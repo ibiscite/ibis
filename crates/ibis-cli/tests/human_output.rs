@@ -117,8 +117,8 @@ fn human_result_rows_cannot_inject_extra_lines_or_terminal_controls() -> Result<
             .replace("\x1b[0m", "");
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(!text.contains(['\u{1b}', '\u{202e}']));
-        // Search rows use the shared citable summary, which removes these controls.
-        assert!(text.contains("Synthetic [2Jsignals"), "{text:?}");
+        assert!(text.contains("\\u{1b}"));
+        assert!(text.contains("\\u{202e}"));
     }
     Ok(())
 }
@@ -234,39 +234,6 @@ fn transcript(entry: &mut String, typed: &str, (code, stdout, stderr): (u8, Stri
 
 /// Reviewed with `cargo insta review` (docs/testing.md); the wording is the contract.
 #[test]
-fn a_key_two_copies_of_one_work_share_names_the_copy_its_search_row_cites() -> Result<(), Box<dyn std::error::Error>> {
-    let record = |authors: &str| {
-        format!(
-            r#"[{{"id":"atlas","citation-key":"atlas","type":"book","title":"Synthetic atlas","author":[{authors}],"issued":{{"date-parts":[[2026]]}},"DOI":"10.5555/invented.atlas"}}]"#
-        )
-    };
-    let one = library_file("atlas-one.json", &record(r#"{"family":"Taylor"}"#))?;
-    let two = library_file("atlas-two.json", &record(r#"{"family":"Taylor"},{"family":"Morgan"}"#))?;
-    for (first, second) in [(&one, &two), (&two, &one)] {
-        let second = second.to_str().ok_or("path")?;
-        let (_, searched, _) = run_file(first, &["--file", second, "search", "atlas", "--json"])?;
-        let searched: serde_json::Value = serde_json::from_str(&searched)?;
-        let row = &searched["data"]["hits"][0]["row"];
-        assert_eq!(
-            row["candidates"].as_array().map(Vec::len),
-            Some(2),
-            "one DOI row: {row}"
-        );
-        let representative = row["candidates"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|candidate| candidate["record_id"] == row["representative"])
-            .ok_or("representative")?;
-        let (code, shown, _) = run_file(first, &["--file", second, "show", "atlas", "--json"])?;
-        assert_eq!(code, 0);
-        let shown: serde_json::Value = serde_json::from_str(&shown)?;
-        assert_eq!(shown["data"]["fingerprints"]["cite"], representative["fingerprint"]);
-    }
-    Ok(())
-}
-
-#[test]
 fn errors_name_the_key_file_or_argument_and_keep_their_exit_codes() -> Result<(), Box<dyn std::error::Error>> {
     let path = library_file("errors.bib", SAME_AUTHOR_YEAR)?;
     // One file drops a repeated key with a warning; two open files can share one.
@@ -313,6 +280,11 @@ fn errors_name_the_key_file_or_argument_and_keep_their_exit_codes() -> Result<()
         &mut said,
         "--file work-one.json --file work-two.json cite work --format apa",
         run_file(&copy, &["--file", other, "cite", "work", "--format", "apa"])?,
+    );
+    transcript(
+        &mut said,
+        "--file work-one.json --file work-two.json cite work --format pandoc",
+        run_file(&copy, &["--file", other, "cite", "work", "--format", "pandoc"])?,
     );
     for (typed, engine, args) in [
         (

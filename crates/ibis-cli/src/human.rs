@@ -1069,20 +1069,13 @@ mod terminal_tests {
             citation_keys: vec![CitationKey { value: key.into(), source: CitationKeySource::Zotero }],
             aliases: vec![], warnings: vec![], identifiers: vec![],
         };
-        let snapshot = Snapshot::new(vec![LibraryObject::Record(record)]).unwrap();
-        ibis_engine::Engine::from_snapshot(std::sync::Arc::new(snapshot))
-            .search(
-                &ibis_engine::request::SearchRequest {
-                    query: key.to_owned(),
-                    limit: 1,
-                    libraries: None,
-                    interpret_locator: false,
-                },
-                &ibis_engine::Cancellation::default(),
-            )
-            .unwrap()
-            .hits
-            .remove(0)
+        ibis_engine::SearchHit {
+            item: SnapshotObject::new(LibraryObject::Record(record)).unwrap(),
+            score: 1,
+            matched: vec![],
+            partial: false,
+            typo: false,
+        }
     }
 
     fn hit(key: &str, title: &str) -> record::Row {
