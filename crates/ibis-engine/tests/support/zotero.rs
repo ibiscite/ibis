@@ -29,6 +29,15 @@ pub struct Server {
     pub group_warning: Arc<AtomicBool>,
     #[allow(dead_code)]
     pub title: Arc<Mutex<String>>,
+    /// A second item, `SYNTH567` at version 2, once someone adds it in Zotero.
+    #[allow(dead_code)]
+    pub added: Arc<Mutex<Option<serde_json::Value>>>,
+    /// With `added`: `SYNTH234` was deleted in Zotero.
+    #[allow(dead_code)]
+    pub gone: Arc<AtomicBool>,
+    /// The request line of every request answered, in order.
+    #[allow(dead_code)]
+    pub requests: Arc<Mutex<Vec<String>>>,
     #[allow(dead_code)] // Shared desktop scenarios do not replace attachment data.
     pub attachment: Arc<Mutex<serde_json::Value>>,
     #[allow(dead_code)]
@@ -55,6 +64,12 @@ impl Server {
         let warn_group = group_warning.clone();
         let title = Arc::new(Mutex::new("Invented atlas".to_owned()));
         let item_title = title.clone();
+        let added = Arc::new(Mutex::new(None::<serde_json::Value>));
+        let added_item = added.clone();
+        let gone = Arc::new(AtomicBool::new(false));
+        let deleted = gone.clone();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let requested = requests.clone();
         let attachment = Arc::new(Mutex::new(
             json!({"key":"PDFA0001","version":1,"data":{"key":"PDFA0001","version":1,"dateModified":"2026-11-15T12:00:00Z","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas PDF","contentType":"application/pdf","linkMode":"imported_file"}}),
         ));
@@ -81,6 +96,10 @@ impl Server {
                     request.push(byte[0]);
                 }
                 let request = String::from_utf8(request).unwrap();
+                requested
+                    .lock()
+                    .unwrap()
+                    .push(request.lines().next().unwrap_or_default().to_owned());
                 if malformed.load(Ordering::Relaxed) {
                     let _ = stream.write_all(b"Invented malformed response\r\n");
                     continue;
@@ -99,6 +118,12 @@ impl Server {
                 let children = request.contains("/items/SYNTH234/children?");
                 let fulltext = request.contains("/items/PDFA0001/fulltext");
                 let no_text = request.contains("/fulltext") && !fulltext;
+                let second = added_item.lock().unwrap().clone().map(|mut item| {
+                    item["key"] = json!("SYNTH567");
+                    item["version"] = json!(2);
+                    item["dateModified"] = json!("2026-10-27T12:00:00Z");
+                    item
+                });
                 let mut body = if children {
                     json!([
                         *attachment_data.lock().unwrap(),
@@ -110,8 +135,18 @@ impl Server {
                     json!({})
                 } else if empty {
                     json!([])
+                } else if inventory && second.is_some() && deleted.load(Ordering::Relaxed) {
+                    json!({"SYNTH567":2})
+                } else if inventory && second.is_some() {
+                    json!({"SYNTH234":1,"SYNTH567":2})
                 } else if inventory {
                     json!({"SYNTH234":1})
+                } else if let Some(second) = second.clone().filter(|_| request.contains("SYNTH567")) {
+                    let mut items = vec![json!({"key":"SYNTH567","version":2,"data":second})];
+                    if request.contains("SYNTH234") {
+                        items.insert(0, json!({"key":"SYNTH234","version":1,"data":json!({"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"})}));
+                    }
+                    json!(items)
                 } else {
                     json!([{"key":"SYNTH234","version":1,"data":{"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}])
                 };
@@ -123,6 +158,11 @@ impl Server {
                 {
                     body[0]["data"]["inventedField"] = json!("invented value");
                 }
+                let total = match &body {
+                    serde_json::Value::Object(versions) if inventory && second.is_some() => versions.len(),
+                    serde_json::Value::Array(items) if items.len() > 1 => items.len(),
+                    _ => usize::from(!empty),
+                };
                 let body = serde_json::to_vec(&body).unwrap();
                 let id = id.load(Ordering::Relaxed);
                 let status = if off.load(Ordering::Relaxed) {
@@ -132,10 +172,10 @@ impl Server {
                 } else {
                     "200 OK"
                 };
-                let total = usize::from(!empty);
+                let version = if added_item.lock().unwrap().is_some() { 2 } else { 1 };
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: 1\r\nTotal-Results: {total}\r\n\r\n",
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-{id}\r\nLast-Modified-Version: {version}\r\nTotal-Results: {total}\r\n\r\n",
                     body.len()
                 );
                 let _ = stream.write_all(&body);
@@ -151,6 +191,9 @@ impl Server {
             malformed_response,
             group_warning,
             title,
+            added,
+            gone,
+            requests,
             attachment,
             fulltext,
             stop,

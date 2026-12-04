@@ -1270,6 +1270,11 @@
           "const": "settings-read-timeout"
         },
         {
+          "description": "No library was named, and the Ibis app here has none chosen.",
+          "type": "string",
+          "const": "no-library-chosen"
+        },
+        {
           "description": "Zotero is running but does not let other applications read it.",
           "type": "string",
           "const": "zotero-sharing-off"

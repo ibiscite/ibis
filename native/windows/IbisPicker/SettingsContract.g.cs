@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, RestartToUpdate }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -130,7 +130,6 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Shortcuts",
             ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
             ["shortcuts-use-default"] = "Use Default",
-            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",

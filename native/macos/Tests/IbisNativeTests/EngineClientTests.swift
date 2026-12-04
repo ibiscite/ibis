@@ -52,7 +52,7 @@ final class EngineClientTests: XCTestCase {
                                         reload: nil, resume: nil, site: nil)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
-        let practice = try await picker.practice(.open(language: .enUS))
+        let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "lantern"))
         XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
@@ -161,7 +161,7 @@ final class EngineClientTests: XCTestCase {
         case "$request" in
           *shortcut*)
             echo write >> "$(dirname "$0")/calls"
-            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
+            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
             reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"version":"fixture"}}' ;;
@@ -218,7 +218,7 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var textResets: [Bool] = []
-        let preferences = NativePreferences(engine: fixture.client(binary: helper)) { _, resetText in
+        let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _, resetText in
             textResets.append(resetText)
         }
         preferences.read()
@@ -347,7 +347,7 @@ final class EngineClientTests: XCTestCase {
         let text = fixture.opening
         let initial = try await client.open(text).formatScope
         let storedReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: initial, forget: nil, remember: "modern-language-association"), for: text
+            .remember(expected: initial, format: "modern-language-association"), for: text
         )
         let stored = try XCTUnwrap(storedReply.formatScope)
         XCTAssertEqual(stored.format, "modern-language-association")
@@ -363,7 +363,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(latex.remembersFor, "overleaf.com")
         XCTAssertNil(latex.rememberedFor)
         let savedSiteReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: latex, forget: nil, remember: "pandoc"), for: overleaf
+            .remember(expected: latex, format: "pandoc"), for: overleaf
         )
         let savedSite = try XCTUnwrap(savedSiteReply.formatScope)
         XCTAssertEqual(savedSite.rememberedFor, "overleaf.com")
@@ -372,7 +372,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNil(docs.rememberedFor)
         do {
             _ = try await client.changeFormat(
-                PickerChangeFormatRequest(expected: savedSite, forget: true, remember: nil), for: overleaf
+                .forget(expected: savedSite), for: overleaf
             )
             XCTFail("An earlier opening must never change the new destination.")
         } catch { }
@@ -383,7 +383,7 @@ final class EngineClientTests: XCTestCase {
         let reopened = try await otherClient.open(overleaf).formatScope
         XCTAssertEqual(reopened, savedSite)
         let resetReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: reopened, forget: true, remember: nil), for: overleaf
+            .forget(expected: reopened), for: overleaf
         )
         let reset = try XCTUnwrap(resetReply.formatScope)
         XCTAssertEqual(reset, latex)
@@ -395,7 +395,7 @@ final class EngineClientTests: XCTestCase {
         let preview = try XCTUnwrap(search.preview)
         XCTAssertNil(preview.problem)
         let changedReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: originalApp, forget: nil, remember: "apa"), for: text
+            .remember(expected: originalApp, format: "apa"), for: text
         )
         let changed = try XCTUnwrap(changedReply.formatScope)
         do {
@@ -409,7 +409,7 @@ final class EngineClientTests: XCTestCase {
         } catch let error as DaemonError {
             XCTAssertEqual(error, .changed)
         }
-        let refreshed = try await client.changeFormat(.readOnly, for: text).formatScope
+        let refreshed = try await client.readFormat(for: text).formatScope
         XCTAssertEqual(refreshed, changed)
     }
 

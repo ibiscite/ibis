@@ -249,7 +249,7 @@ pub enum Native {
     OpeningShortcut,
     PasteAccess,
     LoginItem,
-    // The updater's last check; its action checks now or restarts into a staged update.
+    // The updater's phase; its action checks now, installs a found update or restarts into a staged one.
     Updates,
     // Whether the updater installs new versions by itself.
     AutomaticUpdates,
@@ -262,6 +262,7 @@ pub enum Action {
     ChooseLibrary,
     AllowPaste,
     CheckForUpdates,
+    InstallUpdate,
     RestartToUpdate,
 }
 
@@ -308,6 +309,24 @@ const UPDATES: &[StatusState] = &[
         id: "checking",
         text: "settings-updates-checking",
         action: None,
+    },
+    StatusState {
+        id: "available",
+        text: "settings-updates-available",
+        action: Some(StatusAction {
+            id: Action::InstallUpdate,
+            label: "settings-updates-install",
+        }),
+    },
+    StatusState {
+        id: "downloading",
+        text: "settings-updates-downloading",
+        action: None,
+    },
+    StatusState {
+        id: "failed",
+        text: "settings-updates-failed",
+        action: Some(CHECK_NOW),
     },
     StatusState {
         id: "ready",

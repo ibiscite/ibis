@@ -69,11 +69,13 @@ Use these four tools from the `ibis` MCP server, in this order:
 2. `show` with a `ref` when you need more fields (pages, publisher, identifiers).
    You do not need it before citing.
 3. `cite` with `items`, in order, each holding a `ref` and any `locator`, `prefix`,
-   `suffix` or `omit_author`. Add either a `format` for a document processor (the
+   `suffix` or `omit_author`. For a direct quotation set `quotation: true` with
+   the page as `locator`; without one, Ibis asks the user through your client
+   when it can, or tells you to ask. Add either a `format` for a document processor (the
    key syntaxes in the tool's input schema, such as `pandoc`, `autocite` or
    `typst`) or a CSL `style` such as `apa`, `ieee` or any id from `styles`. With
-   neither it is `apa`. Leave out `include_receipt` unless the user asks for an
-   audit record.
+   neither it is `apa`. Each answer's `receipt` records what was cited; keep it
+   when the user wants an audit record.
 4. `styles` finds a style id by journal or style name among every official CSL style,
    and lists the languages `cite` can write in with `locale`.
 
