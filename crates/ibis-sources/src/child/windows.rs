@@ -16,7 +16,9 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::SystemServices::JOB_OBJECT_MSG_PROCESS_MEMORY_LIMIT;
-use windows_sys::Win32::System::Threading::{CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME};
+use windows_sys::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, OpenThread, ResumeThread, THREAD_SUSPEND_RESUME,
+};
 
 /// A handle this module owns and closes once.
 struct Owned(HANDLE);
@@ -36,8 +38,21 @@ impl Drop for Owned {
     }
 }
 
+/// The engine daemon has no console, so a console child would open a window
+/// of its own. Its streams are pipes or null, so it needs none.
 pub(crate) fn suspended(command: &mut Command) {
-    command.creation_flags(CREATE_SUSPENDED);
+    command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+}
+
+/// Whether this process has a console window, for the child runner's test.
+#[cfg(test)]
+pub(crate) fn has_console_window() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetConsoleWindow() -> HANDLE;
+    }
+    // SAFETY: takes no arguments and only reads this process's console window.
+    !unsafe { GetConsoleWindow() }.is_null()
 }
 
 pub(crate) struct Job {
