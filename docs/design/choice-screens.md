@@ -5,7 +5,8 @@
 On first run, when no library is saved yet, every shell opens the Welcome
 window instead of the picker (the maintainer, 2026-12-04, choice A; decision
 [0071](../decisions/0071-native-consolidation.md) point 3). The Mac draws it
-now; Windows and Linux render the same engine steps next. Help › **Welcome to Ibis** opens it again at its first step. A library file given at launch is a
+now; Windows and Linux render the same engine steps next. Help › **Welcome to
+Ibis** opens it again at its first step. A library file given at launch is a
 library, so it does not welcome.
 
 The engine declares the steps in `onboarding` beside the Settings panes, so
