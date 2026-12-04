@@ -665,13 +665,8 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio(nightly: bool) -> io::Result<()> {
-    let profile = if nightly {
-        crate::app_libraries::NIGHTLY_PROFILE.0
-    } else {
-        picker::PRIVATE_PROFILE
-    };
-    private_picker(profile, true)
+pub fn picker_stdio() -> io::Result<()> {
+    private_picker(picker::PRIVATE_PROFILE, true)
 }
 
 fn private_picker(profile: &str, paste: bool) -> io::Result<()> {

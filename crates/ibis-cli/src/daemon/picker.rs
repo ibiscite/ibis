@@ -136,7 +136,9 @@ pub(crate) enum Access<'a> {
     },
 }
 
-pub(super) const PRIVATE_PROFILE: &str = "com.ibiscite.ibis.native";
+/// The settings every native picker reads and writes: the Nightly app's, the
+/// same file `--app-libraries` reads.
+pub(super) const PRIVATE_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
 
 /// Carry one shell's turns to the engine's picker connection until the shell
 /// closes or the engine drains.

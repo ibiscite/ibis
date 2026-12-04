@@ -16,6 +16,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
+/// The settings every native picker reads and writes.
+const PICKER_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
 
 struct Home(tempfile::TempDir);
 
@@ -1013,6 +1015,28 @@ fn shell_wire_examples_hold_on_a_private_engine() {
     }
 }
 
+/// A library chosen in a native picker is the one the command line and MCP
+/// read with `--app-libraries`: both name the same settings file.
+#[test]
+fn a_library_chosen_in_the_picker_is_the_apps_library() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(&library, "@book{lantern,title={Invented Lantern},year={2026}}\n").unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
+    assert!(chosen.get("result").is_some(), "{chosen}");
+    engine.close();
+    assert!(home.config().join(PICKER_PROFILE).join("settings.json").is_file());
+
+    let output = home
+        .command()
+        .args(["search", "lantern", "--app-libraries", "--keys"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "lantern");
+}
+
 /// A refusal reaches the diagnostics report as its method and `Problem` code,
 /// before the turn flattens it, and the open library only by kind and counts.
 #[test]
@@ -1087,7 +1111,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             ),
         )
         .unwrap();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         std::fs::create_dir_all(&profile).unwrap();
         let settings = profile.join("settings.json");
         std::fs::write(
@@ -1269,7 +1293,7 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
     let home = Home::new();
     let library = home.library();
     let older = home.older_build();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(
         profile.join("settings.json"),
@@ -1342,7 +1366,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     for saved_library in [false, true] {
         let home = Home::new();
         let file = home.library();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         let paths = ["settings.json", "recents.json", "picker-draft.json", "deliveries.json"];
         let saved_files = || {
             paths.map(|name| match std::fs::read(profile.join(name)) {
@@ -1473,7 +1497,7 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     use std::fs;
 
     let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     fs::create_dir_all(&profile).unwrap();
     let settings = profile.join("settings.json");
     let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
@@ -1547,7 +1571,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
     };
     let app = AppId { system, id: id.into() };
     let identity = "1".repeat(64);
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let grants = Grants::beside(&settings);
     Owner::open(settings)
         .change(|saved| {
@@ -1777,7 +1801,7 @@ fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
     let home = Home::new();
     let library = home.library();
     let delivery = "0123456789abcdef0123456789abcdef";
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,
         id: PASTE_TARGET.into(),
@@ -1803,7 +1827,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
 
     let home = Home::new();
     let library = home.library();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     let settings = profile.join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,

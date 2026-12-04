@@ -59,9 +59,10 @@ fn main() -> std::process::ExitCode {
         termination.exit(status);
     }
     let picker = match arguments.as_slice() {
-        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio(false)),
+        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
+        // The GTK Nightly still names its channel; every picker reads the Nightly's settings.
         [_, mode, profile] if cfg!(target_os = "linux") && mode == "__picker_stdio" && profile == "--nightly" => {
-            Some(ibis::daemon::picker_stdio(true))
+            Some(ibis::daemon::picker_stdio())
         }
         [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
         _ => None,
