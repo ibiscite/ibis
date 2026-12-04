@@ -1340,6 +1340,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case rowVenue = "row-venue"
     case settingsFile = "settings-file"
     case resetSettings = "reset-settings"
+    case openPicker = "open-picker"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"
