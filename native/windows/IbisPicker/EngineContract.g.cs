@@ -433,7 +433,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -456,6 +456,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "not-ibis" => ErrorReason.NotIbis,
         "no-answer" => ErrorReason.NoAnswer,
         "settings-read-timeout" => ErrorReason.SettingsReadTimeout,
+        "no-library-chosen" => ErrorReason.NoLibraryChosen,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
         "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
         "zotero-needs-opening" => ErrorReason.ZoteroNeedsOpening,
@@ -499,6 +500,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.NotIbis => "not-ibis",
         ErrorReason.NoAnswer => "no-answer",
         ErrorReason.SettingsReadTimeout => "settings-read-timeout",
+        ErrorReason.NoLibraryChosen => "no-library-chosen",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
         ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
         ErrorReason.ZoteroNeedsOpening => "zotero-needs-opening",

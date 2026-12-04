@@ -243,6 +243,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
     case settingsReadTimeout = "settings-read-timeout"
+    case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"

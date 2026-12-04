@@ -307,6 +307,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -1796,6 +1801,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -3474,6 +3484,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -5631,6 +5646,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -7809,6 +7829,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -9160,6 +9185,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -10216,6 +10246,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -11451,6 +11486,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -12455,6 +12495,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -13388,6 +13433,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -14311,6 +14361,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -15306,6 +15361,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -18183,6 +18243,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {

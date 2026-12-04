@@ -192,16 +192,23 @@ impl Refusal {
     }
 
     /// Opening is attempted only at startup; a failed session cannot retry it.
+    /// A step the person takes first, such as choosing a library, stays the
+    /// recovery; otherwise the recovery is a new session.
     pub fn startup(error: EngineError) -> Self {
+        use ibis_core::contract::Recovery;
         let mut refusal = Self::from(error);
-        let cause = if refusal.problem.info.recovery() == ibis_core::contract::Recovery::Retry {
+        let recovery = refusal.problem.info.recovery();
+        let cause = if recovery == Recovery::Retry {
             ibis_engine::catalogue::text(&refusal.problem.info.message.id, None, &[]).unwrap_or_default()
         } else {
             refusal.advice.to_string()
         };
+        let recovery = match recovery {
+            Recovery::Retry | Recovery::EditInput => Recovery::RestartSession,
+            first => first,
+        };
         refusal.problem.info =
-            ibis_core::contract::RecoveryInfo::new("mcp-startup-failed", ibis_core::contract::Recovery::RestartSession)
-                .argument("error", cause);
+            ibis_core::contract::RecoveryInfo::new("mcp-startup-failed", recovery).argument("error", cause);
         refusal.advice = ibis_engine::catalogue::problem(&refusal.problem, Audience::Agent).into();
         refusal
     }
