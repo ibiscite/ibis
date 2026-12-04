@@ -44,9 +44,11 @@ private picker stream. The engine owns the library, results, highlighted item,
 preview and copy ticket. GTK owns the window, focus and clipboard.
 
 Run the GTK tests and the X11 keyboard and clipboard check on Ubuntu with
-Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed:
+Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed.
+The decoder test reads the shell replies the first command captures into `target/shell-replies`:
 
 ```sh
+cargo test --locked -p ibis --test daemon shell_replies
 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```

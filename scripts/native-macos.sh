@@ -139,6 +139,8 @@ if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
 fi
 if [[ "$mode" == test ]]; then
   cargo test --locked -p ibis-native-ffi
+  # The contract tests decode the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
   hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
   # The native CI evidence step uploads this directory even on failure.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then

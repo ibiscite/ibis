@@ -850,6 +850,7 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
         .collect()
 }
 
+mod copy;
 mod format;
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 

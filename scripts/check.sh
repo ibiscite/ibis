@@ -53,6 +53,8 @@ gtk_available() {
   [ "$(uname -s)" = Linux ] && pkg-config --exists 'gtk4 >= 4.14' 'libadwaita-1 >= 1.4'
 }
 part_gtk() {
+  # The picker's decoder test reads the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
   CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- \
     cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
 }

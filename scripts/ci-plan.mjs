@@ -38,8 +38,8 @@ const DOCS = [
   /^\.(agents|claude)\/skills(\/|$)/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter and the Obsidian plugin.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
+// Pandoc filter, the Obsidian plugin and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
 
 // The default actions/checkout paths on GitHub's hosted runners, by system.
@@ -153,8 +153,9 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
-  // GTK links Rust crates directly. WinUI calls the CLI daemon.
-  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
+  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon.
+  // Each decodes the shell replies the CLI's tests capture.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native") || affected.has("ibis");
   const winui = nativeShells.has("windows") || affected.has("ibis");
   // The Mac app links the FFI archive and embeds the CLI.
   const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis");

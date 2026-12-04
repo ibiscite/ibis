@@ -13,8 +13,8 @@ script-check tools on Ubuntu.
 
 1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. Start work only from the Backlog or a task the coordinator gives; never open new issues.
 2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
-3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft. Put the failing signal and next command in the Handoff.
-4. **Hand off** on every push or pause. Record what's left, the next command and blockers in the PR's Handoff. Keep resumption details in GitHub or the repo. Use Waiting for dependencies on the maintainer, a machine or review.
+3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft.
+4. **When blocked,** add one `Blocked:` line to the PR body naming the failing check or the wait (the maintainer, a machine or a dependency). Nothing else needs recording on each push.
 5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Put findings and follow-ups as one line each on the running list in #2474.
 
 ## Working in parallel

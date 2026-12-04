@@ -192,6 +192,87 @@ fn formatting_detects_the_same_file_by_checked_handle_identity() {
 }
 
 #[test]
+fn document_copy_keeps_the_file_created_between_staging_and_commit() {
+    use super::copy::BEFORE_COMMIT;
+    use super::{FormatRefusal, FormatRequest, FormatResult, WordEdit, WordError, WordSelection};
+    use std::io::Cursor;
+    use zip::write::SimpleFileOptions;
+
+    const COMPETING: &[u8] = b"another writer got here first";
+    let occupy = |path: &Path| {
+        ibis_os::atomic_file::create_private(path)
+            .unwrap()
+            .write_all(COMPETING)
+            .unwrap();
+    };
+
+    let fixture = Fixture::new(LIBRARY);
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, xml) in [
+        (
+            "[Content_Types].xml",
+            r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>"#,
+        ),
+        (
+            "word/document.xml",
+            concat!(
+                r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>"#,
+                r#"<w:p><w:r><w:t>[@vale2024]</w:t></w:r>"#,
+                r#"<w:sdt><w:sdtPr><w:id w:val="1"/><w:tag w:val="ibis:cite:first"/></w:sdtPr><w:sdtContent><w:r><w:t>Citation</w:t></w:r></w:sdtContent></w:sdt></w:p>"#,
+                r#"<w:sdt><w:sdtPr><w:id w:val="2"/><w:tag w:val="ibis:bibliography"/></w:sdtPr><w:sdtContent><w:p/></w:sdtContent></w:sdt>"#,
+                "</w:body></w:document>"
+            ),
+        ),
+    ] {
+        archive.start_file(name, SimpleFileOptions::default()).unwrap();
+        archive.write_all(xml.as_bytes()).unwrap();
+    }
+    let original = archive.finish().unwrap().into_inner();
+    let input = fixture.folder.path().canonicalize().unwrap().join("draft.docx");
+    std::fs::write(&input, &original).unwrap();
+
+    let cancel = Cancellation::default();
+    let formatted = input.with_file_name("formatted.docx");
+    BEFORE_COMMIT.set(Some(occupy));
+    assert_eq!(
+        fixture.engine.format_document(
+            &FormatRequest {
+                document: input.clone(),
+                output: formatted.clone(),
+                style: "apa".into(),
+                output_locale: None,
+            },
+            &cancel,
+        ),
+        Ok(FormatResult::Refused(FormatRefusal::OutputExists))
+    );
+    assert_eq!(std::fs::read(formatted).unwrap(), COMPETING);
+
+    let edited = input.with_file_name("edited.docx");
+    BEFORE_COMMIT.set(Some(occupy));
+    assert!(matches!(
+        fixture.engine.word_document(
+            &input,
+            &edited,
+            WordEdit::Start {
+                style: "apa".into(),
+                citations: BTreeMap::from([(
+                    "first".into(),
+                    WordSelection {
+                        item: ItemSelector::Key("vale2024".into()),
+                        locator: None
+                    },
+                )]),
+            },
+            &cancel,
+        ),
+        Err(WordError::OutputExists)
+    ));
+    assert_eq!(std::fs::read(edited).unwrap(), COMPETING);
+    assert_eq!(std::fs::read(input).unwrap(), original);
+}
+
+#[test]
 fn a_cancelled_format_stops_before_file_identity_preflight() {
     use super::format::FormatRequest;
     let fixture = Fixture::new(LIBRARY);

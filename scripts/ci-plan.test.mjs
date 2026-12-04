@@ -174,7 +174,9 @@ test("a PR must have portable filenames even for prose or a full plan", async ()
 });
 
 test("a workspace crate change tests every crate that depends on it", () => {
-  assert.deepEqual(selected(["crates/ibis-cli/tests/lookup.rs"]), { ...none, rust: true, workspace: true, macos: true, winui: true });
+  for (const path of ["crates/ibis-cli/tests/lookup.rs", "fixtures/shell-wire/held-delivery.json"]) {
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
+  }
   assert.match(plan(["crates/ibis-csl/src/lib.rs"], workspace).reason, /ibis, ibis-csl, ibis-engine, ibis-fuzz/);
 });
 
@@ -194,7 +196,7 @@ test("Swift-only additions, edits and deletions run only the native Mac picker l
 test("the FFI, bundled host and app icon select the Mac build", () => {
   assert.deepEqual(selected(["crates/ibis-native-ffi/src/bridge.rs"]), { ...none, rust: true, macos: true });
   for (const path of ["crates/ibis-cli/src/daemon.rs", "crates/ibis-os/src/lib.rs"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, macos: true, winui: true }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
   }
   assert.deepEqual(selected(["native/macos/icon.icns"]), { ...none, macos: true });
 });
@@ -218,7 +220,7 @@ test("native shell and packaging changes select their platform's build", () => {
 
 test("an editor plugin change runs the command line's tests, which run the plugin", () => {
   for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, macos: true, winui: true }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
     assert.match(plan([path], workspace).reason, /\bibis\b/, path);
   }
 });

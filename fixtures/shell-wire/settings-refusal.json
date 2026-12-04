@@ -1,0 +1,4 @@
+{"transcript": [
+  {"shell": {"jsonrpc": "2.0", "id": 1, "method": "settings/change", "params": {"operation": "choose-file", "file": "$missing"}}},
+  {"engine": {"jsonrpc": "2.0", "id": 1, "error": {"code": -32005, "data": {"code": "source-unavailable", "reason": "missing-file", "recovery": {"action": "locate-file"}}}}}
+]}
