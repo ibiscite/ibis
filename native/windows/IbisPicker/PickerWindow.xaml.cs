@@ -370,6 +370,7 @@ public sealed partial class PickerWindow : Window
         initialFocusPending = false;
         var window = new SettingsWindow(
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
+            (key, value) => Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(key, value, closing.Token))),
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>

@@ -14,6 +14,8 @@ enum SettingsBinding: Hashable, Sendable {
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
     case nativePaste = "native-paste"
+    case pastePermission = "paste-permission"
+    case clipboardRestore = "clipboard-restore"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
@@ -123,7 +125,7 @@ enum SettingsDeclaration {
                         ),
                         SettingsRow(
                             binding: .preference(key: .giveBackClipboard),
-                            capability: .nativePaste,
+                            capability: .clipboardRestore,
                             control: .toggle(default: false),
                             enabledWhen: .on(key: .paste),
                             help: "picker-native-settings-give-back-description",
@@ -220,7 +222,7 @@ enum SettingsDeclaration {
                     rows: [
                         SettingsRow(
                             binding: .native(key: .pasteAccess),
-                            capability: .nativePaste,
+                            capability: .pastePermission,
                             control: .status(
                                 states: [
                                     SettingsStatusState(action: nil, id: "allowed", text: "picker-native-settings-paste-ready"),

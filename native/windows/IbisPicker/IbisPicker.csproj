@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7175" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260317003" />
     <Content Include="../../../brand/exports/png/ibis-picker-mark-64.png" Link="Assets/PickerMark.png" CopyToOutputDirectory="PreserveNewest" />

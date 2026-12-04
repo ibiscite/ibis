@@ -236,7 +236,12 @@ pub enum RowId {
 #[schemars(rename = "SettingsCapability")]
 pub enum Capability {
     Always,
+    // Ibis presses the paste key in the app it opened from.
     NativePaste,
+    // The system asks the person to allow that paste, as macOS does.
+    PastePermission,
+    // Ibis puts back what the clipboard held before a paste.
+    ClipboardRestore,
     LoginItem,
     PickerAppearance,
     Updates,
@@ -390,7 +395,7 @@ const fn row(preference: Preference) -> Row {
             },
             // Ibis puts the clipboard back only after it pastes.
             Some(Condition::On { key: Preference::Paste }),
-            Capability::NativePaste,
+            Capability::ClipboardRestore,
         ),
     };
     Row {
@@ -532,7 +537,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                     search_words: &["settings-paste-words", "settings-permission-words"],
                     control: Control::Status { states: PASTE_ACCESS },
                     key: Native::PasteAccess,
-                    capability: Capability::NativePaste,
+                    capability: Capability::PastePermission,
                 }
                 .into(),
             ],
@@ -603,9 +608,12 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
-                matches!(self, Self::MacOS)
-            }
+            Capability::NativePaste => matches!(self, Self::MacOS | Self::Windows),
+            Capability::PastePermission
+            | Capability::ClipboardRestore
+            | Capability::LoginItem
+            | Capability::PickerAppearance
+            | Capability::Updates => matches!(self, Self::MacOS),
         }
     }
 
@@ -718,19 +726,34 @@ mod tests {
     }
 
     #[test]
-    fn native_paste_rows_are_only_declared_on_mac() {
+    fn paste_rows_follow_what_each_system_can_do() {
+        let paste = [
+            Capability::NativePaste,
+            Capability::PastePermission,
+            Capability::ClipboardRestore,
+        ];
         for platform in Platform::ALL {
             let declaration = compile(platform, Language::English).unwrap();
             let paste_rows: Vec<_> = rows(&declaration)
-                .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
+                .filter_map(|row| paste.contains(&row.capability).then_some(row.id))
                 .collect();
-            if matches!(platform, Platform::MacOS) {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
-                assert!(declaration.words["general-paste-description"].contains("⌘V"));
-            } else {
-                assert!(paste_rows.is_empty());
-                assert!(!declaration.words.contains_key("general-paste-title"));
-                assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+            match platform {
+                Platform::MacOS => {
+                    assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
+                    assert!(declaration.words["general-paste-description"].contains("⌘V"));
+                }
+                // Windows pastes without a permission to ask for, and does
+                // not yet put the clipboard back.
+                Platform::Windows => {
+                    assert_eq!(paste_rows, [RowId::Paste]);
+                    assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
+                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                }
+                Platform::Linux => {
+                    assert!(paste_rows.is_empty());
+                    assert!(!declaration.words.contains_key("general-paste-title"));
+                    assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
+                }
             }
         }
     }
@@ -744,10 +767,9 @@ mod tests {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
-                    // GTK draws a switch or a menu for any saved preference.
-                    Control::Toggle { .. } | Control::Choice { .. } => {
-                        preference && matches!(platform, Platform::Linux)
-                    }
+                    // Both draw a switch for any saved preference; GTK also a menu.
+                    Control::Toggle { .. } => preference,
+                    Control::Choice { .. } => preference && matches!(platform, Platform::Linux),
                     Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
@@ -876,9 +898,11 @@ mod tests {
                 PageId::Appearance
             ]
         );
-        for platform in [Platform::Windows, Platform::Linux] {
-            assert_eq!(panes(platform), [PageId::Libraries, PageId::Shortcuts]);
-        }
+        assert_eq!(
+            panes(Platform::Windows),
+            [PageId::General, PageId::Libraries, PageId::Shortcuts]
+        );
+        assert_eq!(panes(Platform::Linux), [PageId::Libraries, PageId::Shortcuts]);
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
     }

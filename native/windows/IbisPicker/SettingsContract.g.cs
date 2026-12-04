@@ -16,7 +16,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onAction(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates }
+internal enum SettingsCapability { Always, NativePaste, PastePermission, ClipboardRestore, LoginItem, PickerAppearance, Updates }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -60,6 +60,31 @@ internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, s
 
 internal static partial class SettingsDeclaration {
     internal static readonly SettingsPage[] Pages = [
+        new SettingsPage(
+            [
+                new SettingsGroup(
+                    null,
+                    "delivery",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.Paste),
+                            SettingsCapability.NativePaste,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "general-paste-description",
+                            "general-paste-description",
+                            SettingsRowId.Paste,
+                            "general-paste-label",
+                            ["settings-paste-words"]
+                        )
+                    ],
+                    "general-paste-title"
+                )
+            ],
+            SettingsPageId.General,
+            "Setting",
+            "settings-general"
+        ),
         new SettingsPage(
             [
                 new SettingsGroup(
@@ -118,6 +143,9 @@ internal static partial class SettingsDeclaration {
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
         ["en-US"] = new() {
+            ["general-paste-description"] = "Otherwise Ibis copies and you press Ctrl+V.",
+            ["general-paste-label"] = "Paste into the app you came from",
+            ["general-paste-title"] = "Pasting",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
             ["picker-find-source-unnamed"] = "Find…",
             ["picker-library-region"] = "Library",
@@ -125,6 +153,8 @@ internal static partial class SettingsDeclaration {
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
             ["picker-native-settings-replace-library"] = "Replace Library…",
+            ["settings-general"] = "General",
+            ["settings-paste-words"] = "paste copy clipboard Enter",
             ["settings-shortcut-line"] = "Opens Ibis from any app.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
@@ -135,6 +165,8 @@ internal static partial class SettingsDeclaration {
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["settingsSearch"] = "Search Settings",
+            ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
             ["paste"] = "Paste into {IBIS_VALUE}",
             ["copied"] = "Copied. Press ⌘V to paste.",
             ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",

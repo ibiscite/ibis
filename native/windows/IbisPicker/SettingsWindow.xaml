@@ -3,32 +3,28 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     Title="Ibis Settings">
-    <ScrollViewer x:Name="Layout" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
-                  HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" IsTabStop="True"
-                  Background="{ThemeResource SettingsBackgroundBrush}">
-        <StackPanel x:Name="Panes" Padding="24,20,24,24" Spacing="24" MaxWidth="680">
-            <StackPanel x:Name="LibraryPane" Spacing="8">
-                <TextBlock x:Name="LibraryHeading" Style="{StaticResource SubtitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="Level1" />
-                <TextBlock x:Name="LibrarySourceLabel" Text="Current library"
-                           Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="CurrentLibrary" TextWrapping="Wrap" />
-                <TextBlock x:Name="LibraryMessage" TextWrapping="Wrap"
-                           AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
-                <Button x:Name="LibraryAction" Click="LibraryActionClicked" IsEnabled="False" />
-            </StackPanel>
-            <StackPanel x:Name="GeneralPane" Spacing="8">
-                <TextBlock x:Name="GeneralHeading" Style="{StaticResource SubtitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="Level1" />
-                <TextBlock x:Name="ShortcutLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <TextBlock x:Name="Shortcut" TextWrapping="Wrap" />
-                <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
-                           TextWrapping="Wrap" Visibility="Collapsed" />
-                <StackPanel x:Name="VersionRow" Spacing="8" Visibility="Collapsed">
-                    <TextBlock Text="Engine version" Style="{StaticResource BodyStrongTextBlockStyle}" />
-                    <TextBlock x:Name="Version" />
-                </StackPanel>
-            </StackPanel>
-        </StackPanel>
-    </ScrollViewer>
+    <NavigationView x:Name="Navigation" Loaded="SizeOnOpen" KeyDown="SettingsKeyDown"
+                    PaneDisplayMode="Left" OpenPaneLength="220" IsBackButtonVisible="Collapsed"
+                    IsSettingsVisible="False" IsPaneToggleButtonVisible="False"
+                    SelectionChanged="PageSelected" Background="{ThemeResource SettingsBackgroundBrush}">
+        <NavigationView.AutoSuggestBox>
+            <AutoSuggestBox x:Name="SearchBox" QueryIcon="Find" TextChanged="SearchChanged"
+                            SuggestionChosen="SearchChosen" QuerySubmitted="SearchSubmitted" />
+        </NavigationView.AutoSuggestBox>
+        <NavigationView.PaneFooter>
+            <TextBlock x:Name="Version" Margin="16,8,16,12" TextWrapping="Wrap" Visibility="Collapsed"
+                       Style="{StaticResource CaptionTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </NavigationView.PaneFooter>
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <InfoBar x:Name="Status" Margin="24,12,24,0" IsClosable="False" Severity="Error"
+                     AutomationProperties.LiveSetting="Polite" />
+            <ScrollViewer x:Name="Layout" Grid.Row="1"
+                          HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto" />
+        </Grid>
+    </NavigationView>
 </Window>
