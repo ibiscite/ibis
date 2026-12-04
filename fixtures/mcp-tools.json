@@ -379,6 +379,7 @@
             "text",
             "notices",
             "losses",
+            "receipt",
             "provenance",
             "source_health"
           ]

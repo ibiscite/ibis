@@ -372,11 +372,15 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
     let draft = concat!(
         r#"<w:p><w:r><w:t xml:space="preserve">Lanterns guide ships [@vale2024, p. 12].</w:t></w:r></w:p>"#,
         r#"<w:p><w:r><w:t xml:space="preserve">Clouds gather [@ghost2020] and [@fen2023.</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">They wrote “lanterns guide ships” [@vale2024].</w:t></w:r></w:p>"#,
     );
     std::fs::write(folder.path("draft.docx"), docx(draft)).unwrap();
     std::fs::write(
         folder.path("draft.odt"),
-        odt(r#"<text:p>Clouds gather [@ghost2020] and [@fen2023.</text:p>"#),
+        odt(concat!(
+            r#"<text:p>Clouds gather [@ghost2020] and [@fen2023.</text:p>"#,
+            r#"<text:p>They wrote “lanterns guide ships” [@vale2024].</text:p>"#,
+        )),
     )
     .unwrap();
     for (name, kind, line) in [
@@ -413,6 +417,11 @@ fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
             [
                 (Some(line), Some("ghost2020".to_owned()), DocumentProblem::Missing),
                 (Some(line), None, DocumentProblem::Unclosed),
+                (
+                    Some(line + 1),
+                    Some("vale2024".to_owned()),
+                    DocumentProblem::QuoteWithoutLocator
+                ),
             ],
             "{name}"
         );

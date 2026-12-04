@@ -383,7 +383,7 @@ impl Engine {
                     place: place(&cited.place),
                     narrative: cited.narrative,
                     cites: cited.cites.clone(),
-                    quote: None,
+                    quote: cited.quote.clone(),
                 })
                 .collect(),
             problems: office

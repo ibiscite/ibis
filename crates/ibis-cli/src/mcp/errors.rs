@@ -42,6 +42,8 @@ pub(super) enum ToolProblem {
     ManuscriptPath,
     Quotation,
     QuotationLocator,
+    QuotationLost,
+    Affix,
     Set,
 }
 impl ToolProblem {
@@ -57,7 +59,8 @@ impl ToolProblem {
             | Self::Style
             | Self::OutputChoice
             | Self::KeyLocale
-            | Self::EmptyOutput => (ErrorCode::BadInput, R::ChooseStyle),
+            | Self::EmptyOutput
+            | Self::QuotationLost => (ErrorCode::BadInput, R::ChooseStyle),
             Self::Locale => (ErrorCode::BadInput, R::ChooseLocale),
             Self::Locator | Self::QuotationLocator => (ErrorCode::BadInput, R::EditLocator),
             Self::Arguments
@@ -76,6 +79,7 @@ impl ToolProblem {
             | Self::Records
             | Self::Item
             | Self::Text
+            | Self::Affix
             | Self::OmitAuthor
             | Self::NumberRange
             | Self::NumberMinimum

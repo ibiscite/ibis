@@ -5,10 +5,12 @@
 //! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;
-use ibis_engine::{CheckResult, DocumentChecked};
+use ibis_engine::{CheckResult, DocumentChecked, Finding};
 
 /// Findings one answer lists at most; `more` counts the rest.
 pub const MAX_FINDINGS: usize = 200;
+/// The longest citation key a finding names; longer ones are manuscript text.
+const MAX_KEY: usize = 100;
 
 pub(super) fn check_input() -> Value {
     json!({
@@ -120,7 +122,7 @@ pub(super) fn check(
                 "keys": read.keys,
                 "complete": read.complete,
                 "cites_everything": read.cites_everything,
-                "findings": read.findings.iter().take(MAX_FINDINGS).collect::<Vec<_>>(),
+                "findings": read.findings.iter().take(MAX_FINDINGS).map(finding).collect::<Vec<_>>(),
             });
             if more > 0 {
                 answer["more"] = json!(more);
@@ -132,4 +134,23 @@ pub(super) fn check(
     // A renamed key's current name comes from the library.
     answer["provenance"] = json!(PROVENANCE);
     Ok(answer)
+}
+
+/// A finding as the agent sees it. A "key" no citation key could be, such as
+/// words inside a broken citation, is manuscript text: its place stands for it.
+fn finding(finding: &Finding) -> Value {
+    let mut value = json!(finding);
+    let keylike = |key: &str| {
+        !key.is_empty()
+            && key.chars().count() <= MAX_KEY
+            && !key
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || ibis_core::model::is_hidden(c))
+    };
+    if finding.key.as_deref().is_some_and(|key| !keylike(key))
+        && let Some(fields) = value.as_object_mut()
+    {
+        fields.remove("key");
+    }
+    value
 }

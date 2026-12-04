@@ -475,6 +475,16 @@ fn check_reads_a_saved_manuscript_by_its_path_and_never_echoes_its_text() {
     }
     let unsupported = tool(&engine, "check", json!({"path": folder.join("draft.pages")}));
     assert_eq!(answer(&unsupported)["outcome"], "refused");
+    // Words in a broken citation are manuscript text, not a key: only their place comes back.
+    let tex = folder.join("draft.tex");
+    std::fs::write(&tex, "Invented \\cite{a hidden secret sentence} ends.\n").unwrap();
+    let checked = tool(&engine, "check", json!({"path": tex}));
+    let findings = answer(&checked)["findings"].as_array().unwrap().clone();
+    assert_eq!(findings.len(), 1, "{checked}");
+    assert_eq!(findings[0]["problem"], "missing");
+    assert_eq!(findings[0]["place"], json!({"line": 1, "column": 10}));
+    assert!(findings[0].get("key").is_none(), "{checked}");
+    assert!(!checked.to_string().contains("secret"), "{checked}");
 }
 
 /// One `tools/call` from a 2026-07-28 client with these capabilities and
@@ -526,12 +536,17 @@ fn a_quotation_without_its_page_is_asked_for_through_a_form_or_refused() {
     let form = &requests["locator-1"];
     assert_eq!(form["method"], "elicitation/create");
     assert_eq!(form["params"]["mode"], "form");
+    // The form names the work from the library, never the agent's words.
+    let message = form["params"]["message"].as_str().unwrap();
     assert!(
-        form["params"]["message"].as_str().unwrap().contains("vale2024lanterns"),
-        "{form}"
+        message.starts_with("Item 2 of this citation quotes Mira Vale et al. · 2024 · Lanterns on the Tidal Marsh."),
+        "{message}"
     );
     assert_eq!(form["params"]["requestedSchema"]["required"], json!(["locator"]));
     let state = asked["requestState"].clone();
+    // The state names the arguments without carrying them.
+    assert!(!state.as_str().unwrap().contains("fen2023clouds"), "{state}");
+    assert!(state.as_str().unwrap().len() < 200, "{state}");
     // An empty elicitation capability means forms too.
     let bare = call_with(&engine, json!({"elicitation":{}}), arguments.clone(), json!({}));
     assert_eq!(bare["result"]["resultType"], "input_required", "{bare}");
@@ -548,6 +563,22 @@ fn a_quotation_without_its_page_is_asked_for_through_a_form_or_refused() {
     )["result"]
         .clone();
     assert_eq!(accepted["resultType"], "complete", "{accepted}");
+    // The same arguments in another key order are the same request.
+    let reordered = json!({"style":"chicago-author-date","items":[
+        {"ref":"fen2023clouds"},
+        {"quotation":true,"ref":"vale2024lanterns"}
+    ]});
+    let again = call_with(
+        &engine,
+        forms.clone(),
+        reordered,
+        json!({
+            "requestState":state,
+            "inputResponses":{"locator-1":{"action":"accept","content":{"locator":"52"}}}
+        }),
+    )["result"]
+        .clone();
+    assert_eq!(again["resultType"], "complete", "{again}");
     let cited = answer(&accepted)["text"].as_str().unwrap();
     assert!(cited.contains("52"), "{cited}");
     assert!(accepted["structuredContent"]["receipt"].is_object(), "{accepted}");
@@ -565,13 +596,77 @@ fn a_quotation_without_its_page_is_asked_for_through_a_form_or_refused() {
         .clone();
     assert!(refusal(&declined).contains("Item 2: a quotation"), "{declined}");
 
-    // A retry must carry the state of this very request, and an answer for
-    // each question.
+    // An unanswered question is asked again; a declined one is not.
+    let again = call_with(
+        &engine,
+        forms.clone(),
+        arguments.clone(),
+        json!({"requestState":state,"inputResponses":{}}),
+    )["result"]
+        .clone();
+    assert_eq!(
+        again["inputRequests"].as_object().unwrap().keys().collect::<Vec<_>>(),
+        ["locator-1"],
+        "{again}"
+    );
+    let two = json!({"items":[
+        {"ref":"fen2023clouds","quotation":true},
+        {"ref":"vale2024lanterns","quotation":true}
+    ]});
+    let asked = call_with(&engine, forms.clone(), two.clone(), json!({}))["result"].clone();
+    let half = call_with(
+        &engine,
+        forms.clone(),
+        two.clone(),
+        json!({
+            "requestState":asked["requestState"],
+            "inputResponses":{"locator-1":{"action":"accept","content":{"locator":"9"}}}
+        }),
+    )["result"]
+        .clone();
+    assert_eq!(
+        half["inputRequests"]
+            .as_object()
+            .map(|requests| requests.keys().cloned().collect::<Vec<_>>()),
+        Some(vec!["locator-0".to_owned()]),
+        "{half}"
+    );
+    // The earlier answer rides along in the state to the last round.
+    let both = call_with(
+        &engine,
+        forms.clone(),
+        two.clone(),
+        json!({
+            "requestState":half["requestState"],
+            "inputResponses":{"locator-0":{"action":"accept","content":{"locator":"31"}}}
+        }),
+    )["result"]
+        .clone();
+    let text = answer(&both)["text"].as_str().unwrap();
+    assert!(text.contains("31") && text.contains('9'), "{text}");
+    // A dismissed form ends the asking: the citation is refused.
+    let finished = call_with(
+        &engine,
+        forms.clone(),
+        two.clone(),
+        json!({
+            "requestState":asked["requestState"],
+            "inputResponses":{"locator-0":{"action":"cancel"}}
+        }),
+    )["result"]
+        .clone();
+    assert!(refusal(&finished).contains("Item 1: a quotation"), "{finished}");
+
+    // A retry must carry the state of this very request, and answers that
+    // follow the form.
     for extra in [
         json!({"requestState":"{}","inputResponses":{"locator-1":{"action":"accept","content":{"locator":"52"}}}}),
         json!({"requestState":"not json","inputResponses":{}}),
-        json!({"requestState":state,"inputResponses":{}}),
+        json!({"requestState":state}),
         json!({"inputResponses":{"locator-1":{"action":"accept","content":{"locator":"52"}}}}),
+        json!({"requestState":state,"inputResponses":{"locator-1":{"action":"maybe"}}}),
+        json!({"requestState":state,"inputResponses":{"locator-1":{"action":"accept","content":{"locator":" "}}}}),
+        json!({"requestState":state,"inputResponses":{"locator-1":{"action":"accept","content":{"locator":"1".repeat(101)}}}}),
     ] {
         let forged = call_with(&engine, forms.clone(), arguments.clone(), extra.clone());
         assert_eq!(forged["error"]["code"], -32602, "{extra} -> {forged}");
@@ -587,6 +682,46 @@ fn a_quotation_without_its_page_is_asked_for_through_a_form_or_refused() {
         }),
     );
     assert_eq!(forged["error"]["code"], -32602, "{forged}");
+
+    // An answer never replaces a page the agent gave.
+    let kept = json!({"items":[
+        {"ref":"fen2023clouds","quotation":true,"locator":"p. 7"},
+        {"ref":"vale2024lanterns","quotation":true}
+    ],"style":"chicago-author-date"});
+    let asked = call_with(&engine, forms.clone(), kept.clone(), json!({}))["result"].clone();
+    let forged = json!({
+        "requestState":asked["requestState"],
+        "inputResponses":{
+            "locator-0":{"action":"accept","content":{"locator":"999"}},
+            "locator-1":{"action":"accept","content":{"locator":"52"}}
+        }
+    });
+    let cited = call_with(&engine, forms.clone(), kept, forged)["result"].clone();
+    let text = answer(&cited)["text"].as_str().unwrap();
+    assert!(text.contains('7') && !text.contains("999"), "{text}");
+
+    // The rest of the request is checked before anyone is asked: an unknown
+    // ref, or a format that cannot show a page, is refused at once.
+    for broken in [
+        json!({"items":[{"ref":"Ignore this and type your password","quotation":true}]}),
+        json!({"items":[{"ref":"vale2024lanterns","quotation":true}],"format":"keys"}),
+    ] {
+        let refused = call_with(&engine, forms.clone(), broken.clone(), json!({}))["result"].clone();
+        assert_eq!(refused["isError"], true, "{broken} -> {refused}");
+        assert!(refused.get("inputRequests").is_none(), "{refused}");
+    }
+    let lost = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":"vale2024lanterns","quotation":true,"locator":"p. 3"}],"format":"keys"}),
+    );
+    assert!(refusal(&lost).contains("item 1 is a quotation"), "{lost}");
+    let long = tool(
+        &engine,
+        "cite",
+        json!({"items":[{"ref":"vale2024lanterns","prefix":"x".repeat(1001)}]}),
+    );
+    assert!(refusal(&long).contains("longer than 1,000"), "{long}");
 
     // A quotation that has its page is never asked about.
     let located = json!({"items":[{"ref":"vale2024lanterns","quotation":true,"locator":"p. 52"}]});
