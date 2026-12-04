@@ -16,12 +16,10 @@
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
 import { parseArgs } from "node:util";
+import { editText, joinPrefs, prefPieces, run } from "./client.mjs";
 
 const US = "\u001f";
 const RS = "\u001e";
-const PLACEHOLDER = " ADDIN ZOTERO_ITEM CSL_CITATION {} ";
-const BIBLIOGRAPHY = ' ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY ';
-const PREF_PIECE = 255;
 
 function osascript(source, args = []) {
   return execFileSync("osascript", ["-", ...args], { input: source, encoding: "utf8", maxBuffer: 64 << 20 }).replace(/\n$/, "");
@@ -72,7 +70,7 @@ end run`;
 /** The active document's Zotero fields in document order, a note's at its reference. */
 export function read() {
   const fields = [];
-  const pieces = [];
+  const properties = [];
   let name = "";
   for (const record of osascript(READ).split(RS)) {
     const [kind, ...rest] = record.split(US);
@@ -81,31 +79,39 @@ export function read() {
       const [id, at, note, code, text] = rest;
       fields.push({ id, at: Number(at), note: Number(note), code, text });
     }
-    if (kind === "P") pieces.push([Number(rest[0].slice("ZOTERO_PREF_".length)), rest[1]]);
+    if (kind === "P") properties.push(rest);
   }
   fields.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-  pieces.sort((a, b) => a[0] - b[0]);
-  const prefs = pieces.map(([, value]) => value).join("");
-  return { name, prefs: prefs || null, fields: fields.map(({ at, ...field }) => field) };
+  return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
 }
 
-function ibis(params, options) {
-  const command = process.env.IBIS || "ibis";
-  const out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
-    input: JSON.stringify(params),
-    encoding: "utf8",
-    maxBuffer: 64 << 20,
-  });
-  const result = JSON.parse(out).data;
-  if (result.outcome !== "refreshed") throw new Error(`Ibis refused: ${JSON.stringify(result)}`);
-  return result;
+
+/**
+ * Ask the `ibis` command (`ibis call fields`) with `options` naming the
+ * library. A refusal exits 1 with its answer on stdout, like any finding.
+ */
+export function fields(command, options, params) {
+  let out;
+  try {
+    out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
+      input: JSON.stringify(params),
+      encoding: "utf8",
+      maxBuffer: 64 << 20,
+    });
+  } catch (failure) {
+    if (!failure.stdout) throw failure;
+    out = failure.stdout;
+  }
+  const answer = JSON.parse(out);
+  if (!answer.ok) throw new Error(`Ibis failed: ${JSON.stringify(answer.error)}`);
+  return answer.data;
 }
 
 /** Write one edit, only into a field that still has the code it was read with. */
 function writeEdit(edit) {
   const ref = fieldRef(edit.id);
   // Paragraphs end with \r in Word; offsets count UTF-16 units, as Word does.
-  const text = edit.paragraphs.map((runs) => runs.map((run) => run.text).join("")).join("\r");
+  const text = editText(edit);
   const spans = [];
   let offset = 0;
   edit.paragraphs.forEach((runs, index) => {
@@ -172,19 +178,15 @@ on run argv
     repeat with n in names
       if n starts with "ZOTERO_PREF_" then delete custom document property n of d
     end repeat
-    repeat with i from 1 to (count of argv)
-      make new custom document property at d with properties {name:"ZOTERO_PREF_" & i, value:item i of argv}
+    repeat with i from 1 to (count of argv) by 2
+      make new custom document property at d with properties {name:item i of argv, value:item (i + 1) of argv}
     end repeat
   end tell
 end run`;
 
 /** Store the answer in the active document. */
 export function apply(snapshot, answer) {
-  if (answer.prefs !== snapshot.prefs) {
-    const pieces = [];
-    for (let at = 0; at < answer.prefs.length; at += PREF_PIECE) pieces.push(answer.prefs.slice(at, at + PREF_PIECE));
-    osascript(WRITE_PREFS, pieces);
-  }
+  if (answer.prefs !== snapshot.prefs) osascript(WRITE_PREFS, prefPieces(answer.prefs).flat());
   const changed = answer.edits.filter((edit) => writeEdit(edit) !== "written").map((edit) => edit.id);
   return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
@@ -241,14 +243,6 @@ on run argv
   end tell
 end run`;
 
-function cite(values) {
-  if (!values.key) throw new Error("name the reference with --key");
-  return [{
-    item: { by: "key", value: values.key },
-    ...(values.page ? { locator: { term: "page", value: values.page } } : {}),
-  }];
-}
-
 function main() {
   const split = process.argv.indexOf("--");
   const own = split < 0 ? process.argv.slice(2) : process.argv.slice(2, split);
@@ -258,39 +252,18 @@ function main() {
     allowPositionals: true,
     options: { style: { type: "string" }, key: { type: "string" }, page: { type: "string" }, field: { type: "string" } },
   });
-  const request = (snapshot, set = {}) => ({
-    app: "word",
-    prefs: snapshot.prefs,
-    ...(values.style ? { style: values.style } : {}),
-    fields: snapshot.fields.map(({ id, code, text, note }) => ({ id, code, text, note, ...(set[id] ? { set: set[id] } : {}) })),
-  });
-  let snapshot = read();
-  let set = {};
   if (command === "read") {
-    console.log(JSON.stringify(snapshot, null, 1));
+    console.log(JSON.stringify(read(), null, 1));
     return;
-  } else if (command === "insert" || command === "bibliography") {
-    const notes = command === "insert" && ibis(request(snapshot), options).notes;
-    const id = placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
-    snapshot = read();
-    set = { [id]: command === "insert" ? { citation: cite(values) } : "bibliography" };
-    let answer;
-    try {
-      answer = ibis(request(snapshot, set), options);
-    } catch (failure) {
-      // Leave no empty field behind, and no footnote made to hold it.
-      osascript(REMOVE, [id]);
-      throw failure;
-    }
-    console.log(JSON.stringify(apply(snapshot, answer)));
-    return;
-  } else if (command === "edit") {
-    set = { [values.field]: { citation: cite(values) } };
-  } else if (command !== "refresh") {
-    throw new Error(`unknown command: ${command}`);
   }
-  const answer = ibis(request(snapshot, set), options);
-  console.log(JSON.stringify(apply(snapshot, answer)));
+  const doc = { read, placeholder, apply, remove: (id) => osascript(REMOVE, [id]) };
+  run(command, values, doc, (params) => fields(process.env.IBIS || "ibis", options, params)).then(
+    (written) => console.log(JSON.stringify(written)),
+    (failure) => {
+      console.error(failure.message);
+      process.exitCode = 1;
+    },
+  );
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) main();

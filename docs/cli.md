@@ -644,8 +644,8 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
-[`plugins/word/mac.mjs`](../plugins/word/mac.mjs) drives Word for Mac this way
-through Apple Events, as Zotero does.
+[`plugins/word`](../plugins/word/README.md) has two clients: one that drives
+Word for Mac through Apple Events, as Zotero does, and an Office add-in.
 
 ### Checking a manuscript
 

@@ -43,7 +43,7 @@ const DOCS = [
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
 // Pandoc filter, the Obsidian plugin and the shell wire examples.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian|word)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 // The interface: its own tests, the pictures, and the app that embeds it.
 const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
