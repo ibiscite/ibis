@@ -900,6 +900,18 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     assert!(matches!(empty.kind, PickerEmptyKind::Missing));
     assert!(matches!(empty.primary.unwrap().id, PickerActionId::LocateLibrary));
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ChooseLibrary));
+
+    let zotero = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
+    let sharing_off = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSharingOff);
+    let empty = open(Some(&zotero), Some(sharing_off)).state.screen.empty.unwrap();
+    assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    assert_eq!(
+        empty.detail.as_deref(),
+        Some(
+            "In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to \
+             communicate with Zotero”. Ibis tries again each time it opens."
+        )
+    );
 }
 
 #[test]

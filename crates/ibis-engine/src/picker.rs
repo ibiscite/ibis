@@ -154,6 +154,10 @@ pub fn open_result(
         if library.as_ref()?.condition != PickerLibraryCondition::Unreadable {
             return None;
         }
+        // Zotero runs without sharing: name the one setting that lets Ibis read it.
+        if matches!(source, LibrarySetting::Zotero(_)) && error.reason == Some(ErrorReason::ZoteroSharingOff) {
+            return Some(word(language, "picker-native-zotero-sharing-off", &[]));
+        }
         let load = match source {
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
