@@ -963,7 +963,7 @@ final class PickerStore: ObservableObject {
 
     /// The session as the engine holds it now, read without changing it.
     private func refreshState(_ attempt: UUID) async {
-        guard let opening, let saved = try? await engine.changeFormat(.readOnly, for: opening),
+        guard let opening, let saved = try? await engine.readFormat(for: opening),
               delivery == attempt else { return }
         apply(saved)
     }
@@ -975,14 +975,14 @@ final class PickerStore: ObservableObject {
         send(.useFormat(id: id))
     }
 
-    func rememberFormat(_ id: String) { changeFormat(remember: id, forget: nil) }
-    func forgetFormat() { changeFormat(remember: nil, forget: true) }
+    func rememberFormat(_ id: String) { changeFormat { .remember(expected: $0, format: id) } }
+    func forgetFormat() { changeFormat { .forget(expected: $0) } }
 
-    private func changeFormat(remember: String?, forget: Bool?) {
+    private func changeFormat(_ change: (PickerFormatScope) -> PickerChangeFormatRequest) {
         guard canRun(.format), let opening, let scope = formatScope, scope.project == nil,
               scope.remembersFor != nil else { return }
         isChangingFormat = true
-        let request = PickerChangeFormatRequest(expected: scope, forget: forget, remember: remember)
+        let request = change(scope)
         Task {
             do {
                 let next = try await engine.changeFormat(request, for: opening)
@@ -991,7 +991,7 @@ final class PickerStore: ObservableObject {
             } catch {
                 isChangingFormat = false
                 failure = .operation(error)
-                if let saved = try? await engine.changeFormat(.readOnly, for: opening) { apply(saved) }
+                if let saved = try? await engine.readFormat(for: opening) { apply(saved) }
             }
         }
     }

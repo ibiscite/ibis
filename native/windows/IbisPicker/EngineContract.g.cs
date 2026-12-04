@@ -24,8 +24,10 @@ internal static class EngineMethods
         new("picker/practice", EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
         new("picker/act", EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
-    internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerFormat { get; } =
-        new("picker/format", EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+    internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
+        new("picker/format", EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+    internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
+        new("picker/change-format", EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
         new("picker/forms", EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
@@ -37,7 +39,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -50,6 +52,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
+[JsonSerializable(typeof(PickerFormatRequest))]
 [JsonSerializable(typeof(PickerFormsRequest))]
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
@@ -887,10 +890,15 @@ public sealed partial record PickerCapturePolicyRequest(
     [property: JsonPropertyName("app"), JsonRequired] string App,
     [property: JsonPropertyName("identity")] string? Identity = null);
 
-public sealed partial record PickerChangeFormatRequest(
-    [property: JsonPropertyName("expected")] PickerFormatScope? Expected = null,
-    [property: JsonPropertyName("forget")] bool? Forget = null,
-    [property: JsonPropertyName("remember")] string? Remember = null);
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerChangeFormatRequestRemember), "remember")]
+[JsonDerivedType(typeof(PickerChangeFormatRequestForget), "forget")]
+public abstract partial record PickerChangeFormatRequest;
+public sealed partial record PickerChangeFormatRequestRemember(
+    [property: JsonPropertyName("expected"), JsonRequired] PickerFormatScope Expected,
+    [property: JsonPropertyName("format"), JsonRequired] string Format) : PickerChangeFormatRequest;
+public sealed partial record PickerChangeFormatRequestForget(
+    [property: JsonPropertyName("expected"), JsonRequired] PickerFormatScope Expected) : PickerChangeFormatRequest;
 
 public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
@@ -1008,6 +1016,8 @@ public sealed partial record PickerFormat(
     [property: JsonPropertyName("group"), JsonRequired] string Group,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
+
+public sealed partial record PickerFormatRequest;
 
 public sealed partial record PickerFormatScope(
     [property: JsonPropertyName("from"), JsonRequired] FormatFrom From,
