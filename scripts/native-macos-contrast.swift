@@ -171,7 +171,8 @@ for path in screenshots {
             print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
             return false
         }
-        guard lines.count >= 3, let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
+        // The permission guide holds two lines; every other shot holds at least three.
+        guard lines.count >= (state == "permission-guide" ? 2 : 3), let weakest = readings.min(by: { $0.ratio < $1.ratio }) else {
             fputs("contrast \(shot): no readable text regions\n", stderr)
             passed = false
             continue
