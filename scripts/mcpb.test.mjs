@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inflateRawSync } from "node:zlib";
 import { NAME, SYSTEMS, bundle, manifest, server, systemOf, version } from "./mcpb.mjs";
 
 test("each bundle runs `ibis mcp` on its own system with the release version", () => {
@@ -24,11 +25,30 @@ test("a bundle is made from one system's archives", () => {
   assert.throws(() => systemOf([]), /one system's/);
 });
 
-test("a bundle holds the command, its notices, the icon and the manifest", () => {
+/** Each file in ZIP bytes as `{ name: { mode, text } }`, read from the central directory. */
+function unzipped(bytes) {
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const files = {};
+  let at = bytes.readUInt32LE(end + 16);
+  for (let left = bytes.readUInt16LE(end + 10); left > 0; left -= 1) {
+    assert.equal(bytes.readUInt32LE(at), 0x02014b50);
+    const nameLength = bytes.readUInt16LE(at + 28);
+    const name = bytes.toString("utf8", at + 46, at + 46 + nameLength);
+    const local = bytes.readUInt32LE(at + 42);
+    const start = local + 30 + bytes.readUInt16LE(local + 26) + bytes.readUInt16LE(local + 28);
+    const packed = bytes.subarray(start, start + bytes.readUInt32LE(at + 20));
+    files[name] = { mode: bytes.readUInt32LE(at + 38) >>> 16, text: inflateRawSync(packed).toString("utf8") };
+    at += 46 + nameLength + bytes.readUInt16LE(at + 30) + bytes.readUInt16LE(at + 32);
+  }
+  return files;
+}
+
+// Bundles are built on macOS and Linux; Windows cannot run the invented command.
+test("a bundle holds the command, its notices, the icon and the manifest", { skip: process.platform === "win32" }, () => {
   const work = mkdtempSync(join(tmpdir(), "ibis-mcpb-test-"));
   try {
     const cli = join(work, "cli");
-    execFileSync("mkdir", [cli]);
+    mkdirSync(cli);
     for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) writeFileSync(join(cli, file), `invented ${file}\n`);
     const archive = join(work, "ibis-Linux.tar.gz");
     const command = (shown) => {
@@ -43,13 +63,17 @@ test("a bundle holds the command, its notices, the icon and the manifest", () =>
     assert.equal(readFileSync(out, "utf8"), "earlier bundle");
     command(version());
     assert.equal(bundle(out, [archive]), "Linux");
-    const listed = execFileSync("unzip", ["-Z1", out], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
-    assert.deepEqual(listed, ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);
-    const shown = JSON.parse(execFileSync("unzip", ["-p", out, "manifest.json"], { encoding: "utf8" }));
-    assert.deepEqual(shown, manifest("Linux"));
-    const mode = execFileSync("unzip", ["-Z", out, "ibis"], { encoding: "utf8" });
-    assert.match(mode, /^-rwxr-xr-x/);
-    assert.equal(readFileSync(join(cli, "ibis"), "utf8"), execFileSync("unzip", ["-p", out, "ibis"], { encoding: "utf8" }));
+    const files = unzipped(readFileSync(out));
+    assert.deepEqual(Object.keys(files).sort(), ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);
+    assert.deepEqual(JSON.parse(files["manifest.json"].text), manifest("Linux"));
+    assert.equal(files.ibis.mode, 0o100755);
+    assert.equal(files.ibis.text, readFileSync(join(cli, "ibis"), "utf8"));
+    // Where a zip tool is installed, it reads the same bundle.
+    try {
+      execFileSync("unzip", ["-tq", out]);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

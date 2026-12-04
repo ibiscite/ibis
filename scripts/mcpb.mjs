@@ -9,10 +9,11 @@
 // become one universal binary. Windows waits for a Windows CLI archive.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateRawSync } from "node:zlib";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
@@ -70,11 +71,11 @@ export function bundle(out, archives) {
     const content = join(work, "bundle");
     const binaries = archives.map((archive, index) => {
       const into = join(work, `cli-${index}`);
-      execFileSync("mkdir", ["-p", into]);
+      mkdirSync(into, { recursive: true });
       execFileSync("tar", ["-xzf", resolve(archive), "-C", into]);
       return into;
     });
-    execFileSync("mkdir", ["-p", content]);
+    mkdirSync(content, { recursive: true });
     for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) {
       copyFileSync(join(binaries[0], file), join(content, file));
     }
@@ -88,17 +89,66 @@ export function bundle(out, archives) {
       if (archs.join(" ") !== "arm64 x86_64") throw new Error(`the macOS bundle needs arm64 and x86_64, not: ${archs.join(" ")}`);
     } else if (commands.length === 1) copyFileSync(commands[0], ibis);
     else throw new Error(`${system} takes one archive`);
-    execFileSync("chmod", ["755", ibis]);
+    chmodSync(ibis, 0o755);
     copyFileSync(join(root, "brand/exports/png/ibis-app-icon-256.png"), join(content, "icon.png"));
     writeFileSync(join(content, "manifest.json"), `${JSON.stringify(manifest(system), null, 2)}\n`);
     // Replace OUT only once the new bundle is whole.
     const zipped = join(work, "bundle.mcpb");
-    execFileSync("zip", ["-q", "-X", "-r", zipped, "."], { cwd: content });
+    writeFileSync(zipped, zip(content));
     renameSync(zipped, resolve(out));
     return system;
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+}
+
+/**
+ * The flat folder DIR as ZIP bytes, deflated, with each file's Unix mode and a
+ * fixed date so the same files give the same bundle. No zip command needed.
+ */
+export function zip(dir) {
+  const local = [];
+  const central = [];
+  let offset = 0;
+  for (const name of readdirSync(dir).sort()) {
+    const path = join(dir, name);
+    const data = readFileSync(path);
+    const packed = deflateRawSync(data, { level: 9 });
+    const fields = (signature, size) => {
+      const header = Buffer.alloc(size);
+      header.writeUInt32LE(signature, 0);
+      return header;
+    };
+    const file = Buffer.from(name, "utf8");
+    // Version 2.0, deflate, 1980-01-01 00:00, then CRC-32 and both sizes.
+    const shared = Buffer.alloc(22);
+    shared.writeUInt16LE(20, 0);
+    shared.writeUInt16LE(8, 4);
+    shared.writeUInt16LE(33, 8);
+    shared.writeUInt32LE(crc32(data), 10);
+    shared.writeUInt32LE(packed.length, 14);
+    shared.writeUInt32LE(data.length, 18);
+    const head = fields(0x04034b50, 30);
+    shared.copy(head, 4);
+    head.writeUInt16LE(file.length, 26);
+    local.push(head, file, packed);
+    const entry = fields(0x02014b50, 46);
+    entry.writeUInt16LE((3 << 8) | 20, 4); // made on Unix, so the mode below counts
+    shared.copy(entry, 6);
+    entry.writeUInt16LE(file.length, 28);
+    entry.writeUInt32LE(((0o100000 | (statSync(path).mode & 0o777)) << 16) >>> 0, 38);
+    entry.writeUInt32LE(offset, 42);
+    central.push(entry, file);
+    offset += head.length + file.length + packed.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(central.length / 2, 8);
+  end.writeUInt16LE(central.length / 2, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, directory, end]);
 }
 
 /** The registry entry, with each bundle's SHA-256 as `{ system: hex }`. */
