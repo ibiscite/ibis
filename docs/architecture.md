@@ -351,9 +351,11 @@ failure, through that stamp. Beginning newer work, hiding or closing retires
 older stamps, whose updates then never run. There is no setter and no way to
 ask whether work is still current.
 
-`locales/en-US.ftl` supplies interface text and messages for the CLI, MCP and
-native app. Until the wording is frozen it is the only catalogue; a
-translation is another file with the same messages, and the app speaks one
+`locales/en-US/` supplies interface text and messages for the CLI, MCP and
+native app, one file per surface (engine codes, app, settings, picker,
+diagnostics, CLI, agents, macOS), joined in `ibis-engine`'s `catalogue.rs`.
+Until the wording is frozen it is the only catalogue; a translation is another
+folder with the same messages, and the app speaks one
 language per run ([0058](decisions/0058-interface-language.md)). Generated bindings and output lists come from Rust; front ends
 do not maintain separate output vocabularies.
 

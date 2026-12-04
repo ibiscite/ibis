@@ -166,7 +166,7 @@ fn diagnostic_label(label: &str) -> String {
 }
 
 /// Why a record was skipped (the first group) or a field needs checking (the
-/// second). Each has one sentence in `locales/en-US.ftl` (`cause-…`).
+/// second). Each has one sentence in `locales/en-US/engine.ftl` (`cause-…`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum WarningCause {

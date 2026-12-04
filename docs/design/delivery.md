@@ -42,7 +42,7 @@ Remarks and Undo use the same pauseable timeout in `ui/timers`.
 - A notice's words start on the label column, as row titles do: its line is a band (`ui/Band`); an update's ring sits in the icon column. In Settings they start on `--heading-offset`.
 - A notice is one line, written to fit it at the narrowest window; words that must still be cut, such as the engine's own, unfold whole over the list while pointed at or reached with Tab. Names are short ("Removed Vale 2021", first author and year as on the tile). An Undo offer has a quiet **Undo ⌘Z** right beside its words; it lasts 8 s, pauses on hover and focus, and ⌘Z does the same while it shows. A remark needing nothing (tip, milestone, the size after ⌘+, why Enter did nothing) is words alone, and leaves when you type. Screen readers hear both through the status role.
 
-`copied-notice-reason` in [`locales/en-US.ftl`](../../locales/en-US.ftl) is the source of truth for copy-reason codes and their exact messages.
+`copied-notice-reason` in [`locales/en-US/picker.ftl`](../../locales/en-US/picker.ftl) is the source of truth for copy-reason codes and their exact messages.
 
 Every copy says why, then ends with its fix in full sentences; never a bare "Copied."
 

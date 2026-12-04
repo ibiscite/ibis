@@ -1,7 +1,7 @@
 //! The words every front end shows for what the engine reports (#1675).
 //!
-//! The engine returns codes and arguments; this one catalogue,
-//! `locales/en-US.ftl` at the repository root, words them for the command
+//! The engine returns codes and arguments; this one catalogue, one file per
+//! surface in `locales/en-US/` at the repository root, words them for the command
 //! line, agents (MCP) and the app, which also reads its own interface text
 //! from it. A message's value is the sentence everyone reads; its `.cli`,
 //! `.agent` and `.app` attributes say what to do next where that differs.
@@ -13,8 +13,25 @@ use serde::Serialize;
 use std::sync::OnceLock;
 
 /// The English catalogue, as it is bundled into every build: the source every
-/// translation follows message for message.
-pub const SOURCE: &str = include_str!("../../../locales/en-US.ftl");
+/// translation follows message for message. Each surface has its own file, so
+/// changes to different surfaces never touch the same lines.
+pub const SOURCE: &str = concat!(
+    include_str!("../../../locales/en-US/engine.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/app.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/settings.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/picker.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/diagnostics.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/cli.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/agents.ftl"),
+    "\n",
+    include_str!("../../../locales/en-US/macos.ftl"),
+);
 
 /// A language's catalogue, bundled into every build.
 pub const fn source(language: Language) -> &'static str {
@@ -382,6 +399,25 @@ mod tests {
             .filter(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
             .map(str::to_owned)
             .collect()
+    }
+
+    #[test]
+    fn every_catalogue_file_is_bundled() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales/en-US");
+        let mut files = 0;
+        for entry in std::fs::read_dir(&folder).expect("the English catalogue folder") {
+            let path = entry.expect("a catalogue entry").path();
+            assert_eq!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("ftl"),
+                "{}",
+                path.display()
+            );
+            let words = std::fs::read_to_string(&path).expect("a catalogue file");
+            assert!(SOURCE.contains(&words), "{} is not in SOURCE", path.display());
+            files += 1;
+        }
+        assert_eq!(files, 8, "add a new catalogue file to SOURCE");
     }
 
     #[test]

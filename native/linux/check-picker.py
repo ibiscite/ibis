@@ -13,7 +13,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 # The picker's words, from the catalogue it reads, so wording changes cannot strand the check.
-CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", (ROOT / "locales/en-US.ftl").read_text(), re.M))
+CATALOGUE = dict(re.findall(r"^([a-z][a-z0-9-]*) = (.+)$", "\n".join(path.read_text() for path in sorted((ROOT / "locales/en-US").glob("*.ftl"))), re.M))
 
 
 def say(message, **args):
