@@ -6,7 +6,8 @@ fn bundled_native_toggle_opens_a_private_request_for_its_app() {
     use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
     let fixture = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-    let root = fixture.path();
+    // The app reports its own path with symlinks resolved (/var is /private/var).
+    let root = &fixture.path().canonicalize().unwrap_or_else(|error| panic!("{error}"));
     let open = root.join("open");
     fs::write(
         &open,
