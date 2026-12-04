@@ -946,8 +946,11 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-practice.refused",
         shell_turn(engine, "picker/practice", complete.clone()),
     ));
-    let practice = json!({"action":"open","language":"en-US"});
-    transcripts.push(("picker-practice", shell_turn(engine, "picker/practice", practice)));
+    let practice = json!({"language":"en-US"});
+    transcripts.push((
+        "picker-practice-open",
+        shell_turn(engine, "picker/practice-open", practice),
+    ));
     let dismiss = json!({"intent":"dismiss"});
     transcripts.push((
         "picker-act.refused-in-practice",
@@ -1180,6 +1183,48 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
 }
 
+/// Which methods a picker connection answers: every shell method and nothing
+/// else, on its own engine and on the warm one; while practising, only an
+/// opening or the practice.
+#[test]
+fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
+    use ibis_engine::ShellMethod;
+    const UNKNOWN: i64 = -32601;
+    for mode in ["__picker_stdio", "__picker_daemon"] {
+        let home = Home::new();
+        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let code = |engine: &mut PrivateEngine, method: &str| {
+            engine.reply(method, json!({"invented":true}))["error"]["code"].clone()
+        };
+        for method in ShellMethod::ALL {
+            assert_ne!(
+                code(&mut engine, method.as_str()),
+                UNKNOWN,
+                "{mode} {}",
+                method.as_str()
+            );
+        }
+        for method in ["search", "cite", "schema", "picker/unknown"] {
+            assert_eq!(code(&mut engine, method), UNKNOWN, "{mode} {method}");
+        }
+        engine.call("picker/practice-open", json!({"language":"en-US"}));
+        for method in ShellMethod::ALL {
+            let answered = matches!(
+                method,
+                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+            );
+            assert_eq!(
+                code(&mut engine, method.as_str()) != UNKNOWN,
+                answered,
+                "{mode} {} while practising",
+                method.as_str()
+            );
+        }
+        engine.close();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
@@ -1349,12 +1394,9 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let refused = engine.reply(
-            "picker/practice",
-            json!({"action":"open","language":"en-US","file":file}),
-        );
+        let refused = engine.reply("picker/practice-open", json!({"language":"en-US","file":file}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let opened = engine.call("picker/practice", json!({"action":"open","language":"en-US"}));
+        let opened = engine.call("picker/practice-open", json!({"language":"en-US"}));
         assert!(opened["preview"].is_null());
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");

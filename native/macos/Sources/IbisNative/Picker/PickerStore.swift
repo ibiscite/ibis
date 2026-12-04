@@ -555,7 +555,7 @@ final class PickerStore: ObservableObject {
             do {
                 await closing?.value
                 try Task.checkCancellation()
-                let reply = try await practiceEngine.practice(.open(language: opening.language))
+                let reply = try await practiceEngine.openPractice(opening.language)
                 try Task.checkCancellation()
                 isOpening = false
                 practiceResult = reply

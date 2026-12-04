@@ -52,7 +52,7 @@ final class EngineClientTests: XCTestCase {
                                         reload: nil, resume: nil, site: nil)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
-        let practice = try await picker.practice(.open(language: .enUS))
+        let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "lantern"))
         XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")

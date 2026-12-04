@@ -162,8 +162,8 @@ export function csharpBindings(schemas) {
   }
 
   const declarations = types.map(({ name, shape }) => declaration(name, shape)).filter(Boolean);
-  const calls = methods.map(({ method, params, result }) => ({
-    method, member: pascal(method), params: root(method, params), result: root(method, result),
+  const calls = methods.map(({ method, turn, docs, params, result }) => ({
+    method, turn, docs, member: pascal(method), params: root(method, params), result: root(method, result),
   }));
   unique("EngineMethods", calls.map(({ method }) => method));
   const serializable = [...new Set(calls.flatMap(({ params, result }) => [params, result]))].sort();
@@ -176,19 +176,22 @@ export function csharpBindings(schemas) {
     "",
     "namespace IbisPicker;",
     "",
-    "/// <summary>One engine method: its wire name and how its request and reply are encoded.</summary>",
-    "internal sealed class EngineMethod<TParams, TReply>(string name, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)",
+    "/// <summary>One engine method: its wire name, how its request and reply are encoded,",
+    "/// and whether it only reads, so a shell may send it again after a reconnect.</summary>",
+    "internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)",
     "{",
     "    internal string Name { get; } = name;",
+    "    internal bool Resend { get; } = resend;",
     "    internal JsonTypeInfo<TParams> Parameters { get; } = parameters;",
     "    internal JsonTypeInfo<TReply> Reply { get; } = reply;",
     "}",
     "",
     "internal static class EngineMethods",
     "{",
-    ...calls.map(({ method, member, params, result }) =>
+    ...calls.map(({ method, turn, docs, member, params, result }) =>
+      (docs ? `    /// <summary>${docs.trim().replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</summary>\n` : "") +
       `    internal static EngineMethod<${params}, ${result}> ${member} { get; } =\n` +
-      `        new(${quoted(method)}, EngineContractJson.Default.${params}, EngineContractJson.Default.${result});`),
+      `        new(${quoted(method)}, ${turn === "read"}, EngineContractJson.Default.${params}, EngineContractJson.Default.${result});`),
     "",
     `    internal static IReadOnlyList<string> Names { get; } = [${calls.map(({ method }) => quoted(method)).join(", ")}];`,
     "}",

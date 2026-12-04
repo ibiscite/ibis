@@ -656,17 +656,17 @@ pub fn picker_daemon() -> io::Result<()> {
 /// never gives it closes the connection, as on the private engine's streams.
 fn relay_picker(mut engine: Connection) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
-    use ibis_engine::PickerMethod;
+    use ibis_engine::ShellMethod;
     use picker::Wire;
 
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        match rpc::parse_message_for(&frame, PickerMethod::parse) {
+        match rpc::parse_message_for(&frame, ShellMethod::parse) {
             Message::Request(Request {
                 id: Some(_), method, ..
             }) => {
                 let reply: Value = engine.exchange(frame)?;
-                let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
+                let acknowledge = method.turn() == ibis_engine::Turn::Held && reply.get("result").is_some();
                 shell.send(&reply)?;
                 if acknowledge {
                     engine.send(&Value::Bool(shell.acknowledgement()?))?;

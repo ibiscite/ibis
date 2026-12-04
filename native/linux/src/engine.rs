@@ -5,7 +5,7 @@ use ibis_core::contract::settings::{
     Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
 };
 use ibis_core::contract::{CitationAlternative, RowSelection, SearchRow};
-use ibis_engine::{PickerMethod, catalogue, protocol};
+use ibis_engine::{ShellMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -221,7 +221,7 @@ impl Stream {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
             Turn::ReadSettings => self
-                .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
+                .request(ShellMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
             Turn::SetSearchGlyph(glyph) => self
                 .change_settings(SettingsChangeRequest::Set {
@@ -281,7 +281,7 @@ impl Stream {
     }
 
     fn change_settings(&mut self, request: SettingsChangeRequest) -> io::Result<SettingsState> {
-        self.request(PickerMethod::SettingsChange.as_str(), json!(request))
+        self.request(ShellMethod::SettingsChange.as_str(), json!(request))
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {

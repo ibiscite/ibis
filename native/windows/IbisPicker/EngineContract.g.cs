@@ -6,40 +6,56 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace IbisPicker;
 
-/// <summary>One engine method: its wire name and how its request and reply are encoded.</summary>
-internal sealed class EngineMethod<TParams, TReply>(string name, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
+/// <summary>One engine method: its wire name, how its request and reply are encoded,
+/// and whether it only reads, so a shell may send it again after a reconnect.</summary>
+internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
 {
     internal string Name { get; } = name;
+    internal bool Resend { get; } = resend;
     internal JsonTypeInfo<TParams> Parameters { get; } = parameters;
     internal JsonTypeInfo<TReply> Reply { get; } = reply;
 }
 
 internal static class EngineMethods
 {
+    /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
-        new("picker/capture-policy", EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+        new("picker/capture-policy", true, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+    /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> PickerOpen { get; } =
-        new("picker/open", EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new("picker/open", true, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+    /// <summary>Open the practice, apart from any library.</summary>
+    internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
+        new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
+    /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
-        new("picker/practice", EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+        new("picker/practice", false, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+    /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
-        new("picker/act", EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+        new("picker/act", false, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+    /// <summary>The session again, with the format scope its destination has now.</summary>
     internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
-        new("picker/format", EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/format", true, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+    /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
-        new("picker/change-format", EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/change-format", false, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+    /// <summary>The citation forms of one reference in a preview.</summary>
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
-        new("picker/forms", EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+        new("picker/forms", true, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+    /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
-        new("picker/deliver", EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+        new("picker/deliver", false, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+    /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
-        new("settings/read", EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/read", true, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
-        new("settings/change", EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
-        new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
+        new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -57,6 +73,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
 [JsonSerializable(typeof(PickerOpenResult))]
+[JsonSerializable(typeof(PickerPracticeOpenRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
@@ -1481,19 +1498,19 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
+public sealed partial record PickerPracticeOpenRequest(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language);
+
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(PickerPracticeRequestOpen), "open")]
 [JsonDerivedType(typeof(PickerPracticeRequestType), "type")]
 [JsonDerivedType(typeof(PickerPracticeRequestMove), "move")]
 [JsonDerivedType(typeof(PickerPracticeRequestHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerPracticeRequestComplete), "complete")]
 public abstract partial record PickerPracticeRequest;
-public sealed partial record PickerPracticeRequestOpen(
-    [property: JsonPropertyName("language"), JsonRequired] Language Language) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestType(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestMove(

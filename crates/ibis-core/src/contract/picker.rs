@@ -560,10 +560,16 @@ pub enum NoticeFeedback {
     Dismissed,
 }
 
+/// Open the practice, apart from any library.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPracticeOpenRequest {
+    pub language: Language,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerPracticeRequest {
-    Open { language: Language },
     Type { query: String },
     Move { step: i32 },
     Highlight { item: ItemRef },

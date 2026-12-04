@@ -6,15 +6,15 @@ use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::{
-    PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeRequest,
-    PickerPracticeResult,
+    PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeOpenRequest,
+    PickerPracticeRequest, PickerPracticeResult,
 };
 use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::{SessionError, SessionId};
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
 use ibis_engine::recents::{List, SessionReferences};
-use ibis_engine::{Cancellation, Engine, PickerMethod, PickerRow, diagnostics, picker_methods, protocol, settings};
+use ibis_engine::{Cancellation, Engine, ShellMethod, ShellRow, diagnostics, protocol, settings, shell_methods};
 use serde_json::Value;
 use std::io::{self, BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,8 @@ use std::time::{Duration, Instant};
 macro_rules! dispatch_picker {
     ($method:expr, $params:expr; $($row:ident => $handler:expr,)* ; deliver => $deliver:block) => {
         match $method {
-            $(PickerMethod::$row => answer::<picker_methods::$row>($params, $handler),)*
-            PickerMethod::Deliver => $deliver,
+            $(ShellMethod::$row => answer::<shell_methods::$row>($params, $handler),)*
+            ShellMethod::Deliver => $deliver,
         }
     };
 }
@@ -317,16 +317,15 @@ impl Picker<'_> {
         self.host.picker_history.get_or_init(|| History::open(&self.settings))
     }
 
+    fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
+        let (practice, result) = PickerPractice::open(request.language)?;
+        self.engine.citations().invalidate(SessionId::PICKER);
+        self.practice = Some(practice);
+        Ok(result)
+    }
+
     fn practice(&mut self, request: PickerPracticeRequest) -> Result<PickerPracticeResult, EngineError> {
-        match request {
-            PickerPracticeRequest::Open { language } => {
-                let (practice, result) = PickerPractice::open(language)?;
-                self.engine.citations().invalidate(SessionId::PICKER);
-                self.practice = Some(practice);
-                Ok(result)
-            }
-            request => self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request),
-        }
+        self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
     }
 }
 
@@ -373,7 +372,7 @@ pub(crate) fn serve(
         let Some(frame) = wire.request()? else {
             break;
         };
-        let request = match rpc::parse_message_for(&frame, PickerMethod::parse) {
+        let request = match rpc::parse_message_for(&frame, ShellMethod::parse) {
             rpc::Message::Request(request) => request,
             rpc::Message::Reply(reply) => {
                 wire.send(&reply)?;
@@ -382,7 +381,12 @@ pub(crate) fn serve(
             _ => continue,
         };
         let Some(id) = request.id else { continue };
-        if picker.practice.is_some() && !matches!(request.method, PickerMethod::Open | PickerMethod::Practice) {
+        if picker.practice.is_some()
+            && !matches!(
+                request.method,
+                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+            )
+        {
             wire.send(&rpc::failure(Some(&id), ErrorCode::Usage.into()))?;
             continue;
         }
@@ -392,6 +396,7 @@ pub(crate) fn serve(
         let result = dispatch_picker!(request.method, params;
             CapturePolicy => |request| picker::capture_policy(&request, &picker.settings),
             Open => |params| picker.open(params),
+            PracticeOpen => |params| picker.open_practice(params),
             Practice => |params| picker.practice(params),
             Format => |_| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -493,7 +498,7 @@ pub(crate) fn serve(
                 };
                 if unfenced {
                     Err(ErrorCode::BadInput.into())
-                } else if let Ok(params) = decode::<picker_methods::Deliver>(params) {
+                } else if let Ok(params) = decode::<shell_methods::Deliver>(params) {
                     let mut pasting = false;
                     match picker::deliver(
                         &picker.engine,
@@ -508,7 +513,7 @@ pub(crate) fn serve(
                         |saved| {
                             picker.session.context_is_current(saved, picker.target.as_ref(), picker.site.as_ref())
                         },
-                        |grant: <picker_methods::Deliver as PickerRow>::Result| {
+                        |grant: <shell_methods::Deliver as ShellRow>::Result| {
                             pasting = grant.paste;
                             wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
                             // The client keeps the restart fence until its last native effect.
@@ -563,11 +568,11 @@ pub(crate) fn serve(
     Ok(())
 }
 
-fn decode<M: PickerRow>(params: &Value) -> Result<M::Params, EngineError> {
+fn decode<M: ShellRow>(params: &Value) -> Result<M::Params, EngineError> {
     serde_json::from_value(params.clone()).map_err(|_| ErrorCode::BadInput.into())
 }
 
-fn answer<M: PickerRow>(
+fn answer<M: ShellRow>(
     params: &Value,
     handler: impl FnOnce(M::Params) -> Result<M::Result, EngineError>,
 ) -> Result<Value, EngineError> {
