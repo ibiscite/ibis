@@ -10,25 +10,12 @@ extension SettingsPane {
 
     var title: String { SettingsDeclaration.text(page.title) }
 
-    /// TODO: take the symbol from the declaration once each page carries one.
-    var symbol: String {
-        switch rawValue {
-        case "general": "gearshape"
-        case "libraries": "books.vertical"
-        case "citations": "quote.opening"
-        case "shortcuts": "keyboard"
-        case "permissions": "hand.raised"
-        case "integrations": "puzzlepiece.extension"
-        case "updates": "arrow.triangle.2.circlepath"
-        case "appearance": "paintbrush"
-        case "advanced": "slider.horizontal.3"
-        default: "gearshape"
-        }
-    }
+    var symbol: String { page.symbol }
 }
 
 extension SettingsRow {
-    /// Rows for features this Mac has. A capability the app does not know yet stays hidden.
+    /// Rows for features this Mac has. A capability the app does not know yet stays hidden;
+    /// the Updates rows wait for the visible updater.
     var isSupported: Bool {
         ["always", "native-paste", "login-item", "picker-appearance"].contains(capability.rawValue)
     }
@@ -58,7 +45,7 @@ struct SettingsMatch: Hashable, Identifiable {
                 for row in group.rows where row.isSupported {
                     let match = SettingsMatch(row: row, pane: page.id)
                     let title = fold(match.title)
-                    let ids = [page.title, row.help] + [group.title].compactMap { $0 }
+                    let ids = [page.title, row.helpLine, row.help] + [group.title, group.footer].compactMap { $0 }
                         + row.searchWords + row.control.options.map(\.label)
                     let text = title + " " + fold(ids.map(SettingsDeclaration.text).joined(separator: " "))
                     if words.allSatisfy({ title.contains($0) }) {

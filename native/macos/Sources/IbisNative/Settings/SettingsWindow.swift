@@ -16,6 +16,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          defaults: PreferenceStore = UserDefaults.standard,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
+         reloadLibrary: @escaping () -> Void = {},
          applied: @escaping (SettingsResult, Bool) -> Void) {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
@@ -31,9 +32,16 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         let host = NSHostingController(rootView: SettingsRoot(
             model: model, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
-            chooseLibrary: { [weak self] in
+            fixLibrary: { [weak self, weak model] fix in
                 guard let window = self?.window else { return }
-                chooseLibrary(window, libraries.missingFile)
+                switch fix {
+                case .reloadLibrary:
+                    // The engine checks the source again, as the picker's own Reload does.
+                    reloadLibrary()
+                    model?.read()
+                case .locateLibrary: chooseLibrary(window, libraries.missingFile)
+                default: chooseLibrary(window, nil)
+                }
             }))
         // The pane names the window; the toolbar stays AppKit's, with no sidebar button, as System Settings has.
         host.sceneBridgingOptions = [.title]

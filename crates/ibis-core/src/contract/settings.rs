@@ -71,7 +71,6 @@ macro_rules! declared_choice {
 macro_rules! preference_table {
     ($then:ident) => {
         $then! {
-            SearchGlyph search_glyph: SearchGlyph,
             Appearance appearance: Appearance,
             Density density: Density,
             LargerText larger_text: bool,
@@ -144,13 +143,6 @@ macro_rules! wire_preferences {
 preference_table!(wire_preferences);
 
 declared_choice! {
-    SearchGlyph,
-    Bird => ("bird", "picker-native-search-glyph-bird"),
-    Magnifier => ("magnifier", "picker-native-search-glyph-magnifier"),
-    None => ("none", "picker-native-search-glyph-none"),
-}
-
-declared_choice! {
     Appearance,
     System => ("system", "look-system"),
     Light => ("light", "look-light"),
@@ -216,6 +208,17 @@ pub struct SettingsLibrary {
     pub file: Option<String>,
     /// A missing file is distinct from an unreadable source. This read does not open it.
     pub missing: bool,
+    /// One short line on the library's state, such as "Ready · 1,204 references".
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fix: Option<SettingsFix>,
+}
+
+/// The one action that repairs a library row, with the words for its button.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsFix {
+    pub id: super::picker::PickerFix,
+    pub label: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -41,7 +41,7 @@ final class SettingsSearchTests: XCTestCase {
     func testArrowsChooseWhichResultReturnOpens() throws {
         let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
         let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _, _ in }
-        model.query = "search"
+        model.query = "paste"
         let matches = model.matches
         XCTAssertGreaterThan(Set(matches.map(\.pane)).count, 1, "The review query reaches more than one pane")
         XCTAssertEqual(model.highlighted, matches.first?.id)
@@ -51,8 +51,8 @@ final class SettingsSearchTests: XCTestCase {
         model.revealHighlighted()
         XCTAssertEqual(model.revealed?.row, matches[1].id)
         let first = model.revealed
-        model.query = "search"
-        for _ in 0..<2 { _ = model.moveHighlight(1) }
+        model.query = "paste"
+        _ = model.moveHighlight(1)
         model.revealHighlighted()
         XCTAssertEqual(model.revealed?.row, first?.row)
         XCTAssertNotEqual(model.revealed, first, "Opening the same result again is a new jump")

@@ -6,7 +6,7 @@ struct SettingsRoot: View {
     let shortcuts: OpeningShortcuts
     let loginItem: LoginItem
     let libraries: LibrarySources
-    let chooseLibrary: () -> Void
+    let fixLibrary: (PickerFix) -> Void
     @FocusState private var searchFocus: Bool
 
     var body: some View {
@@ -16,7 +16,7 @@ struct SettingsRoot: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                             libraries: libraries, chooseLibrary: chooseLibrary)
+                             libraries: libraries, fixLibrary: fixLibrary)
                 .id(model.pane)
                 .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
         }
@@ -98,7 +98,7 @@ private struct SettingsPaneView: View {
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    let chooseLibrary: () -> Void
+    let fixLibrary: (PickerFix) -> Void
     @State private var flashed: SettingsRowId?
     @FocusState private var focused: SettingsRowId?
 
@@ -131,8 +131,7 @@ private struct SettingsPaneView: View {
                 }
                 if let saved, pane.rawValue == "appearance" {
                     Section {
-                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density,
-                                          searchGlyph: saved.preferences.searchGlyph)
+                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                             .accessibilityHidden(true)
@@ -144,7 +143,7 @@ private struct SettingsPaneView: View {
                         Section {
                             ForEach(rows, id: \.id) { row in
                                 SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                                                libraries: libraries, chooseLibrary: chooseLibrary)
+                                                libraries: libraries, fixLibrary: fixLibrary)
                                     .id(row.id)
                                     .focused($focused, equals: row.id)
                                     .listRowBackground(row.id == flashed ? Color.accentColor.opacity(0.15) : nil)
@@ -152,6 +151,10 @@ private struct SettingsPaneView: View {
                         } header: {
                             if let title = group.title {
                                 Text(SettingsDeclaration.text(title)).foregroundStyle(NativeInk.labelText)
+                            }
+                        } footer: {
+                            if let footer = group.footer {
+                                Text(SettingsDeclaration.text(footer)).foregroundStyle(NativeInk.quietText)
                             }
                         }
                     }
@@ -175,30 +178,41 @@ private struct SettingsPaneView: View {
 
 /// One declared row, drawn by its kind of control. Its values come from the engine,
 /// or for a native row from macOS, so a new row of an existing kind needs no Swift.
+/// Each row shows its short help line; the longer help is its tooltip.
 private struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
-    let chooseLibrary: () -> Void
+    let fixLibrary: (PickerFix) -> Void
 
     private var title: String { SettingsDeclaration.text(row.label) }
+    private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
     private var help: String { SettingsDeclaration.text(row.help) }
     private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
+    /// The declaration dims a row until the switch it depends on is on.
+    private var dependencyOff: Bool {
+        switch row.enabledWhen {
+        case nil: false
+        case let .on(key): model.saved?.preferences.value(key).isOn != true
+        }
+    }
 
     var body: some View {
         content
+            .disabled(locked || dependencyOff)
+            .help(help)
             .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
     }
 
     @ViewBuilder private var content: some View {
         switch row.control {
-        case .switch:
+        case .toggle:
             if let isOn {
                 Toggle(isOn: isOn) { label }
                     .toggleStyle(.switch)
-                    .disabled(row.binding == .native(key: .loginItem) ? !loginItem.status.canToggle : locked)
+                    .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
                 if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
             }
         case let .choice(_, options, style):
@@ -209,22 +223,25 @@ private struct SettingsRowView: View {
                     }
                 } label: { label }
                 switch style {
-                case .segmented: picker.pickerStyle(.segmented).disabled(locked)
-                case .menu: picker.pickerStyle(.menu).disabled(locked)
+                case .segmented: picker.pickerStyle(.segmented)
+                case .menu: picker.pickerStyle(.menu)
                 }
             }
-        case .shortcutRecorder:
-            shortcutRecorder.disabled(locked)
-        case .libraryList:
-            library.disabled(locked)
-        case .permissionStatus:
-            permission.disabled(locked)
+        case .shortcut:
+            shortcutRecorder
+        case .library:
+            library
+        case let .status(states):
+            if let state = statusState(states) { status(state) }
+        case .text, .action:
+            // No Mac row declares these yet; they draw once one does.
+            EmptyView()
         }
     }
 
     @ViewBuilder private var label: some View {
         Text(title).foregroundStyle(NativeInk.labelText)
-        if !help.isEmpty { Text(help).foregroundStyle(NativeInk.quietText) }
+        if !helpLine.isEmpty { Text(helpLine).foregroundStyle(NativeInk.quietText) }
     }
 
     private var isOn: Binding<Bool>? {
@@ -263,54 +280,53 @@ private struct SettingsRowView: View {
             Text(title).foregroundStyle(NativeInk.labelText)
             if let issue = shortcuts.issue {
                 Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
-            } else if !help.isEmpty {
-                Text(help).foregroundStyle(NativeInk.quietText)
+            } else if !helpLine.isEmpty {
+                Text(helpLine).foregroundStyle(NativeInk.quietText)
             }
         }
     }
 
+    /// The saved library with the engine's status line and its one fix, or a way to replace it.
     private var library: some View {
-        let action: PickerWord = if libraries.missingFile != nil {
-            .findSource
-        } else if libraries.saved != nil {
-            .settingsReplaceLibrary
-        } else {
-            .choose
-        }
+        let fix = libraries.saved?.fix
+        let title = fix?.label ?? PickerWords.text(libraries.saved == nil ? .choose : .settingsReplaceLibrary)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 SettingsLibrarySources(libraries: libraries)
-                Button(PickerWords.text(action), action: chooseLibrary).fixedSize()
+                Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
             }
             if libraries.isReplacing { ProgressView().controlSize(.small) }
         }
-        .help(help)
     }
 
-    /// A permission macOS grants: its status trails the label, and while macOS still
-    /// needs consent the row offers the way there.
-    @ViewBuilder private var permission: some View {
-        let paste = model.saved?.preferences.paste == true
+    /// The state macOS reports for a native status row.
+    private func statusState(_ states: [SettingsStatusState]) -> SettingsStatusState? {
+        let id: String? = switch row.binding {
+        case .native(.pasteAccess):
+            model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+        default: nil
+        }
+        return states.first { $0.id == id }
+    }
+
+    /// A status in the engine's words, with its one action while one is due.
+    private func status(_ state: SettingsStatusState) -> some View {
         LabeledContent {
-            if paste && !model.pasteGranted {
-                Button(PickerWords.text(.openSystemSettings)) { model.openPasteAccess() }
-            } else if paste {
-                status(.settingsPasteReady, symbol: "checkmark.circle.fill", tint: .green)
+            if let action = state.action {
+                Button(SettingsDeclaration.text(action.label)) { perform(action.id) }
             }
         } label: {
             Text(title).foregroundStyle(NativeInk.labelText)
-            if !paste {
-                Text(PickerWords.text(.copyMode)).foregroundStyle(NativeInk.quietText)
-            } else if !model.pasteGranted {
-                status(.settingsPasteAccessNeeded, symbol: "exclamationmark.triangle.fill", tint: .yellow)
-                if !help.isEmpty { Text(help).foregroundStyle(NativeInk.quietText) }
-            }
+            Text(SettingsDeclaration.text(state.text)).foregroundStyle(NativeInk.quietText)
         }
     }
 
-    /// A status with its symbol, so it never rests on colour alone.
-    private func status(_ word: PickerWord, symbol: String, tint: Color) -> some View {
-        Text("\(Text(Image(systemName: symbol)).foregroundStyle(tint)) \(PickerWords.text(word))")
-            .foregroundStyle(NativeInk.quietText)
+    private func perform(_ action: SettingsAction) {
+        switch action {
+        case .allowPaste: model.openPasteAccess()
+        case .chooseLibrary: fixLibrary(.chooseLibrary)
+        // The Updates rows stay hidden until the Mac draws its updater.
+        case .checkForUpdates, .restartToUpdate: break
+        }
     }
 }
