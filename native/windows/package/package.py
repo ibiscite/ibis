@@ -1,4 +1,4 @@
-"""Build or check the unpackaged, self-contained Windows x64 development picker."""
+"""Build, check or verify the unpackaged, self-contained Windows x64 picker zip."""
 import argparse
 import hashlib
 import json
@@ -42,6 +42,25 @@ def check(folder):
         raise ValueError("Missing Windows App SDK package notices")
     if not any(f["name"] == "Microsoft.NETCore.App" for f in runtime.get("includedFrameworks", [])):
         raise ValueError("The published picker needs an external .NET runtime")
+
+
+def verify(archive, version):
+    """Unpack the zip as a person would, check it and run its ibis.exe."""
+    # Windows can hold a just-run executable open for a moment after it exits.
+    with tempfile.TemporaryDirectory(prefix="ibis-winui-verify-", ignore_cleanup_errors=True) as scratch:
+        folder = Path(scratch) / "Ibis"
+        with zipfile.ZipFile(archive) as bundle:
+            bundle.extractall(folder)
+        check(folder)
+        engine = folder / "ibis.exe"
+        reported = subprocess.run([engine, "--version"], check=True, capture_output=True, text=True).stdout.strip()
+        if reported != f"ibis {version}":
+            raise ValueError(f"The packaged ibis.exe reports {reported!r}, expected 'ibis {version}'")
+        citation = subprocess.run([engine, "cite", "vale2024lanterns", "--file", folder / "sample.bib", "--style", "apa"],
+                                  check=True, capture_output=True, text=True, encoding="utf-8").stdout
+        if citation.strip() != "(Vale, 2024)":
+            raise ValueError(f"The packaged ibis.exe cited {citation!r} from the invented sample")
+    print(f"Verified {archive.name}: picker, engine {version}, runtimes, notices and sample library.")
 
 
 def copy_nuget_notices(stage):
@@ -104,14 +123,19 @@ def build(engine, notices, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    pack = commands.add_parser("build", help="publish WinUI and write the development zip")
+    pack = commands.add_parser("build", help="publish WinUI and write the zip")
     pack.add_argument("engine", type=Path, help="ibis.exe built from this checkout for Windows x64")
     pack.add_argument("notices", type=Path, help="notices generated for this checkout")
     pack.add_argument("output", type=Path, help="destination zip file")
-    commands.add_parser("check", help="verify an extracted development package").add_argument("folder", type=Path)
+    commands.add_parser("check", help="check an extracted package").add_argument("folder", type=Path)
+    unpack = commands.add_parser("verify", help="unpack the zip, check it and run its ibis.exe")
+    unpack.add_argument("archive", type=Path)
+    unpack.add_argument("version", help="the version ibis.exe must report, such as 0.3.14-nightly.20261203230728+0d50ba8")
     args = parser.parse_args()
     if args.command == "build":
         build(args.engine, args.notices, args.output)
+    elif args.command == "verify":
+        verify(args.archive, args.version)
     else:
         check(args.folder)
         print("Verified the Windows x64 picker, engine, runtimes, notices and sample library.")
