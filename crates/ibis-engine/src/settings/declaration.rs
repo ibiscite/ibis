@@ -895,8 +895,9 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::PickerAppearance | Capability::Updates => matches!(self, Self::MacOS),
-            Capability::LoginItem => matches!(self, Self::MacOS | Self::Windows),
+            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
+                matches!(self, Self::MacOS)
+            }
             Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
         }
     }
