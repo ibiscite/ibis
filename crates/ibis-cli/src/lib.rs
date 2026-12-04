@@ -1225,16 +1225,23 @@ fn key_failure(
     libraries_open: bool,
 ) -> Failure {
     let suggest = error.code == ErrorCode::NotFound && error.reason.is_none() && libraries_open;
-    let KeyAdvice { warnings, suggestions } = if suggest
+    let KeyAdvice {
+        warnings,
+        suggestions,
+        libraries,
+    } = if suggest
         || matches!(
             error.reason,
-            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry)
+            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry | ErrorReason::AmbiguousKey)
         ) {
         engine.key_advice(key, error.reason)
     } else {
         KeyAdvice::default()
     };
-    let mut failure = Failure::explained(error, human::key_failure(key, error, libraries_open, &warnings));
+    let mut failure = Failure::explained(
+        error,
+        human::key_failure(key, error, libraries_open, &warnings, &libraries),
+    );
     if suggest {
         let unique = suggestions.first().filter(|key| {
             engine
