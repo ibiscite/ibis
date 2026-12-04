@@ -18,6 +18,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          chooseLibrary: @escaping (NSWindow, URL?) -> Void,
          reloadLibrary: @escaping () -> Void,
          openPicker: @escaping () -> Void,
+         showShortcutCard: @escaping () -> Void,
          applied: @escaping (SettingsResult, Bool) -> Void) {
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
@@ -47,11 +48,15 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
                 }
             },
             finish: close)
-        // The last step's Open Ibis ends the welcome: the picker opens over the app the person returns to.
-        window.contentViewController = NSHostingController(rootView: view.environment(\.openPicker) {
-            close()
-            openPicker()
-        })
+            .environment(\.openPicker) {
+                close()
+                openPicker()
+            }
+            .environment(\.showShortcutCard) { [weak window] in
+                window?.orderOut(nil)
+                showShortcutCard()
+            }
+        window.contentViewController = NSHostingController(rootView: view)
         window.delegate = self
     }
 
@@ -59,9 +64,16 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
 
     /// Opens at the first step, with the engine's current settings.
     override func showWindow(_ sender: Any?) {
+        showWindow(sender, startingAt: nil)
+    }
+
+    func showWindow(_ sender: Any?, startingAt step: OnboardingStepId?) {
         if window?.isVisible != true {
             progress.index = 0
             window?.center()
+        }
+        if let step, let index = progress.steps.firstIndex(where: { $0.id == step }) {
+            progress.index = index
         }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
@@ -119,6 +131,7 @@ private final class WelcomeHostWindow: NSWindow {
 extension EnvironmentValues {
     /// Opens the picker, as the shortcut does: the action of the Welcome window's last step.
     @Entry var openPicker: () -> Void = {}
+    @Entry var showShortcutCard: () -> Void = {}
 }
 
 /// Which step shows. Steps whose rows this Mac cannot offer keep their words.

@@ -239,6 +239,7 @@ pub enum RowId {
     Appearance,
     Density,
     LargerText,
+    TryWhereYouWrite,
     OpenPicker,
     // One row per picker command whose key a person may change.
     KeyPage,
@@ -306,6 +307,7 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    RegisterShortcut,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -332,6 +334,7 @@ pub enum Action {
     RestartToUpdate,
     // Opens the picker, as the shortcut does.
     OpenPicker,
+    ShowShortcutCard,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -553,7 +556,7 @@ fn library_row() -> Row {
 
 /// The opening shortcut. Linux's desktop portal owns it; the Mac and Windows record it.
 fn shortcut_row(platform: Platform) -> Row {
-    let recordable = !matches!(platform, Platform::Linux);
+    let recordable = platform.supports(Capability::RegisterShortcut);
     let (help_line, help) = match platform {
         Platform::MacOS => ("settings-shortcut-line", "shortcuts-description"),
         // Ctrl+Shift+Y also opens Edge's Collections, so Windows says so where it can be changed.
@@ -752,30 +755,67 @@ fn onboarding(platform: Platform) -> Onboarding {
                 StepId::Try,
                 "onboarding-try-title",
                 "onboarding-try-line",
-                vec![Row {
-                    id: RowId::OpenPicker,
-                    label: "onboarding-try-label",
-                    help_line: "onboarding-try-help",
-                    help: "onboarding-try-help",
-                    search_words: &[],
-                    control: Control::Action {
-                        button: "picker-native-open",
+                vec![
+                    Row {
+                        id: RowId::TryWhereYouWrite,
+                        label: "onboarding-try-shortcut-label",
+                        help_line: "onboarding-try-shortcut-help",
+                        help: "onboarding-try-shortcut-help",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "onboarding-try-shortcut-button",
+                        },
+                        binding: Binding::Action {
+                            key: Action::ShowShortcutCard,
+                        },
+                        enabled_when: None,
+                        capability: Capability::RegisterShortcut,
                     },
-                    binding: Binding::Action {
-                        key: Action::OpenPicker,
+                    Row {
+                        id: RowId::OpenPicker,
+                        label: "onboarding-try-label",
+                        help_line: "onboarding-try-help",
+                        help: "onboarding-try-help",
+                        search_words: &[],
+                        control: Control::Action {
+                            button: "picker-native-open",
+                        },
+                        binding: Binding::Action {
+                            key: Action::OpenPicker,
+                        },
+                        enabled_when: None,
+                        capability: Capability::Always,
                     },
-                    enabled_when: None,
-                    capability: Capability::Always,
-                }],
+                ],
             ),
         ],
     }
 }
 
+/// Word IDs for the card that follows the Welcome window. The shell fills
+/// `{IBIS_VALUE}` in the title and taken message with its shortcut label.
+#[derive(Serialize, JsonSchema)]
+pub struct ShortcutCardWords {
+    pub title: &'static str,
+    pub line: &'static str,
+    pub taken: &'static str,
+    pub change: &'static str,
+    pub close: &'static str,
+}
+
+const SHORTCUT_CARD: ShortcutCardWords = ShortcutCardWords {
+    title: "shortcut-card-title",
+    line: "shortcut-card-line",
+    taken: "shortcut-card-taken",
+    change: "shortcut-card-change",
+    close: "shortcut-card-close",
+};
+
 /// Settings and the Welcome window share row types, so one schema carries both.
 pub fn schema() -> schemars::Schema {
     let mut generator = schemars::SchemaGenerator::default();
     generator.subschema_for::<Onboarding>();
+    generator.subschema_for::<ShortcutCardWords>();
     generator.into_root_schema_for::<Page>()
 }
 
@@ -807,6 +847,7 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
+            Capability::RegisterShortcut => matches!(self, Self::MacOS | Self::Windows),
             Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
             }
@@ -846,6 +887,7 @@ impl std::fmt::Display for DeclarationError {
 pub struct Declaration {
     pub pages: Vec<Page>,
     pub onboarding: Onboarding,
+    pub shortcut_card: ShortcutCardWords,
     pub words: BTreeMap<&'static str, String>,
 }
 
@@ -1024,9 +1066,19 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
             row_words(row).into_iter().try_for_each(&mut add)?;
         }
     }
+    let shortcut_card = SHORTCUT_CARD;
+    let ShortcutCardWords {
+        title,
+        line,
+        taken,
+        change,
+        close,
+    } = shortcut_card;
+    [title, line, taken, change, close].into_iter().try_for_each(add)?;
     Ok(Declaration {
         pages,
         onboarding,
+        shortcut_card,
         words,
     })
 }
@@ -1256,7 +1308,11 @@ mod tests {
             };
             assert_eq!(rows(StepId::Library), [RowId::Library]);
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
-            assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
+            let try_rows = match platform {
+                Platform::MacOS | Platform::Windows => &[RowId::TryWhereYouWrite, RowId::OpenPicker][..],
+                Platform::Linux => &[RowId::OpenPicker],
+            };
+            assert_eq!(rows(StepId::Try), try_rows);
             let paste = &declaration.words["onboarding-paste-line"];
             if matches!(platform, Platform::MacOS) {
                 assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
@@ -1270,6 +1326,23 @@ mod tests {
                 declaration.words["onboarding-progress"],
                 "Step {IBIS_VALUE} of {IBIS_COUNT}"
             );
+        }
+    }
+
+    #[test]
+    fn shortcut_card_resolves_words_with_the_shells_shortcut_placeholder() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            let card = declaration.shortcut_card;
+            let words = declaration.words;
+            assert_eq!(words[card.title], "Press {IBIS_VALUE} to open Ibis");
+            assert_eq!(words[card.line], "This card goes away when Ibis opens.");
+            assert_eq!(
+                words[card.taken],
+                "Another app is using {IBIS_VALUE}, so it can’t open Ibis."
+            );
+            assert_eq!(words[card.change], "Change Shortcut");
+            assert_eq!(words[card.close], "Close");
         }
     }
 }

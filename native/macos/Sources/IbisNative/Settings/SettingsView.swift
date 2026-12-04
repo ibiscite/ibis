@@ -188,6 +188,7 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
     @Environment(\.openPicker) private var openPicker
+    @Environment(\.showShortcutCard) private var showShortcutCard
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -363,6 +364,7 @@ struct SettingsRowView: View {
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
+        case .showShortcutCard: showShortcutCard()
         }
     }
 }

@@ -1098,14 +1098,22 @@ onboarding-shortcut-line =
         [linux] Press the shortcut wherever you write. Your system’s settings can change it.
        *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
-onboarding-try-title = Try it
+onboarding-try-title = Try where you write
 onboarding-try-line =
     { $platform ->
-        [macos] Type a few words of a title or an author, then press Return.
-       *[other] Type a few words of a title or an author, then press Enter.
+        [linux] Use your system shortcut in the app you write in, or open Ibis here.
+       *[other] Go to the app you write in. A small card there shows the keys to press.
     }
+onboarding-try-shortcut-label = Try the shortcut
+onboarding-try-shortcut-help = The card stays in view as you switch apps.
+onboarding-try-shortcut-button = Show the Keys
 onboarding-try-label = Search your library
 onboarding-try-help = Opens Ibis, as the shortcut does.
+shortcut-card-title = Press { $value } to open Ibis
+shortcut-card-line = This card goes away when Ibis opens.
+shortcut-card-taken = Another app is using { $value }, so it can’t open Ibis.
+shortcut-card-change = Change Shortcut
+shortcut-card-close = Close
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.

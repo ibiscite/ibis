@@ -27,6 +27,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
     case openPicker = "open-picker"
+    case showShortcutCard = "show-shortcut-card"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -40,6 +41,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
+    case registerShortcut = "register-shortcut"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -93,6 +95,13 @@ struct SettingsStatusState: Hashable, Sendable {
     let action: SettingsStatusAction?
     let id: String
     let text: String
+}
+struct ShortcutCardWords: Hashable, Sendable {
+    let change: String
+    let close: String
+    let line: String
+    let taken: String
+    let title: String
 }
 struct SettingsPage: Hashable, Sendable {
     let groups: [SettingsGroup]
@@ -742,6 +751,17 @@ enum SettingsDeclaration {
                 line: "onboarding-try-line",
                 rows: [
                     SettingsRow(
+                        binding: .action(key: .showShortcutCard),
+                        capability: .registerShortcut,
+                        control: .action(button: "onboarding-try-shortcut-button"),
+                        enabledWhen: nil,
+                        help: "onboarding-try-shortcut-help",
+                        helpLine: "onboarding-try-shortcut-help",
+                        id: .tryWhereYouWrite,
+                        label: "onboarding-try-shortcut-label",
+                        searchWords: []
+                    ),
+                    SettingsRow(
                         binding: .action(key: .openPicker),
                         capability: .always,
                         control: .action(button: "picker-native-open"),
@@ -757,6 +777,14 @@ enum SettingsDeclaration {
             )
         ],
         title: "onboarding-title"
+    )
+
+    static let shortcutCard = ShortcutCardWords(
+        change: "shortcut-card-change",
+        close: "shortcut-card-close",
+        line: "shortcut-card-line",
+        taken: "shortcut-card-taken",
+        title: "shortcut-card-title"
     )
 
     static func text(_ id: String) -> String {
@@ -796,6 +824,9 @@ enum SettingsDeclaration {
         "onboarding-try-help": .onboardingTryHelp,
         "onboarding-try-label": .onboardingTryLabel,
         "onboarding-try-line": .onboardingTryLine,
+        "onboarding-try-shortcut-button": .onboardingTryShortcutButton,
+        "onboarding-try-shortcut-help": .onboardingTryShortcutHelp,
+        "onboarding-try-shortcut-label": .onboardingTryShortcutLabel,
         "onboarding-try-title": .onboardingTryTitle,
         "palette-actions-title": .paletteActionsTitle,
         "palette-peek": .palettePeek,
@@ -869,6 +900,11 @@ enum SettingsDeclaration {
         "setup-samples": .setupSamples,
         "setup-sources-line": .setupSourcesLine,
         "setup-sources-title": .setupSourcesTitle,
+        "shortcut-card-change": .shortcutCardChange,
+        "shortcut-card-close": .shortcutCardClose,
+        "shortcut-card-line": .shortcutCardLine,
+        "shortcut-card-taken": .shortcutCardTaken,
+        "shortcut-card-title": .shortcutCardTitle,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,

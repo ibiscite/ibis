@@ -86,6 +86,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return window
     }
     private var welcomeWindow: WelcomeWindow?
+    private lazy var shortcutCard = ShortcutCard()
     /// Accepted toggles, so a launch still reading settings yields to one.
     private var toggleCount = 0
 
@@ -109,6 +110,13 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     }
                     guard let self, !panel.pickerIsOpen else { return }
                     toggle()
+                }
+            },
+            showShortcutCard: { [weak self] in
+                guard let self, !updates.restarting else { return }
+                restoreAccessoryWhenPossible()
+                shortcutCard.show(shortcuts: shortcuts) { [weak self] in
+                    self?.presentWelcome(startingAt: .shortcut)
                 }
             },
             applied: { [weak self] saved, resetText in
@@ -195,7 +203,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let requests = launchToggleRequests ?? []
         launchToggleRequests = nil
         if let state = ReviewState.requested {
-            Task { await state.run(panel: panel, settings: settings, welcome: { [unowned self] in welcome }) }
+            Task {
+                await state.run(panel: panel, settings: settings, welcome: { [unowned self] in welcome },
+                                shortcutCard: shortcutCard)
+            }
         } else {
             open(for: .launch(event: event, pendingToggle: !requests.isEmpty,
                               afterUpdate: afterUpdate != nil, showRequested: launch.show))
@@ -258,13 +269,23 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     @objc private func showWelcome() {
+        presentWelcome(startingAt: nil)
+    }
+
+    private func presentWelcome(startingAt step: OnboardingStepId?) {
         guard !updates.restarting else { return }
+        shortcutCard.hide()
         activateAppWindow()
-        welcome.showWindow(nil)
+        welcome.showWindow(nil, startingAt: step)
     }
 
     private func showPicker(for request: PickerOpening) {
         guard request.shouldShow, !updates.restarting, !panel.pickerIsOpen else { return }
+        summonPicker()
+    }
+
+    private func summonPicker() {
+        shortcutCard.hide()
         panel.summon()
     }
 
@@ -431,7 +452,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
+        if panel.pickerIsOpen { panel.dismiss() } else { summonPicker() }
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {
@@ -553,12 +574,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 welcomeWindow?.didSelectLibrary(saved)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
-                    else { panel.summon() }
+                    else { summonPicker() }
                 }
             } catch {
                 libraries.rejectReplacement(error)
                 if !fromSettings {
-                    if !panel.pickerIsOpen { panel.summon() }
+                    if !panel.pickerIsOpen { summonPicker() }
                     store.reportLibraryChoice(libraries)
                 }
             }
