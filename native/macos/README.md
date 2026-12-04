@@ -25,7 +25,7 @@ grouped by job: `App/` (launch, hot key, review states), `Engine/` (the daemon
 client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 `PickerCommands` the commands and native menus, `PickerPanel` the window and
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
-`Settings/`, `Setup/` (the permission card) and `Shared/` (`SystemGlass`, the
+`Settings/`, `Setup/` (the paste permission alert and its guide) and `Shared/` (`SystemGlass`, the
 text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings

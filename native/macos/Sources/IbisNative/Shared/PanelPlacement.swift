@@ -31,12 +31,4 @@ enum PanelPlacement {
             return overlap.isEmpty || overlap.isNull ? nil : (index, overlap.width * overlap.height)
         }.max { $0.area < $1.area }?.index
     }
-
-    static func topTrailing(size: CGSize, within area: CGRect, margin: CGFloat) -> CGRect {
-        let width = min(size.width, area.width)
-        let height = min(size.height, area.height)
-        return CGRect(x: max(area.minX, area.maxX - width - margin),
-                      y: max(area.minY, area.maxY - height - margin),
-                      width: width, height: height)
-    }
 }

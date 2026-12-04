@@ -164,6 +164,15 @@ data. Search metadata can change without invalidating a citation. Citation
 keys retain their source and aliases; conflicting or ambiguous keys are
 refused for key output.
 
+Search groups records with a canonical DOI before its row limit. A row has a
+stable ID and summary, the best-ranked matching record and the in-scope
+candidates, with opaque IDs, source labels, keys and citation fingerprints.
+The citation resolver uses the representative for formatted output and shared
+keys. For differing keys it needs exactly one candidate key confirmed with
+the same DOI in the current project bibliography. Otherwise it returns typed
+library choices with rendered outputs and checks. A choice is bound to the
+request, library snapshot and project bibliography revision.
+
 Errors and citation refusals carry a stable code, a catalogue message id with
 arguments, exactly one `Recovery` action and a `FocusTarget`. Core maps every
 `ErrorCode`, `ErrorReason` and `CitationError` exhaustively; a new variant needs

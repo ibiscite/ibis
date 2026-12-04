@@ -38,6 +38,7 @@ struct PreparedRecord {
     keys: Vec<String>,
     year: Option<i32>,
     identifiers: Vec<identifier::Identifier>,
+    doi: Option<String>,
 }
 impl SearchDocument for Entry {
     type Identity = ItemRef;
@@ -51,6 +52,9 @@ impl SearchDocument for Entry {
     fn year(&self) -> Option<i32> {
         self.record.year
     }
+    fn doi(&self) -> Option<&str> {
+        self.record.doi.as_deref()
+    }
     fn exact_key(&self, query: &str) -> bool {
         self.record.keys.iter().any(|key| key_eq(key, query))
     }
@@ -59,6 +63,7 @@ impl SearchDocument for Entry {
 pub struct SnapshotIndex {
     snapshot: Arc<Snapshot>,
     entries: Vec<Entry>,
+    by_doi: BTreeMap<String, Vec<usize>>,
     texts: Texts,
 }
 impl SnapshotIndex {
@@ -77,7 +82,7 @@ impl SnapshotIndex {
             .into_iter()
             .flat_map(|index| index.entries.iter().enumerate())
             .peekable();
-        let entries = snapshot
+        let entries: Vec<_> = snapshot
             .objects()
             .iter()
             .enumerate()
@@ -150,19 +155,40 @@ impl SnapshotIndex {
                         year,
                         keys,
                         identifiers: identifier::of_record(record),
+                        doi: identifier::record_doi(record),
                     }),
                 })
             })
             .collect();
+        let mut by_doi: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+        for entry in &entries {
+            if let Some(doi) = entry.doi() {
+                if let Some(positions) = by_doi.get_mut(doi) {
+                    positions.push(entry.position);
+                } else {
+                    by_doi.insert(doi.to_owned(), vec![entry.position]);
+                }
+            }
+        }
         Self {
             snapshot,
             entries,
+            by_doi,
             texts: texts.shrink(),
         }
     }
     /// About how many bytes the index holds besides the snapshot itself.
     pub fn heap_bytes(&self) -> usize {
         self.texts.heap_bytes()
+            + self
+                .by_doi
+                .iter()
+                .map(|(doi, positions)| {
+                    std::mem::size_of::<(String, Vec<usize>)>()
+                        + doi.capacity()
+                        + positions.capacity() * std::mem::size_of::<usize>()
+                })
+                .sum::<usize>()
             + self.entries.capacity() * std::mem::size_of::<Entry>()
             + self
                 .entries
@@ -170,6 +196,7 @@ impl SnapshotIndex {
                 .map(|entry| {
                     std::mem::size_of::<PreparedRecord>()
                         + 2 * std::mem::size_of::<usize>()
+                        + entry.record.doi.as_ref().map_or(0, String::capacity)
                         + entry.record.id.key.capacity()
                         + entry.record.id.library.as_str().len()
                         + entry.record.keys.capacity() * std::mem::size_of::<String>()
@@ -346,35 +373,47 @@ impl SnapshotIndex {
         scope: Option<&[LibraryId]>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        self.search_matching(query, limit, |entry| in_scope(entry, scope), stop)
+        self.search_matching(query, limit, false, |entry| in_scope(entry, scope), stop)
     }
 
-    /// Rank only records with a playback position for an unlabelled time.
-    pub fn search_media(
+    /// Rank one representative per DOI before applying the row limit.
+    pub fn search_rows(
         &self,
         query: &str,
         limit: usize,
         scope: Option<&[LibraryId]>,
+        media: bool,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
         self.search_matching(
             query,
             limit,
+            true,
             |entry| {
                 in_scope(entry, scope)
-                    && matches!(
-                        &self.snapshot.objects()[entry.position].object,
-                        LibraryObject::Record(record) if record.has_playback_time()
-                    )
+                    && (!media
+                        || matches!(
+                            &self.snapshot.objects()[entry.position].object,
+                            LibraryObject::Record(record) if record.has_playback_time()
+                        ))
             },
             stop,
         )
+    }
+
+    pub fn records_with_doi(&self, doi: &str) -> impl Iterator<Item = &SnapshotObject> {
+        self.by_doi
+            .get(doi)
+            .into_iter()
+            .flatten()
+            .map(|&position| self.snapshot.objects()[position].as_ref())
     }
 
     fn search_matching(
         &self,
         query: &str,
         limit: usize,
+        grouped: bool,
         allowed: impl Fn(&Entry) -> bool,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
@@ -384,11 +423,12 @@ impl SnapshotIndex {
                 .map(|entry| (entry, entry.record.identifiers.as_slice())),
             query,
             limit,
+            grouped,
             &allowed,
             stop,
         )? {
             Some(hits) => hits,
-            None => rank(&self.entries, &self.texts, query, limit, &allowed, stop)?,
+            None => rank(&self.entries, &self.texts, query, limit, grouped, &allowed, stop)?,
         };
         Some((
             hits.into_iter()

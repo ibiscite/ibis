@@ -54,7 +54,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         }, useLibrary: { [weak self] file in
             guard let self, !self.panel.choosingLibrary, !self.store.isDelivering else { return }
             self.useLibrary(.file(file), fromSettings: false)
-        })
+        }, defaults: UserDefaults.standard)
         panel.openSettings = { [weak self] in self?.showSettings() }
         panel.openLibrary = { [weak self] in self?.showLibrary() }
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }

@@ -1697,6 +1697,72 @@
             "trailingVarArg": false,
             "valueNames": []
           },
+          "choice-revision": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Revision returned with the library choices",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "choice-revision",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--choice-revision REVISION",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "REVISION"
+            ]
+          },
+          "choose-library": {
+            "action": "SetTrue",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 0,
+              "min": 0
+            },
+            "conflicts": [
+              "record-id"
+            ],
+            "default": [
+              "false"
+            ],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Show candidate outputs for the given search row references",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "choose-library",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--choose-library",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": []
+          },
           "document": {
             "action": "Set",
             "allowHyphenValues": false,
@@ -2144,7 +2210,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "Citation keys, in the order they appear in the citation",
+            "help": "Citation keys or row references from search, in citation order",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
@@ -2359,6 +2425,38 @@
             "trailingVarArg": false,
             "valueNames": [
               "TEXT"
+            ]
+          },
+          "record-id": {
+            "action": "Append",
+            "allowHyphenValues": false,
+            "allowNegativeNumbers": false,
+            "arity": {
+              "max": 1,
+              "min": 1
+            },
+            "conflicts": [],
+            "default": [],
+            "delimiter": null,
+            "exclusive": false,
+            "global": false,
+            "help": "Choose this record for the preceding search row",
+            "hidden": false,
+            "ignoreCase": false,
+            "index": null,
+            "last": false,
+            "long": "record-id",
+            "longAliases": [],
+            "possibleValues": {},
+            "requireEquals": false,
+            "required": false,
+            "short": null,
+            "shortAliases": [],
+            "spelling": "--record-id ID",
+            "terminator": null,
+            "trailingVarArg": false,
+            "valueNames": [
+              "ID"
             ]
           },
           "records": {

@@ -116,6 +116,11 @@ trait SearchDocument {
     fn source(&self) -> &Self::Source;
     fn year(&self) -> Option<i32>;
     fn exact_key(&self, query: &str) -> bool;
+    fn doi(&self) -> Option<&str>;
+
+    fn row_key(&self) -> Result<&str, &Self::Identity> {
+        self.doi().ok_or_else(|| self.identity())
+    }
 }
 
 fn key_eq(key: &str, query: &str) -> bool {
@@ -404,6 +409,7 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
     docs: impl Iterator<Item = (&'r T, &'i [Identifier])>,
     query: &str,
     limit: usize,
+    grouped: bool,
     allowed: &impl Fn(&T) -> bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Option<Ranked<'r, T>>> {
@@ -441,6 +447,10 @@ fn by_identifier<'r, 'i, T: SearchDocument + 'r>(
             .cmp(&a.reference.year())
             .then_with(|| a.reference.identity().cmp(b.reference.identity()))
     });
+    if grouped {
+        let mut seen = BTreeSet::new();
+        hits.retain(|hit| seen.insert(hit.reference.row_key()));
+    }
     let total = hits.len();
     hits.truncate(limit);
     Some(Some((hits, total)))
@@ -800,6 +810,7 @@ fn rank<'r, T: SearchDocument>(
     texts: &Texts,
     query: &str,
     limit: usize,
+    grouped: bool,
     allowed: &impl Fn(&T) -> bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Ranked<'r, T>> {
@@ -855,7 +866,17 @@ fn rank<'r, T: SearchDocument>(
         .iter()
         .fold(0_usize, |sum, term| sum.saturating_add(term.count as usize));
     let short_query = typed_words <= MAX_TYPO_QUERY_TERMS;
-    let typos = candidates.len() < limit && short_query;
+    let needs_more = |candidates: &[Candidate<'r, T>]| {
+        candidates.len() < limit
+            || grouped
+                && candidates
+                    .iter()
+                    .map(|hit| hit.reference.row_key())
+                    .collect::<BTreeSet<_>>()
+                    .len()
+                    < limit
+    };
+    let typos = needs_more(&candidates) && short_query;
     for (t, term) in query.terms.iter().enumerate() {
         if !typos || term.typo == Typo::Never {
             continue;
@@ -884,7 +905,7 @@ fn rank<'r, T: SearchDocument>(
 
     // Exact matching already exhausted metadata. Without abstract text this
     // pass cannot add a hit, including when an earlier pass found fewer than limit.
-    if candidates.len() < limit && !query.terms.is_empty() && texts.abstracts.bytes().any(|byte| byte != b' ') {
+    if !query.terms.is_empty() && texts.abstracts.bytes().any(|byte| byte != b' ') && needs_more(&candidates) {
         for (n, score, matched) in matching(&query, docs, texts, &all, true, allowed, &found, &mut packed, stop)? {
             candidates.push(candidate(&query, &docs[n], texts, n, Pass::Abstract, score, matched));
         }
@@ -969,6 +990,23 @@ fn rank<'r, T: SearchDocument>(
             .then_with(|| b.reference.year().cmp(&a.reference.year()))
             .then_with(|| a.reference.identity().cmp(b.reference.identity()))
     };
+    if grouped {
+        let mut rows = BTreeMap::new();
+        for hit in candidates {
+            let best = rows.entry(hit.reference.row_key());
+            match best {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(hit);
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) => {
+                    if order(&hit, slot.get()).is_lt() {
+                        slot.insert(hit);
+                    }
+                }
+            }
+        }
+        candidates = rows.into_values().collect();
+    }
     let total = candidates.len();
     if total > limit {
         candidates.select_nth_unstable_by(limit - 1, order);

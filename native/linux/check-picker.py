@@ -66,6 +66,13 @@ def clipboard():
     return subprocess.check_output(["xclip", "-selection", "clipboard", "-out"], timeout=10)
 
 
+def seed_clipboard():
+    subprocess.run(
+        ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+    )
+
+
 def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
@@ -168,6 +175,19 @@ def open_format_control(control):
     raise AssertionError("Tab did not reach the format control")
 
 
+def use_pandoc(frame, format_button):
+    open_format_control(format_button)
+    choice = wait(
+        lambda: next(
+            (node for node in walk(frame)
+             if node.name == "Pandoc" and node.getState().contains(pyatspi.STATE_FOCUSABLE)),
+            None,
+        ),
+        "Pandoc is absent from the engine's format menu",
+    )
+    open_format_control(choice)
+
+
 def select_maps(frame):
     title = "Maps of islands that drift"
     alternatives = (title, "Lantern gardens and the rhythm of imaginary cities")
@@ -199,16 +219,7 @@ def format_once(frame, citation, search_label, key_formats, unbracketed):
     wait(focused, "Escape did not return focus to Search")
     assert selected(frame, title) and named(frame, apa), "Escape changed the citation"
 
-    open_format_control(format_button)
-    choice = wait(
-        lambda: next(
-            (node for node in walk(frame)
-             if node.name == "Pandoc" and node.getState().contains(pyatspi.STATE_FOCUSABLE)),
-            None,
-        ),
-        "Pandoc is absent from the engine's format menu",
-    )
-    open_format_control(choice)
+    use_pandoc(frame, format_button)
     wait(lambda: named(frame, "Format, Pandoc") and named(frame, pandoc) and focused(),
          "the picker did not confirm the Pandoc preview and return focus to Search")
     assert selected(frame, title), "the format choice changed the reference"
@@ -221,6 +232,54 @@ def format_once(frame, citation, search_label, key_formats, unbracketed):
     print(f"{key_formats} / {unbracketed}: Escape restored Search, {apa} became {pandoc}, and exact copy returned to APA.")
 
 
+def choose_doi_source(frame, citation):
+    title = "Invented marsh lanterns"
+    choose = say("picker-native-choose-library")
+    keys = ["vale2021", "ValeMarsh21"]
+    exact = [citation(key, "--format", "pandoc") for key in keys]
+    before = clipboard()
+    search = named(frame, say("picker-search-label"))
+    type_text("marsh lanterns")
+    wait(lambda: selected(frame, title), "the DOI group was not selected")
+    assert sum(node.name == title and node.getRole() == pyatspi.ROLE_LABEL for node in walk(frame)) == 1
+
+    mark = wait(lambda: named(frame, "marsh.bib", pyatspi.ROLE_PUSH_BUTTON), "the source mark is absent")
+    assert mark.queryAction().doAction(0)
+    apa_outputs = [citation(key) for key in keys]
+    wait(lambda: all(named(frame, text) for text in apa_outputs), "both APA choices were not shown")
+    key("Down")
+    chosen_apa = wait(lambda: next((text for text in apa_outputs if selected(frame, text)), None),
+                      "Down did not select an APA choice")
+    key("Return")
+    wait(lambda: selected(frame, title) and named(frame, chosen_apa), "the mark did not update the preview")
+    assert clipboard() == before, "the source mark copied before delivery was requested"
+
+    format_button = wait(lambda: named(frame, "Format, APA"), "the format button is absent")
+    use_pandoc(frame, format_button)
+    wait(lambda: named(frame, choose, pyatspi.ROLE_PUSH_BUTTON), "the footer did not ask to choose a library")
+
+    key("Return")
+    wait(lambda: all(named(frame, text) for text in exact), "Return did not display both exact Pandoc choices")
+    assert not any(selected(frame, text) for text in exact), "a library was preselected"
+    key("Return")
+    assert clipboard() == before, "Return copied without a choice"
+    key("Down", "Escape")
+    wait(lambda: selected(frame, title), "Escape did not return to the grouped results")
+    assert clipboard() == before, "Escape copied a citation"
+    key("Return")
+    wait(lambda: all(named(frame, text) for text in exact), "the chooser did not reopen")
+    assert not any(selected(frame, text) for text in exact), "the cancelled selection was retained"
+    key("Down", "Down")
+    chosen = wait(lambda: next((text for text in exact if selected(frame, text)), None), "Down did not pick a source")
+    key("Return")
+    wait(lambda: clipboard() == chosen.encode(), "the chooser did not copy the selected output")
+    wait(lambda: search.queryText().getText(0, -1) == "", "copy did not clear Search")
+    type_text("marsh lanterns")
+    wait(lambda: selected(frame, title) and named(frame, "Format, APA"), "the next citation kept the temporary format")
+    assert clipboard() == chosen.encode()
+    print(f"Source mark changed the preview, Escape restored the results, and Return copied {chosen}.")
+
+
 if __name__ == "__main__":
     if not os.environ.get("DISPLAY") or not os.environ.get("DBUS_SESSION_BUS_ADDRESS"):
         raise SystemExit("Run under xvfb-run and dbus-run-session.")
@@ -228,10 +287,7 @@ if __name__ == "__main__":
     with subprocess.Popen(["openbox"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as wm:
         try:
             wait(lambda: "window id #" in output("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "Openbox did not start")
-            subprocess.run(
-                ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
-            )
+            seed_clipboard()
             exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4")
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
             exercise(
@@ -241,6 +297,14 @@ if __name__ == "__main__":
                 ),
                 "Escape",
             )
+            seed_clipboard()
+            with tempfile.TemporaryDirectory(prefix="ibis-gtk-choices-") as directory:
+                fixture = Path(directory) / "marsh.bib"
+                fixture.write_text(
+                    "@book{vale2021, title={Invented marsh lanterns}, author={Vale, Imani}, year={2021}, doi={10.1234/marsh}}\n"
+                    "@book{ValeMarsh21, title={Invented marsh lanterns}, author={Marsh, Ada}, year={2021}, doi={10.1234/marsh}}\n"
+                )
+                exercise(build, fixture, choose_doi_source, "Escape")
             print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
         finally:
             wm.terminate()

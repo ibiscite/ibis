@@ -5,6 +5,7 @@
 #[cfg(unix)]
 mod readiness;
 
+use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -27,38 +28,25 @@ const OTHER_NIGHTLY: &str = if cfg!(target_os = "macos") {
 
 /// A home of its own for each scenario, so no real settings are ever read.
 struct Home {
-    root: PathBuf,
+    home: TestHome,
 }
 
 impl Home {
-    fn new(name: &str) -> Self {
-        let root =
-            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("app-libraries-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self { root }
-    }
-
-    /// Where the app keeps its settings on this platform.
-    fn config(&self) -> PathBuf {
-        if cfg!(target_os = "macos") {
-            self.root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            self.root.join("AppData")
-        } else {
-            self.root.join("config")
+    fn new() -> Self {
+        Self {
+            home: TestHome::new().unwrap(),
         }
     }
 
     fn settings(&self, app: &str, text: &str) -> PathBuf {
-        let path = self.config().join(app).join("settings.json");
+        let path = self.home.config_dir().join(app).join("settings.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
         path
     }
 
     fn library(&self, name: &str) -> PathBuf {
-        let path = self.root.join(name);
+        let path = self.home.path().join(name);
         std::fs::write(&path, BIB).unwrap();
         path
     }
@@ -69,14 +57,8 @@ impl Home {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
-        command
-            .args(args)
-            .env("HOME", &self.root)
-            .env("USERPROFILE", &self.root)
-            .env("APPDATA", self.root.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .env_remove("IBIS_CONFIG_DIR");
+        let mut command = self.home.command(env!("CARGO_BIN_EXE_ibis"));
+        command.args(args);
         command
     }
 
@@ -97,7 +79,7 @@ fn code(stdout: &str) -> String {
 
 #[test]
 fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
-    let home = Home::new("chosen");
+    let home = Home::new();
     let library = home.library("refs.bib");
     home.choose(NIGHTLY, &library);
     let (status, stdout, stderr) = home.run(&["cite", "lee2024", "--style", "apa"]);
@@ -111,7 +93,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
         "an app-chosen path is never shown: {stdout}"
     );
     // The stable app wins when both have settings, even when Nightly chose something else.
-    let other = home.root.join("other.bib");
+    let other = home.home.path().join("other.bib");
     std::fs::write(&other, BIB.replace("lee2024", "kim2023")).unwrap();
     home.choose(STABLE, &other);
     let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
@@ -121,7 +103,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
 
 #[test]
 fn the_platform_nightly_profile_supplies_the_mcp_library() {
-    let home = Home::new("mcp-nightly");
+    let home = Home::new();
     let library = home.library("native.bib");
     home.choose(OTHER_NIGHTLY, &library);
     let (status, stdout, _) = home.run(&["search", "invented", "--json"]);
@@ -170,7 +152,7 @@ fn the_platform_nightly_profile_supplies_the_mcp_library() {
 
 #[test]
 fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
-    let home = Home::new("named");
+    let home = Home::new();
     let settings = home.settings(STABLE, "{\"schema_version\":99}");
     let library = home.library("refs.bib");
     let file = library.to_str().unwrap();
@@ -197,14 +179,14 @@ fn named_libraries_replace_the_app_and_servers_read_it_only_when_asked() {
 
 #[test]
 fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
-    let home = Home::new("unusable");
+    let home = Home::new();
     let library = home.library("refs.bib");
     // A good Nightly choice must not hide a broken stable one.
     home.choose(NIGHTLY, &library);
     // A full path on every platform; "/invented/..." is relative on Windows.
     let missing = serde_json::json!({
         "schema_version": 2,
-        "library": {"bibtex": home.root.join("private-project").join("refs.bib")},
+        "library": {"bibtex": home.home.path().join("private-project").join("refs.bib")},
     })
     .to_string();
     for (text, expected, exit, words) in [
@@ -256,7 +238,7 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
 
 #[test]
 fn a_backup_is_not_used_in_place_of_missing_settings() {
-    let home = Home::new("backup");
+    let home = Home::new();
     let library = home.library("refs.bib");
     let settings = home.choose(STABLE, &library);
     std::fs::rename(&settings, settings.with_extension("json.bak")).unwrap();
@@ -306,13 +288,14 @@ fn plugin_versions_move_with_each_release() {
 #[cfg(unix)]
 #[test]
 fn a_named_pipe_is_refused_without_waiting_for_a_writer() {
-    let home = Home::new("pipe");
-    let pipe = home.root.join("refs.bib");
+    let home = Home::new();
+    let pipe = home.home.path().join("refs.bib");
     assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let mut child = home
+        .home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["search", "invented", "--json", "--file"])
         .arg(&pipe)
-        .env("HOME", &home.root)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -331,7 +314,7 @@ fn a_named_pipe_is_refused_without_waiting_for_a_writer() {
 
 #[test]
 fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file() {
-    let home = Home::new("doctor-broken-and-named");
+    let home = Home::new();
     let library = home.library("invented.bib");
     let file = library.to_str().unwrap();
     for (settings, code, words) in [
@@ -369,12 +352,12 @@ fn doctor_reports_broken_requested_app_settings_even_with_a_healthy_named_file()
 
 #[test]
 fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
-    let home = Home::new("doctor-report-unread");
+    let home = Home::new();
     home.settings(STABLE, "{not json");
-    let missing = home.root.join("Quokka-missing.bib");
-    let folder = home.root.join("Wombat-folder.bib");
+    let missing = home.home.path().join("Quokka-missing.bib");
+    let folder = home.home.path().join("Wombat-folder.bib");
     std::fs::create_dir_all(&folder).unwrap();
-    let config = home.root.join("Zephyrine-settings.json");
+    let config = home.home.path().join("Zephyrine-settings.json");
     std::fs::write(&config, "{Marmalade").unwrap();
     let mut args = vec![
         "doctor".to_owned(),
@@ -392,7 +375,7 @@ fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
     #[cfg(unix)]
     let locked = {
         use std::os::unix::fs::PermissionsExt;
-        let locked = home.root.join("Marmalade-locked.bib");
+        let locked = home.home.path().join("Marmalade-locked.bib");
         std::fs::write(&locked, BIB).unwrap();
         std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
         args.extend(["--file".to_owned(), locked.to_string_lossy().into_owned()]);
@@ -420,7 +403,7 @@ fn the_doctor_report_names_what_it_could_not_read_by_code_never_by_path() {
     assert_eq!(status, 1, "{json}");
     let report: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(report["data"]["sources"][0]["unread"], "library-missing", "{json}");
-    let root = home.root.to_string_lossy();
+    let root = home.home.path().to_string_lossy();
     for output in [&text, &json] {
         for secret in ["Quokka", "Wombat", "Zephyrine", "Marmalade", root.as_ref()] {
             assert!(!output.contains(secret), "{secret:?} reached the report:\n{output}");
@@ -486,12 +469,12 @@ fn report_checks(report: &Value) -> Outcomes {
 
 #[test]
 fn doctor_and_its_report_agree_on_every_check_code_and_exit_status() {
-    let home = Home::new("doctor-parity");
+    let home = Home::new();
     let library = home.library("invented.bib");
-    let folder = home.root.join("folder.bib");
+    let folder = home.home.path().join("folder.bib");
     std::fs::create_dir_all(&folder).unwrap();
-    let adapters = home.config().join(STABLE).join("source-adapters.json");
-    let missing = home.root.join("missing-settings.json");
+    let adapters = home.home.config_dir().join(STABLE).join("source-adapters.json");
+    let missing = home.home.path().join("missing-settings.json");
     let file = |path: &Path| path.to_string_lossy().into_owned();
     let setups: [(&str, Vec<String>, i32); 4] = [
         ("healthy", vec!["--file".into(), file(&library)], 0),
