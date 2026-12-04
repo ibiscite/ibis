@@ -211,7 +211,7 @@ impl Stream {
                 .change_settings(SettingsChangeRequest::SetKey { command, binding })
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
-                .request(PickerMethod::SettingsFile.as_str(), json!(SettingsFileRequest {}))
+                .request(ShellMethod::SettingsFile.as_str(), json!(SettingsFileRequest {}))
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
                 .change_settings(SettingsChangeRequest::ResetAll {})

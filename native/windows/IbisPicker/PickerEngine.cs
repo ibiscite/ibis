@@ -67,7 +67,7 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new PickerIntentPresentation(new PickerPresentation(TextPercent: 100, Copy: copy,
+        ActAsync(new PickerIntentPresentation(new PickerPresentation(Copy: copy,
             NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
