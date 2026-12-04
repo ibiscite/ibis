@@ -7,6 +7,7 @@ use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, Diagn
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{ErrorCode, FormDetails};
+use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
 use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -156,6 +157,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.

@@ -4,9 +4,10 @@
 use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// One pane in the sidebar.
@@ -116,9 +117,19 @@ pub enum ChoiceStyle {
 #[serde(tag = "kind", rename_all = "kebab-case")]
 #[schemars(rename = "SettingsBinding")]
 pub enum Binding {
-    Preference { key: Preference },
-    Native { key: Native },
-    Action { key: Action },
+    Preference {
+        key: Preference,
+    },
+    Native {
+        key: Native,
+    },
+    Action {
+        key: Action,
+    },
+    /// One picker command's key; `settings/change` `set-key` saves it.
+    PickerKey {
+        command: PickerActionId,
+    },
 }
 
 /// When a row can be changed.
@@ -132,7 +143,7 @@ pub enum Condition {
 
 /// Every pane Settings can show, in sidebar order. A pane without rows on a
 /// system is left out there.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsPageId")]
 pub enum PageId {
@@ -213,7 +224,7 @@ impl PageId {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsRowId")]
 pub enum RowId {
@@ -228,6 +239,60 @@ pub enum RowId {
     Appearance,
     Density,
     LargerText,
+    // One row per picker command whose key a person may change.
+    KeyPage,
+    KeyPeek,
+    KeyFormat,
+    KeyKeepOrder,
+    KeyUndo,
+    KeyStartOver,
+    KeyClearSearch,
+    KeyRespondToNotice,
+    KeyDismissNotice,
+    KeyLibrary,
+    KeyOpenSource,
+    KeyLocateLibrary,
+    KeyChooseLibrary,
+    KeyReload,
+    KeyLargerText,
+    KeySmallerText,
+    KeyResetTextSize,
+    KeySettings,
+    KeyActions,
+    KeyCopy,
+    KeyPractice,
+}
+
+impl RowId {
+    /// The row that changes `command`'s key, when people may change it.
+    pub const fn key(command: PickerActionId) -> Option<Self> {
+        use PickerActionId::*;
+        Some(match command {
+            Page => Self::KeyPage,
+            Peek => Self::KeyPeek,
+            Format => Self::KeyFormat,
+            KeepOrder => Self::KeyKeepOrder,
+            Undo => Self::KeyUndo,
+            StartOver => Self::KeyStartOver,
+            ClearSearch => Self::KeyClearSearch,
+            RespondToNotice => Self::KeyRespondToNotice,
+            DismissNotice => Self::KeyDismissNotice,
+            Library => Self::KeyLibrary,
+            OpenSource => Self::KeyOpenSource,
+            LocateLibrary => Self::KeyLocateLibrary,
+            ChooseLibrary => Self::KeyChooseLibrary,
+            Reload => Self::KeyReload,
+            LargerText => Self::KeyLargerText,
+            SmallerText => Self::KeySmallerText,
+            ResetTextSize => Self::KeyResetTextSize,
+            Settings => Self::KeySettings,
+            Actions => Self::KeyActions,
+            Copy => Self::KeyCopy,
+            Practice => Self::KeyPractice,
+            // The notice button turns pasting on; it has no key of its own.
+            FocusFooter | Toggle | Deliver | AllowPaste => return None,
+        })
+    }
 }
 
 /// What a system must offer for a row to be declared there.
@@ -372,7 +437,7 @@ const fn row(preference: Preference) -> Row {
                 style: ChoiceStyle::Menu,
             },
             None,
-            Capability::PickerAppearance,
+            Capability::Always,
         ),
         Preference::LargerText => (
             RowId::LargerText,
@@ -511,33 +576,54 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             }],
         )],
         PageId::Shortcuts => {
-            // Only the Mac records a new shortcut; elsewhere the system's own settings change it.
-            let recordable = matches!(platform, Platform::MacOS);
-            let help = if recordable {
-                "shortcuts-description"
-            } else {
-                "settings-shortcut-line"
+            // Linux's desktop portal owns the opening shortcut; the Mac and Windows record it.
+            let recordable = !matches!(platform, Platform::Linux);
+            let (help_line, help) = match platform {
+                Platform::MacOS => ("settings-shortcut-line", "shortcuts-description"),
+                // Ctrl+Shift+Y also opens Edge's Collections, so Windows says so where it can be changed.
+                Platform::Windows => ("settings-shortcut-edge-line", "settings-shortcut-edge"),
+                Platform::Linux => ("settings-shortcut-line", "settings-shortcut-line"),
             };
-            vec![group(
-                "opening",
-                None,
-                vec![
-                    Fact {
-                        id: RowId::Shortcut,
-                        label: "picker-native-open",
-                        help_line: "settings-shortcut-line",
-                        help,
-                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
-                        control: Control::Shortcut {
-                            recordable,
-                            unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
-                        },
-                        key: Native::OpeningShortcut,
-                        capability: Capability::Always,
-                    }
-                    .into(),
-                ],
-            )]
+            // Every system records a picker command's key: the picker owns those.
+            let commands = crate::keys::COMMANDS.into_iter().filter_map(|command| {
+                Some(Row {
+                    id: RowId::key(command)?,
+                    label: crate::keys::label_id(command),
+                    help_line: "settings-key-line",
+                    help: "settings-key-help",
+                    search_words: &["settings-key-words"],
+                    control: Control::Shortcut {
+                        recordable: true,
+                        unavailable: None,
+                    },
+                    binding: Binding::PickerKey { command },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                })
+            });
+            vec![
+                group(
+                    "opening",
+                    None,
+                    vec![
+                        Fact {
+                            id: RowId::Shortcut,
+                            label: "picker-native-open",
+                            help_line,
+                            help,
+                            search_words: &["settings-shortcut-words", "shortcuts-use-default"],
+                            control: Control::Shortcut {
+                                recordable,
+                                unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
+                            },
+                            key: Native::OpeningShortcut,
+                            capability: Capability::Always,
+                        }
+                        .into(),
+                    ],
+                ),
+                group("picker-keys", Some("settings-picker-keys"), commands.collect()),
+            ]
         }
         PageId::Permissions => vec![group(
             "paste",
@@ -611,6 +697,13 @@ pub enum Platform {
 impl Platform {
     pub const ALL: [Self; 3] = [Self::MacOS, Self::Windows, Self::Linux];
 
+    /// The system this engine runs on.
+    pub const HERE: Self = match crate::SYSTEM {
+        ibis_core::destination::System::Macos => Self::MacOS,
+        ibis_core::destination::System::Windows => Self::Windows,
+        _ => Self::Linux,
+    };
+
     pub const fn id(self) -> &'static str {
         match self {
             Self::MacOS => "macos",
@@ -671,6 +764,94 @@ impl Control {
             Self::Action { button } => vec![button],
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
+    }
+}
+
+/// One row a Settings search found, with the pane that holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[schemars(rename = "SettingsHit")]
+pub struct Hit {
+    pub page: PageId,
+    pub row: RowId,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "SettingsSearchRequest")]
+pub struct SearchRequest {
+    pub query: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[schemars(rename = "SettingsSearchResult")]
+pub struct SearchResult {
+    /// Matching rows, best first; empty for an empty query.
+    pub hits: Vec<Hit>,
+}
+
+/// Search the Settings this system shows, in the engine's language.
+pub fn search(request: &SearchRequest) -> SearchResult {
+    let hits = compile(Platform::HERE, catalogue::language())
+        .map(|declaration| declaration.search(&request.query))
+        .unwrap_or_default();
+    SearchResult { hits }
+}
+
+impl Declaration {
+    /// Rows whose words hold every word of `query`, in any case and without
+    /// accents: an exact label first, then a label that starts with the query,
+    /// a label holding every word, then the pane, group, help, search and
+    /// choice words. Picker keys follow every other row, so "copy" finds the
+    /// paste setting before the Copy key. Every system ranks the same rows the same way.
+    pub fn search(&self, query: &str) -> Vec<Hit> {
+        let fold = ibis_core::search::normalize;
+        let query = fold(query);
+        let words: Vec<&str> = query.split(' ').filter(|word| !word.is_empty()).collect();
+        if words.is_empty() {
+            return Vec::new();
+        }
+        let text = |id: &str| self.words.get(id).map_or("", String::as_str);
+        let mut hits: Vec<(usize, Hit)> = Vec::new();
+        for page in &self.pages {
+            for group in &page.groups {
+                for row in &group.rows {
+                    let label = fold(text(row.label));
+                    let mut rest = vec![page.title, row.help_line, row.help];
+                    rest.extend(group.title);
+                    rest.extend(row.search_words);
+                    rest.extend(row.control.words());
+                    let rank = if label == query {
+                        0
+                    } else if label.starts_with(&query) {
+                        1
+                    } else if words.iter().all(|word| label.contains(word)) {
+                        2
+                    } else {
+                        let all = rest.iter().fold(label, |all, id| all + " " + &fold(text(id)));
+                        if !words.iter().all(|word| all.contains(word)) {
+                            continue;
+                        }
+                        3
+                    };
+                    let rank = if matches!(row.binding, Binding::PickerKey { .. }) {
+                        rank + 4
+                    } else {
+                        rank
+                    };
+                    hits.push((
+                        rank,
+                        Hit {
+                            page: page.id,
+                            row: row.id,
+                        },
+                    ));
+                }
+            }
+        }
+        // A stable sort keeps declaration order within a rank.
+        hits.sort_by_key(|(rank, _)| *rank);
+        hits.into_iter().map(|(_, hit)| hit).collect()
     }
 }
 
@@ -763,10 +944,8 @@ mod tests {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
-                    // GTK draws a switch or a menu for any saved preference.
-                    Control::Toggle { .. } | Control::Choice { .. } => {
-                        preference && matches!(platform, Platform::Linux)
-                    }
+                    // Both draw a switch or a menu for any saved preference.
+                    Control::Toggle { .. } | Control::Choice { .. } => preference,
                     Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
@@ -792,8 +971,7 @@ mod tests {
             (recordable, unavailable.map(|id| declaration.words[id].clone()))
         };
         assert_eq!(shortcut(Platform::MacOS), (true, None));
-        let (recordable, windows) = shortcut(Platform::Windows);
-        assert!(!recordable && windows.unwrap().contains("Start menu"));
+        assert_eq!(shortcut(Platform::Windows), (true, None));
         let (recordable, linux) = shortcut(Platform::Linux);
         assert!(!recordable && linux.unwrap().contains("application launcher"));
     }
@@ -833,7 +1011,7 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } => None,
+                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } => None,
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -875,6 +1053,40 @@ mod tests {
     }
 
     #[test]
+    fn every_system_finds_the_same_rows_for_a_search() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            let first = |query: &str| declaration.search(query).first().map(|hit| hit.row);
+            assert_eq!(first("Reload Library"), Some(RowId::KeyReload), "{platform:?}");
+            // Words beyond the label count, in any case and without accents.
+            assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+            assert!(declaration.search("  ").is_empty());
+            assert!(declaration.search("zzzz").is_empty());
+            let hits = declaration.search("library");
+            assert_eq!(
+                hits[0],
+                Hit {
+                    page: PageId::Libraries,
+                    row: RowId::Library
+                },
+                "{platform:?}"
+            );
+            // A setting comes before a picker key with the same words.
+            let rows: Vec<_> = declaration
+                .search("larger text")
+                .into_iter()
+                .map(|hit| hit.row)
+                .collect();
+            let setting = rows.iter().position(|row| *row == RowId::LargerText);
+            let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
+            assert!(
+                key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
+                "{platform:?}: {rows:?}"
+            );
+        }
+    }
+
+    #[test]
     fn panes_without_rows_are_left_out_and_updates_are_a_mac_pane() {
         let panes = |platform| -> Vec<PageId> {
             compile(platform, Language::English)
@@ -896,7 +1108,10 @@ mod tests {
             ]
         );
         for platform in [Platform::Windows, Platform::Linux] {
-            assert_eq!(panes(platform), [PageId::Libraries, PageId::Shortcuts]);
+            assert_eq!(
+                panes(platform),
+                [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
+            );
         }
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");

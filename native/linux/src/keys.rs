@@ -1,0 +1,178 @@
+//! Picker keys in the engine's grammar (`Control+Shift+c`), as GTK reads,
+//! writes and shows them.
+use gtk::gdk;
+use ibis_core::contract::picker::PickerActionId;
+
+/// Engine commands this picker runs from a key, and the application action each runs.
+pub const ACTIONS: [(PickerActionId, &str); 3] = [
+    (PickerActionId::Settings, "app.settings"),
+    (PickerActionId::Copy, "app.copy"),
+    (PickerActionId::ChooseLibrary, "app.choose-library"),
+];
+
+/// Keys that only modify another wait for the key they modify.
+pub fn is_modifier(key: gdk::Key) -> bool {
+    key.name().is_some_and(|name| {
+        name.ends_with("_L") || name.ends_with("_R") || name.ends_with("_Shift") || name.ends_with("_Lock")
+    })
+}
+
+/// A pressed key in the engine's grammar; the engine reads it and refuses what it cannot use.
+pub fn binding(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
+    let mut parts = Vec::new();
+    for (mask, name) in [
+        (gdk::ModifierType::CONTROL_MASK, "Control"),
+        (gdk::ModifierType::ALT_MASK, "Alt"),
+        (gdk::ModifierType::SHIFT_MASK, "Shift"),
+        (gdk::ModifierType::SUPER_MASK | gdk::ModifierType::META_MASK, "Command"),
+    ] {
+        if modifiers.intersects(mask) {
+            parts.push(name.to_owned());
+        }
+    }
+    let typed = key.to_unicode().filter(char::is_ascii_graphic).map(String::from);
+    parts.push(typed.unwrap_or_else(|| {
+        let name = key.name().map(|name| name.to_string()).unwrap_or_default();
+        match name.as_str() {
+            "BackSpace" => "Backspace".to_owned(),
+            "Page_Up" => "PageUp".to_owned(),
+            "Page_Down" => "PageDown".to_owned(),
+            "space" => "Space".to_owned(),
+            "KP_Enter" => "Return".to_owned(),
+            "ISO_Left_Tab" => "Tab".to_owned(),
+            _ => name,
+        }
+    }));
+    parts.join("+")
+}
+
+/// A key as Linux writes it, such as Ctrl+Shift+C.
+pub fn shown(binding: &str) -> String {
+    let (modifiers, key) = split(binding);
+    let mut parts: Vec<String> = modifiers
+        .split('+')
+        .filter(|modifier| !modifier.is_empty())
+        .map(|modifier| match modifier {
+            "Control" => "Ctrl".to_owned(),
+            "Command" => "Super".to_owned(),
+            other => other.to_owned(),
+        })
+        .collect();
+    parts.push(if key.chars().count() == 1 {
+        key.to_uppercase()
+    } else {
+        key.to_owned()
+    });
+    parts.join("+")
+}
+
+/// A key in the engine's grammar as a GTK accelerator, such as `<Control><Shift>c`.
+pub fn accelerator(binding: &str) -> Option<String> {
+    let (modifiers, key) = split(binding);
+    let mut accelerator = String::new();
+    for modifier in modifiers.split('+').filter(|modifier| !modifier.is_empty()) {
+        accelerator.push_str(match modifier {
+            "Control" => "<Control>",
+            "Alt" => "<Alt>",
+            "Shift" => "<Shift>",
+            "Command" => "<Super>",
+            _ => return None,
+        });
+    }
+    let name = match key {
+        "Backspace" => "BackSpace".to_owned(),
+        "Space" => "space".to_owned(),
+        "PageUp" => "Page_Up".to_owned(),
+        "PageDown" => "Page_Down".to_owned(),
+        key if key.chars().all(|character| character.is_ascii_alphanumeric()) => key.to_owned(),
+        key => SYMBOLS.iter().find(|(symbol, _)| *symbol == key)?.1.to_owned(),
+    };
+    accelerator.push_str(&name);
+    Some(accelerator)
+}
+
+/// X keysym names of the ASCII symbols, as GTK accelerators spell them.
+const SYMBOLS: [(&str, &str); 32] = [
+    ("!", "exclam"),
+    ("\"", "quotedbl"),
+    ("#", "numbersign"),
+    ("$", "dollar"),
+    ("%", "percent"),
+    ("&", "ampersand"),
+    ("'", "apostrophe"),
+    ("(", "parenleft"),
+    (")", "parenright"),
+    ("*", "asterisk"),
+    ("+", "plus"),
+    (",", "comma"),
+    ("-", "minus"),
+    (".", "period"),
+    ("/", "slash"),
+    (":", "colon"),
+    (";", "semicolon"),
+    ("<", "less"),
+    ("=", "equal"),
+    (">", "greater"),
+    ("?", "question"),
+    ("@", "at"),
+    ("[", "bracketleft"),
+    ("\\", "backslash"),
+    ("]", "bracketright"),
+    ("^", "asciicircum"),
+    ("_", "underscore"),
+    ("`", "grave"),
+    ("{", "braceleft"),
+    ("|", "bar"),
+    ("}", "braceright"),
+    ("~", "asciitilde"),
+];
+
+/// The modifiers and the key of a binding; `Control++` is Control and the plus key.
+fn split(binding: &str) -> (&str, &str) {
+    match binding.strip_suffix("++") {
+        Some(modifiers) => (modifiers, "+"),
+        None => binding.rsplit_once('+').unwrap_or(("", binding)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pressed_key_is_written_in_the_engine_grammar_and_shown_the_linux_way() {
+        let control_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
+        assert_eq!(binding(gdk::Key::C, control_shift), "Control+Shift+C");
+        assert_eq!(binding(gdk::Key::F8, gdk::ModifierType::empty()), "F8");
+        assert_eq!(
+            binding(gdk::Key::BackSpace, gdk::ModifierType::ALT_MASK),
+            "Alt+Backspace"
+        );
+        let saved = ibis_engine::keys::Binding::parse(&binding(gdk::Key::C, control_shift)).unwrap();
+        assert_eq!(saved.to_string(), "Control+Shift+c");
+        assert_eq!(shown("Control+Shift+c"), "Ctrl+Shift+C");
+        assert_eq!(shown("Control++"), "Ctrl++");
+        assert_eq!(shown("Escape"), "Escape");
+        assert!(is_modifier(gdk::Key::Control_L) && !is_modifier(gdk::Key::a));
+    }
+
+    #[test]
+    fn an_engine_key_becomes_a_gtk_accelerator() {
+        for (binding, accelerator) in [
+            ("Control+Shift+c", "<Control><Shift>c"),
+            ("Control+,", "<Control>comma"),
+            ("Control++", "<Control>plus"),
+            ("Control+=", "<Control>equal"),
+            ("Alt+p", "<Alt>p"),
+            ("F9", "F9"),
+            ("Control+Backspace", "<Control>BackSpace"),
+        ] {
+            assert_eq!(super::accelerator(binding).as_deref(), Some(accelerator), "{binding}");
+        }
+        assert_eq!(super::accelerator("Hyper+y"), None);
+        for (symbol, name) in SYMBOLS {
+            let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");
+        }
+    }
+}
