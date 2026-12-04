@@ -274,10 +274,6 @@
           ],
           "type": "string"
         },
-        "include_receipt": {
-          "description": "Add the audit receipt: hashes of the request, formatter and sources.",
-          "type": "boolean"
-        },
         "items": {
           "description": "The references, in order.",
           "items": {
@@ -294,6 +290,10 @@
               "prefix": {
                 "description": "Such as \"see\".",
                 "type": "string"
+              },
+              "quotation": {
+                "description": "This item backs a direct quotation, so it needs a locator; a client with forms asks the person for it.",
+                "type": "boolean"
               },
               "ref": {
                 "description": "A ref from search.",
@@ -385,6 +385,7 @@
             "text",
             "notices",
             "losses",
+            "receipt",
             "provenance",
             "source_health"
           ]
@@ -423,14 +424,32 @@
     "description": "Check the citations in a manuscript's text against the user's library and, with set, a reference set: each key no library holds, damaged citation or changed record, at its line and column.",
     "inputSchema": {
       "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "text",
+            "kind"
+          ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        }
+      ],
       "properties": {
         "kind": {
-          "description": "markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst.",
+          "description": "For text: markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst.",
           "enum": [
             "markdown",
             "latex",
             "typst"
           ],
+          "type": "string"
+        },
+        "path": {
+          "description": "Instead of text: the absolute path of a saved .md, .qmd, .Rmd, .tex, .typ, .docx or .odt manuscript.",
+          "minLength": 1,
           "type": "string"
         },
         "set": {
@@ -441,15 +460,11 @@
           "type": "array"
         },
         "text": {
-          "description": "The manuscript's whole text, as saved.",
+          "description": "The manuscript's whole text, as saved. Needs kind.",
           "minLength": 1,
           "type": "string"
         }
       },
-      "required": [
-        "text",
-        "kind"
-      ],
       "type": "object"
     },
     "name": "check",

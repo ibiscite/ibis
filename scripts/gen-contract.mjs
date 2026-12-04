@@ -62,7 +62,7 @@ export function contractShapes(methods) {
     }
   }
 
-  function fields({ properties = {}, required = [] }, skip) {
+  function fields({ properties, required = [] }, skip) {
     return Object.entries(properties).filter(([wire]) => wire !== skip).map(([wire, value]) => {
       const type = property(value);
       return required.includes(wire) ? { wire, type, required: true } : { wire, type: optional(type), required: false };
@@ -80,8 +80,9 @@ export function contractShapes(methods) {
       return { kind: "union", tag, variants: schema.oneOf.map((part) =>
         ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
     }
+    // A record with no fields is a closed object, such as a request with no parameters.
     if (schema.type === "object" && (schema.properties || schema.additionalProperties === false)) {
-      return { kind: "record", fields: fields(schema) };
+      return { kind: "record", fields: fields({ properties: {}, ...schema }) };
     }
     const kinds = scalarKinds(schema);
     if (kinds) return { kind: "scalars", kinds };

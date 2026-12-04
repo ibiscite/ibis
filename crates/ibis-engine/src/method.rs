@@ -410,7 +410,8 @@ picker_rows! {
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
     Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult;
     Act "picker/act": PickerIntent => PickerState;
-    ChangeFormat "picker/format": PickerChangeFormatRequest => PickerState;
+    Format "picker/format": PickerFormatRequest => PickerState;
+    ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState;
     Forms "picker/forms": PickerFormsRequest => FormDetails;
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;

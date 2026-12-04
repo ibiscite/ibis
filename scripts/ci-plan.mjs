@@ -38,8 +38,8 @@ const DOCS = [
   /^\.(agents|claude)\/skills(\/|$)/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter, the Obsidian plugin and the shell wire examples.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
+// Pandoc filter, the Obsidian and Word plugins and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian|word)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
 
 // The default actions/checkout paths on GitHub's hosted runners, by system.

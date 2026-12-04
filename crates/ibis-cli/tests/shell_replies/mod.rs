@@ -150,6 +150,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 PickerMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
                 PickerMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 PickerMethod::Act => decode::<PickerIntent, PickerState>(turn),
+                PickerMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
                 PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 PickerMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 PickerMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),

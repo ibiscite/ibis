@@ -18,7 +18,7 @@ mod practice;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
-pub use format_scope::{change_format, scope_is_current};
+pub use format_scope::{change_format, read_format, scope_is_current};
 pub use practice::PickerPractice;
 pub use session::{NoticeMemory, PickerSession};
 pub use words::shell_words;

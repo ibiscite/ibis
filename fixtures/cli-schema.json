@@ -307,6 +307,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -1796,6 +1801,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -3474,6 +3484,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -5631,6 +5646,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -7809,6 +7829,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -9160,6 +9185,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -10043,7 +10073,7 @@
         "description": "Check a manuscript's citations against the open libraries.",
         "properties": {
           "document": {
-            "description": "The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst.",
+            "description": "The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.",
             "type": "string"
           },
           "quotes": {
@@ -10097,7 +10127,7 @@
                 "type": "integer"
               },
               "kind": {
-                "$ref": "#/$defs/TextKind"
+                "$ref": "#/$defs/ManuscriptKind"
               }
             },
             "required": [
@@ -10216,6 +10246,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -10405,6 +10440,29 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
+          "ManuscriptKind": {
+            "description": "What a manuscript is written in.",
+            "oneOf": [
+              {
+                "enum": [
+                  "markdown",
+                  "latex",
+                  "typst"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "docx",
+                "description": "A Word file with Pandoc markers such as `[@key, p. 4]` in its body.\nIts places count the body's paragraphs as lines.",
+                "type": "string"
+              },
+              {
+                "const": "odt",
+                "description": "An OpenDocument text, read as a Word file is.",
+                "type": "string"
+              }
+            ]
+          },
           "Message": {
             "properties": {
               "args": {
@@ -10566,6 +10624,11 @@
               {
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
                 "type": "string"
               }
             ]
@@ -11139,26 +11202,6 @@
             ],
             "type": "object"
           },
-          "TextKind": {
-            "description": "How a manuscript writes its citations.",
-            "oneOf": [
-              {
-                "const": "markdown",
-                "description": "Markdown, Quarto and R Markdown: Pandoc's `[@key, p. 4]` and `@key`.",
-                "type": "string"
-              },
-              {
-                "const": "latex",
-                "description": "LaTeX with BibTeX, natbib or BibLaTeX commands.",
-                "type": "string"
-              },
-              {
-                "const": "typst",
-                "description": "Typst's `@key` and `#cite(<key>)`.",
-                "type": "string"
-              }
-            ]
-          },
           "Which": {
             "enum": [
               "document",
@@ -11440,6 +11483,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -12447,6 +12495,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -13380,6 +13433,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -14303,6 +14361,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -15298,6 +15361,11 @@
               {
                 "const": "settings-read-timeout",
                 "description": "The app's library settings did not finish loading in time.",
+                "type": "string"
+              },
+              {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
                 "type": "string"
               },
               {
@@ -16436,6 +16504,10 @@
               "code": {
                 "type": "string"
               },
+              "code_only": {
+                "description": "Write only the code: the field keeps the text the person gave it,\nand `paragraphs` is empty.",
+                "type": "boolean"
+              },
               "expect": {
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
@@ -16670,6 +16742,19 @@
                   "reason"
                 ],
                 "type": "object"
+              },
+              {
+                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
+                "properties": {
+                  "reason": {
+                    "const": "notes-change",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -16812,6 +16897,11 @@
               {
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
                 "type": "string"
               }
             ]
@@ -18030,7 +18120,7 @@
                 "type": "integer"
               },
               "kind": {
-                "$ref": "#/$defs/TextKind"
+                "$ref": "#/$defs/ManuscriptKind"
               }
             },
             "required": [
@@ -18957,6 +19047,11 @@
                 "type": "string"
               },
               {
+                "const": "no-library-chosen",
+                "description": "No library was named, and the Ibis app here has none chosen.",
+                "type": "string"
+              },
+              {
                 "const": "zotero-sharing-off",
                 "description": "Zotero is running but does not let other applications read it.",
                 "type": "string"
@@ -19067,6 +19162,10 @@
             "properties": {
               "code": {
                 "type": "string"
+              },
+              "code_only": {
+                "description": "Write only the code: the field keeps the text the person gave it,\nand `paragraphs` is empty.",
+                "type": "boolean"
               },
               "expect": {
                 "description": "The code the field had when read: write only if it still has it.",
@@ -19295,6 +19394,19 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
+                "properties": {
+                  "reason": {
+                    "const": "notes-change",
                     "type": "string"
                   }
                 },
@@ -20133,6 +20245,29 @@
               }
             ]
           },
+          "ManuscriptKind": {
+            "description": "What a manuscript is written in.",
+            "oneOf": [
+              {
+                "enum": [
+                  "markdown",
+                  "latex",
+                  "typst"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "docx",
+                "description": "A Word file with Pandoc markers such as `[@key, p. 4]` in its body.\nIts places count the body's paragraphs as lines.",
+                "type": "string"
+              },
+              {
+                "const": "odt",
+                "description": "An OpenDocument text, read as a Word file is.",
+                "type": "string"
+              }
+            ]
+          },
           "MatchField": {
             "description": "Which part of a record matched a query term.",
             "oneOf": [
@@ -20711,6 +20846,11 @@
               {
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
                 "type": "string"
               }
             ]
@@ -21873,26 +22013,6 @@
               {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
-                "type": "string"
-              }
-            ]
-          },
-          "TextKind": {
-            "description": "How a manuscript writes its citations.",
-            "oneOf": [
-              {
-                "const": "markdown",
-                "description": "Markdown, Quarto and R Markdown: Pandoc's `[@key, p. 4]` and `@key`.",
-                "type": "string"
-              },
-              {
-                "const": "latex",
-                "description": "LaTeX with BibTeX, natbib or BibLaTeX commands.",
-                "type": "string"
-              },
-              {
-                "const": "typst",
-                "description": "Typst's `@key` and `#cite(<key>)`.",
                 "type": "string"
               }
             ]

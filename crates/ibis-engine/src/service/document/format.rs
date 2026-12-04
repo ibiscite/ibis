@@ -157,12 +157,16 @@ impl Engine {
         let mut clusters = Vec::with_capacity(scanned.citations.len());
         let mut places = Vec::with_capacity(count);
         for (index, cited) in scanned.citations.iter().enumerate() {
-            let mut cluster = Vec::with_capacity(cited.cites.len());
+            let mut cluster = ibis_csl::Cluster {
+                items: Vec::with_capacity(cited.cites.len()),
+                note: 0,
+                unsorted: false,
+            };
             for (item, cite) in cited.cites.iter().enumerate() {
                 cancel.check()?;
                 match select(snapshot, &state.libraries, &ItemSelector::Key(cite.key.clone())) {
                     Ok(selected) => {
-                        cluster.push(items.len());
+                        cluster.items.push(items.len());
                         places.push((index, item));
                         items.push(CitationItem {
                             item: selected.object.id().clone(),
@@ -196,7 +200,6 @@ impl Engine {
             &resolved,
             office_request(&request.style, request.output_locale.as_deref(), items),
             &clusters,
-            &vec![0; clusters.len()],
             cancel,
         )?;
         let formatted = match answer {
@@ -273,14 +276,13 @@ impl Engine {
         snapshot: &ibis_core::contract::Snapshot,
         resolved: &ibis_csl::ResolvedOutput,
         request: CitationRequest,
-        clusters: &[Vec<usize>],
-        notes: &[u32],
+        clusters: &[ibis_csl::Cluster],
         cancel: &Cancellation,
     ) -> Result<ibis_csl::DocumentAnswer, EngineError> {
         let formatter = self.formatting.formatter()?;
         cancel.check()?;
         let task = formatter
-            .submit_document(snapshot, &request, resolved, clusters, notes)
+            .submit_document(snapshot, &request, resolved, clusters)
             .map_err(formatter_error)?;
         let _registration = cancel.track(task.cancellation())?;
         let answer = task.wait_document();

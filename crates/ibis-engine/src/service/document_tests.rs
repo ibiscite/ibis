@@ -87,7 +87,7 @@ fn a_check_names_every_citation_that_cannot_be_built() {
         "Lanterns [@vale2024, p. 12].\n\nClouds [@fen2023; @ghost] and @twice.\n\nBroken [@vale2024\n",
     );
     let read = read(fixture.check(&draft, None));
-    assert_eq!((read.kind, read.citations, read.keys), (TextKind::Markdown, 3, 4));
+    assert_eq!((read.kind, read.citations, read.keys), (ManuscriptKind::Markdown, 3, 4));
     assert_eq!(
         problems(&read),
         [
@@ -611,7 +611,9 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
         found,
         [
             (Some(3), Problem::QuoteOnOtherPage, vec!["12".to_owned()]),
+            (Some(7), Problem::QuoteWithoutLocator, vec![]),
             (Some(7), Problem::QuoteNotFound, vec![]),
+            (Some(9), Problem::QuoteWithoutLocator, vec![]),
             (Some(9), Problem::QuoteUnchecked, vec![]),
         ]
     );

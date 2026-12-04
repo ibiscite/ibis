@@ -63,7 +63,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
@@ -260,6 +260,13 @@ final class PickerTests: XCTestCase {
         try await eventually { store.canRun(.deliver) && store.rows.count == 2 }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
+        // Tab moves the keyboard to the next control and adds nothing.
+        try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
+        try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        try await eventually { panel.keyboardFocus?.wrappedValue == .format }
+        XCTAssertTrue(store.added.isEmpty)
+        XCTAssertEqual(store.query, "invented")
+        panel.keyboardFocus?.wrappedValue = nil
         store.add()
         try await eventually { store.settled && store.added.count == 1 }
 
@@ -498,12 +505,12 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        // Down moves the highlight; Tab adds it and clears the field for the next search.
+        // Down moves the highlight; ⇧↩ adds it and clears the field for the next search.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
-        try send("\t", key: 48, to: panel)
+        try send("\r", key: 36, flags: [.shift], to: panel)
         XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
@@ -713,9 +720,10 @@ final class PickerTests: XCTestCase {
 
         store.type("north")
         try await eventually { store.settled && store.canRun(.deliver) }
-        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
-        XCTAssertTrue(search.hasFocus, "Tab in search adds the highlighted reference.")
+        XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
+        XCTAssertEqual(store.query, "")
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
@@ -726,6 +734,24 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
+    func testAnAddRightAfterAMoveAddsTheRowMovedTo() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        defer { store.dismiss() }
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count > 1 }
+        let second = store.rows[1].id
+        // ↓ then ⇧↩ before the engine answers the move.
+        store.move(1)
+        store.add()
+        try await eventually { store.settled && !store.added.isEmpty }
+        XCTAssertEqual(store.added.map(\.row.id), [second])
     }
 
     @MainActor
@@ -862,11 +888,11 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testNoticeActionsRestoreTypingAndReturnWithKeyboardOrMouse() async throws {
+    func testNoticeActionsRestoreTypingAndReturnFromKeysOrAPress() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let cases: [(PickerCommand, Bool)] = [(.dismissNotice, false), (.respondToNotice, false), (.dismissNotice, true)]
-        for (command, useMouse) in cases {
+        for (command, pressed) in cases {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             var deliveries = 0
@@ -885,19 +911,17 @@ final class PickerTests: XCTestCase {
                 store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
             }
             let search = try XCTUnwrap(panel.searchField)
-            let control: PickerControl = useMouse ? .actions : .notice(command)
+            let control: PickerControl = pressed ? .actions : .notice(command)
             try await panel.focus(control)
 
-            if useMouse {
-                let line = try XCTUnwrap(store.anchors[.status])
-                let grid = PickerGrid(s: store.scale)
-                let height = try XCTUnwrap(panel.contentView?.bounds.height)
-                let location = NSPoint(x: line.maxX - grid.trailing - 24 * grid.s, y: height - line.midY)
-                try click(at: location, in: panel)
+            if pressed {
+                // SwiftUI draws the bordered notice button itself, so press it as a click does,
+                // while focus sits elsewhere.
+                store.run(command)
             } else {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
-            try await panel.waitForFocus("search returns after notice action \(command), mouse click \(useMouse)") {
+            try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
                 store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
             }
 
