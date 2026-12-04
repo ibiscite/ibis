@@ -20,7 +20,7 @@ schemars = "=1.2.3"
 
 # Share the existing portal client with the GTK picker on Linux.
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = "5.19.0"
+zbus = "6.5.0"
 tokio = { version = "1.52", features = ["rt", "time"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
