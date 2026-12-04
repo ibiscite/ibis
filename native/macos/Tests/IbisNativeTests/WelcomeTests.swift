@@ -60,7 +60,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _, _ in }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

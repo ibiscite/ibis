@@ -648,7 +648,7 @@ fn rebind(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ibis_core::contract::settings::{Density, TextSize};
+    use ibis_core::contract::settings::Density;
     use std::sync::Arc;
     use std::time::Duration;
 
@@ -980,7 +980,10 @@ mod tests {
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         // Replacing the inode must keep observing this filename.
         replace(&first, br#"{"text_size":"larger"}"#);
-        assert_eq!(next(&edits).settings.portable.text_size, Some(TextSize::Larger));
+        assert_eq!(
+            next(&edits).settings.portable.text_size,
+            Some(ibis_core::contract::settings::TextSize::Larger)
+        );
         let replacement = directory.path().join("replacement");
         std::os::unix::fs::symlink(&second, &replacement).unwrap_or_else(|error| panic!("{error}"));
         std::fs::rename(&replacement, &path).unwrap_or_else(|error| panic!("{error}"));
