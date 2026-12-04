@@ -219,7 +219,7 @@ test("native shell and packaging changes select their platform's build", () => {
 });
 
 test("an editor plugin change runs the command line's tests, which run the plugin", () => {
-  for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js"]) {
+  for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js", "plugins/word/office.mjs"]) {
     assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
     assert.match(plan([path], workspace).reason, /\bibis\b/, path);
   }
@@ -349,6 +349,19 @@ test("pull requests get the fast Linux checks; every native, CSL and release che
     assert.ok(JSON.parse(after.images).includes("mac"));
     assert.equal(after.release, true);
   }
+});
+
+test("the merge queue spends a Mac only on what the Mac app builds from", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  const mac = (paths) => JSON.parse(hostedChecks(plan(paths, workspace), { ...runners, EVENT: "merge_group" }).images).includes("mac");
+  for (const paths of [["docs/testing.md"], ["website/pages/index.html"], ["native/linux/src/main.rs"], ["native/windows/IbisPicker/App.cs"]]) {
+    assert.equal(mac(paths), false, paths[0]);
+  }
+  // The app links the FFI archive, which reaches every workspace crate, and embeds the CLI.
+  for (const paths of [["native/macos/Sources/Picker.swift"], ["crates/ibis-native-ffi/src/bridge.rs"], ["crates/ibis-os/src/lib.rs"], ["crates/ibis-cli/src/daemon.rs"]]) {
+    assert.equal(mac(paths), true, paths[0]);
+  }
+  assert.equal(mac(["scripts/macos-sign.sh"]), true, "unmapped scripts, signing included, run everything");
 });
 
 test("the merge queue runs exactly the checks a push to main runs", () => {

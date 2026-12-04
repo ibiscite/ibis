@@ -208,6 +208,12 @@ mod tests {
             formats::{CF_TEXT, CF_UNICODETEXT},
             raw,
         };
+        // A session without a desktop, such as SSH, has no clipboard to test.
+        // CI always has one, so a failure there still fails.
+        if std::env::var_os("CI").is_none() && Clipboard::new_attempts(10).is_err() {
+            eprintln!("skipped: this session has no clipboard");
+            return Ok(());
+        }
         // A stable native HWND for this clipboard-only test; no UI is shown.
         let owner = winsafe::HWND::GetDesktopWindow();
         let text = "Ŝynthetic 山田";

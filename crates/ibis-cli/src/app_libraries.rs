@@ -6,7 +6,7 @@
 //! backup, a default or another app's settings when the chosen one is unusable.
 
 use crate::{Failure, human::cli};
-use ibis_core::contract::ErrorCode;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::request::ZoteroLibrary;
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError};
 use std::path::{Path, PathBuf};
@@ -30,8 +30,13 @@ pub(crate) struct AppLibraries {
     pub zotero_profile: Option<String>,
 }
 
+/// Nothing to read: an agent learns this, not that its call was wrong.
+fn unchosen() -> EngineError {
+    EngineError::because(ErrorCode::Usage, ErrorReason::NoLibraryChosen)
+}
+
 pub(crate) fn load() -> Result<AppLibraries, Failure> {
-    let missing = || Failure::new(ErrorCode::Usage, cli("cli-app-settings-missing", &[]));
+    let missing = || Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]));
     let directory = ibis_engine::identity::config_dir().ok_or_else(missing)?;
     // The first saved profile wins, even when its settings cannot be used.
     for (identifier, app) in [STABLE_PROFILE, NIGHTLY_PROFILE] {
@@ -88,8 +93,8 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
     })?;
     let (files, zotero) = match settings.portable.library.clone() {
         None => {
-            return Err(Failure::new(
-                ErrorCode::Usage,
+            return Err(Failure::explained(
+                unchosen(),
                 cli("cli-app-library-unchosen", &[("app", app)]),
             ));
         }
