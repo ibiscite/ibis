@@ -358,7 +358,11 @@ impl Picker<'_> {
     fn practice(&mut self, request: PickerPracticeRequest) -> Result<PickerPracticeResult, EngineError> {
         match request {
             PickerPracticeRequest::Open { language } => {
-                let (practice, result) = PickerPractice::open(language)?;
+                let choices = settings::load(&self.settings)
+                    .cites()
+                    .map(|saved| saved.portable.picker_choices())
+                    .unwrap_or_default();
+                let (practice, result) = PickerPractice::open(language, choices)?;
                 self.engine.citations().invalidate(SessionId::PICKER);
                 self.practice = Some(practice);
                 Ok(result)
@@ -498,13 +502,31 @@ pub(crate) fn serve(
                 if checked.is_some() {
                     picker.checked = checked;
                 }
-                // A changed key, size or row detail reaches the open picker's next reply.
+                // A changed key, size or row detail reaches the open picker's next reply,
+                // and a reset format takes over the open citation.
                 if let Ok(settings) = owner.read().cites() {
-                    picker.session.set_choices(settings.portable.picker_choices());
+                    let rows_changed = picker.session.set_choices(settings.portable.picker_choices());
+                    let scope = picker.session.scope().map(|_| {
+                        picker::for_destination(&settings, picker.target.as_ref(), picker.site.as_ref())
+                    });
+                    match scope {
+                        Some(scope) if picker.session.scope() != Some(&scope) => {
+                            picker.engine.citations().invalidate(SessionId::PICKER);
+                            picker.session.set_scope(&picker.engine, scope);
+                        }
+                        Some(_) if rows_changed => {
+                            picker.session.refresh(&picker.engine);
+                        }
+                        _ => (),
+                    }
                 }
                 Ok(saved)
             },
             SettingsSearch => |request| Ok(settings::declaration::search(&request)),
+            SettingsFile => |_request| {
+                let owner = host.settings_for(picker.settings.clone(), |_| {});
+                Ok(settings::native::settings_file(&owner))
+            },
             Forms => |params| {
                 picker::forms(&picker.engine, params, Cancellation::default()).map_err(|error| {
                     host.problems.note(request.method.as_str(), error.problem());

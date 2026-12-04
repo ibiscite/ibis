@@ -3,7 +3,7 @@ use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
-use ibis_core::contract::settings::{Preference, PreferenceValue};
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile};
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{self, Action, Binding, Control, Platform, Row};
 use std::cell::{Cell, RefCell};
@@ -221,9 +221,12 @@ impl Settings {
         }
     }
 
-    /// Opens the settings file in the app this desktop edits it with.
-    pub fn open_file(&self, path: &str) {
-        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
+    /// Opens the settings file in the app this desktop edits it with; its note says why it does not read.
+    pub fn open_file(&self, file: &SettingsFile) {
+        if let Some((row, line)) = &self.file {
+            row.set_subtitle(file.note.as_deref().unwrap_or(line));
+        }
+        gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path))).launch(
             Some(&self.window),
             None::<&gio::Cancellable>,
             |_| (),

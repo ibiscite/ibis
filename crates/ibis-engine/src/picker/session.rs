@@ -69,11 +69,12 @@ pub struct PickerSession {
 }
 
 impl PickerSession {
-    pub(super) fn open_practice(engine: &Engine, language: Language) -> (Self, PickerState) {
+    pub(super) fn open_practice(engine: &Engine, language: Language, choices: PickerChoices) -> (Self, PickerState) {
         // Practice has no format scope, so the normal preview cannot publish a ticket.
         let mut session = Self {
             language,
             practice: true,
+            choices,
             ..Self::default()
         };
         let state = session.refresh(engine);
@@ -136,9 +137,12 @@ impl PickerSession {
         self.refresh(engine)
     }
 
-    /// What settings choose for this picker; rows found after this show the chosen details.
-    pub fn set_choices(&mut self, choices: PickerChoices) {
+    /// What settings choose for this picker. True when rows already shown
+    /// need drawing again for other details.
+    pub fn set_choices(&mut self, choices: PickerChoices) -> bool {
+        let rows_changed = self.choices.details != choices.details;
         self.choices = choices;
+        rows_changed
     }
 
     pub(super) fn choices(&self) -> &PickerChoices {

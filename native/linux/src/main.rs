@@ -802,10 +802,9 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
-                Ok(Reply::SettingsFile(saved)) => {
+                Ok(Reply::SettingsFile(file)) => {
                     if let Some(view) = picker.settings.get() {
-                        view.saved(&saved);
-                        view.open_file(&saved.file.path);
+                        view.open_file(&file);
                     }
                     picker.stream.set(Some(stream));
                     picker.next();
@@ -1074,7 +1073,6 @@ mod tests {
             },
             title: Some("Lantern gardens".into()),
             bylines: vec!["Imani Vale".into()],
-            year: None,
             date_text: Some(literal_date.into()),
         };
         let row = make_row(&reference);

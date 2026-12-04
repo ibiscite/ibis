@@ -404,7 +404,7 @@ macro_rules! picker_rows {
 
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsFileRequest, SettingsReadRequest, SettingsResult};
 picker_rows! {
     CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice;
     Open "picker/open": PickerOpenRequest => PickerOpenResult;
@@ -416,6 +416,7 @@ picker_rows! {
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
     SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
     SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult;
+    SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile;
     Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;
 }
 

@@ -488,9 +488,9 @@
         },
         {
           "outcome": "Open the settings file for inspection and get help with a settings error.",
-          "macos": {"state": "open", "note": "Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings."},
+          "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open", "note": "Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings."}
+          "linux": {"state": "kept", "path": "native/linux/src/settings.rs"}
         },
         {
           "outcome": "Back up settings to a file and preview and confirm a restore.",

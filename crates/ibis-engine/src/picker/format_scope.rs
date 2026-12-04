@@ -19,7 +19,7 @@ pub fn scope_is_current(
     *scope == for_destination(saved.unwrap_or(&defaults), app, site)
 }
 
-pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
+pub fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
     let choice = format::choose_at(saved, app, site);
     let project = choice.writing.map(|writing| writing.name);
     let requires_bibliography = project.as_ref().is_some_and(|name| {

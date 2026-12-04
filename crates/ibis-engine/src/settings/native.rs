@@ -115,11 +115,6 @@ pub fn change_settings(
                 Ok(())
             });
         }
-        SettingsChangeRequest::PrepareFile {} => {
-            owner.ensure_file().map_err(|problem| settings_code(&problem))?;
-            let loaded = owner.read();
-            return Ok(result(loaded.cites().map_err(settings_code)?, owner.path(), opened));
-        }
         SettingsChangeRequest::ResetAll {} => {
             let (saved, ()) = owner
                 .change(|settings| {
@@ -293,6 +288,22 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
     }
 }
 
+/// The settings file for its editor, written first if it is not there yet.
+/// A file Ibis cannot read is named too, with what is wrong, so it can be mended.
+pub fn settings_file(owner: &Owner) -> SettingsFile {
+    // A file that cannot be written yet is still named; the editor says why.
+    let _ = owner.ensure_file();
+    let loaded = owner.read();
+    let note = match loaded.cites() {
+        Ok(settings) => unknown_note(settings),
+        Err(problem) => crate::catalogue::text("settings-file-unreadable", None, &[("reason", &problem.to_string())]),
+    };
+    SettingsFile {
+        path: owner.path().to_string_lossy().into_owned(),
+        note,
+    }
+}
+
 /// Names the settings this Ibis does not know; it keeps them in the file untouched.
 fn unknown_note(settings: &Settings) -> Option<String> {
     let names: Vec<_> = settings.unknown.keys().map(String::as_str).collect();
@@ -404,8 +415,20 @@ mod tests {
         let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
         assert_eq!(read.file.path, path.to_string_lossy());
         assert!(!path.exists() && read.file.note.is_none());
-        change(SettingsChangeRequest::PrepareFile {});
-        assert!(path.is_file());
+        let file = settings_file(&owner);
+        assert_eq!(file.path, path.to_string_lossy());
+        assert!(path.is_file() && file.note.is_none());
+
+        // A file Ibis cannot read is still named, with what is wrong.
+        std::fs::write(&path, "{ still editing").unwrap();
+        let file = settings_file(&owner);
+        assert_eq!(file.path, path.to_string_lossy());
+        assert!(file.note.is_some_and(|note| note.contains("can’t use this file")));
+        assert_eq!(
+            std::fs::read(&path).unwrap(),
+            b"{ still editing",
+            "the editor gets the file as it is"
+        );
 
         std::fs::write(
             &path,
@@ -619,7 +642,6 @@ mod tests {
                 SettingsChangeRequest::Set { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
                 | SettingsChangeRequest::SetKey { .. }
-                | SettingsChangeRequest::PrepareFile {}
                 | SettingsChangeRequest::ResetAll {} => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),

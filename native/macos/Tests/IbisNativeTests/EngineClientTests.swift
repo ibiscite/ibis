@@ -256,11 +256,20 @@ final class EngineClientTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.settings.path))
 
         preferences.resetAll()
-        try await eventually { !preferences.busy && applied.count == 2 }
+        try await eventually { !preferences.busy && applied.count == 1 }
         let reset = try XCTUnwrap(preferences.saved)
         XCTAssertTrue(reset.preferences.paste)
         XCTAssertEqual(reset.preferences.textSize, .default)
         XCTAssertEqual(reset.libraries.count, 1, "the library stays chosen")
+
+        // A file that no longer reads can still be opened for repair, and is left as it was.
+        try "{ incomplete".write(to: fixture.settings, atomically: true, encoding: .utf8)
+        preferences.read()
+        try await eventually { !preferences.busy && preferences.saved == nil && preferences.file?.note != nil }
+        XCTAssertNotNil(preferences.problem)
+        preferences.openSettingsFile()
+        try await eventually { opened.count == 2 }
+        XCTAssertEqual(try String(contentsOf: fixture.settings, encoding: .utf8), "{ incomplete")
     }
 
     @MainActor

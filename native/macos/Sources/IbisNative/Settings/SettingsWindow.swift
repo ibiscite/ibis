@@ -310,6 +310,8 @@ final class NativePreferences: ObservableObject {
     @Published private(set) var saved: SettingsResult?
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
+    /// The settings file, named even when it cannot be read so it can be repaired.
+    @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane = .general
     @Published var search = SettingsSearch()
@@ -398,10 +400,13 @@ final class NativePreferences: ObservableObject {
 
     /// Opens the one settings file in the app that edits JSON here.
     func openSettingsFile() {
-        send { [engine, openFile] in
-            let saved = try await engine.prepareSettingsFile()
-            openFile(URL(fileURLWithPath: saved.file.path))
-            return saved
+        Task {
+            guard let file = try? await engine.settingsFile() else {
+                problem = PickerWords.text(.settingsReadFailed)
+                return
+            }
+            self.file = file
+            openFile(URL(fileURLWithPath: file.path))
         }
     }
 
@@ -460,6 +465,7 @@ final class NativePreferences: ObservableObject {
 
     private func useSaved(_ reply: SettingsResult) {
         saved = reply
+        file = reply.file
         libraries.read(reply.libraries.first)
         applied(reply)
     }
@@ -491,6 +497,7 @@ final class NativePreferences: ObservableObject {
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
                 if revision == libraryRevision { saved = nil }
+                if saved == nil { file = try? await engine.settingsFile() }
                 let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
                 problem = PickerWords.text(wording)
             }
@@ -676,7 +683,9 @@ private struct NativeSettingsForm: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity)
             }
             ForEach(preferences.pane.page.groups, id: \.id) { group in
-                let rows = group.rows.filter { saved != nil || $0.binding == .native(key: .loginItem) }
+                let rows = group.rows.filter {
+                    saved != nil || $0.binding == .native(key: .loginItem) || $0.binding == .action(key: .openSettingsFile)
+                }
                 if !rows.isEmpty {
                     Section {
                         ForEach(rows, id: \.id) { row in
@@ -718,9 +727,7 @@ private struct NativeSettingsForm: View {
         case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
             EmptyView() // Status buttons; no row binds them yet.
         case .action(.openSettingsFile):
-            if let saved {
-                actionRow(row, line: saved.file.note, act: preferences.openSettingsFile).disabled(locked)
-            }
+            actionRow(row, line: preferences.file?.note, act: preferences.openSettingsFile).disabled(locked)
         case .action(.resetSettings):
             if saved != nil {
                 actionRow(row) { confirmingReset = true }

@@ -195,8 +195,6 @@ pub enum SettingsChangeRequest {
     },
     ChooseZotero {},
     RestoreNightly {},
-    /// Write the settings file if it is not there yet, so an editor can open `file.path`.
-    PrepareFile {},
     /// Put every setting back as it came, keeping the library, this
     /// computer's grants and writing data. Keys Ibis does not know go too.
     ResetAll {},
@@ -234,10 +232,16 @@ pub struct SettingsResult {
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsFile {
     pub path: String,
-    /// What Ibis leaves alone in the file, such as a setting it does not know.
+    /// What Ibis cannot use in the file: a mistake it cannot read, or settings it does not know.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
 }
+
+/// `settings/file`: write the settings file if it is not there yet and name
+/// it for an editor. It answers even when the file cannot be read.
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsFileRequest {}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {

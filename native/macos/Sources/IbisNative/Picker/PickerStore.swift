@@ -515,9 +515,15 @@ final class PickerStore: ObservableObject {
 
     private func saveSize(_ size: TextSize) {
         guard size != textSize else { return }
+        let before = textSize
         textSize = size
         Task { [engine] in
-            guard let saved = try? await engine.setPreference(.textSize, .string(size.rawValue)) else { return }
+            _ = try? await engine.setPreference(.textSize, .string(size.rawValue))
+            // Read back what the file holds: a refused write or a reset meanwhile wins over this step.
+            guard let saved = try? await engine.readSettings() else {
+                if textSize == size { textSize = before }
+                return
+            }
             applySettings(saved)
             didSaveSettings?(saved)
             send(.presentation(presentation: presentation()))

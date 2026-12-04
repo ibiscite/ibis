@@ -26,6 +26,8 @@ extension SettingsPreferences {
 
 private protocol ReconnectableRPC: PickerRPC {}
 extension SettingsReadMethod: ReconnectableRPC {}
+// Writing a missing settings file twice writes the same defaults.
+extension SettingsFileMethod: ReconnectableRPC {}
 extension DiagnosticsReportMethod: ReconnectableRPC {}
 extension PickerCapturePolicyMethod: ReconnectableRPC {}
 extension PickerOpenMethod: ReconnectableRPC {}
@@ -198,8 +200,10 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(restoreNightly ? .restoreNightly : .chooseZotero)
     }
 
-    /// Writes the settings file if it is not there yet; its path is in the reply.
-    func prepareSettingsFile() async throws -> SettingsResult { try await changeSettings(.prepareFile) }
+    /// Writes the settings file if it is not there yet and names it, even when it cannot be read.
+    func settingsFile() async throws -> SettingsFile {
+        try await onQueue { try self.read(SettingsFileMethod.self, SettingsFileRequest()) }
+    }
 
     func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
 

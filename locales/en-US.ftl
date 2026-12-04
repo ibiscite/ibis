@@ -550,6 +550,7 @@ settings-row-details-words = row details byline authors year date journal venue 
 settings-file = Settings file
 settings-file-line = Every setting lives in one text file you can edit.
 settings-file-open = Open Settings File
+settings-file-unreadable = Ibis can’t use this file until it’s mended: { $reason }
 settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as they are: { $names }.
 settings-file-words = settings file json text edit editor config configuration advanced
 settings-reset-all = Reset all settings

@@ -101,7 +101,7 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Choose the symbol shown in the search field. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | [Kept](../native/windows/IbisPicker/SettingsWindow.xaml.cs) | [Kept](../native/linux/src/settings.rs) |
 | Use the Ibis accent or the system accent and preview appearance changes. | Open. Appearance has a live preview. The Ibis accent option is open. | Open | Open |
 | Turn Small Surprises on or off to show or hide occasional messages and effects. | Open | Open | Open |
-| Open the settings file for inspection and get help with a settings error. | Open. Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings. | Open | Open. Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings. |
+| Open the settings file for inspection and get help with a settings error. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | [Kept](../native/linux/src/settings.rs) |
 | Back up settings to a file and preview and confirm a restore. | Open | Open | Open |
 | See which bundled command your terminal will run and make that command available on PATH. | Open | Open | Open |
 

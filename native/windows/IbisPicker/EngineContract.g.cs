@@ -36,10 +36,12 @@ internal static class EngineMethods
         new("settings/change", EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
+    internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
+        new("settings/file", EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -60,6 +62,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
+[JsonSerializable(typeof(SettingsFile))]
+[JsonSerializable(typeof(SettingsFileRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
 [JsonSerializable(typeof(SettingsSearchRequest))]
@@ -1641,7 +1645,6 @@ internal sealed class ScriptConverter : JsonConverter<Script>
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
-[JsonDerivedType(typeof(SettingsChangeRequestPrepareFile), "prepare-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSet(
@@ -1656,12 +1659,13 @@ public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestPrepareFile : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
 
 public sealed partial record SettingsFile(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("note")] string? Note = null);
+
+public sealed partial record SettingsFileRequest;
 
 public sealed partial record SettingsFix(
     [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,

@@ -334,7 +334,7 @@ pub enum Action {
     AllowPaste,
     CheckForUpdates,
     RestartToUpdate,
-    // Open the settings file in its editor, after `prepare-file`.
+    // Open the settings file in its editor, named by `settings/file`.
     OpenSettingsFile,
     // Ask, then `reset-all`.
     ResetSettings,

@@ -1,8 +1,8 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsFile, SettingsKey, SettingsLibrary,
-    SettingsReadRequest,
+    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsKey,
+    SettingsLibrary, SettingsReadRequest,
 };
 use ibis_core::contract::{ItemRef, Message};
 use ibis_engine::{PickerMethod, catalogue, protocol};
@@ -79,8 +79,8 @@ pub enum Turn {
 pub enum Reply {
     Opened(Opened, Option<Box<SettingsState>>),
     Settings(SettingsState),
-    /// The settings file is there for its editor.
-    SettingsFile(SettingsState),
+    /// The settings file is there for its editor, even when it cannot be read.
+    SettingsFile(SettingsFile),
     State(State),
     Copy(String),
 }
@@ -170,17 +170,13 @@ pub struct Row {
     pub id: ItemRef,
     pub title: Option<String>,
     pub bylines: Vec<String>,
-    pub year: Option<String>,
     pub date_text: Option<String>,
 }
 
 impl Row {
+    /// The engine leaves `date_text` out when the row hides its year.
     pub fn date(&self) -> Option<&str> {
-        [self.date_text.as_deref(), self.year.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|date| !date.is_empty())
+        self.date_text.as_deref().map(str::trim).filter(|date| !date.is_empty())
     }
 }
 
@@ -215,7 +211,7 @@ impl Stream {
                 .change_settings(SettingsChangeRequest::SetKey { command, binding })
                 .map(Reply::Settings),
             Turn::OpenSettingsFile => self
-                .change_settings(SettingsChangeRequest::PrepareFile {})
+                .request(PickerMethod::SettingsFile.as_str(), json!(SettingsFileRequest {}))
                 .map(Reply::SettingsFile),
             Turn::ResetSettings => self
                 .change_settings(SettingsChangeRequest::ResetAll {})
@@ -498,20 +494,20 @@ mod tests {
     }
 
     #[test]
-    fn row_date_prefers_date_text_and_leaves_undated_rows_quiet() {
-        for (date_text, year, expected) in [
-            (Some("2026-03-04"), Some("2026"), Some("2026-03-04")),
-            (Some("read 2026-03-04"), None, Some("read 2026-03-04")),
-            (None, Some("2026"), Some("2026")),
-            (Some(" "), Some("2026"), Some("2026")),
-            (None, None, None),
+    fn row_date_shows_only_the_engine_date_text() {
+        for (date_text, expected) in [
+            (Some("2026-03-04"), Some("2026-03-04")),
+            (Some("read 2026-03-04"), Some("read 2026-03-04")),
+            (Some(" "), None),
+            (None, None),
         ] {
+            // The raw year stays in the reply for search; a row with its year hidden shows none.
             let row: Row = serde_json::from_value(json!({
                 "id": { "library": "test-library", "key": "lanterns" },
                 "title": "A guide to lanterns",
                 "bylines": [],
                 "date_text": date_text,
-                "year": year
+                "year": "2026"
             }))
             .unwrap();
             assert_eq!(row.date(), expected);

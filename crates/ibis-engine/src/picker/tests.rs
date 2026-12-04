@@ -982,7 +982,7 @@ fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
         None,
     );
     assert!(!focus_footer(&none));
-    let (_practice, practice) = PickerSession::open_practice(&engine, Language::English);
+    let (_practice, practice) = PickerSession::open_practice(&engine, Language::English, PickerChoices::default());
     assert!(!focus_footer(&practice));
 }
 

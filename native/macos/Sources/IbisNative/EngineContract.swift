@@ -66,6 +66,12 @@ enum SettingsSearchMethod: PickerRPC {
     typealias Reply = SettingsSearchResult
 }
 
+enum SettingsFileMethod: PickerRPC {
+    static let name = "settings/file"
+    typealias Parameters = SettingsFileRequest
+    typealias Reply = SettingsFile
+}
+
 enum DiagnosticsReportMethod: PickerRPC {
     static let name = "diagnostics/report"
     typealias Parameters = DiagnosticsRequest
@@ -1075,7 +1081,6 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
-    case prepareFile
     case resetAll
 
     private enum CodingKeys: String, CodingKey {
@@ -1108,8 +1113,6 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode("choose-zotero", forKey: .operation)
         case .restoreNightly:
             try container.encode("restore-nightly", forKey: .operation)
-        case .prepareFile:
-            try container.encode("prepare-file", forKey: .operation)
         case .resetAll:
             try container.encode("reset-all", forKey: .operation)
         }
@@ -1119,6 +1122,9 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
 struct SettingsFile: Codable, Hashable, Sendable {
     let note: String?
     let path: String
+}
+
+struct SettingsFileRequest: Codable, Hashable, Sendable {
 }
 
 struct SettingsFix: Codable, Hashable, Sendable {

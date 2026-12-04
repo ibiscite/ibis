@@ -5,7 +5,9 @@
 //! contract, matched with aliases that hold within one example.
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::{
+    SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest, SettingsResult,
+};
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
 use ibis_engine::{PickerMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
@@ -154,6 +156,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 PickerMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 PickerMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
                 PickerMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
+                PickerMethod::SettingsFile => decode::<SettingsFileRequest, SettingsFile>(turn),
                 PickerMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
