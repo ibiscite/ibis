@@ -43,8 +43,8 @@ mod share;
 mod shorthand;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
+    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, ManuscriptKind,
+    Problem as DocumentProblem, Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{

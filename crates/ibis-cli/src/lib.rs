@@ -464,7 +464,7 @@ fn command() -> Command {
                         .value_name("MANUSCRIPT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst; it is never changed"),
+                        .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed"),
                 )
                 .arg(
                     Arg::new("set")

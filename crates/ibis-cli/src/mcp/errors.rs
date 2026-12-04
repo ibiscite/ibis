@@ -39,6 +39,7 @@ pub(super) enum ToolProblem {
     Writes,
     Busy,
     ManuscriptKind,
+    ManuscriptPath,
     Set,
 }
 impl ToolProblem {
@@ -77,6 +78,7 @@ impl ToolProblem {
             | Self::NumberRange
             | Self::NumberMinimum
             | Self::ManuscriptKind
+            | Self::ManuscriptPath
             | Self::Set => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)

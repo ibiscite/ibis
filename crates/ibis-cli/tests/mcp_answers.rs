@@ -433,3 +433,46 @@ fn check_reads_the_text_an_agent_sends_and_names_each_problem_where_it_is() {
         .contains("reference set")
     );
 }
+
+#[test]
+fn check_reads_a_saved_manuscript_by_its_path_and_never_echoes_its_text() {
+    let (dir, _path, engine) = library(BIB.as_bytes());
+    let engine = engine.with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+    // Documents are read without following a link, and macOS reaches its temporary folder through one.
+    let folder = dir.path().canonicalize().unwrap();
+    let draft = folder.join("draft.qmd");
+    std::fs::write(
+        &draft,
+        "Invented words \"a secret line\" [@vale2024lanterns] and [@ghost].\n",
+    )
+    .unwrap();
+    let checked = tool(&engine, "check", json!({"path": draft}));
+    let found: Vec<_> = answer(&checked)["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| (finding["key"].clone(), finding["problem"].clone()))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (json!("vale2024lanterns"), json!("quote-without-locator")),
+            (json!("ghost"), json!("missing"))
+        ]
+    );
+    assert!(!checked.to_string().contains("secret"));
+    for arguments in [
+        json!({"path": "draft.qmd"}),
+        json!({"path": draft, "kind": "markdown"}),
+        json!({"path": draft, "text": "As [@ghost]."}),
+        json!({}),
+    ] {
+        assert_eq!(
+            tool(&engine, "check", arguments.clone())["isError"],
+            true,
+            "{arguments}"
+        );
+    }
+    let unsupported = tool(&engine, "check", json!({"path": folder.join("draft.pages")}));
+    assert_eq!(answer(&unsupported)["outcome"], "refused");
+}

@@ -1,7 +1,8 @@
 //! `check`: a manuscript's citations against the user's library and,
 //! when sent, a reference set's records (docs/reference-set.md). The agent
-//! sends the text; the server reads no file for it, and the manuscript is
-//! parsed only in the document child (decision 0060).
+//! sends the text, or the path of a saved manuscript, which is read under the
+//! local-file rules and parsed only in the document child (decision 0060).
+//! The answer names keys and places, never the manuscript's text.
 use super::*;
 use ibis_core::contract::TextKind;
 use ibis_engine::{CheckResult, DocumentChecked};
@@ -13,11 +14,16 @@ pub(super) fn check_input() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "text": {"type": "string", "minLength": 1, "description": "The manuscript's whole text, as saved."},
+            "text": {"type": "string", "minLength": 1, "description": "The manuscript's whole text, as saved. Needs kind."},
             "kind": {
                 "type": "string",
                 "enum": ["markdown", "latex", "typst"],
-                "description": "markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst."
+                "description": "For text: markdown for Markdown, Quarto and R Markdown; latex for BibTeX, natbib or BibLaTeX commands; typst."
+            },
+            "path": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Instead of text: the absolute path of a saved .md, .qmd, .Rmd, .tex, .typ, .docx or .odt manuscript."
             },
             "set": {
                 "type": "array",
@@ -25,7 +31,7 @@ pub(super) fn check_input() -> Value {
                 "description": "A reference set: the CSL-JSON records the manuscript was written against, as its references.json holds them."
             }
         },
-        "required": ["text", "kind"],
+        "oneOf": [{"required": ["text", "kind"]}, {"required": ["path"]}],
         "additionalProperties": false
     })
 }
@@ -69,22 +75,37 @@ pub(super) fn check(
     arguments: &Map<String, Value>,
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
-    let text = arguments
-        .get("text")
-        .and_then(Value::as_str)
-        .ok_or_else(|| Refusal::bad(ToolProblem::Text, &[("name", "text")]))?;
-    let kind = match arguments.get("kind").and_then(Value::as_str) {
-        Some("markdown") => TextKind::Markdown,
-        Some("latex") => TextKind::Latex,
-        Some("typst") => TextKind::Typst,
-        _ => return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[])),
-    };
     let set = match arguments.get("set") {
         None => None,
         Some(Value::Array(records)) if records.iter().all(Value::is_object) => Some(records.clone()),
         Some(_) => return Err(Refusal::bad(ToolProblem::Set, &[])),
     };
-    let result = engine.check_text(kind, text, set, cancel)?;
+    let result = match (arguments.get("path"), arguments.get("text")) {
+        (Some(path), None) => {
+            let path = path
+                .as_str()
+                .map(std::path::Path::new)
+                .filter(|path| path.is_absolute())
+                .ok_or_else(|| Refusal::bad(ToolProblem::ManuscriptPath, &[]))?;
+            if arguments.contains_key("kind") {
+                return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[]));
+            }
+            engine.check_file(path, set, cancel)?
+        }
+        (None, Some(text)) => {
+            let text = text
+                .as_str()
+                .ok_or_else(|| Refusal::bad(ToolProblem::Text, &[("name", "text")]))?;
+            let kind = match arguments.get("kind").and_then(Value::as_str) {
+                Some("markdown") => TextKind::Markdown,
+                Some("latex") => TextKind::Latex,
+                Some("typst") => TextKind::Typst,
+                _ => return Err(Refusal::bad(ToolProblem::ManuscriptKind, &[])),
+            };
+            engine.check_text(kind, text, set, cancel)?
+        }
+        _ => return Err(Refusal::bad(ToolProblem::ManuscriptPath, &[])),
+    };
     let settled = result.value.settled();
     let mut answer = match result.value {
         CheckResult::Refused { file, reason } => {
