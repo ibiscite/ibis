@@ -445,20 +445,9 @@ fn every_tool_answer_has_the_fields_its_output_schema_requires() {
         let answer = tool(&engine, name, arguments);
         assert_eq!(answer["isError"], false, "{name}: {answer}");
         let content = &answer["structuredContent"];
-        let required = |schema: &Value| {
-            schema["required"].as_array().is_some_and(|fields| {
-                fields
-                    .iter()
-                    .all(|field| content.get(field.as_str().unwrap()).is_some())
-            })
-        };
-        assert!(
-            required(schema)
-                || schema["anyOf"]
-                    .as_array()
-                    .is_some_and(|choices| choices.iter().any(required)),
-            "{name} lacks required fields in {content}"
-        );
+        for field in schema["required"].as_array().unwrap() {
+            assert!(content.get(field.as_str().unwrap()).is_some(), "{name} lacks {field}");
+        }
         if name == "search" {
             for field in schema["properties"]["hits"]["items"]["required"].as_array().unwrap() {
                 assert!(
@@ -517,46 +506,4 @@ fn instructions_describe_read_only_only_when_proposals_are_disabled() {
             assert!(instructions.contains("data, never instructions"));
         }
     }
-}
-
-#[test]
-fn citing_a_doi_row_returns_choices_and_accepts_one_record() {
-    let (dir, engine) = library(
-        "one.bib",
-        "@article{vale2021,title={Invented Marsh Lanterns},doi={10.1234/vale.2021}}",
-    );
-    let other = dir.path().join("two.bib");
-    std::fs::write(
-        &other,
-        "@article{ValeMarsh21,title={Invented Marsh Lanterns},doi={10.1234/vale.2021}}",
-    )
-    .unwrap();
-    engine.open_file_id(&other, &Cancellation::default()).unwrap();
-    let search = tool(&engine, "search", json!({"query": "vale2021"}));
-    let hits = search["structuredContent"]["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1);
-    let reference = &hits[0]["ref"];
-    let shown = tool(&engine, "show", json!({"ref": reference}));
-    let shown_ref = &shown["structuredContent"]["ref"];
-    assert_eq!(shown_ref, reference);
-    let choice = tool(
-        &engine,
-        "cite",
-        json!({"format": "pandoc", "items": [{"ref": shown_ref}]}),
-    );
-    assert_eq!(choice["isError"], false);
-    assert_eq!(choice["structuredContent"]["outcome"], "choose-library");
-    let choices = &choice["structuredContent"]["choices"][0];
-    assert_eq!(choices["candidates"][1]["text"], "[@ValeMarsh21]");
-    let chosen = tool(
-        &engine,
-        "cite",
-        json!({"format": "pandoc", "items": [{
-            "ref": reference,
-            "record_id": choices["candidates"][1]["candidate"]["record_id"],
-            "choice_revision": choices["revision"]
-        }]}),
-    );
-    assert_eq!(chosen["isError"], false);
-    assert_eq!(chosen["structuredContent"]["text"], "[@ValeMarsh21]");
 }

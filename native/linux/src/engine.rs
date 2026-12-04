@@ -1,10 +1,9 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::{PickerIntent, PickerNoticeSurface};
+use ibis_core::contract::picker::PickerNoticeSurface;
 use ibis_core::contract::settings::{
     Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
 };
-use ibis_core::contract::{CitationAlternative, RowSelection, SearchRow};
 use ibis_engine::{PickerMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -70,14 +69,7 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    ChooseSource(usize),
-    SelectSource(usize, RowSelection),
-    CancelSource,
-    Copy {
-        preview: Preview,
-        delivery: String,
-        query: String,
-    },
+    Copy(Preview, String),
 }
 
 pub enum Reply {
@@ -124,7 +116,6 @@ pub struct State {
     pub query: String,
     pub sections: Vec<Section>,
     pub highlight: Option<ItemRef>,
-    pub citation: Vec<CitationEntry>,
     pub preview: Option<Preview>,
     pub notice: Option<Status>,
     pub screen: Screen,
@@ -173,11 +164,6 @@ pub struct Section {
     pub rows: Vec<Row>,
 }
 
-#[derive(Deserialize)]
-pub struct CitationEntry {
-    pub row: Row,
-}
-
 #[derive(Deserialize, PartialEq)]
 pub struct Row {
     pub id: ItemRef,
@@ -185,7 +171,6 @@ pub struct Row {
     pub bylines: Vec<String>,
     pub year: Option<String>,
     pub date_text: Option<String>,
-    pub search_row: Option<SearchRow>,
 }
 
 impl Row {
@@ -200,7 +185,6 @@ impl Row {
 
 #[derive(Clone, Deserialize)]
 pub struct Preview {
-    pub alternative: Option<CitationAlternative>,
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
@@ -238,25 +222,14 @@ impl Stream {
             Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
             Turn::Highlight(item) => self.act(json!({ "intent": "highlight", "item": item })),
             Turn::UseFormat(id) => self.act(json!({ "intent": "use-format", "id": id })),
-            Turn::ChooseSource(item) => self.act(json!(PickerIntent::ChooseSource { item })),
-            Turn::SelectSource(item, selection) => self.act(json!(PickerIntent::SelectSource { item, selection })),
-            Turn::CancelSource => self.act(json!(PickerIntent::CancelSource)),
-            Turn::Copy {
-                preview,
-                delivery,
-                query,
-            } => {
-                let reply = self.exchange(
+            Turn::Copy(preview, delivery) => {
+                let grant: Grant = self.request(
                     "picker/deliver",
                     json!({
                         "ticket": preview.ticket, "content_hash": preview.content_hash,
                         "paste": false, "delivery": delivery,
                     }),
                 )?;
-                if reply.pointer("/error/data/citation_error").and_then(Value::as_str) == Some("changed-item") {
-                    return self.act(json!(PickerIntent::Type { query }));
-                }
-                let grant: Grant = decode(reply, self.id)?;
                 Ok(Reply::Copy(grant.text))
             }
         }
@@ -289,23 +262,14 @@ impl Stream {
     }
 
     fn request<T: serde::de::DeserializeOwned>(&mut self, method: &str, params: Value) -> io::Result<T> {
-        let reply = self.exchange(method, params)?;
-        decode(reply, self.id)
-    }
-
-    fn exchange(&mut self, method: &str, params: Value) -> io::Result<Value> {
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params });
         protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
         let reply = protocol::read_response_frame(&mut self.output)
             .map_err(io::Error::other)?
             .ok_or(io::ErrorKind::UnexpectedEof)?;
-        if reply["jsonrpc"] != "2.0" || reply["id"] != self.id {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        Ok(reply)
+        decode(reply, self.id)
     }
-
 
     pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
         protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)
