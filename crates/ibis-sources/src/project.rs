@@ -5,7 +5,6 @@
 //! Presence is all a check can say. It does not show that the fields match,
 //! that the export is current or that the document compiles.
 
-use ibis_core::identifier::record_doi as doi;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,7 +47,21 @@ impl From<SourceError> for ProjectProblem {
     }
 }
 
-pub use ibis_core::contract::Doubt;
+/// Why a key that is written in the file may not be the intended reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Doubt {
+    /// The entry and the library disagree on DOI, title or year.
+    Fields,
+    /// A key differs only by letter case; BibTeX treats them as one.
+    LetterCase,
+    /// The key is written as another entry's `ids` alias.
+    Alias,
+    /// The key belongs to an `@xdata` entry, which cannot be cited.
+    Helper,
+    /// The key is inside `@comment`. Biber skips it; classic BibTeX reads it.
+    Commented,
+}
 
 /// One emitted key against one bibliography.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -264,19 +277,18 @@ impl ProjectRead {
             .is_some_and(|(project, library)| project != library)
     }
 
-    /// An exact key used once for a work with this DOI in a complete read.
-    pub fn confirms_doi(&self, key: &str, wanted: &str) -> bool {
-        self.read.as_ref().is_some_and(|read| {
-            matches!(read.check(key, None), KeyCheck::In { .. })
-                && read.records.get(key).and_then(doi).as_deref() == Some(wanted)
-        })
-    }
-
     /// `library` is the record the key came from, when it has one.
     pub fn check(&self, key: &str, library: Option<&Record>) -> KeyCheck {
         self.read
             .as_ref()
             .map_or(KeyCheck::CouldNotCheck, |read| read.check(key, library))
+    }
+}
+
+fn doi(record: &Record) -> Option<String> {
+    match ibis_core::identifier::parse_query(&field(record, "DOI")?)? {
+        ibis_core::identifier::Identifier::Doi(doi) => Some(doi),
+        _ => None,
     }
 }
 
