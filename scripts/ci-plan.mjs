@@ -273,12 +273,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
 }
 
-// Qualification on main and on scheduled or manual runs is independent of the
-// pull request and queue gates. Native shells retain their OS.
-// Workspace Rust is linted and tested on a Mac from the merge queue on, since
-// `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
+// The merge queue runs exactly what a push to main runs, so nothing main checks
+// can first fail after merging. Pull requests skip the Mac's workspace Rust
+// (`cfg(target_os = "macos")` code compiles nowhere else) and the release-mode,
+// minimum Rust and budget checks; the queue catches both. Native shells retain their OS.
 export function hostedChecks(chosen, env) {
-  const qualification = !["pull_request", "merge_group"].includes(env.EVENT);
   const broad = env.EVENT !== "pull_request";
   const images = [
     chosen.rust && env.LINUX,
@@ -287,7 +286,7 @@ export function hostedChecks(chosen, env) {
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),
-    release: qualification && chosen.workspace,
+    release: broad && chosen.workspace,
     broad,
     policy: chosen.full,
   };

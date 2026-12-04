@@ -945,6 +945,12 @@ it stays on this computer and is not part of a settings backup. While they
 are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
 `ibis read` and `ibis find-in` commands do not need this choice.
 
+Two prompts start the common jobs from a client's prompt list or slash menu:
+`cite` (a `reference`, by key or words, and an optional `style`) and
+`check-manuscript` (the manuscript's `kind`). `completion/complete` offers
+style ids from every official CSL style and the three kinds; it reads no
+library, so the prompt sends the agent to `search` for the reference.
+
 Each answer's `structuredContent` holds the full result. Its text is a short
 summary for the model instead of the same JSON again: one `ref · authors ·
 year · title` line per hit, each notice, loss and warning in words, and any
@@ -985,8 +991,19 @@ MCP configuration and a citation skill for Claude Code/Codex. Its server entry
 is the one `ibis agents setup` writes. It requires `ibis` on PATH and does not
 install the executable. It reads app libraries,
 stops if MCP is unavailable and requires confirmation of partial/typo matches.
-The skill directory can also be copied to a client's skill folder. Marketplace
+The skill directory can also be copied to a client's skill folder. The server
+serves the same `SKILL.md` itself with the MCP Skills extension
+(`skills/list`, `skills/get` and `resources/read` of
+`skill://ibis-cite/SKILL.md`), so a client that supports it, such as Claude
+Code in a terminal, offers `/ibis:ibis-cite` without the plugin. Marketplace
 or directory approval is not established by the repository configuration.
+
+Hosts with MCP Apps show `search` and `cite` answers in a card
+(`ui://ibis/card.html`): pick a hit to cite it, switch the style or between an
+in-text citation and a reference entry, and copy the result. The card asks for
+no network and only for clipboard writing; it shows library text as text, never
+as markup. Every other client gets the same answers as text and
+`structuredContent`.
 
 Settings backup/restore instructions live in
 [moving to a new computer](moving-to-a-new-computer.md).

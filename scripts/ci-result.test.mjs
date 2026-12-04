@@ -16,7 +16,7 @@ test("every job must pass; daily qualification cannot skip or fail", () => {
   for (const EVENT of ["push", "pull_request", "merge_group", "schedule", "workflow_dispatch"]) {
     const daily = ["schedule", "workflow_dispatch"].includes(EVENT);
     const env = { EVENT, QUALIFICATION: !daily ? "skipped" : "success",
-      SELECTED: selected(["pull_request", "merge_group"].includes(EVENT) ? { release: "false:skipped" } : {}) };
+      SELECTED: selected(EVENT === "pull_request" ? { release: "false:skipped" } : {}) };
     check(env, 0);
     for (const state of ["failure", "cancelled", "skipped", "unavailable", ""]) {
       for (let i = 0; i < 3; i++) {
@@ -52,11 +52,11 @@ test("workspace checks require Rust, and daily events select everything", () => 
   }
 });
 
-test("incremental events may skip all planned jobs, and release stays off the merge path", () => {
+test("incremental events may skip all planned jobs, and release runs from the merge queue on", () => {
   const skipAll = selected(Object.fromEntries(jobs.map((job) => [job, "false:skipped"])));
   for (const EVENT of ["pull_request", "merge_group", "push"]) {
     check({ EVENT, SELECTED: skipAll, WORKSPACE: "false" }, 0);
-    check({ EVENT, SELECTED: selected({ release: "false:skipped" }) }, EVENT === "push" ? 1 : 0);
-    check({ EVENT, SELECTED: selected() }, EVENT === "push" ? 0 : 1);
+    check({ EVENT, SELECTED: selected({ release: "false:skipped" }) }, EVENT === "pull_request" ? 0 : 1);
+    check({ EVENT, SELECTED: selected() }, EVENT === "pull_request" ? 1 : 0);
   }
 });

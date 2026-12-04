@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-cli-installed"
+description = "Enables the set_cli_installed command without any pre-configured scope."
+commands.allow = ["set_cli_installed"]
+
+[[permission]]
+identifier = "deny-set-cli-installed"
+description = "Denies the set_cli_installed command without any pre-configured scope."
+commands.deny = ["set_cli_installed"]
