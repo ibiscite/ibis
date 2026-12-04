@@ -19,10 +19,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
          reloadLibrary: @escaping () -> Void,
          openPicker: @escaping () -> Void,
          showShortcutCard: @escaping () -> Void,
-         applied: @escaping (SettingsResult, Bool) -> Void) {
-        let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved, resetText in
+         applied: @escaping (SettingsResult) -> Void) {
+        let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
-            applied(saved, resetText)
+            applied(saved)
         }
         self.model = model
         self.shortcuts = shortcuts
@@ -96,7 +96,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     override func cancelOperation(_ sender: Any?) { close() }
 
     /// A library chosen anywhere shows here too.
-    func didSelectLibrary(_ saved: SettingsResult) { model.confirmLibrary(saved) }
+    func didSave(_ saved: SettingsResult) { model.confirmSaved(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
 

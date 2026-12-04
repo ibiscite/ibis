@@ -91,8 +91,8 @@ internal sealed class PickerEngine : IDisposable
     /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
         ActAsync(new PickerIntentPresentation(copy is null
-            ? new PickerPresentation(TextPercent: 100, NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
-            : new PickerPresentation(TextPercent: 100, Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+            ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
+            : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);

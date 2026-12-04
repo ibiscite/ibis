@@ -12,13 +12,13 @@ struct SettingsRoot: View {
     var body: some View {
         NavigationSplitView {
             sidebar
-                .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
+                .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
                              libraries: libraries, fixLibrary: fixLibrary)
                 .id(model.pane)
-                .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
+                .modifier(SettingsScale(larger: model.saved?.preferences.textSize == .larger))
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
@@ -104,7 +104,11 @@ private struct SettingsPaneView: View {
 
     /// Until the engine answers, only rows macOS itself knows can be shown.
     private func rows(_ group: SettingsGroup) -> [SettingsRow] {
-        group.rows.filter { model.capabilities.supports($0) && (model.saved != nil || $0.binding == .native(key: .loginItem)) }
+        group.rows.filter {
+            // The settings file opens for repair even when Ibis cannot read it.
+            model.capabilities.supports($0)
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
+        }
     }
 
     /// The row a search led to, once this pane shows it.
@@ -187,6 +191,7 @@ struct SettingsRowView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
+    @State private var confirmingReset = false
     @Environment(\.openPicker) private var openPicker
     @Environment(\.showShortcutCard) private var showShortcutCard
 
@@ -248,7 +253,17 @@ struct SettingsRowView: View {
             if case let .action(key) = row.binding {
                 LabeledContent {
                     Button(SettingsDeclaration.text(button)) { perform(key) }
-                } label: { label }
+                } label: {
+                    Text(title).foregroundStyle(NativeInk.labelText)
+                    // The file's row says which settings Ibis leaves alone, or why it cannot read it.
+                    let line = key == .openSettingsFile ? model.file?.note ?? helpLine : helpLine
+                    if !line.isEmpty { Text(line).foregroundStyle(NativeInk.quietText) }
+                }
+                .confirmationDialog(PickerWords.text(.settingsResetConfirm), isPresented: $confirmingReset) {
+                    Button(PickerWords.text(.settingsResetConfirmButton), role: .destructive) { model.resetAll() }
+                } message: {
+                    Text(help)
+                }
             }
         case .text:
             // No Mac row declares free text yet; it draws once one does.
@@ -362,6 +377,8 @@ struct SettingsRowView: View {
         switch action {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
+        case .openSettingsFile: model.openSettingsFile()
+        case .resetSettings: confirmingReset = true
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         case .openPicker: openPicker()
         case .showShortcutCard: showShortcutCard()

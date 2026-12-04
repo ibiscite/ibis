@@ -26,6 +26,8 @@ enum SettingsAction: String, Hashable, Sendable {
     case checkForUpdates = "check-for-updates"
     case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
+    case openSettingsFile = "open-settings-file"
+    case resetSettings = "reset-settings"
     case openPicker = "open-picker"
     case showShortcutCard = "show-shortcut-card"
 }
@@ -41,6 +43,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
+    case settingsFile = "settings-file"
     case registerShortcut = "register-shortcut"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
@@ -603,15 +606,56 @@ enum SettingsDeclaration {
                             searchWords: ["settings-density-words"]
                         ),
                         SettingsRow(
-                            binding: .preference(key: .largerText),
+                            binding: .preference(key: .textSize),
                             capability: .pickerAppearance,
-                            control: .toggle(default: false),
+                            control: .choice(
+                                default: "default",
+                                options: [
+                                    SettingsOption(id: "smaller", label: "look-text-smaller"),
+                                    SettingsOption(id: "default", label: "look-default-text"),
+                                    SettingsOption(id: "larger", label: "look-larger-text")
+                                ],
+                                style: .segmented
+                            ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
                             helpLine: "look-text-size-line",
-                            id: .largerText,
-                            label: "backup-setting-larger-text",
-                            searchWords: ["look-text-size", "shortcuts-action-text-size"]
+                            id: .textSize,
+                            label: "look-text-size",
+                            searchWords: ["shortcuts-action-text-size", "settings-text-size-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowAuthors),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-authors-line",
+                            helpLine: "settings-row-authors-line",
+                            id: .rowAuthors,
+                            label: "settings-row-authors",
+                            searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowYear),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-year-line",
+                            helpLine: "settings-row-year-line",
+                            id: .rowYear,
+                            label: "settings-row-year",
+                            searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowVenue),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-venue-line",
+                            helpLine: "settings-row-venue-line",
+                            id: .rowVenue,
+                            label: "settings-row-venue",
+                            searchWords: ["settings-row-details-words"]
                         )
                     ],
                     title: "picker-native-settings-picker"
@@ -620,6 +664,42 @@ enum SettingsDeclaration {
             id: .appearance,
             symbol: "circle.lefthalf.filled",
             title: "settings-look"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
+                    id: "file",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .openSettingsFile),
+                            capability: .settingsFile,
+                            control: .action(button: "settings-file-open"),
+                            enabledWhen: nil,
+                            help: "settings-file-line",
+                            helpLine: "settings-file-line",
+                            id: .settingsFile,
+                            label: "settings-file",
+                            searchWords: ["settings-file-words"]
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .resetSettings),
+                            capability: .settingsFile,
+                            control: .action(button: "settings-reset-all-button"),
+                            enabledWhen: nil,
+                            help: "settings-reset-all-confirm-detail",
+                            helpLine: "settings-reset-all-line",
+                            id: .resetSettings,
+                            label: "settings-reset-all",
+                            searchWords: ["settings-reset-all-words"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .advanced,
+            symbol: "slider.horizontal.3",
+            title: "settings-advanced-title"
         ),
     ]
     static let generalPage = pages[0]
@@ -659,7 +739,13 @@ enum SettingsDeclaration {
     static let appearancePage = pages[5]
     static let appearance = pages[5].groups[0].rows[0]
     static let density = pages[5].groups[0].rows[1]
-    static let largerText = pages[5].groups[0].rows[2]
+    static let textSize = pages[5].groups[0].rows[2]
+    static let rowAuthors = pages[5].groups[0].rows[3]
+    static let rowYear = pages[5].groups[0].rows[4]
+    static let rowVenue = pages[5].groups[0].rows[5]
+    static let advancedPage = pages[6]
+    static let settingsFile = pages[6].groups[0].rows[0]
+    static let resetSettings = pages[6].groups[0].rows[1]
 
     static let onboarding = Onboarding(
         back: "onboarding-back",
@@ -793,7 +879,6 @@ enum SettingsDeclaration {
 
     private static let words: [String: PickerWord] = [
         "app-tray-settings": .appTraySettings,
-        "backup-setting-larger-text": .backupSettingLargerText,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,
@@ -807,11 +892,14 @@ enum SettingsDeclaration {
         "look-appearance": .lookAppearance,
         "look-appearance-description": .lookAppearanceDescription,
         "look-dark": .lookDark,
+        "look-default-text": .lookDefaultText,
+        "look-larger-text": .lookLargerText,
         "look-light": .lookLight,
         "look-system": .lookSystem,
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "look-text-size-line": .lookTextSizeLine,
+        "look-text-smaller": .lookTextSmaller,
         "onboarding-back": .onboardingBack,
         "onboarding-done": .onboardingDone,
         "onboarding-next": .onboardingNext,
@@ -862,8 +950,13 @@ enum SettingsDeclaration {
         "picker-native-text-smaller": .pickerNativeTextSmaller,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
+        "settings-advanced-title": .settingsAdvancedTitle,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
+        "settings-file": .settingsFile,
+        "settings-file-line": .settingsFileLine,
+        "settings-file-open": .settingsFileOpen,
+        "settings-file-words": .settingsFileWords,
         "settings-general": .settingsGeneral,
         "settings-key-help": .settingsKeyHelp,
         "settings-key-line": .settingsKeyLine,
@@ -875,11 +968,24 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-reset-all": .settingsResetAll,
+        "settings-reset-all-button": .settingsResetAllButton,
+        "settings-reset-all-confirm-detail": .settingsResetAllConfirmDetail,
+        "settings-reset-all-line": .settingsResetAllLine,
+        "settings-reset-all-words": .settingsResetAllWords,
+        "settings-row-authors": .settingsRowAuthors,
+        "settings-row-authors-line": .settingsRowAuthorsLine,
+        "settings-row-details-words": .settingsRowDetailsWords,
+        "settings-row-venue": .settingsRowVenue,
+        "settings-row-venue-line": .settingsRowVenueLine,
+        "settings-row-year": .settingsRowYear,
+        "settings-row-year-line": .settingsRowYearLine,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
+        "settings-text-size-words": .settingsTextSizeWords,
         "settings-updates": .settingsUpdates,
         "settings-updates-automatic": .settingsUpdatesAutomatic,
         "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,

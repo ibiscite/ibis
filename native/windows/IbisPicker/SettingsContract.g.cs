@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenPicker, ShowShortcutCard }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker, ShowShortcutCard }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, RegisterShortcut }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile, RegisterShortcut }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -380,6 +380,39 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Density,
                             "picker-native-density",
                             ["settings-density-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-authors-line",
+                            "settings-row-authors-line",
+                            SettingsRowId.RowAuthors,
+                            "settings-row-authors",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowYear),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-year-line",
+                            "settings-row-year-line",
+                            SettingsRowId.RowYear,
+                            "settings-row-year",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-venue-line",
+                            "settings-row-venue-line",
+                            SettingsRowId.RowVenue,
+                            "settings-row-venue",
+                            ["settings-row-details-words"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -493,8 +526,8 @@ internal static partial class SettingsDeclaration {
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
             ["onboarding-next"] = "Continue",
-            ["onboarding-paste-line"] = "Ibis copies the citation, and you press Ctrl+V where you’re typing.",
-            ["onboarding-paste-title"] = "You paste with Ctrl+V",
+            ["onboarding-paste-line"] = "Return pastes the citation into the app you came from. Alt+Return copies it instead.",
+            ["onboarding-paste-title"] = "Ibis pastes for you",
             ["onboarding-progress"] = "Step {IBIS_VALUE} of {IBIS_COUNT}",
             ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
             ["onboarding-shortcut-title"] = "Open Ibis from any app",
@@ -539,6 +572,13 @@ internal static partial class SettingsDeclaration {
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-row-authors"] = "Show authors",
+            ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-venue"] = "Show journal or site",
+            ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
+            ["settings-row-year"] = "Show year",
+            ["settings-row-year-line"] = "Each result shows its date at the end of its row.",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",

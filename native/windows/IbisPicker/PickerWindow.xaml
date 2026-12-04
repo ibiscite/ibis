@@ -87,7 +87,7 @@
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{x:Bind Year}"
+                        <TextBlock Grid.Column="1" Text="{x:Bind DateText}"
                                    VerticalAlignment="Bottom" HorizontalAlignment="Right"
                                    Style="{StaticResource CaptionTextBlockStyle}" />
                     </Grid>
