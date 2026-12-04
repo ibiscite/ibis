@@ -92,13 +92,9 @@ pub(super) fn read<'a>(
     if let Some(media) = media.filter(|_| !literal) {
         let (hits, total) = state
             .index
-            .search_rows(
-                &media.search,
-                request.limit,
-                request.libraries.as_deref(),
-                true,
-                &|| cancel.is_cancelled(),
-            )
+            .search_media(&media.search, request.limit, request.libraries.as_deref(), &|| {
+                cancel.is_cancelled()
+            })
             .ok_or_else(|| error(ErrorCode::Cancelled))?;
         if hits.first().is_some_and(|hit| !hit.partial && !hit.typo) {
             reading.shorthand = Some(media);

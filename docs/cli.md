@@ -129,26 +129,13 @@ beyond the requested search page still makes a bare key ambiguous.
 An empty selection prints no bytes. `--keys` conflicts with `--json`;
 both machine forms always omit decoration.
 
-Search groups matching records by DOI before applying the row limit. Records without a DOI
-keep separate rows. When more rows match, terminal stderr
+Search probes one extra candidate. When more matches exist, terminal stderr
 says `note: showing the first 10 matches; see more with --limit 20` for the default limit of 10.
 At the maximum of 1,000 it asks for more distinctive words instead.
 `ibis search lantern --file refs.bib --limit 1 --json` includes
 `"complete": false` if a second match exists, and true otherwise. This is
 separate from `source_health`, has the same meaning in MCP, and changes no
 exit code. Exact pasted key lists still return the whole selection.
-
-To cite a search row, pass its `row.reference` from `search --json` as a
-citation argument. Formatted output and shared keys use the representative.
-Differing keys use the one confirmed for that DOI in the current project
-bibliography, when there is one. Otherwise `cite --json` returns
-`data.outcome: "choose-library"` and the choices, with exit code 1.
-Repeat the same citation with `--record-id ID --choice-revision REVISION`
-after that row argument to choose its source. MCP returns the same outcome
-and takes `record_id` and `choice_revision` on the corresponding item.
-Use `--choose-library` or MCP's `choose_library` to see candidates even when
-a default is available. A library refresh or project change can require a
-fresh choice.
 
 Unknown keys give up to three close spelling suggestions from the same open
 libraries, with bounded work. `ibis show vale2024lantern --file refs.bib`
@@ -214,10 +201,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `KEY…` | Citation keys or row references from search, in citation order |
-| `--choose-library` | Show candidate outputs for the given search row references |
-| `--record-id ID` | Choose this record for the preceding search row |
-| `--choice-revision REVISION` | Revision returned with the library choices |
+| `KEY…` | Citation keys, in the order they appear in the citation |
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--request` | Read the whole request from stdin as JSON; see: ibis schema cite |
 | `--records` | Cite every CSL-JSON record in the array on stdin, with no library; see: ibis schema records |

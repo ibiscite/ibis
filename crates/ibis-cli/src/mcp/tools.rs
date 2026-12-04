@@ -14,7 +14,7 @@ use ibis_core::destination::destination;
 use ibis_engine::catalogue::Audience;
 use ibis_engine::health::{Checked, SourceFinding, SourceHealth};
 use ibis_engine::outputs;
-use ibis_engine::request::{ItemSelector, RecordsRequest, SearchRequest, ShowRequest, StylesRequest};
+use ibis_engine::request::{RecordsRequest, SearchRequest, ShowRequest, StylesRequest};
 use ibis_engine::{Cancellation, Engine};
 use serde_json::{Map, Value, json};
 use std::borrow::Cow;
@@ -419,9 +419,7 @@ fn search_output() -> Value {
     let mut hit = record_output();
     hit["properties"]["partial"] = json!({"type": "boolean", "description": "Part of the query matched; ask first."});
     hit["properties"]["typo"] = json!({"type": "boolean", "description": "Spelling was corrected; ask first."});
-    hit["properties"]["row"] =
-        json!({"type": "object", "description": "The row ID, representative, DOI and all source candidates."});
-    hit["required"] = json!(["ref", "partial", "typo", "row"]);
+    hit["required"] = json!(["ref", "partial", "typo"]);
     json!({
         "type": "object",
         "properties": {
@@ -465,6 +463,7 @@ fn search(
             .as_bool()
             .ok_or_else(|| Refusal::bad(ToolProblem::Shorthand, &[]))?,
     };
+    // The engine probes one extra candidate and reports completeness.
     let result = engine.search(
         &SearchRequest {
             interpret_locator: shorthand,
@@ -474,21 +473,21 @@ fn search(
         },
         cancel,
     )?;
-    let mut complete = result.complete && result.hits.len() <= limit;
+    let records: Vec<_> = result
+        .hits
+        .iter()
+        .filter_map(|hit| match &hit.item.object {
+            LibraryObject::Record(record) => Some((hit, record)),
+            _ => None,
+        })
+        .collect();
+    let mut complete = result.complete && records.len() <= limit;
     let snapshot = engine.snapshot()?;
     let mut hits = Vec::new();
     let mut size = 0;
-    for hit in result.hits.iter().take(limit) {
-        let reference = if hit.row.doi.is_some() {
-            hit.row.reference.clone()
-        } else {
-            checked_reference(&snapshot, &hit.item)
-        };
-        let mut data = view::summary_fields(&hit.summary, reference);
-        if let Some(doi) = &hit.row.doi {
-            data.insert("doi".into(), json!(doi));
-        }
-        data.insert("row".into(), json!(hit.row));
+    for (hit, record) in records.into_iter().take(limit) {
+        let reference = checked_reference(&snapshot, &hit.item);
+        let mut data = view::summary(&CitableFields::new(record.csl.to_map()), reference);
         data.insert("partial".into(), json!(hit.partial));
         data.insert("typo".into(), json!(hit.typo));
         // Each hit is sent as JSON, and again as a shorter line of the summary.
@@ -562,10 +561,7 @@ fn show(engine: &Engine, _: &Formats, arguments: &Map<String, Value>, cancel: &C
         LibraryObject::Record(record) => {
             let citable = CitableFields::new(record.csl.to_map());
             let snapshot = engine.snapshot()?;
-            let reference = arguments["ref"]
-                .as_str()
-                .filter(|reference| ibis_engine::is_row_reference(reference))
-                .map_or_else(|| checked_reference(&snapshot, &shown), str::to_owned);
+            let reference = checked_reference(&snapshot, &shown);
             let mut data = view::summary(&citable, reference);
             data.insert("fields".into(), view::details(&citable));
             data.insert("provenance".into(), json!(PROVENANCE));
@@ -587,15 +583,6 @@ fn selected(
         .and_then(Value::as_str)
         .filter(|reference| !reference.is_empty())
         .ok_or_else(|| Refusal::bad(ToolProblem::Reference, &[]))?;
-    if ibis_engine::is_row_reference(reference) {
-        let representative = engine.row_representative(reference)?;
-        let item = ItemSelector::Id(representative.object.id().clone());
-        let found = engine.show_checked(&ShowRequest { item })?;
-        if found.value.fingerprints != representative.fingerprints {
-            return Err(Refusal::bad(ToolProblem::StaleReference, &[]));
-        }
-        return Ok(found);
-    }
     let snapshot = engine.snapshot()?;
     let (item, check) = view::parse(reference, &snapshot, cancel)?;
     let found = engine.show_checked(&ShowRequest { item })?;
@@ -610,9 +597,6 @@ fn cite_input() -> Value {
         "type": "object",
         "properties": {
             "ref": {"type": "string", "description": "A ref from search."},
-            "choose_library": {"type": "boolean", "description": "Show this row's candidate outputs even when a default is available."},
-            "record_id": {"type": "string", "description": "The chosen record ID from a choose-library outcome."},
-            "choice_revision": {"type": "string", "description": "The revision returned with the library choices."},
             "locator": {"type": "string", "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\"."},
             "prefix": {"type": "string", "description": "Such as \"see\"."},
             "suffix": {"type": "string", "description": "Text after this item."},
@@ -644,8 +628,6 @@ fn cite_output() -> Value {
         "type": "object",
         "properties": {
             "text": {"type": "string"},
-            "outcome": {"const": "choose-library"},
-            "choices": {"type": "array", "items": {"type": "object"}},
             "language": {"type": "string", "description": "The language a formatted citation is written in."},
             "notices": {"type": "array"},
             "losses": {"type": "array", "description": "What was asked for but could not be shown."},
@@ -657,10 +639,7 @@ fn cite_output() -> Value {
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
         },
-        "anyOf": [
-            {"required": ["text", "notices", "losses", "provenance", "source_health"]},
-            {"required": ["outcome", "choices"]}
-        ]
+        "required": ["text", "notices", "losses", "provenance", "source_health"]
     })
 }
 
@@ -762,40 +741,6 @@ fn cite_submitted(
             .as_bool()
             .ok_or_else(|| Refusal::bad(ToolProblem::KeepOrder, &[]))?,
     };
-    let rows = items
-        .iter()
-        .enumerate()
-        .map(|(item, fields)| {
-            let reference = fields["ref"].as_str().unwrap_or_default();
-            let is_row = ibis_engine::is_row_reference(reference);
-            let selection = match (fields.get("record_id"), fields.get("choice_revision")) {
-                (None, None) => None,
-                (Some(Value::String(record_id)), Some(revision)) if is_row => {
-                    let revision =
-                        serde_json::from_value(revision.clone()).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
-                    Some(ibis_engine::RowSelection {
-                        record_id: record_id.clone(),
-                        revision,
-                    })
-                }
-                _ => return Err(EngineError::new(ErrorCode::BadInput)),
-            };
-            let choose = match fields.get("choose_library") {
-                None => false,
-                Some(Value::Bool(choose)) if is_row && (selection.is_none() || !choose) => *choose,
-                _ => return Err(EngineError::new(ErrorCode::BadInput)),
-            };
-            Ok(is_row.then(|| ibis_engine::CitationRow {
-                item,
-                reference: reference.to_owned(),
-                selection,
-                choose,
-            }))
-        })
-        .collect::<Result<Vec<_>, _>>()?
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>();
     let items = items
         .iter()
         .enumerate()
@@ -817,7 +762,7 @@ fn cite_submitted(
     let by_key = arguments["items"].as_array().into_iter().flatten().any(|item| {
         item["ref"]
             .as_str()
-            .is_some_and(|reference| !reference.starts_with("id:") && !ibis_engine::is_row_reference(reference))
+            .is_some_and(|reference| !reference.starts_with("id:"))
     });
     let request = CitationRequest {
         items,
@@ -828,22 +773,17 @@ fn cite_submitted(
         strict: strict(arguments)?,
         output_locale: locale,
     };
-    let resolved = match engine.resolve_rows(&request, &rows, writing.as_ref(), cancel)? {
-        ibis_engine::RowResolution::Choose(choice) => return Ok(json!(choice)),
-        ibis_engine::RowResolution::Cite(resolved) => resolved,
-    };
     let prepared = if let Some(submission) = submission {
-        submission.prepare(&resolved.request, by_key)?
+        submission.prepare(&request, by_key)?
     } else {
-        std::sync::Arc::new(engine.prepare_consulting(&resolved.request, by_key, cancel)?)
+        std::sync::Arc::new(engine.prepare_consulting(&request, by_key, cancel)?)
     };
     let (result, source_health, bibliography) = if let Some(writing) = writing {
-        let result = resolved.project_citation(engine, &writing, &prepared, cancel)?;
+        let result = engine.writing_prepared(&writing, &request, &prepared, cancel)?;
         (result.citation, result.source_health, result.bibliography)
     } else {
         (prepared.result().clone(), prepared.source_health().clone(), None)
     };
-    resolved.check(engine)?;
     let mut answer = written(&result, count, arguments)?;
     answer["provenance"] = json!(PROVENANCE);
     if let Some(destination) = destination {

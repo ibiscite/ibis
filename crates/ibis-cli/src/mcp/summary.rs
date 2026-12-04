@@ -181,27 +181,6 @@ fn show(data: &Map<String, Value>) -> Vec<String> {
 }
 
 fn cite(data: &Map<String, Value>) -> Vec<String> {
-    if data.get("outcome").and_then(Value::as_str) == Some("choose-library") {
-        let mut lines = vec!["Choose library. Show the user the outputs and ask which one to cite. Repeat the request with that item's record_id and choice_revision.".into()];
-        for choice in array(data, "choices") {
-            let item = choice["item"].as_u64().unwrap_or_default() + 1;
-            let revision = choice["revision"].as_str().unwrap_or_default();
-            lines.push(format!("Item {item}, choice_revision {revision}"));
-            for candidate in choice["candidates"].as_array().into_iter().flatten() {
-                let source = candidate["candidate"]["source_label"]
-                    .as_str()
-                    .map(line)
-                    .unwrap_or_default();
-                let record = candidate["candidate"]["record_id"].as_str().unwrap_or_default();
-                let text = candidate["text"]
-                    .as_str()
-                    .map(line)
-                    .unwrap_or_else(|| "Citation unavailable".into());
-                lines.push(format!("- {source}: {text} ({record})"));
-            }
-        }
-        return lines;
-    }
     let citation = data
         .get("text")
         .cloned()
