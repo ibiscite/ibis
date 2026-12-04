@@ -86,6 +86,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return window
     }
     private var welcomeWindow: WelcomeWindow?
+    /// Accepted toggles, so a launch still reading settings yields to one.
+    private var toggleCount = 0
 
     private var welcome: WelcomeWindow {
         if let welcomeWindow { return welcomeWindow }
@@ -106,6 +108,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 store.applySettings(saved, resetTextSize: resetText)
                 menuState.appliedSettings(saved)
                 statusMenu.update()
+                // An open Settings shows the change too; the welcome rereads when it comes forward.
+                settingsWindow?.didSelectLibrary(saved)
             }
         )
         welcomeWindow = window
@@ -233,8 +237,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func open(for request: PickerOpening) {
         guard request.shouldShow else { return }
         guard launch.file == nil else { return showPicker(for: request) }
+        let toggles = toggleCount
         Task {
             let saved = try? await engine.readSettings()
+            // A toggle while the engine answered has already opened or closed Ibis.
+            guard toggles == toggleCount else { return }
             if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen { showWelcome() }
             else { showPicker(for: request) }
         }
@@ -413,6 +420,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func toggle() {
         guard !updates.restarting else { return }
+        toggleCount += 1
         if panel.pickerIsOpen { panel.dismiss() } else { panel.summon() }
     }
 
@@ -493,8 +501,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         chooser.canChooseDirectories = false
         chooser.allowsMultipleSelection = false
         chooser.directoryURL = missing?.deletingLastPathComponent()
-        // Settings knows the extensions once it has read; the Welcome window asks Zotero discovery first.
-        let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions : settingsWindow?.libraryExtensions) ?? []
+        // Settings and the welcome know the extensions once they have read.
+        let windowExtensions = window != nil && window === welcomeWindow?.window
+            ? welcomeWindow?.libraryExtensions : settingsWindow?.libraryExtensions
+        let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions : windowExtensions) ?? []
         chooser.allowedContentTypes = supported.compactMap { UTType(filenameExtension: $0) }
         if window == nil { activateTitledWindow() }
         let fromSettings = window != nil

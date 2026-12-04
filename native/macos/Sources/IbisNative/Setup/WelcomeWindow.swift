@@ -74,13 +74,19 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         loginItem.refresh()
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
+    /// Settings may have changed a row while the welcome was behind it.
+    func windowDidBecomeKey(_ notification: Notification) {
+        refreshFacts()
+        model.read()
+    }
     func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
     /// Escape closes the welcome; the Help menu brings it back.
     override func cancelOperation(_ sender: Any?) { close() }
 
     /// A library chosen anywhere shows here too.
     func didSelectLibrary(_ saved: SettingsResult) { model.confirmLibrary(saved) }
+
+    var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
 
     /// First run: no library is saved yet.
     static func isFirstRun(_ saved: SettingsResult) -> Bool { saved.libraries.isEmpty }

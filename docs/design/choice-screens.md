@@ -2,14 +2,14 @@
 
 ## Welcome window
 
-On first run, when no library is saved yet, Ibis opens the Welcome window
-instead of the picker (the maintainer, 2026-12-04, choice A; decision
-[0071](../decisions/0071-native-consolidation.md) point 3). Help › **Welcome to
-Ibis** opens it again at its first step. A library file given at launch is a
+On first run, when no library is saved yet, Ibis on the Mac opens the Welcome
+window instead of the picker; Windows and Linux draw it next (the maintainer,
+2026-12-04, choice A; decision [0071](../decisions/0071-native-consolidation.md)
+point 3). Help › **Welcome to Ibis** opens it again at its first step. A library file given at launch is a
 library, so it does not welcome.
 
 The engine declares the steps in `onboarding` beside the Settings panes, so
-every shell shows the same four in the same order, each a title, a line and
+every shell can show the same four in the same order, each a title, a line and
 Settings rows drawn by the Settings renderers. A row's status and fix come
 from the engine there as in Settings, and a step whose rows a system cannot
 offer keeps its words.
