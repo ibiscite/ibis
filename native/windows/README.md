@@ -18,7 +18,7 @@ to restore the engine's usual format.
 
 When a work appears in several libraries, its result lists them on a source
 button. Open it to choose a library for the preview. If the format's keys
-differ and the project can't resolve them, **Choose library…** opens the same
+differ and the project can't resolve them, **Choose Source…** opens the same
 list from the citation bar. Each library shows its exact output. Use Down or
 Up to select one, then Return to copy it. Escape goes back to the results.
 
@@ -83,10 +83,11 @@ input and assistive technology need a Windows desktop.
 
 The picker sends and decodes every engine call through `EngineContract.g.cs`,
 which `node scripts/gen.mjs` generates from the engine's method schemas. The
-contract test decodes every reply in `fixtures/shell-replies`, re-encodes it
-without losing a value, and checks that each request is written exactly as the
-fixture records it:
+contract test decodes every reply the daemon tests capture into
+`target/shell-replies`, re-encodes it without losing a value, and checks that
+each request is written exactly as the capture records it:
 
 ```powershell
+cargo test --locked -p ibis --test daemon shell_replies
 dotnet run --project native/windows/ContractTests
 ```

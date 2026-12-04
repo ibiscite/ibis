@@ -9,7 +9,7 @@ project bibliography confirms exactly one of the differing keys for that DOI,
 Return uses that key. Formatted text and matching keys use the highest-ranked
 record.
 
-When differing keys remain unresolved, the bar shows **Choose library…**. The
+When differing keys remain unresolved, the bar shows **Choose Source…**. The
 chooser lists each library with its exact citation output and starts with no
 selection. Use the arrows to select a library, Return to finish delivery and
 Escape to go back to the results. Open the source mark to try a library in the

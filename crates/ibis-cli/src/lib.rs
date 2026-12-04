@@ -2264,7 +2264,7 @@ fn finish_citation(
         headless::Citation::ChooseLibrary(alternative) => {
             let choices = &alternative.choices;
             let mut lines =
-                vec!["Choose library… Repeat the citation with --record-id and --choice-revision.".to_owned()];
+                vec!["Choose Source… Repeat the citation with --record-id and --choice-revision.".to_owned()];
             for choice in choices {
                 lines.push(format!(
                     "Item {} (revision {})",

@@ -10,7 +10,7 @@ successful copy, the next citation uses the usual format.
 
 Grouped results show the libraries holding the reference. Choose the source
 mark to change the preview. When citation keys differ and the project's
-bibliography leaves the choice open, **Choose library…** lists each library's
+bibliography leaves the choice open, **Choose Source…** lists each library's
 exact output. Use the arrow keys to choose and Enter to copy. Escape returns
 to the results.
 
@@ -50,9 +50,11 @@ private picker stream. The engine owns the library, results, highlighted item,
 preview and copy ticket. GTK owns the window, focus and clipboard.
 
 Run the GTK tests and the X11 keyboard and clipboard check on Ubuntu with
-Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed:
+Xvfb, Openbox, xdotool, xclip and the distribution's `python3-pyatspi` installed.
+The decoder test reads the shell replies the first command captures into `target/shell-replies`:
 
 ```sh
+cargo test --locked -p ibis --test daemon shell_replies
 LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
 xvfb-run -a dbus-run-session -- /usr/bin/python3 native/linux/check-picker.py target/debug/ibis-gtk
 ```

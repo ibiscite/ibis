@@ -1096,7 +1096,7 @@ fn a_project_bibliography_change_redraws_the_ticket_and_reasks_a_stale_choice() 
     assert_eq!(denied.unwrap_err(), CitationError::ChangedItem.into());
 
     let state = act(&mut picker, &engine, query);
-    assert_eq!(state.screen.bar_title, "Choose library…");
+    assert_eq!(state.screen.bar_title, "Choose Source…");
     let preview = state.preview.unwrap();
     assert!(preview.problem.is_none() && preview.ticket.is_empty());
     let choices = preview.alternative.unwrap();

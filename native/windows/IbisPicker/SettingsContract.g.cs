@@ -143,7 +143,7 @@ internal static partial class SettingsDeclaration {
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
-            ["chooseLibrary"] = "Choose library…",
+            ["chooseLibrary"] = "Choose Source…",
             ["useLibrary"] = "Use Library",
             ["copyCitation"] = "Copy Citation",
             ["settings"] = "Settings…",

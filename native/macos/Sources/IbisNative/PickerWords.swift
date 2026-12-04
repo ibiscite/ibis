@@ -247,7 +247,7 @@ enum PickerWords {
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
-            .chooseLibrary: "Choose library…",
+            .chooseLibrary: "Choose Source…",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",

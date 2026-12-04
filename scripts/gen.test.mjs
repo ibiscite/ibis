@@ -9,7 +9,7 @@ import { OUTPUTS } from "./generated-paths.mjs";
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
   writeFileSync(join(folder, "tauri-settings.json"), '{"pages":[],"rows":[]}');
-  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish.","open":"Open Ibis","choose":"Choose Library…","chooseLibrary":"Choose library…","useLibrary":"Use Library","copyCitation":"Copy Citation","settings":"Settings…","quit":"Quit Ibis"}}');
+  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish.","open":"Open Ibis","choose":"Choose Library…","chooseLibrary":"Choose Source…","useLibrary":"Use Library","copyCitation":"Copy Citation","settings":"Settings…","quit":"Quit Ibis"}}');
   for (const schema of ["settings-schema.json", "settings-desktop-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }

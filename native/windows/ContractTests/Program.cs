@@ -5,13 +5,15 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
-// Every golden shell turn in fixtures/shell-replies decodes through the
-// client's own reply decoder, every value it holds survives decoding, and the
-// client writes each request frame from generated records alone.
+// Every shell turn the daemon tests capture into target/shell-replies decodes
+// through the client's own reply decoder, every value it holds survives
+// decoding, and the client writes each request frame from generated records
+// alone. Capture them first: cargo test -p ibis --locked --test daemon shell_replies
 var failures = new List<string>();
-var turns = Turns(Path.GetFullPath(Path.Combine(Here(), "../../../fixtures/shell-replies")));
+string corpus = Path.GetFullPath(Path.Combine(Here(), "../../../target/shell-replies"));
+var turns = Directory.Exists(corpus) ? Turns(corpus) : new List<Turn>();
 if (turns.Count == 0)
-    failures.Add("no shell reply fixtures");
+    failures.Add($"no captured shell replies in {corpus}; run cargo test -p ibis --locked --test daemon shell_replies");
 
 var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Info)>>
 {
@@ -57,11 +59,11 @@ foreach (var turn in turns)
     }
 }
 foreach (string method in EngineMethods.Names.Where(method => turns.All(turn => turn.Method != method)))
-    failures.Add($"{method}: no fixture replies to this method");
+    failures.Add($"{method}: no captured turn replies to this method");
 
 var turnsByName = turns.ToDictionary(turn => turn.Name);
 
-// The recorder splits one picker session across several fixture files.
+// The capture splits one picker session across several files.
 (string Ticket, string ContentHash) RecordedPreview(string turnName)
 {
     var preview = turnsByName[turnName].Reply["result"]?["preview"];
@@ -75,47 +77,48 @@ var lanternPreview = RecordedPreview("picker-act.json turn 0");
 var bridgePreview = RecordedPreview("picker-act.type-more.json turn 0");
 var afterDeliveryPreview = RecordedPreview("picker-deliver.json turn 1");
 
-// Each request the shells send, built from the generated records, writes the fixture's frame.
-var requests = new Dictionary<string, Func<long, byte[]>>
+// Each request the shells send, built from the generated records, writes the captured frame.
+// Library paths are the run's own, taken from the frame.
+var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
 {
-    ["diagnostics-report.json turn 0"] = id => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
+    ["diagnostics-report.json turn 0"] = (id, _) => Request(EngineMethods.DiagnosticsReport, id, new DiagnosticsRequest(
         new ShellFacts(AppBuild: "1.1-invented", AppVersion: "0.0.1-invented", OsVersion: "26.1", System: ShellSystem.Macos,
             Deliveries: [new DeliveryFact("com.example.writer", DeliveryOutcome.Pasted, AppVersion: "14.2"),
                 new DeliveryFact("com.example.notes", DeliveryOutcome.SecureInput)],
             LastConnectionError: "no-engine", PastePermission: true, SecureInput: false, ShortcutRegistered: true,
             Updates: new UpdateFacts(Staged: false, LastGrantCheck: new UpdateGrantCheck(
                 After: true, AtMs: 1764000000000, FromBuild: "1.0-invented", ToBuild: "1.1-invented", Before: true))))),
-    ["picker-act.add.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
-    ["picker-act.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
-    ["picker-act.refused-in-practice.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
-    ["picker-act.type-more.json turn 0"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
-    ["picker-capture-policy.json turn 0"] = id => Request(EngineMethods.PickerCapturePolicy, id,
+    ["picker-act.add.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
+    ["picker-act.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-act.refused-in-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
+    ["picker-act.type-more.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
+    ["picker-capture-policy.json turn 0"] = (id, _) => Request(EngineMethods.PickerCapturePolicy, id,
         new PickerCapturePolicyRequest(App: "com.example.writer")),
-    ["picker-deliver.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+    ["picker-deliver.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: bridgePreview.ContentHash,
         Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: bridgePreview.Ticket)),
-    ["picker-deliver.json turn 1"] = id => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
-    ["picker-deliver.refused.json turn 0"] = id => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
+    ["picker-deliver.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
         Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
-    ["picker-format.json turn 0"] = id => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
-    ["picker-forms.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+    ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
+    ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
-    ["picker-forms.refused.json turn 0"] = id => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
+    ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: "unknown")),
-    ["picker-open.json turn 0"] = id => Request(EngineMethods.PickerOpen, id,
+    ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
-    ["picker-practice.complete.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
-    ["picker-practice.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestOpen(Language.EnUS)),
-    ["picker-practice.refused.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
-    ["picker-practice.type.json turn 0"] = id => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
-    ["settings-change.choose-file.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
-        new SettingsChangeRequestChooseFile("/invented/library.bib")),
-    ["settings-change.json turn 0"] = id => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
+    ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestOpen(Language.EnUS)),
+    ["picker-practice.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
+    ["picker-practice.type.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
+    ["settings-change.choose-file.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id, new SettingsChangeRequestSet(
         SettingsPreference.Appearance, new PreferenceValueString("dark"))),
-    ["settings-change.refused.json turn 0"] = id => Request(EngineMethods.SettingsChange, id,
-        new SettingsChangeRequestChooseFile("/invented/missing.bib")),
-    ["settings-read.json turn 0"] = id => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-change.refused.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
 };
 foreach (var turn in turns)
 {
@@ -124,7 +127,7 @@ foreach (var turn in turns)
         failures.Add($"{turn.Name}: the test builds no request for this turn");
         continue;
     }
-    string written = Canonical(JsonNode.Parse(request(turn.Id)));
+    string written = Canonical(JsonNode.Parse(request(turn.Id, turn.Request["params"]!.AsObject())));
     string expected = Canonical(turn.Request);
     if (written != expected)
         failures.Add($"{turn.Name}: request differs\n  expected {expected}\n  written  {written}");
@@ -160,7 +163,7 @@ foreach (string failure in failures)
     Console.Error.WriteLine(failure);
 Console.WriteLine(failures.Count == 0
     ? $"Decoded and re-encoded {turns.Count} shell turns with the generated contract."
-    : $"{failures.Count} shell reply fixture checks failed.");
+    : $"{failures.Count} shell reply checks failed.");
 return failures.Count == 0 ? 0 : 1;
 
 void CheckBadReply(string name, byte[] frame)
@@ -253,8 +256,8 @@ static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> fa
     }
 
     var settings = Reply(EngineMethods.SettingsChange, "settings-change.choose-file.json");
-    Expect(settings.Libraries.FirstOrDefault()?.File == "/invented/library.bib", "the chosen library file");
-    Expect(settings.Version == "0.0.0-fixture", "the engine version");
+    Expect(settings.Libraries.FirstOrDefault()?.File?.EndsWith("invented.bib") == true, "the chosen library file");
+    Expect(!string.IsNullOrEmpty(settings.Version), "the engine version");
     var opened = Reply(EngineMethods.PickerOpen, "picker-open.json");
     Expect(opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready, "the opened library is ready");
     var both = Reply(EngineMethods.PickerAct, "picker-act.type-more.json");
