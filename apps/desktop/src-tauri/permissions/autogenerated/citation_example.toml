@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-citation-example"
+description = "Enables the citation_example command without any pre-configured scope."
+commands.allow = ["citation_example"]
+
+[[permission]]
+identifier = "deny-citation-example"
+description = "Denies the citation_example command without any pre-configured scope."
+commands.deny = ["citation_example"]

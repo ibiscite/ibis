@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-citation-details"
+description = "Enables the citation_details command without any pre-configured scope."
+commands.allow = ["citation_details"]
+
+[[permission]]
+identifier = "deny-citation-details"
+description = "Denies the citation_details command without any pre-configured scope."
+commands.deny = ["citation_details"]

@@ -209,11 +209,15 @@ fn command() -> Command {
                 "Read the libraries chosen in the Ibis app, read-only; search, show, cite, libraries and doctor do this when no library is named",
             ),
     );
-    // `records` is `cite --records` here, and `ibis call records`.
-    for method in Method::ALL.into_iter().filter(|method| *method != Method::Records) {
+    // `records` is `cite --records` here, and `ibis call records`; a
+    // document's fields come from its add-in, through `ibis call fields`.
+    for method in Method::ALL
+        .into_iter()
+        .filter(|method| !matches!(method, Method::Records | Method::Fields))
+    {
         let subcommand = Command::new(method.as_str());
         root = root.subcommand(match method {
-            Method::Records => subcommand,
+            Method::Records | Method::Fields => subcommand,
             Method::Libraries => subcommand.about("List the libraries and their warnings"),
             Method::Search => subcommand
                 .about("Find references")
@@ -1221,16 +1225,23 @@ fn key_failure(
     libraries_open: bool,
 ) -> Failure {
     let suggest = error.code == ErrorCode::NotFound && error.reason.is_none() && libraries_open;
-    let KeyAdvice { warnings, suggestions } = if suggest
+    let KeyAdvice {
+        warnings,
+        suggestions,
+        libraries,
+    } = if suggest
         || matches!(
             error.reason,
-            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry)
+            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry | ErrorReason::AmbiguousKey)
         ) {
         engine.key_advice(key, error.reason)
     } else {
         KeyAdvice::default()
     };
-    let mut failure = Failure::explained(error, human::key_failure(key, error, libraries_open, &warnings));
+    let mut failure = Failure::explained(
+        error,
+        human::key_failure(key, error, libraries_open, &warnings, &libraries),
+    );
     if suggest {
         let unique = suggestions.first().filter(|key| {
             engine
@@ -1720,7 +1731,7 @@ fn run_method<R: BufRead>(
         _ => human::Holdings::NoLibrary,
     };
     let params = match method {
-        Method::Records => return Err(EngineError::new(ErrorCode::Usage).into()),
+        Method::Records | Method::Fields => return Err(EngineError::new(ErrorCode::Usage).into()),
         Method::Libraries => json!({"action":"list"}),
         Method::Search => {
             let query = args.get_one::<String>("query").map_or("", String::as_str);
