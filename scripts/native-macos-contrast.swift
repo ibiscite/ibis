@@ -48,6 +48,21 @@ private struct Screenshot {
         return (Double(bins.indices.max { bins[$0] < bins[$1] } ?? 0) + 0.5) / 64
     }
 
+    /// Whether the word's fill ends just above and just below the line, as a
+    /// button's bezel does. A selected result row's fill runs on into the
+    /// row's other line.
+    func isEnclosed(_ box: CGRect, background: Double) -> Bool {
+        let top = Int((1 - box.maxY) * Double(height)), bottom = Int((1 - box.minY) * Double(height))
+        let reach = Int(Double(bottom - top) * 0.8)
+        let left = max(0, Int(box.minX * Double(width))), right = min(width, Int(box.maxX * Double(width)))
+        func differs(_ y: Int) -> Bool {
+            guard y >= 0, y < height, right > left else { return true }
+            let row = stride(from: left, to: right, by: 2).map { luminance(x: $0, y: y) }.sorted()
+            return abs(row[row.count / 2] - background) > 0.03
+        }
+        return differs(top - reach) && differs(bottom + reach)
+    }
+
     func contrast(in box: CGRect) -> (ratio: Double, background: Double)? {
         let left = max(0, Int(box.minX * Double(width)))
         let right = min(width, Int(ceil(box.maxX * Double(width))))
@@ -70,7 +85,7 @@ private struct Screenshot {
     }
 }
 
-private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double)
+private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double, enclosed: Bool)
 
 private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double) {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
@@ -97,7 +112,8 @@ private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double)
             guard token.contains(where: { $0.isLetter || $0.isNumber }),
                   let word = try? text.boundingBox(for: token.startIndex..<token.endIndex),
                   let contrast = pixels.contrast(in: word.boundingBox) else { return nil }
-            return (String(token), contrast.ratio, word.boundingBox, contrast.background)
+            return (String(token), contrast.ratio, word.boundingBox, contrast.background,
+                    pixels.isEnclosed(word.boundingBox, background: contrast.background))
         }
         return words.isEmpty ? nil : words
     }
@@ -136,20 +152,41 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
         && abs(reading.background - dark.background) > 0.04
 }
 
-/// A footer or notice word on a fill that is not the panel's own surface sits
-/// inside a system button: the default button's accent, a bordered button's
-/// bezel or a disabled control. The system draws that text; the floor is for
-/// Ibis's own. Only the two lowest text rows, the footer and the notice line
-/// above it, hold such buttons; a selected result row is Ibis's own drawing.
+/// A word on a fill that is not the panel's own surface may sit inside a
+/// system button: the default button's accent, a bordered button's bezel or
+/// a disabled control. The system draws that text; the floor is for Ibis's
+/// own. A button's fill ends just above and below its title, and footer
+/// buttons share the Actions button's row. A selected result row is Ibis's
+/// own drawing: its fill runs on into the row's other line.
 private func isOnSystemControl(_ reading: Reading, surface: Double, among words: [Reading]) -> Bool {
     guard abs(reading.background - surface) > 0.04 else { return false }
-    var rows: [CGRect] = []
-    for word in words.sorted(by: { $0.box.midY < $1.box.midY }) {
-        if let last = rows.last, abs(word.box.midY - last.midY) < last.height / 2 { continue }
-        rows.append(word.box)
-        if rows.count == 2 { break }
+    let footer = words.first(where: { $0.text == "Actions" })?.box
+    let onFooter = footer.map { abs(reading.box.midY - $0.midY) < $0.height / 2 } ?? false
+    // A title's words share one bezel; the rounded ends can hide it from one word.
+    let enclosed = reading.enclosed || words.contains { other in
+        other.enclosed && abs(other.background - reading.background) < 0.02
+            && abs(other.box.midY - reading.box.midY) < reading.box.height / 2
+            && min(abs(other.box.minX - reading.box.maxX), abs(reading.box.minX - other.box.maxX)) < reading.box.height
     }
-    return rows.contains { abs(reading.box.midY - $0.midY) < $0.height / 2 }
+    guard enclosed || onFooter else { return false }
+    return !words.contains { other in
+        let rise = abs(other.box.midY - reading.box.midY)
+        return !other.enclosed && abs(other.background - reading.background) < 0.02
+            && rise > reading.box.height / 2 && rise < reading.box.height * 2.5
+            && other.box.maxX > reading.box.minX - reading.box.height * 4
+            && other.box.minX < reading.box.maxX + reading.box.height * 4
+    }
+}
+
+/// The paste permission alert is the system's own. Its two buttons stack
+/// on the lowest two rows.
+private func isAlertButton(_ reading: Reading, state: Substring, among words: [Reading]) -> Bool {
+    guard state == "permission" else { return false }
+    let below = words.filter { $0.box.midY < reading.box.midY - reading.box.height / 2 }
+    let rows = below.reduce(into: [CGFloat]()) { rows, word in
+        if !rows.contains(where: { abs($0 - word.box.midY) < word.box.height / 2 }) { rows.append(word.box.midY) }
+    }
+    return rows.count < 2
 }
 
 /// States whose footer controls are disabled by design; WCAG exempts inactive controls.
@@ -206,6 +243,8 @@ for path in screenshots {
             if !settings {
                 if isOnSystemControl(word, surface: measured.surface, among: words) {
                     role = "a system control's own drawing"
+                } else if isAlertButton(word, state: state, among: words) {
+                    role = "the system alert's own buttons"
                 } else if isInactiveFooter(word, state: state, among: words) {
                     role = "a disabled footer control"
                 } else {
@@ -218,7 +257,7 @@ for path in screenshots {
             } else {
                 return true
             }
-            print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
+            print(String(format: "contrast %@: %.2f:1 for %@ on %@ (documented departure)", shot, word.ratio, word.text, role))
             return false
         }
         // The permission guide holds two lines; every other shot holds at least three.
