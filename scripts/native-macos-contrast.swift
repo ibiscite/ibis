@@ -63,6 +63,15 @@ private struct Screenshot {
         return differs(top - reach) && differs(bottom + reach)
     }
 
+    /// The footer's own glass, read in the gap left of the Actions button's bezel.
+    func glass(leftOf box: CGRect) -> Double? {
+        let x = Int((box.minX - box.height * 1.2 * Double(height) / Double(width)) * Double(width))
+        let top = Int((1 - box.maxY) * Double(height)), bottom = Int((1 - box.minY) * Double(height))
+        guard x >= 0, top >= 0, bottom <= height, bottom > top else { return nil }
+        let column = (top..<bottom).map { luminance(x: x, y: $0) }.sorted()
+        return column[column.count / 2]
+    }
+
     func contrast(in box: CGRect) -> (ratio: Double, background: Double)? {
         let left = max(0, Int(box.minX * Double(width)))
         let right = min(width, Int(ceil(box.maxX * Double(width))))
@@ -87,7 +96,7 @@ private struct Screenshot {
 
 private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double, enclosed: Bool)
 
-private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double) {
+private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double, glass: Double?) {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -118,7 +127,8 @@ private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double)
         return words.isEmpty ? nil : words
     }
     let bounds = lines.joined().map(\.box).reduce(CGRect.null) { $0.union($1) }
-    return (lines, bounds.isNull ? 0 : pixels.surface(in: bounds))
+    let actions = lines.joined().first { $0.text == "Actions" }
+    return (lines, bounds.isNull ? 0 : pixels.surface(in: bounds), actions.flatMap { pixels.glass(leftOf: $0.box) })
 }
 
 /// Vision can read the Settings magnifier and sidebar symbols as letters.
@@ -156,12 +166,14 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
 /// system button: the default button's accent, a bordered button's bezel or
 /// a disabled control. The system draws that text; the floor is for Ibis's
 /// own. A button's fill ends just above and below its title, and footer
-/// buttons share the Actions button's row. A selected result row is Ibis's
-/// own drawing: its fill runs on into the row's other line.
-private func isOnSystemControl(_ reading: Reading, surface: Double, among words: [Reading]) -> Bool {
+/// buttons share the Actions button's row on a fill other than the footer's
+/// glass, which holds Ibis's own citation text. A selected result row is
+/// Ibis's own drawing: its fill runs on into the row's other line.
+private func isOnSystemControl(_ reading: Reading, surface: Double, glass: Double?, among words: [Reading]) -> Bool {
     guard abs(reading.background - surface) > 0.04 else { return false }
     let footer = words.first(where: { $0.text == "Actions" })?.box
     let onFooter = footer.map { abs(reading.box.midY - $0.midY) < $0.height / 2 } ?? false
+        && glass.map { abs(reading.background - $0) > 0.04 } ?? false
     // A title's words share one bezel; the rounded ends can hide it from one word.
     let enclosed = reading.enclosed || words.contains { other in
         other.enclosed && abs(other.background - reading.background) < 0.02
@@ -241,7 +253,7 @@ for path in screenshots {
             guard word.ratio < minimumContrast else { return true }
             let role: String
             if !settings {
-                if isOnSystemControl(word, surface: measured.surface, among: words) {
+                if isOnSystemControl(word, surface: measured.surface, glass: measured.glass, among: words) {
                     role = "a system control's own drawing"
                 } else if isAlertButton(word, state: state, among: words) {
                     role = "the system alert's own buttons"
