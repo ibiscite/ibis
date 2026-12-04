@@ -979,6 +979,13 @@ serves the same `SKILL.md` itself with the MCP Skills extension
 Code in a terminal, offers `/ibis:ibis-cite` without the plugin. Marketplace
 or directory approval is not established by the repository configuration.
 
+Hosts with MCP Apps show `search` and `cite` answers in a card
+(`ui://ibis/card.html`): pick a hit to cite it, switch the style or between an
+in-text citation and a reference entry, and copy the result. The card asks for
+no network and only for clipboard writing; it shows library text as text, never
+as markup. Every other client gets the same answers as text and
+`structuredContent`.
+
 Settings backup/restore instructions live in
 [moving to a new computer](moving-to-a-new-computer.md).
 

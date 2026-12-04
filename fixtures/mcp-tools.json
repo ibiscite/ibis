@@ -1,5 +1,10 @@
 [
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://ibis/card.html"
+      }
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -214,6 +219,11 @@
     "title": "Show a reference"
   },
   {
+    "_meta": {
+      "ui": {
+        "resourceUri": "ui://ibis/card.html"
+      }
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,

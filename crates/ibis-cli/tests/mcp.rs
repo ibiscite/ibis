@@ -634,3 +634,51 @@ fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
         assert_eq!(unknown["error"]["code"], -32602);
     }
 }
+
+#[test]
+fn search_and_cite_name_a_card_for_hosts_with_mcp_apps() {
+    let (_dir, engine) = engine();
+    let discover = handle(&engine, &modern(1, "server/discover", json!({}))).unwrap();
+    assert!(discover["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/ui"].is_object());
+    let tools = handle(&engine, &modern(2, "tools/list", json!({}))).unwrap();
+    let card: Vec<&str> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|tool| tool["_meta"]["ui"]["resourceUri"] == "ui://ibis/card.html")
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(card, ["search", "cite"]);
+
+    let listed = handle(&engine, &modern(3, "resources/list", json!({}))).unwrap();
+    let listed = listed["result"]["resources"].as_array().unwrap();
+    let entry = listed
+        .iter()
+        .find(|resource| resource["uri"] == "ui://ibis/card.html")
+        .unwrap();
+    assert_eq!(entry["mimeType"], "text/html;profile=mcp-app");
+    let read = handle(
+        &engine,
+        &modern(4, "resources/read", json!({"uri": "ui://ibis/card.html"})),
+    )
+    .unwrap();
+    let content = &read["result"]["contents"][0];
+    assert_eq!(content["mimeType"], "text/html;profile=mcp-app");
+    assert_eq!(content["_meta"], entry["_meta"]);
+    // No network, no markup from a library, only the clipboard when asked.
+    assert_eq!(content["_meta"]["ui"]["csp"], json!({}));
+    assert_eq!(content["_meta"]["ui"]["permissions"], json!({"clipboardWrite": {}}));
+    let html = content["text"].as_str().unwrap();
+    assert!(html.starts_with("<!DOCTYPE html>"));
+    for unsafe_sink in [
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "document.write",
+        "src=",
+        "href=",
+        "eval(",
+    ] {
+        assert!(!html.contains(unsafe_sink), "{unsafe_sink}");
+    }
+}

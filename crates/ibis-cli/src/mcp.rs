@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex, mpsc};
 mod cancellation_tests;
 
 mod errors;
-mod skills;
+mod resources;
 mod summary;
 mod tools;
 mod view;
@@ -549,7 +549,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 None => return Some(error(id, -32602, "Unknown tool")),
             }
         }
-        method if skills::METHODS.contains(&method) => match skills::answer(method, &params) {
+        method if resources::METHODS.contains(&method) => match resources::answer(method, &params) {
             Ok(result) => result,
             Err(message) => return Some(error(id, -32602, message)),
         },
@@ -564,7 +564,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
 
 /// Tools, and the `ibis-cite` skill served as a resource.
 fn capabilities() -> Value {
-    json!({"tools": {}, "resources": {}, "extensions": {skills::EXTENSION: {}}})
+    json!({"tools": {}, "resources": {}, "extensions": resources::extensions()})
 }
 
 fn supported_versions() -> Vec<&'static str> {
