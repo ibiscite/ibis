@@ -958,7 +958,14 @@ marking it as data, and source-health notes report incomplete/stale results.
 Supported protocol revisions are `2026-07-28`, `2025-11-25` and `2025-06-18`.
 The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
-an available legacy revision.
+an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
+opens with `2025-06-18`; both were checked searching and citing.
+
+Every tool sets `_meta["anthropic/maxResultSizeChars"]` to the answer bound, so
+Claude Code keeps a whole answer in the conversation instead of saving answers
+over 50,000 characters to a file. The first answer, to `server/discover` or
+`initialize`, names the server with its icons inline as `data:` URIs, so no
+client fetches them from the network.
 
 MCP excludes notes, annotations, source paths, local links and credentialed
 addresses. Bibliographic field overrides in Extra still count as fields.
