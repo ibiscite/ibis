@@ -117,8 +117,8 @@ fn human_result_rows_cannot_inject_extra_lines_or_terminal_controls() -> Result<
             .replace("\x1b[0m", "");
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(!text.contains(['\u{1b}', '\u{202e}']));
-        // Search rows use the shared citable summary, which removes these controls.
-        assert!(text.contains("Synthetic [2Jsignals"), "{text:?}");
+        assert!(text.contains("\\u{1b}"));
+        assert!(text.contains("\\u{202e}"));
     }
     Ok(())
 }

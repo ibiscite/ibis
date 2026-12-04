@@ -235,9 +235,8 @@ final class EngineClient: @unchecked Sendable {
                 }
                 self.deliveries.record(app: app, result: delivered)
                 return delivered
-            } catch let rejection as Rejected {
+            } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
-                if rejection.data?.citationError == .changedItem { throw rejection }
                 throw DaemonError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
@@ -339,12 +338,6 @@ final class EngineClient: @unchecked Sendable {
     struct Rejected: Decodable, LocalizedError {
         struct Details: Decodable {
             let reason: String?
-            let citationError: CitationError?
-
-            enum CodingKeys: String, CodingKey {
-                case reason
-                case citationError = "citation_error"
-            }
         }
 
         let code: Int
