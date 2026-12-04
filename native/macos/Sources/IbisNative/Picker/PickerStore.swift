@@ -788,6 +788,10 @@ final class PickerStore: ObservableObject {
         removalTask?.cancel()
         send(.undo)
     }
+    func redo() {
+        removalTask?.cancel()
+        send(.redo)
+    }
     func keepOrder(_ on: Bool) { send(.keepOrder(on: on)) }
 
     /// A reference's details as the popover shows them: what was last sent

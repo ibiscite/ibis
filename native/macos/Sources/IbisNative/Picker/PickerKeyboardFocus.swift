@@ -28,6 +28,12 @@ extension PickerStore {
         panel?.keyboardFocus?.wrappedValue = control
     }
 
+    /// Tab from search: the first footer control that can take keys now.
+    func moveKeyboardFocusIntoFooter() {
+        let order: [PickerControl] = [.format, .citation, .references, .delivery, .actions]
+        if let first = order.first(where: { canHoldFocus($0, focused: nil) }) { moveKeyboardFocus(to: first) }
+    }
+
     /// The panel runs this after every state change. SwiftUI can keep naming a control
     /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {

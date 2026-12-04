@@ -147,7 +147,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerResumesAfterLosingFocusAndStartsOverWithCommandDelete() async throws {
+    func testPickerResumesAfterLosingFocusAndStartsOverFromActions() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -171,8 +171,8 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.added.first?.note, "p. 12")
         XCTAssertEqual(store.added.first?.details.prefix, "see")
         XCTAssertEqual(store.highlight, store.rows.last?.id)
-        let command = try keyEvent("\u{7f}", key: UInt16(kVK_Delete), flags: [.command], to: panel)
-        XCTAssertTrue(panel.routeKey(command))
+        // Start Over has no key; Actions runs it.
+        XCTAssertTrue(store.run(.startOver))
         try await eventually { store.settled && store.resumed == nil }
         XCTAssertTrue(store.query.isEmpty)
         XCTAssertTrue(store.added.isEmpty)
@@ -204,7 +204,7 @@ final class PickerTests: XCTestCase {
         XCTAssertNotNil(store.state?.readsAs)
         XCTAssertTrue(store.state?.preview?.text.contains("12") == true)
 
-        // Tab adds it and clears the field; the citation stays while browsing.
+        // Adding clears the field; the citation stays while browsing.
         store.add()
         XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.count == 1 }
@@ -252,7 +252,7 @@ final class PickerTests: XCTestCase {
         XCTAssertNil(panel.keyboardFocus?.wrappedValue)
         // Return can now lead with practice. The library command works with
         // or without a detected Zotero source.
-        try send("O", key: UInt16(kVK_ANSI_O), flags: [.command, .shift], to: panel)
+        try send("o", key: UInt16(kVK_ANSI_O), flags: [.command], to: panel)
         XCTAssertTrue(choseLibrary)
         _ = try await engine.chooseLibrary(fixture.library)
         store.useSavedLibrary()
@@ -497,23 +497,24 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        // Down moves the highlight; Tab adds it and clears the field for the next search.
+        // Down moves the highlight; Shift-Return adds it and search keeps the keyboard.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
-        try send("\t", key: 48, to: panel)
-        XCTAssertEqual(store.query, "")
+        try send("\r", key: 36, flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
 
-        // ⌘L opens the page popover for the citation; Escape closes it.
-        try send("l", key: 37, flags: [.command], to: panel)
+        // ⌘I opens the page popover for the citation; Escape closes it.
+        try send("i", key: 34, flags: [.command], to: panel)
         XCTAssertEqual(store.editing, added)
         try send("\u{1b}", key: 53, to: panel)
         XCTAssertNil(store.editing)
 
         // Delete in an empty field takes back the last added reference.
+        try send("\u{1b}", key: 53, to: panel)
+        try await eventually { store.settled && store.query.isEmpty }
         try send("\u{7f}", key: 51, to: panel)
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
@@ -712,8 +713,16 @@ final class PickerTests: XCTestCase {
         store.type("north")
         try await eventually { store.settled && store.canRun(.deliver) }
         try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try await panel.waitForFocus("Tab in search moves to the first footer control") {
+            panel.keyboardFocus?.wrappedValue == .format && !search.hasFocus
+        }
+        XCTAssertTrue(store.added.isEmpty, "Tab never adds a reference.")
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        XCTAssertTrue(search.hasFocus)
+
+        try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
-        XCTAssertTrue(search.hasFocus, "Tab in search adds the highlighted reference.")
+        XCTAssertTrue(search.hasFocus, "Shift-Return in search adds the highlighted reference.")
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
@@ -722,6 +731,8 @@ final class PickerTests: XCTestCase {
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertTrue(search.hasFocus)
         XCTAssertTrue(panel.pickerIsOpen)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.query.isEmpty }
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
     }

@@ -343,9 +343,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
-            // Tab adds; Shift-Tab moves to the footer when it is shown. Neither leaves search otherwise.
+            // Tab moves to the first footer control and Shift-Tab to Actions, when the footer is shown.
             if modifiers.isEmpty {
-                if !event.isARepeat { store.add() }
+                store.moveKeyboardFocusIntoFooter()
             } else if let command = store.matchingAction(character, modifiers: modifiers) {
                 store.run(command, repeating: event.isARepeat)
             }
