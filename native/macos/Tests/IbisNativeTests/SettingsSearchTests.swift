@@ -40,7 +40,7 @@ final class SettingsSearchTests: XCTestCase {
     func testRemembersThePaneInItsStore() {
         let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
         let defaults = TestDefaults()
-        SettingsModel(engine: engine, defaults: defaults) { _, _ in }.pane = .libraries
+        SettingsModel(engine: engine, defaults: defaults) { _, _ in }.choose(.libraries)
         XCTAssertEqual(SettingsModel(engine: engine, defaults: defaults) { _, _ in }.pane, .libraries)
     }
 }

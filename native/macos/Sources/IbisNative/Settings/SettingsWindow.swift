@@ -129,9 +129,7 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
     @Published private(set) var pasteGranted = false
-    @Published var pane: SettingsPane {
-        didSet { defaults.set(["pane": pane.rawValue], forKey: Self.paneKey) }
-    }
+    @Published var pane: SettingsPane
     @Published var query = ""
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
@@ -160,9 +158,15 @@ final class SettingsModel: ObservableObject {
     /// The rows a search finds, in the order the panes show them.
     var matches: [SettingsMatch] { SettingsMatch.search(query) }
 
+    /// The person picked a pane: it opens next time too.
+    func choose(_ pane: SettingsPane) {
+        self.pane = pane
+        defaults.set(["pane": pane.rawValue], forKey: Self.paneKey)
+    }
+
     func reveal(_ match: SettingsMatch) {
         query = ""
-        pane = match.pane
+        choose(match.pane)
         revealed = match.row.id
     }
 

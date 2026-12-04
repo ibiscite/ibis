@@ -33,7 +33,7 @@ struct SettingsRoot: View {
 
     @ViewBuilder private var sidebar: some View {
         if model.query.allSatisfy(\.isWhitespace) {
-            List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.pane = pane } })) {
+            List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.choose(pane) } })) {
                 ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: \.isSupported) } },
                         id: \.self) { pane in
                     Label(pane.title, systemImage: pane.symbol).tag(pane)
