@@ -1930,7 +1930,12 @@ fn choosing_a_file_that_is_not_a_library_says_why() {
         let reply = engine.reply("settings/change", json!({"operation":"choose-file","file":file}));
         let error = &reply["error"]["data"];
         assert_eq!(error["reason"], "unknown-format", "{name}: {reply}");
-        assert!(error["text"].as_str().is_some_and(|text| text.contains("Choose another file")), "{name}: {reply}");
+        assert!(
+            error["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Choose another file")),
+            "{name}: {reply}"
+        );
     }
     engine.close();
 }

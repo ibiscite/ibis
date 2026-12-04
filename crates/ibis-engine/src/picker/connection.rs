@@ -494,9 +494,9 @@ impl<'a> Connection<'a> {
                     .set_keys(saved.keys.iter().map(|key| (key.command, key.keys.clone())).collect());
                 Ok(saved)
             }),
-            ShellMethod::SettingsSearch => answer::<shell_methods::SettingsSearch>(params, |request| {
-                Ok(settings::declaration::search(&request))
-            }),
+            ShellMethod::SettingsSearch => {
+                answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
+            }
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }

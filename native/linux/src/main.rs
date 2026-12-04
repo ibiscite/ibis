@@ -961,11 +961,7 @@ impl Picker {
 fn make_row(row: &Row) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let date = row.date();
-    let title = gtk::Label::builder()
-        .label(&row.title)
-        .wrap(true)
-        .xalign(0.0)
-        .build();
+    let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
     let byline_label = gtk::Label::builder()
         .label(byline)
         .ellipsize(pango::EllipsizeMode::End)

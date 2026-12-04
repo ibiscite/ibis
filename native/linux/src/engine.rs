@@ -1,9 +1,9 @@
 //! The shell's subset of the existing framed picker stream.
+use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsKey, SettingsLibrary, SettingsReadRequest,
 };
-use ibis_core::contract::ItemRef;
 use ibis_engine::{ShellMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
