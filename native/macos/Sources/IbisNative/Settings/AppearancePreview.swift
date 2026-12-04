@@ -52,6 +52,6 @@ struct AppearancePreview: View {
         PickerRow(authorCount: 1, authors: [], bylines: [byline], citationKey: key, cite: key, dateText: year,
                   firstAuthor: nil,
                   fullByline: byline, id: ItemRef(key: key, library: "sample"), itemType: nil, journal: nil,
-                  kind: kind, kindLabel: "", matchReasons: [], title: title, year: year)
+                  kind: kind, kindLabel: "", matchReasons: [], searchRow: nil, title: title, year: year)
     }
 }

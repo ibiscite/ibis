@@ -1,46 +1,27 @@
 #![cfg(test)]
+use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::process::Command;
 
-struct Home(tempfile::TempDir);
+struct Home(TestHome);
 impl Home {
     fn new() -> Self {
-        Self(tempfile::tempdir().unwrap())
+        Self(TestHome::new().unwrap())
     }
     fn settings(&self) -> PathBuf {
-        let root = self.0.path();
-        let folder = if cfg!(target_os = "macos") {
-            root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            root.join("AppData")
-        } else {
-            root.join("config")
-        };
-        folder.join("com.ibiscite.ibis/settings.json")
+        self.0.config_dir().join("com.ibiscite.ibis/settings.json")
     }
     /// What a person at a terminal reads.
     fn plain(&self, args: &[&str]) -> String {
-        let root = self.0.path();
-        let result = Command::new(env!("CARGO_BIN_EXE_ibis"))
-            .args(args)
-            .env("HOME", root)
-            .env("USERPROFILE", root)
-            .env("APPDATA", root.join("AppData"))
-            .env("XDG_CONFIG_HOME", root.join("config"))
-            .output()
-            .unwrap();
+        let result = self.0.command(env!("CARGO_BIN_EXE_ibis")).args(args).output().unwrap();
         String::from_utf8(result.stdout).unwrap()
     }
     fn run(&self, args: &[&str]) -> (i32, Value, String) {
-        let root = self.0.path();
-        let result = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let result = self
+            .0
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
             .arg("--json")
-            .env("HOME", root)
-            .env("USERPROFILE", root)
-            .env("APPDATA", root.join("AppData"))
-            .env("XDG_CONFIG_HOME", root.join("config"))
             .output()
             .unwrap();
         (

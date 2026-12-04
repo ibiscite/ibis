@@ -123,21 +123,13 @@ pub struct Endpoint(Address);
 
 impl Endpoint {
     pub fn new(config: &Path, program: &Path, runtime_root: Option<&Path>) -> io::Result<Self> {
-        Address::new(
-            &Self::namespace(config, &Self::installation(program, None)),
-            runtime_root,
-        )
-        .map(Self)
+        Address::new(&Self::namespace(config, &Self::installation(program)), runtime_root).map(Self)
     }
 
     /// The installation a program belongs to: the resolved folder it lives in,
     /// so a command linked elsewhere, such as `~/.local/bin/ibis`, joins the
-    /// installation it points at. An AppImage mounts anew at every launch, so
-    /// its image file is the installation instead.
-    pub fn installation(program: &Path, image: Option<PathBuf>) -> PathBuf {
-        if let Some(image) = image {
-            return std::fs::canonicalize(&image).unwrap_or(image);
-        }
+    /// installation it points at.
+    pub fn installation(program: &Path) -> PathBuf {
         // Resolve the program itself so a link joins its target; a program that
         // cannot be resolved still names its folder in the same resolved form.
         if let Some(folder) = std::fs::canonicalize(program)
@@ -164,15 +156,6 @@ impl Endpoint {
     pub fn current() -> io::Result<Self> {
         let config = ibis_engine::identity::config_dir().ok_or(io::ErrorKind::NotFound)?;
         let program = std::env::current_exe()?;
-        let image = if cfg!(target_os = "linux") {
-            ibis_os::command_install::appimage_for(
-                &program,
-                std::env::var_os("APPIMAGE").map(PathBuf::from),
-                std::env::var_os("APPDIR").map(PathBuf::from),
-            )
-        } else {
-            None
-        };
         let root = if cfg!(target_os = "linux") {
             std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
         } else if cfg!(windows) {
@@ -180,7 +163,7 @@ impl Endpoint {
         } else {
             None
         };
-        let installation = Self::installation(&program, image);
+        let installation = Self::installation(&program);
         Address::new(
             &Self::namespace(&std::path::absolute(config)?, &installation),
             root.as_deref(),

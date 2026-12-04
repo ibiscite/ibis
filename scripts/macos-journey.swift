@@ -1,4 +1,4 @@
-// The macOS hands of smoke-native.py --journey: accessibility reads, key
+// The macOS hands of smoke-native.py: accessibility reads, key
 // posting and text selection, one command per run, one JSON line out.
 // It reads and writes only what the journey names; it never searches other
 // apps' windows. Build: swiftc -O scripts/macos-journey.swift -o helper

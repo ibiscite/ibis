@@ -124,7 +124,7 @@ Amended 2026-11-30.
   and mechanical binding updates needed to keep packages working. Native
   apps receive all new desktop features and UI polish. The
   [native cutover ledger](../native-parity.md) records each outcome. Run the
-  [cutover check](../../RELEASING.md#before-replacing-a-tauri-package) before
+  [cutover check](https://github.com/ibiscite/ibis/blob/e4e0d00f/RELEASING.md#before-replacing-a-tauri-package) before
   switching packages.
 - At cutover, each native app starts with a fresh profile. Users reconnect
   their libraries and set their preferences again. Mac Nightly offers
@@ -166,3 +166,5 @@ Amended 2026-11-30.
 
 See [the roadmap](../../ROADMAP.md#milestones) for the native rollout
 and [release checks](../testing.md) for evidence.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

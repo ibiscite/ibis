@@ -85,3 +85,5 @@ old path is deleted.
     it, with an observation stream for outside clients.
 12. Native rows with `access`, generating capabilities and grants. This
     touches app permissions, so it gets an independent review.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

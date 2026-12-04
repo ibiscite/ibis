@@ -12,7 +12,7 @@ scripts/native-macos.sh shots    # build the light and dark review gallery
 scripts/native-macos.sh shots --only settings-appearance-larger
 scripts/native-macos.sh shots --before origin/main
 scripts/native-macos.sh test
-scripts/native-macos.sh run --file apps/desktop/src-tauri/resources/samples.csljson --show
+scripts/native-macos.sh run --file crates/ibis-engine/resources/samples.csljson --show
 ```
 
 The interface is SwiftUI over the system's own parts, with AppKit for the
@@ -25,7 +25,7 @@ grouped by job: `App/` (launch, hot key, review states), `Engine/` (the daemon
 client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 `PickerCommands` the commands and native menus, `PickerPanel` the window and
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
-`Settings/`, `Setup/` (the permission card) and `Shared/` (`SystemGlass`, the
+`Settings/`, `Setup/` (the paste permission alert and its guide) and `Shared/` (`SystemGlass`, the
 text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings
@@ -101,8 +101,7 @@ contract with `node scripts/gen.mjs --native` after changing picker methods.
 
 The [Nightly downloads](https://github.com/ibiscite/ibis/releases/tag/nightly)
 for Apple silicon and Intel now install the native app. The disk image contains
-Ibis Nightly.app (`com.ibiscite.ibis.native`), which replaces the Tauri Mac
-Nightly. Quit any local native build before opening Nightly. Both native
+Ibis Nightly.app (`com.ibiscite.ibis.native`), for macOS 26 and later. Quit any local native build before opening Nightly. Both native
 builds use the same bundle ID and settings profile.
 
 Install Ibis Nightly in Applications from the disk image. It downloads verified
@@ -132,12 +131,12 @@ and places the result in a separate `bundle-sparkle` directory.
   notices=/path/to/generated/notices
   checkout=$PWD
   bash scripts/native-macos.sh package "$target" "$notices" /path/to/Sparkle-2.10.1.tar.xz
-  version=$(node scripts/update-feed.mjs version)
+  version=$(node scripts/release-version.mjs version)
   commit=$(git rev-parse HEAD | cut -c1-7)
   staging=$(mktemp -d)
   cd "$staging"
   ln -s "$checkout/target" target
-  TARGET="$target" CLI_TARGET="$target" RUNNER_OS=macOS NOTICES="$notices" \
+  TARGET="$target" NOTICES="$notices" \
     bash "$checkout/scripts/collect-packages.sh" "target/$target/release/bundle-sparkle"
   python3 "$checkout/scripts/verify-packages.py" dist "$target" "$notices" \
     --version "$version" --build "$version+$commit" \

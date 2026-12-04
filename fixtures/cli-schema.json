@@ -1608,6 +1608,29 @@
             ],
             "type": "object"
           },
+          "Author": {
+            "description": "One author, as a reading line and as a short name for compact rows.",
+            "properties": {
+              "name": {
+                "description": "In reading order: \"Ana García\", \"国立研究所\", or \"et al.\" for a list\nthe source truncated.",
+                "type": "string"
+              },
+              "others": {
+                "description": "The source supplied a marker in place of the remaining names.",
+                "type": "boolean"
+              },
+              "short": {
+                "description": "The family name, or the whole name when it has no family part.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "short",
+              "others"
+            ],
+            "type": "object"
+          },
           "Availability": {
             "enum": [
               "on-disk",
@@ -2375,6 +2398,50 @@
             "type": "string",
             "x-ibis-opaque": "RecordId"
           },
+          "RecordSummary": {
+            "description": "What every front end shows of a record. Missing parts are `None` or empty.",
+            "properties": {
+              "authors": {
+                "description": "The authors in their order, each named once.",
+                "items": {
+                  "$ref": "#/$defs/Author"
+                },
+                "type": "array"
+              },
+              "container": {
+                "description": "The journal, book or other container, else the publisher.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_type": {
+                "description": "The CSL item type, such as `article-journal`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "The title without markup.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "description": "The year as digits when the date has one, otherwise the source's own\ndate text (\"circa spring 1890s\"), cut to [`DATE_TEXT_LIMIT`].",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "authors"
+            ],
+            "type": "object"
+          },
           "Recovery": {
             "description": "Exactly one next action; absence must have an explicit, machine-readable reason.",
             "oneOf": [
@@ -2815,6 +2882,35 @@
             ],
             "type": "object"
           },
+          "SearchCandidate": {
+            "properties": {
+              "fingerprint": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library_id": {
+                "$ref": "#/$defs/LibraryId"
+              },
+              "record_id": {
+                "type": "string"
+              },
+              "source_label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "record_id",
+              "library_id",
+              "source_label",
+              "fingerprint"
+            ],
+            "type": "object"
+          },
           "SearchCondition": {
             "properties": {
               "field": {
@@ -2837,7 +2933,8 @@
           "SearchHit": {
             "properties": {
               "item": {
-                "$ref": "#/$defs/SnapshotObject"
+                "$ref": "#/$defs/SnapshotObject",
+                "description": "The highest-ranked matching record in the row."
               },
               "matched": {
                 "items": {
@@ -2849,10 +2946,16 @@
                 "description": "Some terms did not match: one of the closest matches, given only when\nnothing matches every term.",
                 "type": "boolean"
               },
+              "row": {
+                "$ref": "#/$defs/SearchRow"
+              },
               "score": {
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "summary": {
+                "$ref": "#/$defs/RecordSummary"
               },
               "typo": {
                 "description": "Some term matched only with one typo.",
@@ -2860,11 +2963,46 @@
               }
             },
             "required": [
+              "row",
+              "summary",
               "item",
               "score",
               "matched",
               "typo",
               "partial"
+            ],
+            "type": "object"
+          },
+          "SearchRow": {
+            "description": "The records a search row can cite. All identifiers are safe to pass back.",
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/SearchCandidate"
+                },
+                "type": "array"
+              },
+              "doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reference",
+              "representative",
+              "candidates"
             ],
             "type": "object"
           },
@@ -16855,6 +16993,29 @@
             ],
             "type": "object"
           },
+          "Author": {
+            "description": "One author, as a reading line and as a short name for compact rows.",
+            "properties": {
+              "name": {
+                "description": "In reading order: \"Ana García\", \"国立研究所\", or \"et al.\" for a list\nthe source truncated.",
+                "type": "string"
+              },
+              "others": {
+                "description": "The source supplied a marker in place of the remaining names.",
+                "type": "boolean"
+              },
+              "short": {
+                "description": "The family name, or the whole name when it has no family part.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "short",
+              "others"
+            ],
+            "type": "object"
+          },
           "Availability": {
             "enum": [
               "on-disk",
@@ -19746,6 +19907,50 @@
             "type": "string",
             "x-ibis-opaque": "RecordId"
           },
+          "RecordSummary": {
+            "description": "What every front end shows of a record. Missing parts are `None` or empty.",
+            "properties": {
+              "authors": {
+                "description": "The authors in their order, each named once.",
+                "items": {
+                  "$ref": "#/$defs/Author"
+                },
+                "type": "array"
+              },
+              "container": {
+                "description": "The journal, book or other container, else the publisher.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "item_type": {
+                "description": "The CSL item type, such as `article-journal`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "The title without markup.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "year": {
+                "description": "The year as digits when the date has one, otherwise the source's own\ndate text (\"circa spring 1890s\"), cut to [`DATE_TEXT_LIMIT`].",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "authors"
+            ],
+            "type": "object"
+          },
           "Recovery": {
             "description": "Exactly one next action; absence must have an explicit, machine-readable reason.",
             "oneOf": [
@@ -20255,6 +20460,35 @@
             ],
             "type": "string"
           },
+          "SearchCandidate": {
+            "properties": {
+              "fingerprint": {
+                "$ref": "#/$defs/Fingerprint"
+              },
+              "key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "library_id": {
+                "$ref": "#/$defs/LibraryId"
+              },
+              "record_id": {
+                "type": "string"
+              },
+              "source_label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "record_id",
+              "library_id",
+              "source_label",
+              "fingerprint"
+            ],
+            "type": "object"
+          },
           "SearchCondition": {
             "properties": {
               "field": {
@@ -20277,7 +20511,8 @@
           "SearchHit": {
             "properties": {
               "item": {
-                "$ref": "#/$defs/SnapshotObject"
+                "$ref": "#/$defs/SnapshotObject",
+                "description": "The highest-ranked matching record in the row."
               },
               "matched": {
                 "items": {
@@ -20289,10 +20524,16 @@
                 "description": "Some terms did not match: one of the closest matches, given only when\nnothing matches every term.",
                 "type": "boolean"
               },
+              "row": {
+                "$ref": "#/$defs/SearchRow"
+              },
               "score": {
                 "format": "uint32",
                 "minimum": 0,
                 "type": "integer"
+              },
+              "summary": {
+                "$ref": "#/$defs/RecordSummary"
               },
               "typo": {
                 "description": "Some term matched only with one typo.",
@@ -20300,6 +20541,8 @@
               }
             },
             "required": [
+              "row",
+              "summary",
               "item",
               "score",
               "matched",
@@ -20358,6 +20601,39 @@
               "hits",
               "complete",
               "source_health"
+            ],
+            "type": "object"
+          },
+          "SearchRow": {
+            "description": "The records a search row can cite. All identifiers are safe to pass back.",
+            "properties": {
+              "candidates": {
+                "items": {
+                  "$ref": "#/$defs/SearchCandidate"
+                },
+                "type": "array"
+              },
+              "doi": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "reference": {
+                "type": "string"
+              },
+              "representative": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "reference",
+              "representative",
+              "candidates"
             ],
             "type": "object"
           },

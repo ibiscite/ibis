@@ -37,3 +37,5 @@ the Mac publish ([#2479](https://github.com/ibiscite/ibis/issues/2479)). The
 files they last published stay on the Nightly release as they are; none is
 deleted. Numbered releases still build every platform, Linux on point 4's
 Ubuntu 22.04 image; moving that image is a separate change.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

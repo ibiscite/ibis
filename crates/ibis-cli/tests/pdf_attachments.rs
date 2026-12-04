@@ -2,25 +2,19 @@
 //! executable: the extractor runs as its child process (decision 0055).
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::process::Command;
 
 /// A folder of its own, with a library whose attachments are invented files.
 struct Library {
+    home: TestHome,
     root: PathBuf,
 }
 
 impl Library {
     fn allow_outside(&self, on: bool) {
-        let config = if cfg!(target_os = "macos") {
-            self.root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            self.root.join("AppData")
-        } else {
-            self.root.join("config")
-        };
-        let path = config.join("com.ibiscite.ibis/settings.json");
+        let path = self.home.config_dir().join("com.ibiscite.ibis/settings.json");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(
             path,
@@ -29,9 +23,9 @@ impl Library {
         .unwrap();
     }
 
-    fn new(name: &str) -> Self {
-        let root = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("pdf-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+    fn new() -> Self {
+        let home = TestHome::new().unwrap();
+        let root = home.path().to_path_buf();
         std::fs::create_dir_all(root.join("papers")).unwrap();
         let pdf = ibis_sources::pdf::read::invented_pdf(
             &[
@@ -50,19 +44,17 @@ impl Library {
              Gone:papers/gone.pdf:application/pdf}\n}\n",
         )
         .unwrap();
-        Self { root }
+        Self { home, root }
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let library = self.root.join("refs.bib");
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .arg("--file")
             .arg(&library)
             .args(args)
-            .env("HOME", &self.root)
-            .env("USERPROFILE", &self.root)
-            .env("APPDATA", self.root.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.root.join("config"))
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
@@ -84,7 +76,7 @@ impl Library {
 
 #[test]
 fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in() {
-    let mut library = Library::new("outside");
+    let mut library = Library::new();
     let inner = library.root.join("library");
     std::fs::create_dir(&inner).unwrap();
     library.root = inner;
@@ -132,7 +124,7 @@ fn outside_attachments_need_the_device_permission_for_outline_read_and_find_in()
 #[cfg(unix)]
 #[test]
 fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {
-    let mut library = Library::new("outside-link");
+    let mut library = Library::new();
     let target = library.root.join("papers/atlas.pdf");
     let inner = library.root.join("library");
     std::fs::create_dir(&inner).unwrap();
@@ -151,7 +143,7 @@ fn a_symlink_inside_the_library_cannot_authorize_an_outside_attachment() {
 
 #[test]
 fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
-    let library = Library::new("read");
+    let library = Library::new();
     let outline = library.json(&["outline", "atlas2026"]);
     let attachments = outline["data"]["attachments"].as_array().unwrap();
     assert_eq!(
@@ -212,7 +204,7 @@ fn ibis_read_gives_a_bib_pdf_attachments_pages_with_their_printed_labels() {
 #[cfg(unix)]
 #[test]
 fn a_linked_pdf_is_never_followed() {
-    let library = Library::new("link");
+    let library = Library::new();
     let papers = library.root.join("papers");
     std::fs::rename(papers.join("atlas.pdf"), library.root.join("elsewhere.pdf")).unwrap();
     std::os::unix::fs::symlink(library.root.join("elsewhere.pdf"), papers.join("atlas.pdf")).unwrap();
@@ -222,7 +214,7 @@ fn a_linked_pdf_is_never_followed() {
 
 #[test]
 fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
-    let library = Library::new("wrong-labels");
+    let library = Library::new();
     let pdf = ibis_sources::pdf::read::invented_pdf(
         &["Invented preface.\niv", "78\nAn invented brass lantern."],
         Some(&[(0, Some("r"), "", 5), (1, Some("D"), "", 79)]),
@@ -242,7 +234,7 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
 
 #[test]
 fn share_previews_then_writes_a_pack_and_never_replaces_it() {
-    let library = Library::new("share");
+    let library = Library::new();
     let (status, preview, stderr) = library.run(&["share", "atlas2026", "--pdfs"]);
     assert_eq!(status, 0, "{preview}{stderr}");
     assert!(preview.contains("Reading list.md\t"), "{preview}");
@@ -271,7 +263,7 @@ fn share_previews_then_writes_a_pack_and_never_replaces_it() {
 
 #[test]
 fn share_names_references_omitted_only_from_ris() {
-    let library = Library::new("ris-omission");
+    let library = Library::new();
     let bib = library.root.join("refs.bib");
     let mut entries = std::fs::read_to_string(&bib).unwrap();
     entries.push_str(concat!(

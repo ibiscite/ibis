@@ -26,41 +26,19 @@ beta and will widen later ([0074](decisions/0074-latest-os-first.md)). The
 latest version of each comes first: macOS 27, Windows 11 and Ubuntu 26.04 with
 GNOME.
 
-| Platform | Packages | Primary version | Automated native scope |
-| --- | --- | --- | --- |
-| Windows | x64, Windows 10 22H2 and 11 | Windows 11, latest | Windows Server 2025 hosted runner (no Windows 11 hosted image exists), installation and native journey. |
-| macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
-| Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
+| Platform | Current scope | Automated native checks |
+| --- | --- | --- |
+| macOS | Apple silicon on macOS 26 and 27. Intel on macOS 26. | Installed Nightly journey on Apple silicon. The Intel build is cross-built and verified from its package. |
+| Windows | [WinUI development build](../native/windows/README.md) | Build and engine contract checks on Windows Server 2025. See [qualification](../native/windows/qualification/README.md) for desktop evidence. |
+| Linux | [GTK development build](../native/linux/README.md) | GTK picker and clipboard checks on Ubuntu 26.04. |
 
-Ibis Nightly is the native Mac app. On Windows and Linux, use the
-[newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
-
-The [WinUI 3 development build](../native/windows/README.md) uses an
-invented library. Its [qualification record](../native/windows/qualification/README.md)
-tracks hosted keyboard and UI Automation evidence, Windows 10 and 11 desktop
-acceptance, and NVDA speech separately. The Windows package row above refers
-to the released desktop app.
-
-On Windows 11 the same app is also built as a Microsoft Store package; it is
-not in the Store yet. The package identifies its edition as Ibis
-and lists Ibiscite as the publisher. That copy updates through the Store, starts at login
-through Windows' startup task and puts `ibis` on PATH itself, so About says the
-updater is off. Both copies keep one settings folder, so switching keeps your
-choices. From Ibis 0.4.0, uninstalling the installer copy leaves that folder in
-place when the Store copy is already installed; install the Store copy first.
-With an older installer copy, leave "Delete app data" unticked when you
-uninstall it. Windows 10 keeps the installer.
-
-Windows needs Microsoft Edge WebView2. The installer downloads it when
-missing; that step needs internet access. Its Microsoft update service is
-separate from Ibis's update consent. Install WebView2 in advance for offline
-setup.
+Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 ## Installation blocks
 
-Use packages from the [official releases](https://github.com/ibiscite/ibis/releases)
-or [build with Nix](nix.md) (CLI on Linux/macOS, desktop on Linux, both x86_64
-and aarch64).
+Use packages from the [official releases](https://github.com/ibiscite/ibis/releases).
+The [Nix flake](nix.md) provides the command line on Linux and macOS.
+
 Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
 
@@ -72,59 +50,23 @@ Operating-system signing and updater signatures are separate; see
   once more
   ([code signing](code-signing.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
-  pasting, turn on that copy in **Accessibility**. If it is missing, click
-  **+** below the app list, choose the file and folder shown on the Ibis card,
-  and click **Open**. **Show in Finder** locates the same copy. If Ibis still
-  asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
-  Ibis copies citations for Command-V. If macOS turns off the grant during a
-  Nightly update, Ibis opens Accessibility and its card after the restart,
-  but only when the build it updated from had recorded the grant as on. If
-  pasting stops after an update, turn Ibis Nightly on again in Accessibility,
-  or add it with **+**.
-- **Windows:** SmartScreen may offer More info › Run anyway. If system or
-  organization policy blocks the unsigned installer, ask the administrator;
-  keep security protections enabled.
-- **AppImage/FUSE:** use the `.deb` on Debian/Ubuntu or run
-  `APPIMAGE_EXTRACT_AND_RUN=1 ./Ibis-Linux.AppImage`. CI checks extracted
-  startup, not the full picker through that fallback.
-- **Missing `libGLESv2.so.2`:** AppImage needs system graphics libraries. On
-  Debian/Ubuntu, `libgles2` and `libegl1` supply them. The `.deb` declares
-  WebKitGTK dependencies.
-
-## Linux shortcuts and tray
-
-X11 uses a global shortcut through XKB. Wayland uses the XDG GlobalShortcuts
-portal, preferring Ctrl+Shift+Y. Settings › Shortcuts shows the trigger the
-desktop reports. Change… uses portal version 2; version 1 points to desktop
-settings. Ibis does not save a portal trigger.
-
-Missing permission, cancellation, session loss or an unusable trigger shows
-binding instructions. Restart Ibis to retry; it does not poll or retry consent
-in the background. Private-bus tests exercise protocol behaviour, not real
-GNOME, KDE, Sway or Hyprland focus and consent.
-
-Some desktops have no tray icon. The launcher, picker and More › Quit remain
-available. Closing the picker hides it.
+  pasting, turn on that copy in **Accessibility**. If it is missing, drag the
+  icon from the small Ibis window beside System Settings into the list. If
+  Ibis still asks after you switch it on, quit and reopen Ibis. Until the
+  grant is visible, Ibis copies citations for Command-V. If macOS turns off
+  the grant during a Nightly update, Ibis shows its permission alert after the
+  restart, but only when the build it updated from had recorded the grant as
+  on. If pasting stops after an update, turn Ibis Nightly on again in
+  Accessibility.
 
 ### Bind a system shortcut
 
-`ibis toggle` starts the desktop app if needed, shows a hidden picker or hides
-an open one, including a pinned picker. On Mac, both the bundled and standalone
-CLI can toggle the native picker. The command succeeds when the app handles the
-request. To choose a native Mac build, pass its app bundle path to
-`ibis toggle --app PATH`. The Tauri Mac launcher also accepts an app name.
-On Linux, bind the desktop executable directly if preferred:
+On macOS, `ibis toggle` opens or hides the picker. To select a specific build,
+pass its bundle path to `ibis toggle --app PATH`.
 
-```sh
-ibis-desktop toggle
-# AppImage: use its absolute path
-"/path/to/Ibis-Linux.AppImage" toggle
-```
-
-Add that command to your desktop's custom shortcuts and choose an unused
-combination. Use an absolute path if its PATH differs from your terminal.
-Sway can use `bindsym --no-repeat Ctrl+Shift+y exec ibis toggle`.
-Test closed → visible → hidden → visible with the same build/channel.
+For native Linux development builds, see the
+[GTK shortcut setup](../native/linux/README.md). Historical installer and
+shortcut instructions are available with [0.3.13](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md).
 
 ## Picker shortcuts
 
@@ -265,15 +207,9 @@ browser is one app.
 
 ## Editors (Cite as You Write)
 
-Switch on Settings › Citations › Cite from your editor, copy its address and
-configure the editor's full CAYW URL. A client that accepts only a Zotero port
-cannot use it. [Supported parameters](parity.md#better-bibtex-cite-as-you-write)
-are listed separately.
-
-Requests reconstructed from VS Code Citation Picker for Zotero 0.2.1 are
-replayed by `cayw_clients.rs`. This is protocol evidence, not an interactive
-VS Code acceptance test. Its Check Connection and PDF commands require
-Better BibTeX JSON-RPC, which Ibis does not provide.
+The editor endpoint is planned for the daemon. The
+[0.3.13 guide](https://github.com/ibiscite/ibis/blob/v0.3.13/docs/compatibility.md#editors-cite-as-you-write)
+describes setup for the previous release.
 
 ## Pandoc, Quarto and Obsidian
 

@@ -36,6 +36,9 @@
 //! ```
 pub mod agent_apps;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 use ibis_core::destination::System;
 /// The system this build runs on; other Unix desktops count as Linux.
 pub const SYSTEM: System = if cfg!(target_os = "macos") {
