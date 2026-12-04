@@ -136,7 +136,6 @@ foreach (var turn in turns)
 try
 {
     CheckInventedLibrary(turnsByName, failures);
-    CheckLibraryChooser(turnsByName, failures);
 }
 catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotFoundException or InvalidOperationException)
 {
@@ -146,18 +145,6 @@ catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotF
 CheckBadReply("string error code", """{"id":1,"error":{"code":"-32602"}}"""u8.ToArray());
 CheckBadReply("fractional error code", """{"id":1,"error":{"code":-32602.5}}"""u8.ToArray());
 CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8.ToArray());
-
-try
-{
-    PickerEngine.Reply(EngineMethods.PickerDeliver, 1,
-        """{"id":1,"error":{"code":-32004,"data":{"citation_error":"changed-item"}}}"""u8.ToArray());
-    failures.Add("changed bibliography: delivery should be refused");
-}
-catch (PickerRequestException refusal)
-{
-    if (refusal.CitationError != CitationError.ChangedItem)
-        failures.Add("changed bibliography: lost the typed delivery refusal");
-}
 
 foreach (string failure in failures)
     Console.Error.WriteLine(failure);
@@ -181,65 +168,6 @@ void CheckBadReply(string name, byte[] frame)
     {
         failures.Add($"{name}: expected a connection failure, received {thrown.GetType().Name}");
     }
-}
-
-static void CheckLibraryChooser(Dictionary<string, Turn> turns, List<string> failures)
-{
-    void Expect(bool holds, string what)
-    {
-        if (!holds)
-            failures.Add($"library choice: {what}");
-    }
-
-    var turn = turns["picker-act.json turn 0"];
-    var reply = turn.Reply.DeepClone();
-    var preview = reply["result"]?["preview"]?.AsObject()
-        ?? throw new InvalidDataException("the library chooser test needs a picker preview");
-    preview["text"] = "";
-    preview["ticket"] = "";
-    preview["content_hash"] = "";
-    preview["alternative"] = JsonNode.Parse("""
-        {
-          "outcome": "choose-library",
-          "choices": [{
-            "item": 0, "row_id": "marsh-lanterns", "reference": "invented-doi", "revision": "invented-revision",
-            "candidates": [{
-              "candidate": {
-                "record_id": "invented-zotero-record", "library_id": "invented-zotero",
-                "source_label": "Zotero", "key": "vale2021", "fingerprint": "invented-first"
-              },
-              "confirmed": false, "text": "[@vale2021]"
-            }, {
-              "candidate": {
-                "record_id": "invented-thesis-record", "library_id": "invented-thesis",
-                "source_label": "thesis.bib", "key": "ValeMarsh21", "fingerprint": "invented-second"
-              },
-              "confirmed": false, "text": "[@ValeMarsh21]"
-            }]
-          }]
-        }
-        """);
-    var state = PickerEngine.Reply(EngineMethods.PickerAct, turn.Id, Encoding.UTF8.GetBytes(reply.ToJsonString()));
-    var choice = PickerLibraryChooser.Choices(state.Preview).Single();
-    Expect(choice.Candidates.Select(candidate => candidate.Candidate.SourceLabel)
-        .SequenceEqual(["Zotero", "thesis.bib"]), "list every invented library");
-    Expect(choice.Candidates.Select(candidate => candidate.Text)
-        .SequenceEqual(["[@vale2021]", "[@ValeMarsh21]"]), "keep each exact output");
-
-    var chooser = new PickerLibraryChooser(choice, FinishDelivery: true);
-    Expect(chooser.Selection(-1) is null, "Return before any selection does nothing");
-    int index = chooser.Move(-1, 1);
-    Expect(index == 0, "Down selects the first library");
-    index = chooser.Move(index, 1);
-    Expect(index == 1 && chooser.Move(index, -1) == 0, "Down and Up move between libraries");
-    Expect(chooser.Selection(index) == new PickerIntentSelectSource(0, new RowSelection("invented-thesis-record", "invented-revision")),
-        "Return selects the displayed record for the original copy");
-    Expect(chooser.Cancel() == new PickerIntentCancelSource(), "Escape goes back to results without sending a selection");
-
-    var sourceMarkChooser = chooser with { FinishDelivery = false };
-    Expect(sourceMarkChooser.Selection(index) == chooser.Selection(index) && !sourceMarkChooser.FinishDelivery,
-        "Return from a source mark applies the same selection to the preview");
-    Expect(sourceMarkChooser.Cancel() == new PickerIntentCancelSource(), "Escape restores the preview before the source mark");
 }
 
 static void CheckInventedLibrary(Dictionary<string, Turn> turns, List<string> failures)

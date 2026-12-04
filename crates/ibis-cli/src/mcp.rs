@@ -482,6 +482,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
             "supportedVersions": supported_versions(),
             "capabilities": {"tools": {}},
             "instructions": instructions(session),
+            "_meta": {SERVER_INFO_KEY: server_card()},
             "ttlMs": LIST_TTL_MS,
             "cacheScope": "public",
         }),
@@ -512,7 +513,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                     .find(|version| Some(*version) == requested)
                     .unwrap_or(INITIALIZE_VERSIONS[0]),
                 "capabilities": {"tools": {}},
-                "serverInfo": server_info(),
+                "serverInfo": server_card(),
                 "instructions": instructions(session),
             })
         }
@@ -552,7 +553,9 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
     };
     if modern || method == "server/discover" {
         result["resultType"] = json!("complete");
-        result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
+        if result.get("_meta").is_none() {
+            result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
+        }
     }
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
@@ -563,6 +566,39 @@ fn supported_versions() -> Vec<&'static str> {
 
 fn server_info() -> Value {
     json!({"name": "ibis", "title": "Ibis", "version": ibis_core::VERSION})
+}
+
+/// The server as a client first meets it, with its icons. Later replies carry
+/// only [`server_info`], so the icons are sent once rather than with each answer.
+fn server_card() -> Value {
+    let mut card = server_info();
+    card["description"] = json!("Cite from your own reference library, offline.");
+    card["websiteUrl"] = json!("https://ibiscite.org");
+    // Inline, so no client fetches anything from the network to draw them.
+    card["icons"] = json!([
+        {"src": data_uri("image/png", include_bytes!("../../../brand/exports/png/favicon-48.png")), "mimeType": "image/png", "sizes": ["48x48"]},
+        {"src": data_uri("image/svg+xml", include_bytes!("../../../brand/exports/favicon.svg")), "mimeType": "image/svg+xml", "sizes": ["any"]},
+    ]);
+    card
+}
+
+fn data_uri(mime: &str, bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut uri = format!("data:{mime};base64,");
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |n, (i, &byte)| n | u32::from(byte) << (16 - 8 * i));
+        for i in 0..4 {
+            uri.push(if i <= chunk.len() {
+                char::from(ALPHABET[(n >> (18 - 6 * i) & 63) as usize])
+            } else {
+                '='
+            });
+        }
+    }
+    uri
 }
 
 fn error(id: Value, code: i64, message: &str) -> Value {
