@@ -140,7 +140,8 @@ node --test --test-name-pattern='Release Please bumps every workspace crate' scr
 Runner images are pinned in the workflows under the [latest OS policy](decisions/0074-latest-os-first.md). PRs and Preview use fresh hosted runners. On main, `RUNNERS` can route the macOS job to the maintainer's runner with `{"macos":["self-hosted","ibis-mac"]}`. An unset variable or `{}` keeps it hosted. Keep outside contributors' workflow runs unapproved while that runner is registered.
 
 - **Main push CI** gates Nightly publication. A red or pending head keeps the preceding Nightly.
-- **Daily CI** adds bounded fuzzing and release-mode checks. A failure updates the daily tracking issue.
+- **The merge queue** runs exactly what a push to main runs, including the release-mode, minimum Rust and budget checks, so main fails only on flakes.
+- **Daily CI** adds bounded fuzzing. A failure updates the daily tracking issue.
 - **[Nightly qualification](../.github/workflows/nightly.yml)** verifies provenance and runs the installed journey on Apple silicon. It reports failures separately from publication and records hidden memory and wake-ups.
 - **[Retry lost runners](../.github/workflows/retry-lost-runners.yml)** retries once if the only failure is infrastructure loss before a job completes. Jobs that ran and failed require diagnosis. The merge queue drops a pull request as soon as its group fails, so a failed group is not rerun; instead `ci-ubuntu-deps.sh` retries a failed mirror refresh or install once after a minute before it exits 75.
 
