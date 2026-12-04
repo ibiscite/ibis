@@ -906,17 +906,10 @@ impl Picker {
 fn make_row(row: &Row) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let date = row.date();
-    let title = row.title.as_deref().unwrap_or_default();
-    let title = if title.is_empty() && byline.is_empty() && date.is_none() {
-        word("picker-native-untitled")
-    } else {
-        title.to_owned()
-    };
     let title = gtk::Label::builder()
-        .label(&title)
+        .label(&row.title)
         .wrap(true)
         .xalign(0.0)
-        .visible(!title.is_empty())
         .build();
     let byline_label = gtk::Label::builder()
         .label(byline)
@@ -988,7 +981,7 @@ mod tests {
                 library: ibis_core::contract::LibraryId::new("invented").unwrap(),
                 key: "lanterns".into(),
             },
-            title: Some("Lantern gardens".into()),
+            title: "Lantern gardens".into(),
             bylines: vec!["Imani Vale".into()],
             year: None,
             date_text: Some(literal_date.into()),

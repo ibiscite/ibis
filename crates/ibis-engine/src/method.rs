@@ -7,6 +7,9 @@ use crate::service::{
     FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
     StylesResult, answers, parameters,
 };
+use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
+use ibis_core::contract::picker::*;
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
@@ -145,23 +148,33 @@ impl Entry {
     }
 }
 
-/// Each row: docs, then `Type "wire-name": Params => Result { … }` with its
-/// handler, how its result sits in `Reply`, what it needs, whether it goes
+/// Each public row: docs, then `Type "wire-name": Params => Result { … }` with
+/// its handler, how its result sits in `Reply`, what it needs, whether it goes
 /// online, its ⌘K selections and, where leaving the parameters out means
 /// something other than `{}`, `omitted`. `Method` keeps the rows' order,
 /// which the schemas follow.
+///
+/// Each shell row: docs, then `Type "wire-name": Params => Result` and its
+/// [`Turn`]. Shell rows answer only a handshaken native shell's connection;
+/// they are never CLI commands or public methods.
 macro_rules! rows {
-    ($(
-        $(#[doc = $doc:literal])+
-        $variant:ident $name:literal: $params:ty => $result:ty {
-            answer: $handler:path,
-            reply: $reply:expr,
-            needs: $needs:ident,
-            network: $network:ident,
-            palette: [$($palette:ident),*],
-            $(omitted: $omitted:tt,)?
-        }
-    )*) => {
+    (
+        public {$(
+            $(#[doc = $doc:literal])+
+            $variant:ident $name:literal: $params:ty => $result:ty {
+                answer: $handler:path,
+                reply: $reply:expr,
+                needs: $needs:ident,
+                network: $network:ident,
+                palette: [$($palette:ident),*],
+                $(omitted: $omitted:tt,)?
+            }
+        )*}
+        shell {$(
+            $(#[doc = $shell_doc:literal])+
+            $shell:ident $shell_name:literal: $shell_params:ty => $shell_result:ty { turn: $turn:ident }
+        )*}
+    ) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
         pub enum Method {
             $(#[serde(rename = $name)] $variant,)*
@@ -210,213 +223,249 @@ macro_rules! rows {
                 }
             )*
         }
+
+        /// A method only a handshaken native shell may call.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum ShellMethod {
+            $($shell,)*
+        }
+        impl ShellMethod {
+            pub const ALL: [Self; [$($shell_name),*].len()] = [$(Self::$shell),*];
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$shell => $shell_name,)*
+                }
+            }
+            pub fn parse(name: &str) -> Option<Self> {
+                Self::ALL.into_iter().find(|method| method.as_str() == name)
+            }
+            /// The method's catalogue line.
+            pub fn docs(self) -> &'static str {
+                match self {
+                    $(Self::$shell => concat!($($shell_doc),+),)*
+                }
+            }
+            pub const fn turn(self) -> Turn {
+                match self {
+                    $(Self::$shell => Turn::$turn,)*
+                }
+            }
+            /// Each method's wire name, turn, catalogue line and its request, reply and
+            /// refusal schemas, for the shells' generated bindings.
+            pub fn schemas() -> Value {
+                serde_json::json!([$({
+                    "method": $shell_name,
+                    "turn": Turn::$turn,
+                    "docs": concat!($($shell_doc),+).trim(),
+                    "params": schema_for!(<shell_methods::$shell as ShellRow>::Params),
+                    "result": schema_for!(<shell_methods::$shell as ShellRow>::Result),
+                    "error": schema_for!(ShellError),
+                }),*])
+            }
+        }
+        /// One type per shell method, for typed dispatch and decoding.
+        pub mod shell_methods {
+            use super::*;
+            $(
+                $(#[doc = $shell_doc])+
+                pub struct $shell;
+                impl ShellRow for $shell {
+                    const METHOD: ShellMethod = ShellMethod::$shell;
+                    type Params = $shell_params;
+                    type Result = $shell_result;
+                }
+            )*
+        }
     };
 }
 
 rows! {
-    /// The libraries Ibis has open and their health; also opens one, reads them again or asks Zotero about its own.
-    Libraries "libraries": LibrariesRequest => Checked<LibrariesResult> {
-        answer: answers::libraries,
-        reply: Reply::Libraries,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-        omitted: {"action": "list"},
+    public {
+        /// The libraries Ibis has open and their health; also opens one, reads them again or asks Zotero about its own.
+        Libraries "libraries": LibrariesRequest => Checked<LibrariesResult> {
+            answer: answers::libraries,
+            reply: Reply::Libraries,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+            omitted: {"action": "list"},
+        }
+        /// References that match some words, best first, across the open libraries.
+        Search "search": SearchRequest => SearchResult {
+            answer: answers::search,
+            reply: |result| Reply::Search(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [],
+        }
+        /// One reference, by id or citation key, with what its library holds for it.
+        Show "show": ShowRequest => Checked<SnapshotObject> {
+            answer: answers::show,
+            reply: |result| Reply::Show(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [Reference],
+        }
+        /// A citation or bibliography of references from the open libraries, in a style or a key format.
+        Cite "cite": CitationRequest => Checked<CitationResult> {
+            answer: answers::cite,
+            reply: |result| Reply::Citation(Box::new(result)),
+            needs: Records,
+            network: Offline,
+            palette: [],
+        }
+        /// A citation or export of CSL-JSON records sent with the request, without a library.
+        Records "records": RecordsRequest => Checked<CitationResult> {
+            answer: answers::records,
+            reply: |result| Reply::Citation(Box::new(result)),
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// Which of some keys one project `.bib` holds, read without writing to it.
+        Project "project": ProjectRequest => Checked<ProjectResult> {
+            answer: answers::project,
+            reply: Reply::Project,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
+        Check "check": CheckRequest => Checked<CheckResult> {
+            answer: answers::check,
+            reply: Reply::Check,
+            needs: Records,
+            network: Offline,
+            palette: [],
+        }
+        /// One reference's original BibTeX entry, with what it needs to stand alone.
+        Entry "entry": EntryRequest => Checked<EntryResult> {
+            answer: answers::entry,
+            reply: Reply::Entry,
+            needs: OriginalEntries,
+            network: Offline,
+            palette: [Reference],
+        }
+        /// A reference's attachments: what each is and whether its text can be read.
+        Outline "outline": OutlineRequest => Checked<OutlineResult> {
+            answer: answers::outline,
+            reply: Reply::Outline,
+            needs: Records,
+            network: Offline,
+            palette: [Reference],
+        }
+        /// The text of an attachment `outline` listed, a few pages at a time.
+        Read "read": ReadRequest => Checked<ReadResult> {
+            answer: answers::read,
+            reply: Reply::Read,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [Attachment],
+        }
+        /// Short passages of an attachment that hold some words, with their pages.
+        FindIn "find-in": FindInRequest => Checked<FindInResult> {
+            answer: answers::find_in,
+            reply: Reply::FindIn,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [Attachment],
+        }
+        /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
+        Share "share": ShareRequest => Checked<ShareResult> {
+            answer: answers::share,
+            reply: Reply::Share,
+            needs: Records,
+            network: Offline,
+            palette: [Reference, References],
+        }
+        /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
+        Fields "fields": FieldsRequest => FieldsResult {
+            answer: answers::fields,
+            reply: Reply::Fields,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
+        Styles "styles": StylesRequest => StylesResult {
+            answer: answers::styles,
+            reply: Reply::Styles,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// The citation formats and record exports, with what each can do.
+        Outputs "outputs": OutputsRequest => OutputsResult {
+            answer: answers::outputs,
+            reply: Reply::Outputs,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// The parameter and result schemas of one method, or of every one.
+        Schema "schema": SchemaRequest => Vec<answers::MethodSchema> {
+            answer: answers::schema,
+            reply: Reply::Schema,
+            needs: Nothing,
+            network: Offline,
+            palette: [],
+        }
+        /// Any other method by name, with its parameters.
+        Call "call": CallRequest => Reply {
+            answer: answers::call,
+            reply: std::convert::identity,
+            needs: AsCalled,
+            network: AsCalled,
+            palette: [],
+        }
     }
-    /// References that match some words, best first, across the open libraries.
-    Search "search": SearchRequest => SearchResult {
-        answer: answers::search,
-        reply: |result| Reply::Search(Box::new(result)),
-        needs: Records,
-        network: Offline,
-        palette: [],
-    }
-    /// One reference, by id or citation key, with what its library holds for it.
-    Show "show": ShowRequest => Checked<SnapshotObject> {
-        answer: answers::show,
-        reply: |result| Reply::Show(Box::new(result)),
-        needs: Records,
-        network: Offline,
-        palette: [Reference],
-    }
-    /// A citation or bibliography of references from the open libraries, in a style or a key format.
-    Cite "cite": CitationRequest => Checked<CitationResult> {
-        answer: answers::cite,
-        reply: |result| Reply::Citation(Box::new(result)),
-        needs: Records,
-        network: Offline,
-        palette: [],
-    }
-    /// A citation or export of CSL-JSON records sent with the request, without a library.
-    Records "records": RecordsRequest => Checked<CitationResult> {
-        answer: answers::records,
-        reply: |result| Reply::Citation(Box::new(result)),
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// Which of some keys one project `.bib` holds, read without writing to it.
-    Project "project": ProjectRequest => Checked<ProjectResult> {
-        answer: answers::project,
-        reply: Reply::Project,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// A manuscript's citations checked against the open libraries, a reference set and, when asked, the quoted sources.
-    Check "check": CheckRequest => Checked<CheckResult> {
-        answer: answers::check,
-        reply: Reply::Check,
-        needs: Records,
-        network: Offline,
-        palette: [],
-    }
-    /// One reference's original BibTeX entry, with what it needs to stand alone.
-    Entry "entry": EntryRequest => Checked<EntryResult> {
-        answer: answers::entry,
-        reply: Reply::Entry,
-        needs: OriginalEntries,
-        network: Offline,
-        palette: [Reference],
-    }
-    /// A reference's attachments: what each is and whether its text can be read.
-    Outline "outline": OutlineRequest => Checked<OutlineResult> {
-        answer: answers::outline,
-        reply: Reply::Outline,
-        needs: Records,
-        network: Offline,
-        palette: [Reference],
-    }
-    /// The text of an attachment `outline` listed, a few pages at a time.
-    Read "read": ReadRequest => Checked<ReadResult> {
-        answer: answers::read,
-        reply: Reply::Read,
-        needs: AttachmentText,
-        network: Offline,
-        palette: [Attachment],
-    }
-    /// Short passages of an attachment that hold some words, with their pages.
-    FindIn "find-in": FindInRequest => Checked<FindInResult> {
-        answer: answers::find_in,
-        reply: Reply::FindIn,
-        needs: AttachmentText,
-        network: Offline,
-        palette: [Attachment],
-    }
-    /// A pack of references to hand to someone: a reading list, a `.bib` and, when asked, their PDFs.
-    Share "share": ShareRequest => Checked<ShareResult> {
-        answer: answers::share,
-        reply: Reply::Share,
-        needs: Records,
-        network: Offline,
-        palette: [Reference, References],
-    }
-    /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
-    Fields "fields": FieldsRequest => FieldsResult {
-        answer: answers::fields,
-        reply: Reply::Fields,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
-    Styles "styles": StylesRequest => StylesResult {
-        answer: answers::styles,
-        reply: Reply::Styles,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// The citation formats and record exports, with what each can do.
-    Outputs "outputs": OutputsRequest => OutputsResult {
-        answer: answers::outputs,
-        reply: Reply::Outputs,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// The parameter and result schemas of one method, or of every one.
-    Schema "schema": SchemaRequest => Vec<answers::MethodSchema> {
-        answer: answers::schema,
-        reply: Reply::Schema,
-        needs: Nothing,
-        network: Offline,
-        palette: [],
-    }
-    /// Any other method by name, with its parameters.
-    Call "call": CallRequest => Reply {
-        answer: answers::call,
-        reply: std::convert::identity,
-        needs: AsCalled,
-        network: AsCalled,
-        palette: [],
+    shell {
+        /// The paste policy for an app, read before the system captures it.
+        CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read }
+        /// Open the picker for a destination, or open it again after a reconnect.
+        Open "picker/open": PickerOpenRequest => PickerOpenResult { turn: Read }
+        /// Open the practice, apart from any library.
+        PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { turn: Read }
+        /// The practice's typing, moves and completion.
+        Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { turn: Change }
+        /// One intent to the picker session.
+        Act "picker/act": PickerIntent => PickerState { turn: Change }
+        /// The session again, with the format scope its destination has now.
+        Format "picker/format": PickerFormatRequest => PickerState { turn: Read }
+        /// Remember or forget the format for the captured destination.
+        ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { turn: Change }
+        /// The citation forms of one reference in a preview.
+        Forms "picker/forms": PickerFormsRequest => FormDetails { turn: Read }
+        /// Copy or paste the previewed citation; held open until the shell's native write ends.
+        Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
+        /// The settings, or the libraries Ibis can find.
+        SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
+        /// Change one setting or the library.
+        SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change }
+        /// The diagnostics report, with the shell's own facts.
+        Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
     }
 }
 
-/// Request and reply types for one handshaken native shell method.
-pub trait PickerRow {
+/// How a shell method's turn runs, and whether a shell may send it again
+/// after a reconnect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Turn {
+    /// Reads, or opens again: safe to send again after a reconnect.
+    Read,
+    /// Changes the session or settings: sent once, never again.
+    Change,
+    /// A delivery, held open from its grant until the shell acknowledges its
+    /// native write; sent once, never again.
+    Held,
+}
+
+/// Request and reply types for one shell method.
+pub trait ShellRow {
+    const METHOD: ShellMethod;
     type Params: DeserializeOwned + JsonSchema;
     type Result: DeserializeOwned + Serialize + JsonSchema;
-}
-
-// These methods require a handshaken picker connection. In particular, the
-// delivery reply is held open through the native write and its acknowledgment.
-// They do not become CLI commands or public stdio methods.
-macro_rules! picker_rows {
-    ($($variant:ident $name:literal: $params:ty => $result:ty;)*) => {
-        #[derive(Clone, Copy)]
-        pub enum PickerMethod { $($variant,)* }
-
-        pub mod picker_methods {
-            use super::*;
-
-            $(
-                pub struct $variant;
-                impl PickerRow for $variant {
-                    type Params = $params;
-                    type Result = $result;
-                }
-            )*
-        }
-
-        impl PickerMethod {
-            pub const fn as_str(self) -> &'static str {
-                match self { $(Self::$variant => $name,)* }
-            }
-
-            pub fn parse(name: &str) -> Option<Self> {
-                match name {
-                    $($name => Some(Self::$variant),)*
-                    _ => None,
-                }
-            }
-
-            pub fn schemas() -> Value {
-                serde_json::json!([$({
-                    "method": $name,
-                    "params": schema_for!(<picker_methods::$variant as PickerRow>::Params),
-                    "result": schema_for!(<picker_methods::$variant as PickerRow>::Result),
-                }),*])
-            }
-        }
-    };
-}
-
-use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
-use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
-picker_rows! {
-    CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice;
-    Open "picker/open": PickerOpenRequest => PickerOpenResult;
-    Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult;
-    Act "picker/act": PickerIntent => PickerState;
-    Format "picker/format": PickerFormatRequest => PickerState;
-    ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState;
-    Forms "picker/forms": PickerFormsRequest => FormDetails;
-    Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
-    SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
-    SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
-    Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;
 }
 
 #[cfg(test)]
@@ -442,6 +491,32 @@ mod tests {
             }
         }
         assert_eq!(Method::parse("nothing"), Err(ErrorCode::Usage));
+    }
+
+    #[test]
+    fn every_shell_method_answers_to_its_name_and_says_how_its_turn_runs() {
+        let Value::Array(rows) = ShellMethod::schemas() else {
+            panic!("the shell schemas are a list")
+        };
+        assert_eq!(rows.len(), ShellMethod::ALL.len());
+        for (method, row) in ShellMethod::ALL.into_iter().zip(rows) {
+            assert_eq!(ShellMethod::parse(method.as_str()), Some(method));
+            assert_eq!(row["method"], method.as_str());
+            assert_eq!(row["turn"], serde_json::to_value(method.turn()).unwrap());
+            assert!(
+                !method.docs().trim().is_empty(),
+                "{} needs a catalogue line",
+                method.as_str()
+            );
+            // A shell method is never a public one.
+            assert!(Method::parse(method.as_str()).is_err(), "{}", method.as_str());
+        }
+        // Only a delivery is held open for the shell's acknowledgement.
+        let held: Vec<_> = ShellMethod::ALL
+            .into_iter()
+            .filter(|method| method.turn() == Turn::Held)
+            .collect();
+        assert_eq!(held, [ShellMethod::Deliver]);
     }
 
     #[test]

@@ -84,10 +84,7 @@ impl ScreenInput<'_> {
             .find(|entry| entry.added && Some(&entry.row.id) == self.highlight)
             .map_or_else(
                 || w("key-add-to-citation"),
-                |entry| {
-                    let title = entry.row.title.clone().unwrap_or_else(|| w("picker-native-untitled"));
-                    word(lang, "picker-remove-named", &[("name", &title)])
-                },
+                |entry| word(lang, "picker-remove-named", &[("name", &entry.row.title)]),
             );
         use PickerActionId::*;
         use Refusal::*;

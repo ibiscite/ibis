@@ -174,10 +174,10 @@ public sealed partial class PickerWindow : Window
                 ? await client.SetCopyPresentationAsync(reason, closing.Token)
                 : opened.State;
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusal)
         {
             opened = null;
-            libraryProblem = SettingsDeclaration.Text("requestFailed");
+            libraryProblem = refusal.Error.Text;
         }
         if (closing.IsCancellationRequested)
             return;
@@ -360,13 +360,13 @@ public sealed partial class PickerWindow : Window
                 await OpenLibrary(client, initial: false, confirmed: state);
             }
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusal)
         {
             if (chooser is null)
-                settingsWindow?.ShowFailure(SettingsDeclaration.Text("requestFailed"));
+                settingsWindow?.ShowFailure(refusal.Error.Text);
             else
             {
-                chooser.ShowLibraryProblem(SettingsDeclaration.Text("requestFailed"));
+                chooser.ShowLibraryProblem(refusal.Error.Text);
                 libraryRefused = true;
             }
         }
@@ -512,10 +512,10 @@ public sealed partial class PickerWindow : Window
                 {
                     await next(connected);
                 }
-                catch (PickerRequestException)
+                catch (PickerRequestException refusal)
                 {
                     if (!closing.IsCancellationRequested)
-                        Status.Text = SettingsDeclaration.Text("requestFailed");
+                        Status.Text = refusal.Error.Text;
                 }
             }
         }

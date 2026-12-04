@@ -6,40 +6,56 @@ using System.Text.Json.Serialization.Metadata;
 
 namespace IbisPicker;
 
-/// <summary>One engine method: its wire name and how its request and reply are encoded.</summary>
-internal sealed class EngineMethod<TParams, TReply>(string name, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
+/// <summary>One engine method: its wire name, how its request and reply are encoded,
+/// and whether it only reads, so a shell may send it again after a reconnect.</summary>
+internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, JsonTypeInfo<TParams> parameters, JsonTypeInfo<TReply> reply)
 {
     internal string Name { get; } = name;
+    internal bool Resend { get; } = resend;
     internal JsonTypeInfo<TParams> Parameters { get; } = parameters;
     internal JsonTypeInfo<TReply> Reply { get; } = reply;
 }
 
 internal static class EngineMethods
 {
+    /// <summary>The paste policy for an app, read before the system captures it.</summary>
     internal static EngineMethod<PickerCapturePolicyRequest, PasteChoice> PickerCapturePolicy { get; } =
-        new("picker/capture-policy", EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+        new("picker/capture-policy", true, EngineContractJson.Default.PickerCapturePolicyRequest, EngineContractJson.Default.PasteChoice);
+    /// <summary>Open the picker for a destination, or open it again after a reconnect.</summary>
     internal static EngineMethod<PickerOpenRequest, PickerOpenResult> PickerOpen { get; } =
-        new("picker/open", EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+        new("picker/open", true, EngineContractJson.Default.PickerOpenRequest, EngineContractJson.Default.PickerOpenResult);
+    /// <summary>Open the practice, apart from any library.</summary>
+    internal static EngineMethod<PickerPracticeOpenRequest, PickerPracticeResult> PickerPracticeOpen { get; } =
+        new("picker/practice-open", true, EngineContractJson.Default.PickerPracticeOpenRequest, EngineContractJson.Default.PickerPracticeResult);
+    /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
-        new("picker/practice", EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+        new("picker/practice", false, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+    /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
-        new("picker/act", EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+        new("picker/act", false, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
+    /// <summary>The session again, with the format scope its destination has now.</summary>
     internal static EngineMethod<PickerFormatRequest, PickerState> PickerFormat { get; } =
-        new("picker/format", EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/format", true, EngineContractJson.Default.PickerFormatRequest, EngineContractJson.Default.PickerState);
+    /// <summary>Remember or forget the format for the captured destination.</summary>
     internal static EngineMethod<PickerChangeFormatRequest, PickerState> PickerChangeFormat { get; } =
-        new("picker/change-format", EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+        new("picker/change-format", false, EngineContractJson.Default.PickerChangeFormatRequest, EngineContractJson.Default.PickerState);
+    /// <summary>The citation forms of one reference in a preview.</summary>
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
-        new("picker/forms", EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+        new("picker/forms", true, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+    /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
-        new("picker/deliver", EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+        new("picker/deliver", false, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+    /// <summary>The settings, or the libraries Ibis can find.</summary>
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
-        new("settings/read", EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/read", true, EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
-        new("settings/change", EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+        new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
-        new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
+        new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -57,12 +73,14 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
 [JsonSerializable(typeof(PickerOpenResult))]
+[JsonSerializable(typeof(PickerPracticeOpenRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
+[JsonSerializable(typeof(ShellError))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
@@ -209,6 +227,80 @@ internal sealed class CheckStatusConverter : JsonConverter<CheckStatus>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CheckStatus");
 
     public override void Write(Utf8JsonWriter writer, CheckStatus value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(CitationErrorConverter))]
+public enum CitationError { EmptySelection, TooManyItems, TooManyKeys, TooManyRecords, TooManyRecordItems, InvalidTooManyItems, InvalidLocator, InvalidRichText, OutputTooLarge, UnsupportedForm, MissingItem, ChangedItem, MissingKey, MissingDetails, MissingDoi, AmbiguousKey, ConflictingKey, InvalidKey, UnsupportedOutput, UnsupportedTimestamp, InvalidLocale, Cancelled, FormatterUnavailable, AnnotationMismatch, NotCitable, NotFromZotero }
+
+internal sealed class CitationErrorConverter : JsonConverter<CitationError>
+{
+    internal static CitationError? Parse(string? wire) => wire switch
+    {
+        "empty-selection" => CitationError.EmptySelection,
+        "too-many-items" => CitationError.TooManyItems,
+        "too-many-keys" => CitationError.TooManyKeys,
+        "too-many-records" => CitationError.TooManyRecords,
+        "too-many-record-items" => CitationError.TooManyRecordItems,
+        "invalid-too-many-items" => CitationError.InvalidTooManyItems,
+        "invalid-locator" => CitationError.InvalidLocator,
+        "invalid-rich-text" => CitationError.InvalidRichText,
+        "output-too-large" => CitationError.OutputTooLarge,
+        "unsupported-form" => CitationError.UnsupportedForm,
+        "missing-item" => CitationError.MissingItem,
+        "changed-item" => CitationError.ChangedItem,
+        "missing-key" => CitationError.MissingKey,
+        "missing-details" => CitationError.MissingDetails,
+        "missing-doi" => CitationError.MissingDoi,
+        "ambiguous-key" => CitationError.AmbiguousKey,
+        "conflicting-key" => CitationError.ConflictingKey,
+        "invalid-key" => CitationError.InvalidKey,
+        "unsupported-output" => CitationError.UnsupportedOutput,
+        "unsupported-timestamp" => CitationError.UnsupportedTimestamp,
+        "invalid-locale" => CitationError.InvalidLocale,
+        "cancelled" => CitationError.Cancelled,
+        "formatter-unavailable" => CitationError.FormatterUnavailable,
+        "annotation-mismatch" => CitationError.AnnotationMismatch,
+        "not-citable" => CitationError.NotCitable,
+        "not-from-zotero" => CitationError.NotFromZotero,
+        _ => null,
+    };
+
+    internal static string Wire(CitationError value) => value switch
+    {
+        CitationError.EmptySelection => "empty-selection",
+        CitationError.TooManyItems => "too-many-items",
+        CitationError.TooManyKeys => "too-many-keys",
+        CitationError.TooManyRecords => "too-many-records",
+        CitationError.TooManyRecordItems => "too-many-record-items",
+        CitationError.InvalidTooManyItems => "invalid-too-many-items",
+        CitationError.InvalidLocator => "invalid-locator",
+        CitationError.InvalidRichText => "invalid-rich-text",
+        CitationError.OutputTooLarge => "output-too-large",
+        CitationError.UnsupportedForm => "unsupported-form",
+        CitationError.MissingItem => "missing-item",
+        CitationError.ChangedItem => "changed-item",
+        CitationError.MissingKey => "missing-key",
+        CitationError.MissingDetails => "missing-details",
+        CitationError.MissingDoi => "missing-doi",
+        CitationError.AmbiguousKey => "ambiguous-key",
+        CitationError.ConflictingKey => "conflicting-key",
+        CitationError.InvalidKey => "invalid-key",
+        CitationError.UnsupportedOutput => "unsupported-output",
+        CitationError.UnsupportedTimestamp => "unsupported-timestamp",
+        CitationError.InvalidLocale => "invalid-locale",
+        CitationError.Cancelled => "cancelled",
+        CitationError.FormatterUnavailable => "formatter-unavailable",
+        CitationError.AnnotationMismatch => "annotation-mismatch",
+        CitationError.NotCitable => "not-citable",
+        CitationError.NotFromZotero => "not-from-zotero",
+        _ => throw new JsonException($"Unknown CitationError {value}"),
+    };
+
+    public override CitationError Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CitationError");
+
+    public override void Write(Utf8JsonWriter writer, CitationError value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -1294,19 +1386,19 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
+public sealed partial record PickerPracticeOpenRequest(
+    [property: JsonPropertyName("language"), JsonRequired] Language Language);
+
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
     [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
-[JsonDerivedType(typeof(PickerPracticeRequestOpen), "open")]
 [JsonDerivedType(typeof(PickerPracticeRequestType), "type")]
 [JsonDerivedType(typeof(PickerPracticeRequestMove), "move")]
 [JsonDerivedType(typeof(PickerPracticeRequestHighlight), "highlight")]
 [JsonDerivedType(typeof(PickerPracticeRequestComplete), "complete")]
 public abstract partial record PickerPracticeRequest;
-public sealed partial record PickerPracticeRequestOpen(
-    [property: JsonPropertyName("language"), JsonRequired] Language Language) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestType(
     [property: JsonPropertyName("query"), JsonRequired] string Query) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestMove(
@@ -1406,12 +1498,12 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowKind Kind,
     [property: JsonPropertyName("kind_label"), JsonRequired] string KindLabel,
     [property: JsonPropertyName("match_reasons"), JsonRequired] string[] MatchReasons,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("citation_key")] string? CitationKey = null,
     [property: JsonPropertyName("date_text")] string? DateText = null,
     [property: JsonPropertyName("first_author")] string? FirstAuthor = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
-    [property: JsonPropertyName("title")] string? Title = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowKindConverter))]
@@ -1729,6 +1821,12 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
+
+public sealed partial record ShellError(
+    [property: JsonPropertyName("code"), JsonRequired] ErrorCode Code,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("citation_error")] CitationError? CitationError = null,
+    [property: JsonPropertyName("reason")] ErrorReason? Reason = null);
 
 public sealed partial record ShellFacts(
     [property: JsonPropertyName("app_build"), JsonRequired] string AppBuild,

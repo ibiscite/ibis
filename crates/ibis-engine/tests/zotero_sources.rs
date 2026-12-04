@@ -303,3 +303,327 @@ fn attachment_reading_ids_survive_equal_reload_and_expire_after_content_changes(
             .unwrap();
     }
 }
+
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod picker {
+    use super::fixture;
+    use ibis_core::contract::picker::{PickerIntent, PickerLibraryCondition, PickerOpenResult, PickerState};
+    use ibis_engine::picker::connection::{self, Turned};
+    use ibis_engine::{Engine, ShellMethod, request::ZoteroLibrary, settings};
+    use serde_json::{Value, json};
+    use std::path::PathBuf;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    pub struct Shared {
+        pub server: fixture::Server,
+        pub engines: AtomicUsize,
+        histories: connection::Histories,
+        problems: ibis_engine::diagnostics::Problems,
+        checks: connection::Checks,
+        directory: tempfile::TempDir,
+    }
+
+    impl Shared {
+        pub fn new() -> Self {
+            let directory = tempfile::tempdir().unwrap();
+            settings::Owner::open(directory.path().join("settings.json"))
+                .change(|saved| {
+                    saved.portable.library = Some(settings::LibrarySetting::Zotero(ZoteroLibrary::User.into()));
+                    Ok::<_, settings::SettingsError>(())
+                })
+                .unwrap();
+            Self {
+                server: fixture::Server::new(),
+                engines: AtomicUsize::new(0),
+                histories: connection::Histories::default(),
+                problems: Default::default(),
+                checks: connection::Checks::default(),
+                directory,
+            }
+        }
+
+        /// Run `body` with a connection whose engines count themselves.
+        pub fn connect<T>(&self, body: impl FnOnce(&mut Picker<'_>) -> T) -> T {
+            let engine = || {
+                self.engines.fetch_add(1, Ordering::SeqCst);
+                Engine::with_zotero_port(self.server.port)
+            };
+            let owner = |path: PathBuf| Arc::new(settings::Owner::open(path));
+            let services = connection::Services {
+                engine: &engine,
+                settings: &owner,
+                histories: &self.histories,
+                problems: &self.problems,
+                checks: &self.checks,
+            };
+            let access = connection::Access::Private { paste: false };
+            let inner = connection::Connection::new(services, access, self.directory.path().join("settings.json"));
+            body(&mut Picker {
+                inner: inner.unwrap(),
+                deliveries: 0,
+            })
+        }
+    }
+
+    pub struct Picker<'s> {
+        pub inner: connection::Connection<'s>,
+        deliveries: u64,
+    }
+
+    impl Picker<'_> {
+        fn call(&mut self, method: ShellMethod, params: Value) -> Value {
+            match self
+                .inner
+                .answer(method, &params, |_| unreachable!("only a delivery is held"))
+            {
+                Ok(Turned::Reply(Ok(value))) => value,
+                _ => panic!("the picker answers {method:?}"),
+            }
+        }
+
+        /// `picker/open`, and whether its library is ready.
+        pub fn open(&mut self, resume: bool) -> (bool, PickerState) {
+            self.open_with(json!({"language": "en-US", "resume": resume}))
+        }
+
+        /// `picker/open` with Reload.
+        pub fn reload(&mut self) -> (bool, PickerState) {
+            self.open_with(json!({"language": "en-US", "resume": false, "reload": true}))
+        }
+
+        fn open_with(&mut self, request: Value) -> (bool, PickerState) {
+            let opened: PickerOpenResult = serde_json::from_value(self.call(ShellMethod::Open, request)).unwrap();
+            let ready = opened.libraries[0].condition == PickerLibraryCondition::Ready;
+            (ready, opened.state)
+        }
+
+        pub fn act(&mut self, intent: PickerIntent) -> PickerState {
+            serde_json::from_value(self.call(ShellMethod::Act, serde_json::to_value(intent).unwrap())).unwrap()
+        }
+
+        /// The titles a search shows.
+        pub fn search(&mut self, query: &str) -> Vec<String> {
+            let state = self.act(PickerIntent::Type { query: query.into() });
+            state
+                .sections
+                .iter()
+                .flat_map(|section| &section.rows)
+                .map(|row| row.title.clone())
+                .collect()
+        }
+
+        /// `picker/deliver` of the state's citation, copying: whether it was written.
+        pub fn deliver(&mut self, state: &PickerState) -> bool {
+            let preview = state.preview.as_ref().expect("a citation to deliver");
+            self.deliveries += 1;
+            let request = json!({"ticket": preview.ticket, "content_hash": preview.content_hash,
+                "paste": false, "delivery": format!("{:032x}", self.deliveries)});
+            matches!(
+                self.inner.answer(ShellMethod::Deliver, &request, |_| Ok(true)),
+                Ok(Turned::Delivered)
+            )
+        }
+    }
+}
+
+fn harbour() -> serde_json::Value {
+    json!({"itemType":"book","date":"2026","citationKey":"Harbour2026","title":"Invented harbour charts","creators":[]})
+}
+
+#[test]
+fn a_picker_opening_finds_what_was_added_in_zotero_since_the_last() {
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        assert!(picker.search("harbour").is_empty());
+        let engines = shared.engines.load(Ordering::SeqCst);
+        // Someone adds a reference in Zotero while Ibis keeps running.
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.server.requests.lock().unwrap().clear();
+        assert!(picker.open(false).0);
+        picker.inner.finish_check();
+        assert_eq!(
+            picker.search("harbour"),
+            ["Invented harbour charts"],
+            "the next opening finds it"
+        );
+        // On the connection's own engine, asking Zotero only for what changed.
+        assert_eq!(shared.engines.load(Ordering::SeqCst), engines);
+        let payloads: Vec<_> = shared
+            .server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|line| line.contains("itemKey="))
+            .cloned()
+            .collect();
+        assert!(
+            !payloads.is_empty() && payloads.iter().all(|line| line.contains("itemKey=SYNTH567&")),
+            "{payloads:?}"
+        );
+    });
+}
+
+#[test]
+fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
+    use ibis_core::contract::picker::PickerIntent;
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        let cited = picker.act(PickerIntent::Add);
+        assert_eq!(cited.citation.len(), 1);
+
+        // Zotero answers the inventory and then stalls on the new item.
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.server.pause.store(true, Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        let (ready, reopened) = picker.open(true);
+        assert!(ready && started.elapsed() < std::time::Duration::from_secs(1));
+        assert_eq!(reopened.citation.len(), 1, "the citation waits for its picker");
+        shared.server.wait_for_payload();
+        assert!(picker.search("harbour").is_empty(), "typed while the check waits");
+        shared.server.pause.store(false, Ordering::SeqCst);
+        picker.inner.finish_check();
+        // Moving acts on the rows shown; the next search finds what the check found.
+        let moved = picker.act(PickerIntent::Move { step: 1 });
+        assert!(moved.sections.iter().all(|section| section.rows.is_empty()));
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+
+        // A check that finds nothing new leaves the opening's citation deliverable.
+        let (_, reopened) = picker.open(true);
+        picker.inner.finish_check();
+        assert!(picker.deliver(&reopened));
+
+        // A check that would read everything again, because Zotero refuses or
+        // restarted, stops before it starts: what was read stays citable.
+        for change in ["refusing", "restarted"] {
+            match change {
+                "refusing" => shared.server.sharing_off.store(true, Ordering::SeqCst),
+                _ => shared.server.instance.store(2, Ordering::SeqCst),
+            }
+            assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+            assert!(picker.act(PickerIntent::Add).preview.is_some());
+            shared.server.requests.lock().unwrap().clear();
+            let (ready, reopened) = picker.open(true);
+            assert!(ready);
+            picker.inner.finish_check();
+            let payloads = shared
+                .server
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|line| line.contains("itemKey="))
+                .count();
+            assert_eq!(payloads, 0, "{change}: nothing read again");
+            assert!(picker.deliver(&reopened), "{change}: still citable");
+            shared.server.sharing_off.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
+#[test]
+fn a_check_never_changes_the_rows_a_turn_acts_on() {
+    use ibis_core::contract::picker::PickerIntent;
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        assert_eq!(picker.search("a"), ["Invented atlas"]);
+        // Atlas is deleted in Zotero and Harbour added.
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.server.gone.store(true, Ordering::SeqCst);
+        let (_, reopened) = picker.open(true);
+        picker.inner.finish_check();
+        let shown: Vec<_> = reopened.sections.iter().flat_map(|section| &section.rows).collect();
+        assert_eq!(shown.first().map(|row| row.title.as_str()), Some("Invented atlas"));
+        // Neither a refused search nor Add takes up what the check found:
+        // Add cites the highlighted row the shell showed.
+        let long = "a".repeat(64 * 1024 + 1);
+        assert!(matches!(
+            picker.inner.answer(
+                ibis_engine::ShellMethod::Act,
+                &serde_json::json!({"intent": "type", "query": long}),
+                |_| unreachable!()
+            ),
+            Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))
+        ));
+        let added = picker.act(PickerIntent::Add);
+        assert_eq!(added.citation.len(), 1);
+        assert!(added.citation[0].row.id == shown[0].id);
+        assert!(picker.deliver(&added), "copies what was shown");
+        // The next search shows what Zotero holds now.
+        assert!(picker.search("atlas").is_empty());
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}
+
+#[test]
+fn a_failed_reload_reads_again_at_the_next_opening() {
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        shared.server.sharing_off.store(true, Ordering::SeqCst);
+        assert!(!picker.reload().0);
+        shared.server.sharing_off.store(false, Ordering::SeqCst);
+        shared.server.requests.lock().unwrap().clear();
+        assert!(picker.open(false).0);
+        assert!(!shared.server.requests.lock().unwrap().is_empty(), "read again");
+        assert_eq!(picker.search("atlas"), ["Invented atlas"]);
+        let added = picker.act(ibis_core::contract::picker::PickerIntent::Add);
+        assert!(picker.deliver(&added));
+    });
+}
+
+#[test]
+fn an_opening_while_another_picker_checks_runs_its_check_after() {
+    let shared = picker::Shared::new();
+    shared.connect(|first| {
+        assert!(first.open(false).0);
+        shared.connect(|second| {
+            assert!(second.open(false).0);
+            *shared.server.added.lock().unwrap() = Some(harbour());
+            shared.server.pause.store(true, Ordering::SeqCst);
+            first.open(false);
+            shared.server.wait_for_payload();
+            // The second picker's check waits for the first's to end.
+            second.open(false);
+            shared.server.pause.store(false, Ordering::SeqCst);
+            first.inner.finish_check();
+            assert_eq!(first.search("harbour"), ["Invented harbour charts"]);
+            // Its next turn starts the check it was owed.
+            second.act(ibis_core::contract::picker::PickerIntent::Move { step: 1 });
+            second.inner.finish_check();
+            assert_eq!(second.search("harbour"), ["Invented harbour charts"]);
+        });
+    });
+}
+
+#[test]
+fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_citation() {
+    use ibis_core::contract::picker::PickerIntent;
+    let shared = picker::Shared::new();
+    shared.connect(|picker| {
+        assert!(picker.open(false).0);
+        picker.search("atlas");
+        assert!(picker.act(PickerIntent::Add).preview.is_some());
+        // Zotero restarted with a reference added meanwhile: only a whole read finds it.
+        *shared.server.added.lock().unwrap() = Some(harbour());
+        shared.server.instance.store(2, Ordering::SeqCst);
+        let (ready, reopened) = picker.open(true);
+        assert!(ready);
+        picker.inner.finish_check();
+        // The citation in progress keeps the copy it was made from.
+        let (_, resumed) = picker.open(true);
+        assert!(picker.search("harbour").is_empty());
+        assert!(picker.deliver(&reopened) || picker.deliver(&resumed));
+        // The whole read runs beside the picker; an opening with no citation takes it up.
+        picker.inner.finish_check();
+        assert!(picker.open(false).0);
+        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+    });
+}

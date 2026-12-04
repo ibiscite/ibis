@@ -60,6 +60,18 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
+Native shells call the shell section of the same method table. The engine
+answers each picker connection (`ibis_engine::picker::connection`); the daemon
+and `__picker_stdio` keep only framing, the delivery fence and the
+acknowledgement deadline. Every `picker/open` starts a check of the open
+library beside the reply, one at a time per process, so a reference added in
+a running Zotero is found as the person types. The check only reads: the
+connection takes up what it found at the next search or opening, so every
+other turn acts on the rows the shell last showed. It reads only what Zotero
+reports changed; a read that would start over (Zotero restarted, sharing back
+on) runs whole on an engine of its own, which the next opening without a
+citation in progress takes up. A slow, closed or refusing Zotero never delays
+the picker or its copies.
 The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
 picker still starts its own `ibis __picker_stdio` child.
 [M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.
