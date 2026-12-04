@@ -17,18 +17,13 @@
                            AutomationProperties.LiveSetting="Polite" Visibility="Collapsed" />
                 <Button x:Name="LibraryAction" Click="LibraryActionClicked" IsEnabled="False" />
             </StackPanel>
-            <StackPanel x:Name="AppearancePane" Spacing="8">
-                <TextBlock x:Name="AppearanceHeading" Style="{StaticResource SubtitleTextBlockStyle}"
-                           AutomationProperties.HeadingLevel="Level1" />
-                <ComboBox x:Name="Glyph" IsEnabled="False" SelectionChanged="GlyphChanged" />
-                <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
-                           TextWrapping="Wrap" Visibility="Collapsed" />
-            </StackPanel>
             <StackPanel x:Name="GeneralPane" Spacing="8">
                 <TextBlock x:Name="GeneralHeading" Style="{StaticResource SubtitleTextBlockStyle}"
                            AutomationProperties.HeadingLevel="Level1" />
                 <TextBlock x:Name="ShortcutLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <TextBlock x:Name="Shortcut" TextWrapping="Wrap" />
+                <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite"
+                           TextWrapping="Wrap" Visibility="Collapsed" />
                 <StackPanel x:Name="VersionRow" Spacing="8" Visibility="Collapsed">
                     <TextBlock Text="Engine version" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <TextBlock x:Name="Version" />

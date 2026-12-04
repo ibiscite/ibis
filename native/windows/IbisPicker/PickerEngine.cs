@@ -22,18 +22,16 @@ public sealed partial record PickerState
 public sealed partial record PickerRow
 {
     public string? Byline => Bylines.FirstOrDefault();
-    public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
-        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
-            ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
-            : Title;
 
-    public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
+    public override string ToString() => Title;
 }
 
-/// <summary>The engine refused a request with this JSON-RPC error code.</summary>
-internal sealed class PickerRequestException(int code) : IOException
+/// <summary>The engine refused a request: its JSON-RPC code and the engine's error, words included.</summary>
+internal sealed class PickerRequestException(int code, ShellError error) : IOException(error.Text)
 {
     public int Code { get; } = code;
+    public ShellError Error { get; } = error;
+    public CitationError? CitationError => Error.CitationError;
 }
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
@@ -143,7 +141,11 @@ internal sealed class PickerEngine : IDisposable
             if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
                 throw new IOException("Ibis engine returned an invalid error code.");
-            throw new PickerRequestException(number);
+            var refusal = error.TryGetProperty("data", out var data)
+                ? data.Deserialize(EngineContractJson.Default.ShellError)
+                : null;
+            throw new PickerRequestException(number,
+                refusal ?? throw new IOException("Ibis engine returned a refusal without its error."));
         }
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");

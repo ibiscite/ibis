@@ -390,12 +390,12 @@ impl SourceSnapshot {
         let source = canonical_path(path, scope)?;
         let text = scope.read(source.clone())?;
         after_read();
-        let current = canonical_path(path, scope);
-        if current == Err(SourceError::Cancelled) {
-            return Err(SourceError::Cancelled);
-        }
-        if current.ok().as_ref() != Some(&source) {
-            return Err(SourceError::Changing);
+        // A second look that ran out of time says so, as the first would:
+        // a stalled disk is not a file still being saved.
+        match canonical_path(path, scope) {
+            Err(error @ (SourceError::Cancelled | SourceError::TimedOut)) => return Err(error),
+            Ok(current) if current == source => {}
+            _ => return Err(SourceError::Changing),
         }
         Ok(Self {
             source,

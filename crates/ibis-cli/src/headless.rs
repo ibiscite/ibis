@@ -193,9 +193,10 @@ pub(super) struct Host {
     scopes: Mutex<Vec<(Selection, Engine)>>,
     settings: Mutex<BTreeMap<PathBuf, Profile>>,
     adapter_open: Mutex<()>,
-    pub(crate) picker_history: std::sync::OnceLock<crate::daemon::picker::History>,
+    pub(crate) picker_histories: ibis_engine::picker::connection::Histories,
+    pub(crate) picker_checks: ibis_engine::picker::connection::Checks,
     /// The editor endpoint, once a picker shell first asks for it.
-    pub(crate) editors: std::sync::OnceLock<Arc<crate::daemon::editors::Editors>>,
+    pub(crate) editors: std::sync::OnceLock<Arc<ibis_engine::picker::editors::Editors>>,
     /// The latest refusals this engine gave shells, for their diagnostics report.
     pub(crate) problems: ibis_engine::diagnostics::Problems,
 }
@@ -220,7 +221,8 @@ impl Host {
             scopes: Mutex::default(),
             settings: Mutex::default(),
             adapter_open: Mutex::default(),
-            picker_history: std::sync::OnceLock::new(),
+            picker_histories: ibis_engine::picker::connection::Histories::default(),
+            picker_checks: ibis_engine::picker::connection::Checks::default(),
             editors: std::sync::OnceLock::new(),
             problems: ibis_engine::diagnostics::Problems::default(),
         };

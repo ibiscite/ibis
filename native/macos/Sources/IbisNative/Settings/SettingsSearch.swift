@@ -1,57 +1,82 @@
+import Foundation
+
 typealias SettingsPane = SettingsPageId
 
 extension SettingsPane {
+    /// The panes in the declaration's order; a pane appears once the engine declares it.
     static var allCases: [Self] { SettingsDeclaration.pages.map(\.id) }
 
-    var page: SettingsPage {
-        switch self {
-        case .general: SettingsDeclaration.generalPage
-        case .libraries: SettingsDeclaration.librariesPage
-        case .appearance: SettingsDeclaration.appearancePage
-        }
-    }
+    var page: SettingsPage { SettingsDeclaration.pages.first { $0.id == self }! }
 
     var title: String { SettingsDeclaration.text(page.title) }
+
+    var symbol: String { page.symbol }
 }
 
-struct SettingsSearchRow: Hashable, Identifiable {
+extension SettingsDeclaration {
+    /// The words for `id` with the value the shell supplies, such as a version or a time.
+    static func text(_ id: String, _ value: String?) -> String {
+        let words = text(id)
+        return value.map { words.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? words
+    }
+}
+
+/// The features this Mac has. A capability the app does not know yet stays hidden.
+struct SettingsCapabilities: Equatable {
+    /// Builds with an updater show the Updates rows.
+    var updates = false
+
+    func supports(_ row: SettingsRow) -> Bool {
+        switch row.capability.rawValue {
+        case "always", "native-paste", "login-item", "picker-appearance", "editor-endpoint": true
+        case "updates": updates
+        default: false
+        }
+    }
+}
+
+/// One row a search found, with the pane that holds it.
+struct SettingsMatch: Hashable, Identifiable {
     let row: SettingsRow
     let pane: SettingsPane
-    let groupTitle: String?
 
     var id: SettingsRowId { row.id }
     var title: String { SettingsDeclaration.text(row.label) }
 
-    fileprivate var aliases: String {
-        let words = [pane.page.title, row.help] + [groupTitle].compactMap { $0 }
-            + row.searchWords + row.control.options.map(\.label)
-        return words.map(SettingsDeclaration.text).joined(separator: " ")
-    }
-
-    static let indexed = SettingsDeclaration.pages.flatMap { page in
-        page.groups.flatMap { group in
-            group.rows.map { Self(row: $0, pane: page.id, groupTitle: group.title) }
+    /// Matches every word of the query against the row's label, help, search words, choices,
+    /// group and pane, ignoring case and accents. A label that is the query comes first, then
+    /// labels that start with it, then other label matches, then the rest.
+    static func search(_ query: String, in capabilities: SettingsCapabilities = SettingsCapabilities()) -> [SettingsMatch] {
+        let locale = Locale(identifier: PickerWords.language.rawValue)
+        let fold = { (text: String) in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale) }
+        let words = fold(query).split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return [] }
+        let phrase = words.joined(separator: " ")
+        var titled: [(rank: Int, match: SettingsMatch)] = []
+        var described: [SettingsMatch] = []
+        for page in SettingsDeclaration.pages {
+            for group in page.groups {
+                for row in group.rows where capabilities.supports(row) {
+                    let match = SettingsMatch(row: row, pane: page.id)
+                    let title = fold(match.title)
+                    let ids = [page.title, row.helpLine, row.help] + [group.title, group.footer].compactMap { $0 }
+                        + row.searchWords + row.control.options.map(\.label)
+                    let text = title + " " + fold(ids.map(SettingsDeclaration.text).joined(separator: " "))
+                    if words.allSatisfy({ title.contains($0) }) {
+                        titled.append((title == phrase ? 0 : title.hasPrefix(phrase) ? 1 : 2, match))
+                    }
+                    else if words.allSatisfy({ text.contains($0) }) { described.append(match) }
+                }
+            }
         }
+        // A stable sort keeps the panes' order within each rank.
+        return titled.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
+            .map(\.element.match) + described
     }
 }
 
-struct SettingsSearch {
-    private(set) var query = ""
-    private(set) var matches: [SettingsSearchRow] = []
-    private(set) var highlighted: SettingsSearchRow?
-
-    var isSearching: Bool { !query.allSatisfy(\.isWhitespace) }
-
-    mutating func update(_ text: String) {
-        guard query != text else { return }
-        query = text
-        let terms = SearchQuery(text)
-        matches = terms.isEmpty ? [] : terms.ranked(SettingsSearchRow.indexed, title: \.title, aliases: \.aliases)
-        highlighted = matches.first
-    }
-
-    mutating func move(_ step: Int) {
-        guard let highlighted, let index = matches.firstIndex(of: highlighted) else { return }
-        self.highlighted = matches[min(max(index + step, 0), matches.count - 1)]
+extension SettingsControl {
+    var options: [SettingsOption] {
+        if case let .choice(_, options, _) = self { options } else { [] }
     }
 }

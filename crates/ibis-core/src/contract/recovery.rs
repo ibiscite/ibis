@@ -249,6 +249,7 @@ impl EngineError {
                 ErrorReason::AppMissing | ErrorReason::NotIbis => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout => R::Retry,
+                ErrorReason::NoLibraryChosen => R::ChooseLibrary,
                 ErrorReason::ZoteroSharingOff => R::OpenZoteroSharingHelp,
                 ErrorReason::ZoteroProfileNeeded | ErrorReason::ZoteroNotFound => R::ChooseLibrary,
                 ErrorReason::ZoteroNeedsOpening => R::OpenZotero,
