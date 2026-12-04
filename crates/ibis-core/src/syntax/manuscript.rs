@@ -464,7 +464,8 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             let (mut body, mut after) = group(open, '{', '}', false, work);
             let mut input = open;
             if volume {
-                // Skip the volume and its optional pages; the key follows.
+                // Skip the volume; its optional pages are the locator, and
+                // the key follows.
                 rest = after;
                 if let Some(pages) = work.trim_start(rest).strip_prefix('[') {
                     let (body, next) = group(pages, '[', ']', false, work);
@@ -472,6 +473,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
                         unclosed = true;
                         break;
                     }
+                    postnote = Some(body);
                     rest = next;
                 }
                 let Some(key) = work.trim_start(rest).strip_prefix('{') else {
@@ -870,7 +872,7 @@ fn supplement(text: &str) -> Option<Locator> {
 /// paragraph: `"…"`, `“…”`, `«…»`, and in LaTeX also ``` ``…'' ``` and
 /// `\enquote{…}`. Markup is removed so the words read as the source prints
 /// them; `None` when there is no such quotation or it is too long to be one.
-fn quote_before(text: &str, start: usize, kind: TextKind) -> Option<String> {
+pub fn quote_before(text: &str, start: usize, kind: TextKind) -> Option<String> {
     let head = text[..start].trim_end_matches(|c: char| c.is_whitespace() || c == '~');
     // The paragraph the citation is in, and no more than a long quotation.
     let floor = head.rfind("\n\n").map_or(0, |at| at + 2);

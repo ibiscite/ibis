@@ -258,9 +258,6 @@ fn cite(data: &Map<String, Value>) -> Vec<String> {
         }
         lines.push(format!("Bibliography {name}: {}; see bibliography.", checks.join("; ")));
     }
-    if data.contains_key("receipt") {
-        lines.push("The audit receipt is in receipt.".to_owned());
-    }
     lines
 }
 

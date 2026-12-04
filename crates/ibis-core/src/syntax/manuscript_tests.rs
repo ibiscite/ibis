@@ -81,6 +81,8 @@ and \\parencite[see][p.~4]{fen2023, okafor2031}, also \\autocites(all)[p.~1]{val
     let read = scan(TextKind::Latex, text, &|| false);
     assert!(read.cites_everything);
     assert!(read.citations[0].narrative);
+    // A volume citation's pages are its locator.
+    assert_eq!(read.citations[3].cites[0].locator.as_ref().unwrap().value, "45");
 }
 
 #[test]

@@ -477,6 +477,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
         DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
         DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
+        DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),
     };
     let place = finding
         .place
