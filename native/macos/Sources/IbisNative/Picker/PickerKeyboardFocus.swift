@@ -28,6 +28,12 @@ extension PickerStore {
         panel?.keyboardFocus?.wrappedValue = control
     }
 
+    /// Tab from search: the first control after it, in the order the eye reads them.
+    func focusAfterSearch() {
+        let order: [PickerControl] = shownNoticeCommands.map { .notice($0) } + [.format, .citation, .references, .delivery, .actions]
+        if let next = order.first(where: { canHoldFocus($0, focused: nil) }) { moveKeyboardFocus(to: next) }
+    }
+
     /// The panel runs this after every state change. SwiftUI can keep naming a control
     /// that has left or can no longer act; search then takes the keyboard back.
     func reconcileKeyboardFocus() {

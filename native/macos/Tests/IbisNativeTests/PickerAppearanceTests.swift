@@ -138,7 +138,36 @@ final class PickerAppearanceTests: XCTestCase {
         try await eventually { store.settled && store.screen?.empty?.kind == .noMatches }
         XCTAssertTrue(store.showsFooter)
         XCTAssertFalse(store.canRun(.deliver))
-        XCTAssertEqual(store.emptyViewport(.noMatches, in: size, grid: grid), height)
+        XCTAssertEqual(store.height(grid), size.height, "No match keeps the picker's height")
+        XCTAssertGreaterThanOrEqual(store.emptyViewport(in: size, grid: grid), height)
+    }
+
+    func testALongNoticeWrapsInsteadOfCuttingItsFix() {
+        let grid = PickerGrid(s: 1)
+        let short = PickerNoticeLine.height(text: "Copied.", actions: ["Turn On Pasting…"], dismiss: true, grid: grid)
+        XCTAssertEqual(short, grid.status)
+        let long = String(repeating: "Zotero is open but not sharing its library with other apps ", count: 2)
+        let wrapped = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: grid)
+        XCTAssertGreaterThan(wrapped, grid.status)
+        XCTAssertLessThan(wrapped, 2 * grid.status)
+    }
+
+    @MainActor
+    func testThePickerKeepsOneHeightWhateverItShows() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        defer { store.dismiss() }
+        let grid = PickerGrid(s: 1)
+
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.settled && store.libraryReady }
+        let opened = store.height(grid)
+        for query in ["lantern", "invented", "zzqxv", ""] {
+            store.type(query)
+            try await eventually { store.settled && store.query == query }
+            XCTAssertEqual(store.height(grid), opened, "Height after typing '\(query)'")
+        }
     }
 
     @MainActor

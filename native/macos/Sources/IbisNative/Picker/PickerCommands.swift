@@ -35,6 +35,20 @@ extension PickerStore {
         return [notice.command, notice.dismissible ? .dismissNotice : nil].compactMap { $0 }
     }
 
+    /// The notice's buttons that can act now.
+    var shownNoticeCommands: [PickerActionId] {
+        noticeCommands.filter { canHoldFocus(.notice($0), focused: nil) }
+    }
+
+    func noticeHeight(_ grid: PickerGrid) -> CGFloat {
+        guard let text = engineNotice?.text ?? clientProblem else { return 0 }
+        let commands = engineNotice == nil ? [] : shownNoticeCommands
+        // The close button is a symbol, except on the login offer, where it reads Not Now.
+        let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
+        let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
+        return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid)
+    }
+
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }

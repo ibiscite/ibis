@@ -259,6 +259,13 @@ final class PickerTests: XCTestCase {
         try await eventually { store.canRun(.deliver) && store.rows.count == 2 }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
+        // Tab moves the keyboard to the next control and adds nothing.
+        try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
+        try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        try await eventually { panel.keyboardFocus?.wrappedValue == .format }
+        XCTAssertTrue(store.added.isEmpty)
+        XCTAssertEqual(store.query, "invented")
+        panel.keyboardFocus?.wrappedValue = nil
         store.add()
         try await eventually { store.settled && store.added.count == 1 }
 
@@ -497,15 +504,16 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        // Down moves the highlight; Tab adds it and clears the field for the next search.
+        // Down moves the highlight; ⇧↩ adds it and search keeps the keyboard.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
-        try send("\t", key: 48, to: panel)
-        XCTAssertEqual(store.query, "")
+        try send("\r", key: 36, flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
+        store.type("")
+        try await eventually { store.settled && store.query.isEmpty }
 
         // ⌘L opens the page popover for the citation; Escape closes it.
         try send("l", key: 37, flags: [.command], to: panel)
@@ -711,9 +719,11 @@ final class PickerTests: XCTestCase {
 
         store.type("north")
         try await eventually { store.settled && store.canRun(.deliver) }
-        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
-        XCTAssertTrue(search.hasFocus, "Tab in search adds the highlighted reference.")
+        XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
+        store.type("")
+        try await eventually { store.settled && store.query.isEmpty }
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {

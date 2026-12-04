@@ -62,7 +62,7 @@ struct PickerView: View {
                 if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
                     EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(empty.kind, in: geometry.size, grid: grid))
+                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
                         .anchor(.results)
                 } else if store.showsList {
                     Divider().frame(height: 1)
@@ -364,28 +364,23 @@ struct ResultRow: View {
 
     func titleLine(hovered: Bool) -> some View {
         let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
-        let showsActions = hovered && actionCount > 0
         let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
-        return Text(row.title ?? PickerWords.text(.untitled))
-            .pickerText(.title, grid, selected: emphasized)
-            .lineLimit(1)
-            .anchor(.rowTitle, if: marksColumns)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 18 * grid.s)
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle().fill(.white)
-                    if showsActions {
-                        LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 16 * grid.s)
-                        Color.clear.frame(width: actionWidth)
-                    }
-                }
+        // The buttons keep their own room beside the title, so they never cover its words and
+        // the title does not move when they appear. The tooltip holds the whole title.
+        return HStack(spacing: actionGap) {
+            Text(row.title ?? PickerWords.text(.untitled))
+                .pickerText(.title, grid, selected: emphasized)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .anchor(.rowTitle, if: marksColumns)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if hovered, actionCount > 0 {
+                hoverButtons.fixedSize()
+            } else if actionCount > 0 {
+                Color.clear.frame(width: actionWidth, height: 1)
             }
-            // The actions sit over the already-sized title line.
-            .overlay(alignment: .trailing) {
-                if showsActions { hoverButtons }
-            }
+        }
+        .frame(height: 18 * grid.s)
     }
 
     private var actionGap: CGFloat { 6 * grid.s }
@@ -582,7 +577,7 @@ private struct EmptyStateView: View {
 
     @ViewBuilder private var actions: some View {
         if let primary = state.primary {
-            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .link) {
+            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .bordered) {
                 store.run(primary.id)
             }
             .disabled(!primary.enabled)
