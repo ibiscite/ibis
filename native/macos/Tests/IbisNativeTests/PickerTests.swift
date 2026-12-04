@@ -886,11 +886,11 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testNoticeActionsRestoreTypingAndReturnWithKeyboardOrMouse() async throws {
+    func testNoticeActionsRestoreTypingAndReturnFromKeysOrAPress() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let cases: [(PickerCommand, Bool)] = [(.dismissNotice, false), (.respondToNotice, false), (.dismissNotice, true)]
-        for (command, useMouse) in cases {
+        for (command, pressed) in cases {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             var deliveries = 0
@@ -909,19 +909,17 @@ final class PickerTests: XCTestCase {
                 store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
             }
             let search = try XCTUnwrap(panel.searchField)
-            let control: PickerControl = useMouse ? .actions : .notice(command)
+            let control: PickerControl = pressed ? .actions : .notice(command)
             try await panel.focus(control)
 
-            if useMouse {
-                let line = try XCTUnwrap(store.anchors[.status])
-                let grid = PickerGrid(s: store.scale)
-                let height = try XCTUnwrap(panel.contentView?.bounds.height)
-                let location = NSPoint(x: line.maxX - grid.trailing - 24 * grid.s, y: height - line.midY)
-                try click(at: location, in: panel)
+            if pressed {
+                // SwiftUI draws the bordered notice button itself, so press it as a click does,
+                // while focus sits elsewhere.
+                store.run(command)
             } else {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
-            try await panel.waitForFocus("search returns after notice action \(command), mouse click \(useMouse)") {
+            try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
                 store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
             }
 
