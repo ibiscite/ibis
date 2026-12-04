@@ -2,7 +2,9 @@
 #![cfg(test)]
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
-use std::{path::PathBuf, process::Command};
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::process::Command;
 
 fn directory(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("terminal-kit-{name}-{}", std::process::id()));
