@@ -135,6 +135,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoNotice,
+    /// Pasting needs the person's permission, which only they can give.
+    PasteNotAllowed,
 }
 
 impl PickerProblemKind {
@@ -168,6 +170,8 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+    /// Ask for the permission to paste: the system's own steps and a guide.
+    AllowPaste,
 }
 
 impl PickerFix {
@@ -180,6 +184,7 @@ impl PickerFix {
             Self::ChooseFormat => "picker-change-format",
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
+            Self::AllowPaste => "picker-allow-paste",
         }
     }
 }
@@ -332,6 +337,7 @@ pub enum PickerActionId {
     ClearSearch,
     Practice,
     FocusFooter,
+    AllowPaste,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

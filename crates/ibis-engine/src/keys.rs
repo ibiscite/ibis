@@ -192,7 +192,9 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | LocateLibrary | KeepOrder | StartOver | Library | Practice => &[],
+        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice => {
+            &[]
+        }
     }
 }
 
@@ -221,6 +223,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         ClearSearch => PickerFix::ClearSearch.label_id(),
         RespondToNotice => "settings-key-notice-action",
         DismissNotice => "picker-native-notice-dismiss",
+        AllowPaste => PickerFix::AllowPaste.label_id(),
         Library => "picker-library-region",
         OpenSource => "picker-native-open-source",
         LocateLibrary => PickerFix::LocateLibrary.label_id(),

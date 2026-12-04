@@ -988,6 +988,51 @@ fn picker_notice_order_follows_the_shell_surface() {
 }
 
 #[test]
+fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/bibtex/picker-library-warning.bib");
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_observed(&path, &Cancellation::default()).unwrap();
+    let mut picker = session(&engine, "pandoc");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    for (reason, allows) in [
+        ("no-permission", true),
+        ("accessibility-required", true),
+        ("copy-only", false),
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"presentation","presentation":{"copy":reason,"text_percent":100}}),
+        );
+        let notice = state.notice.unwrap();
+        assert!(matches!(notice.kind, PickerNoticeKind::Copy));
+        if allows {
+            assert!(matches!(notice.action, Some(PickerNoticeAction::Fix)));
+            assert!(notice.command == Some(PickerActionId::AllowPaste));
+            assert_eq!(notice.action_label.as_deref(), Some("Turn On Pasting…"));
+            let status = notice.status.unwrap();
+            assert_eq!(status.cause, PickerProblemKind::PasteNotAllowed);
+            assert!(status.fix == Some(PickerFix::AllowPaste));
+            let action = state
+                .screen
+                .actions
+                .iter()
+                .find(|action| action.id == PickerActionId::AllowPaste);
+            assert!(action.is_some_and(|action| action.enabled && action.group.is_none()));
+        } else {
+            assert!(notice.action.is_none() && notice.command.is_none());
+            assert!(
+                state
+                    .screen
+                    .actions
+                    .iter()
+                    .any(|action| action.id == PickerActionId::AllowPaste && !action.enabled)
+            );
+        }
+    }
+}
+
+#[test]
 fn picker_words_reject_transport_diagnostics() {
     assert!(
         native_message(

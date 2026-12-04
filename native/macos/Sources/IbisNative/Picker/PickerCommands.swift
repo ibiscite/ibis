@@ -69,6 +69,7 @@ extension PickerStore {
         case .practice: startPractice()
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
+        case .allowPaste: PermissionHelper.shared.show()
         }
         return true
     }
@@ -81,6 +82,7 @@ extension PickerStore {
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
         case .editLocator, .editCitation: edit(status.item)
+        case .allowPaste: PermissionHelper.shared.show()
         case nil: break
         }
     }
