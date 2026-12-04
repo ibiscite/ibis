@@ -43,6 +43,8 @@ final class PickerStore: ObservableObject {
     @Published private var failure: Failure?
     private var shownPrompt: (UInt64, NoticePrompt)?
     private var availableNoticeOffers: [NoticePrompt] = []
+    /// A staged update the next picker may offer to restart into.
+    private var updateReady = false
     private var completedNoticeDeliveries: UInt64?
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
@@ -259,10 +261,19 @@ final class PickerStore: ObservableObject {
         updateNoticeContext()
     }
 
+    /// An update is staged, or no longer is: the engine may offer Restart to Update once.
+    func offerUpdate(_ ready: Bool) {
+        guard ready != updateReady else { return }
+        updateReady = ready
+        updateNoticeContext()
+    }
+
     private func updateNoticeContext() {
         guard opening != nil, libraryReady, !isOpening, !practicing else { return }
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
-        send(.noticeContext(completedDeliveries: deliveries, offers: availableNoticeOffers, tip: false))
+        let offers = updateReady && !availableNoticeOffers.contains(.restartToUpdate)
+            ? [.restartToUpdate] + availableNoticeOffers : availableNoticeOffers
+        send(.noticeContext(completedDeliveries: deliveries, offers: offers, tip: false))
     }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {

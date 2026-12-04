@@ -18,9 +18,10 @@ final class SettingsSearchTests: XCTestCase {
     }
 
     func testEveryDeclaredRowIsFoundByItsOwnLabel() {
+        let everything = SettingsCapabilities(updates: true)
         for page in SettingsDeclaration.pages {
-            for row in page.groups.flatMap(\.rows) where row.isSupported {
-                let found = SettingsMatch.search(SettingsDeclaration.text(row.label))
+            for row in page.groups.flatMap(\.rows) where everything.supports(row) {
+                let found = SettingsMatch.search(SettingsDeclaration.text(row.label), in: everything)
                 if case .pickerKey = row.binding {
                     // A key shares its command's name, so it follows the row that names it first.
                     XCTAssertEqual(found.first { $0.row.id == row.id }?.pane, page.id, "A key's label finds it")

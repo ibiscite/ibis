@@ -139,6 +139,25 @@ final class PickerNoticeTests: XCTestCase {
     }
 
     @MainActor
+    func testAStagedUpdateOffersRestartUntilItIsGone() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        defer { store.dismiss() }
+        store.offerUpdate(true)
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate }
+        store.dismiss()
+        try await store.waitForDismissal()
+
+        store.offerUpdate(false)
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.libraryReady && store.settled }
+        XCTAssertNotEqual(store.engineNotice?.prompt, .restartToUpdate)
+    }
+
+    @MainActor
     func testShownOfferSkipsNextOpeningAndAcceptedActionSurvivesDismissal() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
