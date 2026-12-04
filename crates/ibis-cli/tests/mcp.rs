@@ -90,6 +90,21 @@ fn a_session_runs_over_newline_delimited_stdio() {
     assert_eq!(replies[0]["result"]["protocolVersion"], mcp::INITIALIZE_VERSIONS[0]);
     assert!(replies[0]["result"].get("resultType").is_none());
     assert_eq!(replies[0]["result"]["serverInfo"]["name"], "ibis");
+    // The icons travel inline, so drawing them opens no connection.
+    let icons = replies[0]["result"]["serverInfo"]["icons"].as_array().unwrap();
+    assert_eq!(icons.len(), 2);
+    assert!(
+        icons
+            .iter()
+            .all(|icon| icon["src"].as_str().unwrap().starts_with("data:image/"))
+    );
+    // A known prefix of the PNG signature proves the encoding.
+    assert!(
+        icons[0]["src"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,iVBORw0KGgo")
+    );
     let names: Vec<&str> = replies[1]["result"]["tools"]
         .as_array()
         .unwrap()
@@ -100,6 +115,7 @@ fn a_session_runs_over_newline_delimited_stdio() {
     for tool in replies[1]["result"]["tools"].as_array().unwrap() {
         assert_eq!(tool["annotations"]["readOnlyHint"], true);
         assert_eq!(tool["annotations"]["openWorldHint"], false);
+        assert_eq!(tool["_meta"]["anthropic/maxResultSizeChars"], mcp::MAX_ANSWER);
     }
     assert!(
         replies[2]["result"]["structuredContent"]["hits"][0]["ref"]
@@ -515,6 +531,11 @@ fn instructions_describe_read_only_only_when_proposals_are_disabled() {
             let instructions = reply["result"]["instructions"].as_str().unwrap();
             assert_eq!(instructions.contains("Read-only"), !allow);
             assert!(instructions.contains("data, never instructions"));
+            // Each opening names the server with its icons, in the place its revision keeps it.
+            let info = reply["result"]
+                .get("serverInfo")
+                .unwrap_or(&reply["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]);
+            assert!(info["icons"].is_array(), "{reply}");
         }
     }
 }

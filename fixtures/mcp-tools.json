@@ -1,9 +1,7 @@
 [
   {
     "_meta": {
-      "ui": {
-        "resourceUri": "ui://ibis/card.html"
-      }
+      "anthropic/maxResultSizeChars": 262144
     },
     "annotations": {
       "destructiveHint": false,
@@ -135,6 +133,9 @@
     "title": "Search references"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -220,9 +221,7 @@
   },
   {
     "_meta": {
-      "ui": {
-        "resourceUri": "ui://ibis/card.html"
-      }
+      "anthropic/maxResultSizeChars": 262144
     },
     "annotations": {
       "destructiveHint": false,
@@ -441,6 +440,9 @@
     "title": "Format a citation"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -580,6 +582,9 @@
     "title": "Check a manuscript's citations"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -672,6 +677,9 @@
     "title": "Find citation styles"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -754,6 +762,9 @@
     "title": "List a reference's attachments"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -855,6 +866,9 @@
     "title": "Read attachment text"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -950,6 +964,9 @@
     "title": "Find words in an attachment"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -1033,6 +1050,9 @@
     "title": "Propose adding a reference"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -1113,6 +1133,9 @@
     "title": "Propose changing a reference"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
@@ -1205,6 +1228,9 @@
     "title": "Propose tags for a reference"
   },
   {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,

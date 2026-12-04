@@ -133,6 +133,8 @@ fn entry(tool: &Tool) -> Value {
         "inputSchema": (tool.input)(),
         "outputSchema": output_schema((tool.output)()),
         "annotations": annotations,
+        // Claude Code keeps every whole answer in the conversation rather than in a file.
+        "_meta": {"anthropic/maxResultSizeChars": MAX_ANSWER},
     });
     // Hosts with MCP Apps show these answers in a card; the text stays for the rest.
     if matches!(tool.name, "search" | "cite") {
