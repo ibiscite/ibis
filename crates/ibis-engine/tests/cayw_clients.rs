@@ -71,3 +71,82 @@ fn the_same_requests_without_the_token_or_from_a_page_are_refused() {
         );
     }
 }
+
+/// The listener answers each recorded request with what the picker chose, in
+/// the output the client asked for.
+mod over_the_socket {
+    use super::{PORT, TOKEN, recorded};
+    use ibis_core::contract::OutputSpec;
+    use ibis_engine::cayw::{CaywPick, Refusal};
+    use ibis_engine::editors::{self, Host, Pending};
+    use std::io::{Read, Write};
+    use std::net::{Ipv4Addr, TcpStream};
+    use std::sync::{Arc, Mutex};
+
+    /// A picker that answers at once with the output's id, as if the person
+    /// chose one reference.
+    #[derive(Default)]
+    struct Answering {
+        pending: Pending,
+        outputs: Mutex<Vec<String>>,
+    }
+
+    impl Host for Answering {
+        fn pending(&self) -> &Pending {
+            &self.pending
+        }
+        fn ready(&self) -> bool {
+            true
+        }
+        fn output(&self, pick: &CaywPick) -> Result<OutputSpec, Refusal> {
+            Ok(pick.spec("apa"))
+        }
+        fn changed(&self) -> bool {
+            if let Some(request) = self.pending.current() {
+                self.outputs
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(request.format.clone());
+                self.pending.answer(request.id, &format!("cited in {}", request.format));
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn each_recorded_request_gets_its_citation_back() {
+        let host = Arc::new(Answering::default());
+        let listening = editors::listen(0, TOKEN.into(), Arc::clone(&host)).unwrap_or_else(|error| panic!("{error}"));
+        let port = listening.port();
+        for request in recorded("vscode-zotero-citation-picker.json") {
+            let request = request.replace(&format!("127.0.0.1:{PORT}"), &format!("127.0.0.1:{port}"));
+            let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap_or_else(|error| panic!("{error}"));
+            stream
+                .write_all(request.as_bytes())
+                .unwrap_or_else(|error| panic!("{error}"));
+            let mut text = String::new();
+            let _ = stream.read_to_string(&mut text);
+            let format = host
+                .outputs
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .last()
+                .cloned()
+                .unwrap_or_default();
+            assert!(
+                text.starts_with("HTTP/1.1 200 OK") && text.ends_with(&format!("\r\n\r\ncited in {format}")),
+                "{request}: {text}"
+            );
+        }
+        let outputs = host
+            .outputs
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        assert_eq!(
+            outputs,
+            ["pandoc-bare", "pandoc-bare", "autocite", "cite", "typst", "apa", "apa"],
+            "one request each, in the output the client asked for"
+        );
+    }
+}
