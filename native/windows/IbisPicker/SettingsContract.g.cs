@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, RestartToUpdate, OpenSettingsFile, ResetSettings }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {

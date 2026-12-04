@@ -21,6 +21,7 @@ enum PickerWord {
     case cancel
     case changeFormat
     case changed
+    case checkForUpdates
     case choose
     case chooseHint
     case chooseLibraryFile
@@ -256,11 +257,15 @@ enum PickerWord {
     case settingsUpdatesAutomatic
     case settingsUpdatesAutomaticDescription
     case settingsUpdatesAutomaticLine
+    case settingsUpdatesAvailable
     case settingsUpdatesCheck
     case settingsUpdatesCheckDescription
     case settingsUpdatesCheckNow
     case settingsUpdatesChecked
     case settingsUpdatesChecking
+    case settingsUpdatesDownloading
+    case settingsUpdatesFailed
+    case settingsUpdatesInstall
     case settingsUpdatesNever
     case settingsUpdatesReady
     case settingsUpdatesRestart
@@ -303,6 +308,7 @@ enum PickerWords {
             .cancel: "Cancel",
             .changeFormat: "Change Format…",
             .changed: "The citation changed. Review it before trying again.",
+            .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
             .chooseLibraryFile: "Choose a Library File…",
@@ -538,11 +544,15 @@ enum PickerWords {
             .settingsUpdatesAutomatic: "Keep Ibis up to date",
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",
             .settingsUpdatesAutomaticLine: "Installs a new version while you are not using Ibis.",
+            .settingsUpdatesAvailable: "Ibis {IBIS_VALUE} is available",
             .settingsUpdatesCheck: "Check for updates",
             .settingsUpdatesCheckDescription: "Ibis looks for a newer version on GitHub a few times a day.",
             .settingsUpdatesCheckNow: "Check Now",
             .settingsUpdatesChecked: "Last checked {IBIS_VALUE}",
             .settingsUpdatesChecking: "Checking…",
+            .settingsUpdatesDownloading: "Downloading Ibis {IBIS_VALUE}…",
+            .settingsUpdatesFailed: "Couldn’t check. Ibis tries again later.",
+            .settingsUpdatesInstall: "Install and Relaunch",
             .settingsUpdatesNever: "Not checked yet",
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",

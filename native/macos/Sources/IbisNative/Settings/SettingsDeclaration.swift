@@ -4,6 +4,7 @@ enum SettingsAction: String, Hashable, Sendable {
     case chooseLibrary = "choose-library"
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
+    case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
     case openSettingsFile = "open-settings-file"
     case resetSettings = "reset-settings"
@@ -488,6 +489,17 @@ enum SettingsDeclaration {
                                     ),
                                     SettingsStatusState(action: nil, id: "checking", text: "settings-updates-checking"),
                                     SettingsStatusState(
+                                        action: SettingsStatusAction(id: .installUpdate, label: "settings-updates-install"),
+                                        id: "available",
+                                        text: "settings-updates-available"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "downloading", text: "settings-updates-downloading"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .checkForUpdates, label: "settings-updates-check-now"),
+                                        id: "failed",
+                                        text: "settings-updates-failed"
+                                    ),
+                                    SettingsStatusState(
                                         action: SettingsStatusAction(id: .restartToUpdate, label: "settings-updates-restart"),
                                         id: "ready",
                                         text: "settings-updates-ready"
@@ -806,11 +818,15 @@ enum SettingsDeclaration {
         "settings-updates-automatic": .settingsUpdatesAutomatic,
         "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,
         "settings-updates-automatic-line": .settingsUpdatesAutomaticLine,
+        "settings-updates-available": .settingsUpdatesAvailable,
         "settings-updates-check": .settingsUpdatesCheck,
         "settings-updates-check-description": .settingsUpdatesCheckDescription,
         "settings-updates-check-now": .settingsUpdatesCheckNow,
         "settings-updates-checked": .settingsUpdatesChecked,
         "settings-updates-checking": .settingsUpdatesChecking,
+        "settings-updates-downloading": .settingsUpdatesDownloading,
+        "settings-updates-failed": .settingsUpdatesFailed,
+        "settings-updates-install": .settingsUpdatesInstall,
         "settings-updates-never": .settingsUpdatesNever,
         "settings-updates-ready": .settingsUpdatesReady,
         "settings-updates-restart": .settingsUpdatesRestart,

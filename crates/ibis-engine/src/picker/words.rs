@@ -10,6 +10,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("accessDrag", "picker-native-access-drag"),
         ("about", "settings-about"),
         ("settings", "app-tray-settings"),
+        ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
         ("settingsResetConfirm", "settings-reset-all-confirm"),

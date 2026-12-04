@@ -34,7 +34,7 @@ struct SettingsRoot: View {
     @ViewBuilder private var sidebar: some View {
         if model.query.allSatisfy(\.isWhitespace) {
             List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.choose(pane) } })) {
-                ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: \.isSupported) } },
+                ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: model.capabilities.supports) } },
                         id: \.self) { pane in
                     Label(pane.title, systemImage: pane.symbol).tag(pane)
                 }
@@ -106,7 +106,8 @@ private struct SettingsPaneView: View {
     private func rows(_ group: SettingsGroup) -> [SettingsRow] {
         group.rows.filter {
             // The settings file opens for repair even when Ibis cannot read it.
-            $0.isSupported && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
+            model.capabilities.supports($0)
+                && (model.saved != nil || [.native(key: .loginItem), .action(key: .openSettingsFile)].contains($0.binding))
         }
     }
 
@@ -211,6 +212,14 @@ private struct SettingsRowView: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let updates = model.updates, case let .native(key) = row.binding, key == .updates || key == .automaticUpdates {
+            SettingsUpdatesRow(row: row, updates: updates, title: title, helpLine: helpLine)
+        } else {
+            control
+        }
+    }
+
+    @ViewBuilder private var control: some View {
         switch row.control {
         case .toggle:
             if let isOn {
@@ -357,16 +366,8 @@ private struct SettingsRowView: View {
         return states.first { $0.id == id }
     }
 
-    /// A status in the engine's words, with its one action while one is due.
     private func status(_ state: SettingsStatusState) -> some View {
-        LabeledContent {
-            if let action = state.action {
-                Button(SettingsDeclaration.text(action.label)) { perform(action.id) }
-            }
-        } label: {
-            Text(title).foregroundStyle(NativeInk.labelText)
-            Text(SettingsDeclaration.text(state.text)).foregroundStyle(NativeInk.quietText)
-        }
+        SettingsStatusLine(title: title, state: state, perform: perform)
     }
 
     private func perform(_ action: SettingsAction) {
@@ -375,8 +376,71 @@ private struct SettingsRowView: View {
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .openSettingsFile: model.openSettingsFile()
         case .resetSettings: confirmingReset = true
-        // The Updates rows stay hidden until the Mac draws its updater.
-        case .checkForUpdates, .restartToUpdate: break
+        case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         }
+    }
+}
+
+/// A status in the engine's words, with its one action while one is due.
+private struct SettingsStatusLine: View {
+    let title: String
+    let state: SettingsStatusState
+    var value: String?
+    /// Whether a progress bar shows; a nil fraction is indeterminate.
+    var progress = false
+    var fraction: Double?
+    var canAct = true
+    let perform: (SettingsAction) -> Void
+
+    var body: some View {
+        LabeledContent {
+            if progress {
+                ProgressView(value: fraction).progressViewStyle(.linear).frame(width: 120)
+                    .accessibilityLabel(Text(SettingsDeclaration.text(state.text, value)))
+            }
+            if let action = state.action {
+                Button(SettingsDeclaration.text(action.label)) { perform(action.id) }.disabled(!canAct)
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            Text(SettingsDeclaration.text(state.text, value)).foregroundStyle(NativeInk.quietText)
+        }
+    }
+}
+
+/// The Updates rows follow the updater as it checks, fetches and stages a new version.
+private struct SettingsUpdatesRow: View {
+    let row: SettingsRow
+    @ObservedObject var updates: UpdateStatus
+    let title: String
+    let helpLine: String
+
+    var body: some View {
+        switch row.control {
+        case .toggle:
+            Toggle(isOn: $updates.automatic) {
+                Text(title).foregroundStyle(NativeInk.labelText)
+                if !helpLine.isEmpty { Text(helpLine).foregroundStyle(NativeInk.quietText) }
+            }
+            .toggleStyle(.switch)
+        case let .status(states):
+            if let state = states.first(where: { $0.id == updates.stateID }) {
+                if updates.isReady {
+                    // Restart waits for no citation in progress, which the picker decides: look again each second.
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in line(state) }
+                } else {
+                    line(state)
+                }
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func line(_ state: SettingsStatusState) -> some View {
+        SettingsStatusLine(title: title, state: state, value: updates.value,
+                           progress: updates.stateID == "downloading", fraction: updates.fraction,
+                           canAct: state.action.map { updates.canPerform($0.id) } ?? false,
+                           perform: updates.perform)
     }
 }

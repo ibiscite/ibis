@@ -31,6 +31,8 @@ enum ReviewState: String, CaseIterable {
     case reloading
     case permissionGuide = "permission-guide"
     case settingsSearch = "settings-search"
+    case settingsUpdates = "settings-updates"
+    case settingsUpdatesReady = "settings-updates-ready"
 
     private enum Surface: String {
         case picker, settings
@@ -129,8 +131,21 @@ enum ReviewState: String, CaseIterable {
              .settingsSearch: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
+        case .settingsUpdates, .settingsUpdatesReady: .updates
         default: nil
         }
+    }
+
+    /// An invented updater for the Updates review states: builds without Sparkle have none.
+    var updateStatus: UpdateStatus? {
+        let phase: UpdateStatus.Phase
+        switch self {
+        case .settingsUpdates: phase = .downloading(version: "0.5", fraction: 0.4)
+        case .settingsUpdatesReady: phase = .ready(version: "0.5")
+        default: return nil
+        }
+        return UpdateStatus(phase: phase, automatic: true, check: { false }, install: {}, restart: { false },
+                            canRestart: { true }, setAutomatic: { _ in })
     }
 
     private var largerSettings: Bool {
