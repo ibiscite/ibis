@@ -96,8 +96,10 @@ final class PeekScaleTests: XCTestCase {
             XCTAssertTrue(visible.contains(peek.frame))
             let expected = PanelPlacement.beside(size: peek.frame.size, anchor: panel.frame, within: visible,
                                                  direction: NSApp.userInterfaceLayoutDirection)
-            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1)
-            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1)
+            let placed = "\(appearance), scale \(scale): visible \(visible), picker \(panel.frame), Peek \(peek.frame)"
+                + ", Peek fits \(peek.contentView?.fittingSize ?? .zero)"
+            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1, placed)
+            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1, placed)
             XCTAssertEqual(peek.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]),
                            appearance == .light ? .aqua : .darkAqua)
             XCTAssertTrue(panel.isKeyWindow)
