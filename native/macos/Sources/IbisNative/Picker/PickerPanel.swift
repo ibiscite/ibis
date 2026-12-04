@@ -36,7 +36,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
-         defaults: PreferenceStore = UserDefaults.standard,
+         defaults: PreferenceStore,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary

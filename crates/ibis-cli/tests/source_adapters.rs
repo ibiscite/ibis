@@ -7,13 +7,13 @@
 //! `main` (no test harness), so it can be both.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod private_home;
 mod readiness;
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, Method};
 use ibis_sources::adapter::SourceAdapter;
 use readiness::{READINESS_TIMEOUT, wait_for};
@@ -148,14 +148,14 @@ fn fake() -> i32 {
 }
 
 struct Fake {
-    directory: tempfile::TempDir,
+    directory: TestHome,
     scenario: PathBuf,
     program: PathBuf,
 }
 
 impl Fake {
     fn new(name: &str) -> Self {
-        let directory = private_home::private_home(&std::env::temp_dir());
+        let directory = TestHome::new().unwrap();
         let program = directory
             .path()
             .join(format!("ibis-source-{name}{}", std::env::consts::EXE_SUFFIX));
@@ -181,25 +181,18 @@ impl Fake {
             .with_deadline(Duration::from_secs(6))
     }
     fn configure(&self, configuration: Value) {
-        let directory = self.directory.path();
-        let root = if cfg!(target_os = "macos") {
-            directory.join("Library/Application Support")
-        } else {
-            directory.to_path_buf()
-        };
-        let app = root.join("com.ibiscite.ibis");
+        let app = self.directory.config_dir().join("com.ibiscite.ibis");
         std::fs::create_dir_all(&app).unwrap();
         std::fs::write(app.join("source-adapters.json"), configuration.to_string()).unwrap();
     }
 
     fn cli(&self, args: &[&str]) -> (Option<i32>, Value) {
         let directory = self.directory.path();
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .directory
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
             .env("PATH", directory)
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
             .output()
             .unwrap();
         (output.status.code(), serde_json::from_slice(&output.stdout).unwrap())
@@ -666,12 +659,10 @@ fn termination_at_eof() {
     use std::process::Stdio;
     for signal in [Signal::SIGINT, Signal::SIGTERM] {
         for _ in 0..16 {
-            let directory = tempfile::tempdir().unwrap();
-            let mut ibis = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+            let directory = TestHome::new().unwrap();
+            let mut ibis = directory
+                .command(env!("CARGO_BIN_EXE_ibis"))
                 .args(["mcp"])
-                .env("HOME", directory.path())
-                .env("XDG_CONFIG_HOME", directory.path())
-                .env("APPDATA", directory.path())
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -734,12 +725,10 @@ fn termination() {
         let pid = fake.directory.path().join("pid");
         let adapter_pid = fake.directory.path().join("adapter-pid");
         fake.scenario(json!({"mode":"hang", "pid":pid, "adapter-pid":adapter_pid}));
-        let directory = fake.directory.path();
-        let mut ibis = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let mut ibis = fake
+            .directory
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(["libraries", "--source", &fake.source(), "--json"])
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -768,36 +757,25 @@ fn termination() {
 }
 
 fn daemon_crash() {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let fake = Fake::new("fake");
     fake.configure(json!({"fake": fake.program}));
     let directory = fake.directory.path();
     let descendant = directory.join("pid");
     let parser = directory.join("adapter-pid");
     fake.scenario(json!({"mode":"hang", "pid":descendant, "adapter-pid":parser}));
-    let cache = directory.join("cache");
     let program = Path::new(env!("CARGO_BIN_EXE_ibis"));
     let configured = || {
-        let mut command = Command::new(program);
-        command
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
-            .env("LOCALAPPDATA", &cache)
-            .env("XDG_RUNTIME_DIR", directory)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
+        let mut command = fake.directory.command(program);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         command
     };
-    let (config, root) = if cfg!(target_os = "macos") {
-        (directory.join("Library/Application Support"), None)
-    } else if cfg!(windows) {
-        (directory.to_path_buf(), Some(cache.as_path()))
-    } else {
-        (directory.to_path_buf(), Some(directory))
-    };
-    let endpoint = ibis::daemon::Endpoint::new(&config, program, root).unwrap();
+    let endpoint = ibis::daemon::Endpoint::new(
+        &fake.directory.config_dir(),
+        program,
+        Some(fake.directory.runtime_dir()),
+    )
+    .unwrap();
     let mut daemon = configured().arg("daemon").spawn().unwrap();
     let socket = wait_for("the daemon socket to accept a connection", READINESS_TIMEOUT, || {
         endpoint.connect(program)
@@ -825,16 +803,7 @@ fn adapter_directory() {
     fake.configure(json!({"fake": fake.program}));
     fake.answer(read(invented()));
     let directory = fake.directory.path();
-    let command = || {
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"));
-        command
-            .env("HOME", directory)
-            .env("XDG_CONFIG_HOME", directory)
-            .env("APPDATA", directory)
-            .env("LOCALAPPDATA", directory.join("cache"))
-            .env("XDG_RUNTIME_DIR", directory);
-        command
-    };
+    let command = || fake.directory.command(env!("CARGO_BIN_EXE_ibis"));
     let warmed = command().args(["styles", "--limit", "1"]).output().unwrap();
     assert!(warmed.status.success());
     let actual = command()

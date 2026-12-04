@@ -1,6 +1,7 @@
 //! `format` end to end through the engine and the real `ibis __document`
 //! child (decision 0060). Every document and reference is invented here.
 #![cfg(test)]
+use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, FormatRefusal, FormatRequest, FormatResult};
 use ibis_sources::document::Refusal;
 use std::io::{Cursor, Read, Write};
@@ -63,13 +64,13 @@ const LIBRARY: &str = "\
 ";
 
 struct Folder {
-    folder: tempfile::TempDir,
+    folder: TestHome,
     engine: Engine,
 }
 
 impl Folder {
     fn new() -> Self {
-        let folder = tempfile::tempdir().unwrap();
+        let folder = TestHome::new().unwrap();
         // macOS reaches its temporary folder through a link; documents are read without following one.
         let root = folder.path().canonicalize().unwrap();
         std::fs::write(root.join("refs.bib"), LIBRARY).unwrap();

@@ -661,7 +661,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", nil, IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }
@@ -829,7 +829,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
         store.pinnedDestination = ("TextEdit", nil, IbisPasted)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
         defer { panel.dismiss() }

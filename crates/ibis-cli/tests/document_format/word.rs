@@ -67,7 +67,7 @@ fn tagged<'a>(xml: &'a str, tag: &str) -> &'a str {
 }
 
 fn command(folder: &Folder, config: &str, input: &str, output: &str, edit: Value) -> Command {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_ibis"));
+    let mut command = folder.folder.command(env!("CARGO_BIN_EXE_ibis"));
     command
         .env("IBIS_CONFIG_DIR", folder.path(config))
         .arg("__word")
