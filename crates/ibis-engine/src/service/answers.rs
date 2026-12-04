@@ -1,8 +1,9 @@
 //! The engine function behind each row of the method table (decision 0057):
 //! written by hand, routed by the table.
 use super::{
-    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FindInResult, LibrariesResult,
-    OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult, StylesResult, error, health,
+    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
+    StylesResult, error, health,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -150,6 +151,21 @@ pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellatio
         ExitCode::Findings
     };
     checked(result, exit_code)
+}
+
+pub(crate) fn fields(engine: &Engine, request: FieldsRequest, cancel: &Cancellation) -> Answer<FieldsResult> {
+    let result = engine.document_fields(&request, cancel)?;
+    let exit_code = match result {
+        FieldsResult::Refreshed(_) => ExitCode::Ok,
+        FieldsResult::Refused(_) => ExitCode::Findings,
+    };
+    DispatchResult {
+        data: result,
+        exit_code,
+        text: None,
+        source_findings: false,
+    }
+    .bounded()
 }
 
 pub(crate) fn styles(engine: &Engine, request: StylesRequest, cancel: &Cancellation) -> Answer<StylesResult> {

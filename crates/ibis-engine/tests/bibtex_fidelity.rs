@@ -366,6 +366,33 @@ fn howpublished_url_and_href_supply_the_public_url() {
 }
 
 #[test]
+fn plain_howpublished_names_the_publisher_and_a_bare_link_is_the_url() {
+    let formatter = Formatter::new().unwrap();
+    let plain = article("title={Invented rivers},howpublished={Invented River Society}");
+    let LibraryObject::Record(record) = &plain.objects()[0].object else {
+        unreachable!()
+    };
+    assert_eq!(record.csl.get("publisher"), Some(&json!("Invented River Society")));
+    assert!(record.warnings.is_empty(), "{:?}", record.warnings);
+    let own = article("title={Invented rivers},publisher={Invented Press},howpublished={Invented River Society}");
+    let LibraryObject::Record(record) = &own.objects()[0].object else {
+        unreachable!()
+    };
+    assert_eq!(record.csl.get("publisher"), Some(&json!("Invented Press")));
+    apa_article(
+        &format(
+            &formatter,
+            &article("title={Invented rivers},howpublished={https://example.org/invented--river}"),
+            "apa",
+        ),
+        "Invented rivers",
+        "Invented rivers",
+        "Invented rivers",
+        " https://example.org/invented--river",
+    );
+}
+
+#[test]
 fn source_field_warnings_follow_only_the_selected_item_to_the_result() {
     let formatter = Formatter::new().unwrap();
     let source =

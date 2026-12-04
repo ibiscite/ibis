@@ -207,10 +207,10 @@ impl Formatter {
         self.service
             .submit(input::prepare(&snapshot, &request, self.service.limits())?)
     }
-    /// One document's citations as one sequence, with its reference list
-    /// (`ibis format`). `clusters` hold the indices of `request.items` each
-    /// citation cites, in document order; every item is in exactly one.
-    /// Note styles are refused: their citations belong in footnotes.
+    /// One document's citations as one sequence, with its reference list.
+    /// `clusters` hold the indices of `request.items` each citation cites, in
+    /// document order; every item is in exactly one. `notes` hold the number
+    /// of the note each citation is in, 0 in the text, as Zotero's `noteIndex`.
     /// The returned task shares the citation scheduler's cancellation and limits.
     pub fn submit_document(
         &self,
@@ -218,8 +218,9 @@ impl Formatter {
         request: &CitationRequest,
         output: &ResolvedOutput,
         clusters: &[Vec<usize>],
+        notes: &[u32],
     ) -> Result<FormatTask, FormatError> {
-        let prepared = input::prepare_document(snapshot, request, self.service.limits(), output, clusters)?;
+        let prepared = input::prepare_document(snapshot, request, self.service.limits(), output, clusters, notes)?;
         self.service.submit(prepared)
     }
     /// Whether the style `id` writes its citations as notes.

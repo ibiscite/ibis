@@ -126,7 +126,7 @@ fn entry(tool: &Tool) -> Value {
             json!({"readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false})
         }
     };
-    json!({
+    let mut entry = json!({
         "name": tool.name,
         "title": tool.title,
         "description": ibis_engine::catalogue::text(tool.description, None, &[]).unwrap_or_else(|| tool.description.into()),
@@ -135,7 +135,12 @@ fn entry(tool: &Tool) -> Value {
         "annotations": annotations,
         // Claude Code keeps every whole answer in the conversation rather than in a file.
         "_meta": {"anthropic/maxResultSizeChars": MAX_ANSWER},
-    })
+    });
+    // Hosts with MCP Apps show these answers in a card; the text stays for the rest.
+    if matches!(tool.name, "search" | "cite") {
+        entry["_meta"]["ui"] = json!({"resourceUri": super::resources::CARD_URI});
+    }
+    entry
 }
 
 /// Clients can validate either a successful answer or the required recovery data.

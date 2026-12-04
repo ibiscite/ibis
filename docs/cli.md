@@ -575,6 +575,28 @@ Input is one UTF-8 JSON value, read to EOF with a 1 MiB limit. stdout holds
 the citation or `--json` envelope; reasons go to stderr. RPC cancellation
 answers `cancelled` without affecting the next request.
 
+### Citations in Word and LibreOffice
+
+Word and LibreOffice documents keep citations in Zotero's own format: each
+citation a field (a reference mark in LibreOffice) holding the CSL citation JSON
+and its reference data, the bibliography a field of its own, and the style in
+the document's `ZOTERO_PREF_` properties. A document Zotero made refreshes in
+Ibis, and one Ibis made refreshes in Zotero.
+
+The `fields` method (`ibis call fields --stdin` or RPC) is what a client calls.
+It takes the document's preferences and its Zotero fields in document order,
+each with its code, visible text and note number (`0` in the text), and a field
+may name references to cite (`set`). It answers the preferences to store and an
+edit for each field that changed, with the code, the text and its styling, and
+the code it was read with. A client writes an edit only into a field that still
+has that code. A citation whose text was changed by hand, or that Zotero marked
+not to update, is kept as it is and named. `notes` says that the style writes
+footnotes, where a client puts a new citation. `ibis schema fields` lists the
+fields.
+
+[`plugins/word/mac.mjs`](../plugins/word/mac.mjs) drives Word for Mac this way
+through Apple Events, as Zotero does.
+
 ### Checking a manuscript
 
 ```sh
@@ -923,6 +945,12 @@ it stays on this computer and is not part of a settings backup. While they
 are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
 `ibis read` and `ibis find-in` commands do not need this choice.
 
+Two prompts start the common jobs from a client's prompt list or slash menu:
+`cite` (a `reference`, by key or words, and an optional `style`) and
+`check-manuscript` (the manuscript's `kind`). `completion/complete` offers
+style ids from every official CSL style and the three kinds; it reads no
+library, so the prompt sends the agent to `search` for the reference.
+
 Each answer's `structuredContent` holds the full result. Its text is a short
 summary for the model instead of the same JSON again: one `ref · authors ·
 year · title` line per hit, each notice, loss and warning in words, and any
@@ -963,8 +991,19 @@ MCP configuration and a citation skill for Claude Code/Codex. Its server entry
 is the one `ibis agents setup` writes. It requires `ibis` on PATH and does not
 install the executable. It reads app libraries,
 stops if MCP is unavailable and requires confirmation of partial/typo matches.
-The skill directory can also be copied to a client's skill folder. Marketplace
+The skill directory can also be copied to a client's skill folder. The server
+serves the same `SKILL.md` itself with the MCP Skills extension
+(`skills/list`, `skills/get` and `resources/read` of
+`skill://ibis-cite/SKILL.md`), so a client that supports it, such as Claude
+Code in a terminal, offers `/ibis:ibis-cite` without the plugin. Marketplace
 or directory approval is not established by the repository configuration.
+
+Hosts with MCP Apps show `search` and `cite` answers in a card
+(`ui://ibis/card.html`): pick a hit to cite it, switch the style or between an
+in-text citation and a reference entry, and copy the result. The card asks for
+no network and only for clipboard writing; it shows library text as text, never
+as markup. Every other client gets the same answers as text and
+`structuredContent`.
 
 ### MCP Bundle and Registry listing
 
