@@ -15,5 +15,12 @@ ditto "$1" "$image/Ibis Nightly.app"
 ln -s /Applications "$image/Applications"
 cp "$layout/FinderLayout.dsstore" "$image/.DS_Store"
 cp "$layout/Background.tiff" "$image/.background.tiff"
-hdiutil create -quiet -fs HFS+ -format UDZO -volname 'Ibis Nightly' -srcfolder "$image" "$staging/package.dmg"
+# Hosted runners sometimes refuse with "Resource busy"; a later attempt succeeds.
+for attempt in 1 2 3; do
+  if hdiutil create -fs HFS+ -format UDZO -volname 'Ibis Nightly' -srcfolder "$image" "$staging/package.dmg"; then break; fi
+  [[ $attempt != 3 ]] || exit 1
+  rm -f "$staging/package.dmg"
+  echo "hdiutil create failed; retrying in 15 seconds ($attempt of 3)" >&2
+  sleep 15
+done
 mv "$staging/package.dmg" "$2"
