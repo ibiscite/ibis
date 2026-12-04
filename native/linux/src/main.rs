@@ -5,10 +5,10 @@ mod settings;
 mod shortcut;
 
 use adw::prelude::*;
-use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
+use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::PickerActionId;
+use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerState};
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -218,6 +218,7 @@ impl PickerApplication {
                     .is_none_or(|file| window.picker.file.borrow().as_ref() == Some(file)) =>
             {
                 window.present(token);
+                window.picker.summoned();
             }
             _ => {
                 self.close();
@@ -239,7 +240,7 @@ impl PickerApplication {
                 });
                 self.window.replace(Some(window.clone()));
                 window.present(token);
-                window.picker.start();
+                window.picker.start(false);
             }
         }
     }
@@ -300,6 +301,8 @@ impl PickerWindow {
 }
 
 enum Input {
+    /// A summon of the open window: opens again on the same connection.
+    Open,
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
@@ -308,7 +311,8 @@ enum Input {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    Copy,
+    /// Copy the citation; from a row, only while the engine still highlights that row.
+    Copy(Option<ItemRef>),
 }
 
 struct Picker {
@@ -331,6 +335,10 @@ struct Picker {
     ticket: RefCell<Option<Preview>>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
+    /// The row the engine last highlighted.
+    highlighted: RefCell<Option<ItemRef>>,
+    /// A lost connection was started again and has not opened yet.
+    restarted: Cell<bool>,
     presentation: Cell<u64>,
 }
 
@@ -454,6 +462,8 @@ impl Picker {
             ticket: RefCell::new(None),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
+            highlighted: RefCell::default(),
+            restarted: Cell::new(false),
             presentation: Cell::new(0),
         });
         style.connect_dark_notify(glib::clone!(
@@ -469,13 +479,44 @@ impl Picker {
         }
     }
 
-    fn start(self: &Rc<Self>) {
+    fn start(self: &Rc<Self>, resume: bool) {
         match Process::start() {
             Ok((process, stream)) => {
                 self.process.replace(Some(process));
-                self.request(Turn::Open(self.file.borrow().clone()), stream);
+                self.request(Turn::Open(self.file.borrow().clone(), resume), stream);
             }
             Err(_) => self.disconnected(),
+        }
+    }
+
+    /// A summon of a hidden window opens again on the warm engine, which
+    /// checks the library for changes and resumes the search. A connection
+    /// that ended while hidden starts again and resumes there.
+    fn summoned(self: &Rc<Self>) {
+        // A copy granted before the window was hidden or minimized never lands now.
+        self.presentation.set(self.presentation.get().wrapping_add(1));
+        self.pending
+            .borrow_mut()
+            .retain(|input| !matches!(input, Input::Copy(_)));
+        if self.process.borrow().is_none() {
+            self.start(true);
+            return;
+        }
+        let mut pending = self.pending.borrow_mut();
+        if !pending.iter().any(|input| matches!(input, Input::Open)) {
+            pending.push_front(Input::Open);
+        }
+        drop(pending);
+        self.next();
+    }
+
+    /// The connection ended: start once more when a summon found it gone,
+    /// never replaying a copy or a settings change.
+    fn connection_lost(self: &Rc<Self>, summoned: bool) {
+        let summoned = summoned || self.pending.borrow().iter().any(|input| matches!(input, Input::Open));
+        self.disconnected();
+        if summoned && !self.restarted.replace(true) {
+            self.start(true);
         }
     }
 
@@ -501,7 +542,8 @@ impl Picker {
                         picker,
                         move |choice| match choice {
                             settings::FileChoice::Selected(path) => picker.choose_source(path),
-                            settings::FileChoice::Unavailable => picker.show_library_problem(None),
+                            settings::FileChoice::Unavailable =>
+                                picker.show_library_problem(&word("picker-native-request-failed")),
                             settings::FileChoice::Dismissed => {
                                 picker.choose_library.grab_focus();
                             }
@@ -522,12 +564,12 @@ impl Picker {
         self.search.connect_activate(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy)
+            move |_| picker.enqueue(Input::Copy(None))
         ));
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy)
+            move |_| picker.enqueue(Input::Copy(None))
         ));
         self.results.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
@@ -543,8 +585,8 @@ impl Picker {
             self,
             move |_, row| {
                 if let Some(item) = picker.row_id(row) {
-                    picker.enqueue(Input::Highlight(item));
-                    picker.enqueue(Input::Copy);
+                    picker.enqueue(Input::Highlight(item.clone()));
+                    picker.enqueue(Input::Copy(Some(item)));
                 }
             }
         ));
@@ -615,8 +657,7 @@ impl Picker {
         view.present(shortcut);
         self.enqueue(Input::ReadSettings);
         if self.process.borrow().is_none() {
-            self.search.set_text("");
-            self.start();
+            self.start(true);
         }
     }
 
@@ -627,10 +668,10 @@ impl Picker {
         }
     }
 
-    fn show_library_problem(&self, reason: Option<&str>) {
+    fn show_library_problem(&self, text: &str) {
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
-        self.set_status(&reason.map_or_else(|| word("picker-native-request-failed"), str::to_owned));
+        self.set_status(text);
     }
 
     fn close(&self) {
@@ -644,7 +685,9 @@ impl Picker {
     fn hide(&self) {
         self.format.dismiss();
         self.presentation.set(self.presentation.get().wrapping_add(1));
-        self.pending.borrow_mut().retain(|input| !matches!(input, Input::Copy));
+        self.pending
+            .borrow_mut()
+            .retain(|input| !matches!(input, Input::Copy(_)));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -663,7 +706,8 @@ impl Picker {
         self.pending.borrow_mut().retain(|input| {
             matches!(
                 input,
-                Input::ReadSettings
+                Input::Open
+                    | Input::ReadSettings
                     | Input::UseFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::SetPreference(..)
@@ -688,6 +732,7 @@ impl Picker {
                 return;
             };
             let turn = match input {
+                Input::Open => Turn::Open(self.file.borrow().clone(), true),
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
@@ -696,8 +741,10 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
-                Input::Copy => {
-                    let Some(ticket) = self.ticket.take() else {
+                Input::Copy(row) => {
+                    // A summon's reply can replace the rows a double-click chose from.
+                    let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
+                    let Some(ticket) = self.ticket.take().filter(|_| !moved) else {
                         self.announce_status();
                         continue;
                     };
@@ -712,7 +759,7 @@ impl Picker {
     fn request(self: &Rc<Self>, turn: Turn, mut stream: Stream) {
         let submitted_query = self.search.text();
         let submitted_revision = self.search_revision.get();
-        let copying = matches!(turn, Turn::Copy(..));
+        let summoning = matches!(turn, Turn::Open(_, true));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
         let changing_preference = matches!(turn, Turn::SetPreference(..) | Turn::SetKey(..));
@@ -733,7 +780,7 @@ impl Picker {
                 return;
             };
             let Ok((mut stream, reply)) = reply else {
-                picker.disconnected();
+                picker.connection_lost(summoning);
                 return;
             };
             match reply {
@@ -775,7 +822,7 @@ impl Picker {
                         picker.stream.set(Some(stream));
                         picker.next();
                     } else {
-                        picker.disconnected();
+                        picker.connection_lost(false);
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
@@ -786,10 +833,13 @@ impl Picker {
                     picker.next();
                 }
                 Ok(Reply::Opened(opened, saved)) => {
+                    picker.restarted.set(false);
+                    // Settings open beside the picker show what the engine now reads.
+                    let refresh = saved.is_none() && picker.settings.get().is_some_and(|view| view.is_visible());
                     let needs_library = opened
                         .libraries
                         .first()
-                        .is_none_or(|library| library.condition != "ready");
+                        .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
                     if let Some(saved) = saved {
                         picker.file.take();
                         picker.pending.borrow_mut().retain(|input| {
@@ -803,6 +853,9 @@ impl Picker {
                             view.saved(&saved);
                         }
                     }
+                    if refresh {
+                        picker.enqueue(Input::ReadSettings);
+                    }
                     picker.search.set_sensitive(true);
                     picker.library_extensions.replace(opened.library_extensions);
                     picker.format.load(&opened.formats, &picker.search);
@@ -811,13 +864,22 @@ impl Picker {
                     if picker.settings.get().is_none_or(|view| !view.is_visible()) {
                         if needs_library {
                             picker.choose_library.grab_focus();
-                        } else if choosing_library {
+                        } else if choosing_library || summoning {
                             picker.search.grab_focus();
                         }
                     }
+                    // A new connection resumes without the typed search: send it again.
+                    let searching = picker
+                        .pending
+                        .borrow()
+                        .iter()
+                        .any(|input| matches!(input, Input::Search(_)));
+                    if summoning && !searching && picker.search.text() != opened.state.query {
+                        picker.search_changed();
+                    }
                     picker.present_reply(opened.state, stream);
                 }
-                Ok(Reply::State(state)) => picker.present_reply(state, stream),
+                Ok(Reply::State(state)) => picker.present_reply(*state, stream),
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
                     if reading_settings {
@@ -830,28 +892,23 @@ impl Picker {
                         }
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
-                        let reason = engine::refusal(&error);
                         if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
-                            view.reject(reason);
+                            view.reject(&error.to_string());
                         } else {
-                            picker.show_library_problem(reason);
+                            picker.show_library_problem(&error.to_string());
                         }
                     } else if picker.search.text() == submitted_query {
-                        let id = if copying {
-                            "picker-copy-error"
-                        } else {
-                            "picker-native-request-failed"
-                        };
-                        picker.set_status(&word(id));
+                        // The engine's own words for what it refused.
+                        picker.set_status(&error.to_string());
                     }
                     picker.next();
                 }
-                Err(_) => picker.disconnected(),
+                Err(_) => picker.connection_lost(summoning),
             }
         });
     }
 
-    fn present_reply(self: &Rc<Self>, state: State, stream: Stream) {
+    fn present_reply(self: &Rc<Self>, state: PickerState, stream: Stream) {
         if self.search.text() != state.query {
             self.stream.set(Some(stream));
             self.next();
@@ -860,6 +917,7 @@ impl Picker {
 
         self.format.confirm(state.format.as_deref(), &state.screen);
         let notice = state.notice.map(|notice| notice.text);
+        self.highlighted.replace(state.highlight.clone());
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
@@ -892,7 +950,7 @@ impl Picker {
         let announce = notice.as_deref().is_some_and(|text| self.status.text() != text);
         let status = notice
             .as_deref()
-            .or_else(|| state.screen.empty_text())
+            .or_else(|| state.screen.empty.as_ref().map(|empty| empty.title.as_str()))
             .unwrap_or_default();
         self.set_status(status);
         if announce {
@@ -901,17 +959,15 @@ impl Picker {
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
-            for (id, action) in keys::ACTIONS {
-                let accels: Vec<String> = state
-                    .screen
-                    .action(id)
+            for (id, name) in keys::ACTIONS {
+                let accels: Vec<String> = action(&state.screen, id)
                     .map(|action| action.keys.iter().filter_map(|key| keys::accelerator(key)).collect())
                     .unwrap_or_default();
                 let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
-                app.set_accels_for_action(action, &accels);
+                app.set_accels_for_action(name, &accels);
             }
         }
-        let copy = state.screen.action("copy");
+        let copy = action(&state.screen, PickerActionId::Copy);
         if let Some(copy) = copy {
             self.copy.set_label(&copy.label);
         }
@@ -960,7 +1016,7 @@ impl Picker {
 
 fn make_row(row: &Row) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
-    let date = row.date();
+    let date = row_date(row);
     let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
     let byline_label = gtk::Label::builder()
         .label(byline)
@@ -1027,16 +1083,25 @@ mod tests {
     #[ignore = "requires a disposable GTK display"]
     fn row_ellipsizes_a_long_literal_date_but_keeps_the_full_label_and_tooltip() {
         let literal_date = "The first week of spring in the year the imaginary city opened its lantern gardens";
-        let reference = Row {
-            id: ItemRef {
-                library: ibis_core::contract::LibraryId::new("invented").unwrap(),
-                key: "lanterns".into(),
-            },
-            title: "Lantern gardens".into(),
-            bylines: vec!["Imani Vale".into()],
-            year: None,
-            date_text: Some(literal_date.into()),
-        };
+        let reference: Row = serde_json::from_value(serde_json::json!({
+            "id": { "library": "invented", "key": "lanterns" },
+            "cite": "0".repeat(64),
+            "title": "Lantern gardens",
+            "authors": ["Imani Vale"],
+            "first_author": "Vale",
+            "author_count": 1,
+            "year": null,
+            "date_text": literal_date,
+            "journal": null,
+            "item_type": null,
+            "kind": "article",
+            "kind_label": "Article",
+            "citation_key": "lanterns",
+            "full_byline": "Imani Vale",
+            "bylines": ["Imani Vale"],
+            "match_reasons": [],
+        }))
+        .unwrap();
         let row = make_row(&reference);
         let date = row
             .child()
