@@ -323,20 +323,26 @@ test("hosted checks preserve platform coverage and qualify releases from the mer
   for (const EVENT of ["pull_request", "merge_group", "push", "schedule"]) {
     const env = { ...runners, EVENT };
     assert.equal(hostedChecks(docs, env).images, "[]");
-    assert.equal(hostedChecks(swift, env).images, '["mac"]');
+    assert.equal(hostedChecks(swift, env).images, EVENT === "pull_request" ? "[]" : '["mac"]');
     assert.equal(hostedChecks(full, env).release, EVENT !== "pull_request");
     assert.equal(hostedChecks(full, env).policy, true);
   }
 });
 
-test("workspace Rust reaches a Mac in the merge queue but not on a pull request", () => {
+test("pull requests get the fast Linux checks; every native, CSL and release check waits for the queue", () => {
   const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
   // A workspace crate that neither the Mac app nor the desktop builds.
   const engine = { ...plan(["crates/ibis-engine/src/lib.rs"], workspace), macos: false };
   assert.equal(engine.workspace, true);
   const pr = hostedChecks(engine, { ...runners, EVENT: "pull_request" });
   assert.equal(pr.broad, false);
-  assert.ok(!JSON.parse(pr.images).includes("mac"));
+  assert.equal(pr.images, '["linux"]');
+  const everything = hostedChecks(full, { ...runners, EVENT: "pull_request" });
+  assert.equal(everything.images, '["linux"]');
+  assert.deepEqual([everything.macos, everything.winui, everything.gtk, everything.csl, everything.release], [false, false, false, false, false]);
+  const queue = hostedChecks(full, { ...runners, EVENT: "merge_group" });
+  assert.equal(queue.images, '["linux","mac","windows"]');
+  assert.deepEqual([queue.macos, queue.winui, queue.gtk, queue.csl, queue.release], [true, true, true, true, true]);
   for (const EVENT of ["merge_group", "push", "schedule"]) {
     const after = hostedChecks(engine, { ...runners, EVENT });
     assert.equal(after.broad, true);
