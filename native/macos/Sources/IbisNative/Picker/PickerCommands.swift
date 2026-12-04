@@ -97,6 +97,7 @@ extension PickerStore {
         case .clearSearch: clearSearch()
         case .chooseFormat: openFormatMenu()
         case .editLocator, .editCitation: edit(status.item)
+        case .openZotero: panel?.openSource()
         case .allowPaste: PermissionHelper.shared.show()
         case nil: break
         }

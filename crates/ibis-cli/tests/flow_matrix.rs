@@ -43,13 +43,7 @@ const CHROME: &str = "chrome.exe";
 const OBSIDIAN: &str = "Obsidian.exe";
 
 /// Failures reported elsewhere: (setup, case, report).
-const KNOWN: &[Known] = &[Known {
-    setup: "several references",
-    front: "picker",
-    case: "three keys separated by spaces",
-    seen: "No matches in refs.bib",
-    report: "keys separated only by spaces are searched as words, so three or more find nothing; reported to Core",
-}];
+const KNOWN: &[Known] = &[];
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)

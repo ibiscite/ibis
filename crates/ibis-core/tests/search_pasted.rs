@@ -150,6 +150,7 @@ fn plain_keys_and_identifiers_require_every_entry_to_match() {
         "b,a",
         "b; a",
         "b\ta",
+        "b a",
         "B,OLD-A",
         "10.1000/synthetic1 https://doi.org/10.1000/synthetic0",
     ] {
@@ -163,7 +164,7 @@ fn plain_keys_and_identifiers_require_every_entry_to_match() {
             "{query}"
         );
     }
-    for query in ["", "a", "a b", "a, missing", "sleep, memory", "a@example.invalid"] {
+    for query in ["", "a", "a missing", "a, missing", "sleep, memory", "a@example.invalid"] {
         assert!(index.pasted_list(query, None, &|| false).unwrap().is_none(), "{query}");
     }
     let list = index
