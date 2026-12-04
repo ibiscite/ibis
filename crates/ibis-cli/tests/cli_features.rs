@@ -98,30 +98,6 @@ fn duplicate_suggested_keys_offer_an_executable_id_route_and_keys_explain_omissi
 }
 
 #[test]
-fn search_prints_no_bare_key_for_a_doi_whose_libraries_differ() -> Result {
-    let dir = tempfile::tempdir()?;
-    let a = dir.path().join("a.bib");
-    let b = dir.path().join("b.bib");
-    std::fs::write(&a, "@book{valeA, title={Invented lantern}, doi={10.1234/ibis-lantern}}")?;
-    std::fs::write(&b, "@book{valeB, title={Invented lantern}, doi={10.1234/ibis-lantern}}")?;
-    let (a, b) = (a.to_str().ok_or("path")?, b.to_str().ok_or("path")?);
-    let (_, keys, explanation) = run(
-        a,
-        &["--file", b, "search", "lantern", "--keys"],
-        b"",
-        ibis::OutputMode::Plain,
-    )?;
-    assert!(keys.is_empty(), "one key would hide the other library's: {keys}");
-    assert!(
-        explanation.contains("ambiguous") && explanation.contains("--json"),
-        "{explanation}"
-    );
-    let (_, rows, _) = run(a, &["--file", b, "search", "lantern"], b"", ibis::OutputMode::Plain)?;
-    assert!(!rows.contains("valeA") && !rows.contains("valeB"), "{rows}");
-    Ok(())
-}
-
-#[test]
 fn sentinel_record_ids_never_enter_cli_human_output() -> Result {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("invented.json");

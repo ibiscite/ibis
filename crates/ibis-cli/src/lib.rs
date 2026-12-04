@@ -275,25 +275,10 @@ fn command() -> Command {
                 .arg(
                     Arg::new("keys")
                         .value_name("KEY")
-                        .help("Citation keys or row references from search, in citation order")
+                        .help("Citation keys, in the order they appear in the citation")
                         .num_args(1..)
                         .required_unless_present_any(["request", "records", "keys-from"])
                         .conflicts_with_all(["request", "records", "keys-from"]),
-                )
-                .arg(
-                    Arg::new("choose-library").long("choose-library").action(ArgAction::SetTrue)
-                        .requires("keys").conflicts_with("record-id")
-                        .help("Show candidate outputs for the given search row references"),
-                )
-                .arg(
-                    Arg::new("record-id").long("record-id").value_name("ID").action(ArgAction::Append)
-                        .requires_all(["keys", "choice-revision"])
-                        .help("Choose this record for the preceding search row"),
-                )
-                .arg(
-                    Arg::new("choice-revision").long("choice-revision").value_name("REVISION").action(ArgAction::Append)
-                        .requires("record-id")
-                        .help("Revision returned with the library choices"),
                 )
                 .arg(
                     Arg::new("keys-from").long("keys-from").value_name("FILE")
@@ -1767,15 +1752,8 @@ fn run_method<R: BufRead>(
             let mut notes = human::search_notes(&search.source_health, &libraries.libraries, &names);
             let mut result = if args.get_flag("keys") {
                 let hits = &search.hits;
-                // A row whose libraries hold different keys has no single key to print.
-                let mut ambiguous = 0;
                 let keys: Vec<_> = hits
                     .iter()
-                    .filter(|hit| {
-                        let differ = ibis_engine::row_keys_differ(&hit.row);
-                        ambiguous += usize::from(differ);
-                        !differ
-                    })
                     .filter_map(|hit| match &hit.item.object {
                         LibraryObject::Record(record) => record
                             .citation_keys
@@ -1785,7 +1763,8 @@ fn run_method<R: BufRead>(
                         _ => None,
                     })
                     .collect();
-                let missing = hits.len() - ambiguous - keys.len();
+                let missing = hits.len() - keys.len();
+                let mut ambiguous = 0;
                 let mut emitted = std::collections::BTreeSet::new();
                 let keys: Vec<_> = keys
                     .into_iter()
@@ -1992,9 +1971,8 @@ fn run_method<R: BufRead>(
                 output_locale: args.get_one::<String>("locale").cloned(),
                 keep_order: args.get_flag("keep-order"),
             };
-            let rows = citation_rows(args, &keys)?;
             let answer = engine
-                .cite_keys(&request, &rows, writing, &cancel)
+                .cite_keys(&request, writing, &cancel)
                 .map_err(|error| match error.reason {
                     Some(ErrorReason::UnknownStyle) if writing.is_none() => Failure::explained(
                         error,
@@ -2265,46 +2243,6 @@ fn finish_citation(
     output: &OutputSpec,
 ) -> Result<DispatchResult, Failure> {
     let (mut result, writing_result) = match answer {
-        headless::Citation::ChooseLibrary(alternative) => {
-            let choices = &alternative.choices;
-            let mut lines =
-                vec!["Choose Source… Repeat the citation with --record-id and --choice-revision.".to_owned()];
-            for choice in choices {
-                lines.push(format!(
-                    "Item {} (revision {})",
-                    choice.item + 1,
-                    choice.revision.as_str()
-                ));
-                for output in &choice.candidates {
-                    let label = human::field(&output.candidate.source_label);
-                    let text = output
-                        .text
-                        .as_deref()
-                        .map(human::field)
-                        .unwrap_or_else(|| "Citation unavailable".into());
-                    use ibis_core::contract::CandidateKeyStatus;
-                    let check = match (output.confirmed, output.check.as_ref().map(|check| check.status)) {
-                        (true, _) => "bibliography confirms this DOI",
-                        (_, Some(CandidateKeyStatus::In)) => "key present without DOI confirmation",
-                        (_, Some(CandidateKeyStatus::Missing)) => "key missing",
-                        (_, Some(CandidateKeyStatus::Repeated)) => "key repeated",
-                        (_, Some(CandidateKeyStatus::MayNameAnother)) => "key may name another work",
-                        (_, Some(CandidateKeyStatus::CouldNotCheck)) => "bibliography unavailable for this check",
-                        (_, None) => "no usable key",
-                    };
-                    lines.push(format!(
-                        "  {label}    {text}    ({check})    {}",
-                        output.candidate.record_id
-                    ));
-                }
-            }
-            return Ok(DispatchResult {
-                data: Response::Local(json!(alternative)),
-                text: Some(lines.join("\n")),
-                exit_code: ibis_core::contract::ExitCode::Findings,
-                source_findings: false,
-            });
-        }
         headless::Citation::Project(mut writing) => {
             writing.citation.destination = destination.clone();
             (
@@ -2385,60 +2323,6 @@ fn output_ids() -> clap::builder::PossibleValuesParser {
             .map(|output| clap::builder::PossibleValue::new(output.id.as_str()).help(output.name.as_str())),
     )
 }
-fn citation_rows(args: &ArgMatches, keys: &[KeyItem]) -> Result<Vec<ibis_engine::CitationRow>, Failure> {
-    let mut rows: Vec<_> = keys
-        .iter()
-        .enumerate()
-        .filter(|(_, key)| ibis_engine::is_row_reference(&key.key))
-        .map(|(item, key)| ibis_engine::CitationRow {
-            item,
-            reference: key.key.clone(),
-            selection: None,
-            choose: args.get_flag("choose-library"),
-        })
-        .collect();
-    if args.get_flag("choose-library") && rows.is_empty() {
-        return Err(Failure::new(
-            ErrorCode::Usage,
-            "--choose-library requires a reference from search --json.",
-        ));
-    }
-    let positions: Vec<_> = args.indices_of("keys").into_iter().flatten().collect();
-    let records = args.get_many::<String>("record-id").into_iter().flatten();
-    let revisions = args.get_many::<String>("choice-revision").into_iter().flatten();
-    let invalid = || {
-        Failure::new(
-            ErrorCode::Usage,
-            "Give one --record-id and one --choice-revision after each row you choose.",
-        )
-    };
-    if records.clone().count() != revisions.clone().count() {
-        return Err(invalid());
-    }
-    for ((index, record_id), revision) in args
-        .indices_of("record-id")
-        .into_iter()
-        .flatten()
-        .zip(records)
-        .zip(revisions)
-    {
-        let item = positions
-            .iter()
-            .rposition(|&position| position < index)
-            .ok_or_else(invalid)?;
-        let row = rows
-            .iter_mut()
-            .find(|row| row.item == item && row.selection.is_none())
-            .ok_or_else(invalid)?;
-        let revision = serde_json::from_value(json!(revision)).map_err(|_| invalid())?;
-        row.selection = Some(ibis_engine::RowSelection {
-            record_id: record_id.clone(),
-            revision,
-        });
-    }
-    Ok(rows)
-}
-
 /// Keys with the options that follow each one, the way the picker attaches them.
 fn key_items(args: &ArgMatches) -> Result<Vec<KeyItem>, Failure> {
     let mut items: Vec<(usize, KeyItem)> = args

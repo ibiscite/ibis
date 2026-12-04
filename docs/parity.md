@@ -1,6 +1,6 @@
 # Citation features and editor protocol
 
-The [native cutover ledger](native-parity.md) tracks which Tauri outcomes each
+The [native cutover ledger](native-parity.md) tracks which outcomes each
 native app provides. This page explains the citation syntax and editor protocol.
 See the [compatibility guide](compatibility.md) for writing-app limits.
 

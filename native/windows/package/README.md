@@ -15,4 +15,11 @@ python -B native/windows/qualification/check-picker.py (Join-Path $destination I
 
 Open `IbisPicker.exe` from the extracted folder. It opens the invented sample library and copies citations using the adjacent `ibis.exe`. Keep the whole folder together. Record the tested commit, printed archive digest and qualification output with the result.
 
-This developer zip uses unpackaged deployment. For the Windows installer, use the [newest numbered release](https://github.com/ibiscite/ibis/releases/latest). [Microsoft’s self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
+To build the unsigned Store package from that zip on a machine with the Windows SDK:
+
+```powershell
+./scripts/build-msix.ps1 -Package target/Ibis-Windows-x64-dev.zip -Version 0.3.13 -Product Ibis
+```
+
+The package is written to `store/Ibis-Windows.msix`. Windows users can install
+[Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until native Nightlies ship.

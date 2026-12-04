@@ -28,7 +28,7 @@ def main():
         crates = rust_crates(os.environ.get("CARGO_ABOUT", "cargo-about"), work)
 
     args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "THIRD-PARTY-NOTICES.txt").write_text(helpers["render"](crates, {}), encoding="utf-8")
+    (args.output / "THIRD-PARTY-NOTICES.txt").write_text(helpers["render"](crates), encoding="utf-8")
     for name in ("LICENSE", "NOTICE.md"):
         shutil.copyfile(source / name, args.output / name)
 

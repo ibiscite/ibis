@@ -67,10 +67,13 @@ and interface work follows or runs alongside
 
 ## Milestones
 
-The work runs in this order ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)).
-Each foundation lands just before the first feature that needs it. When items
-compete, reliability of an existing flow wins over new breadth
-([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
+The milestones say what each release contains. The work runs in parallel
+lanes over one engine ([0076](docs/decisions/0076-lanes-and-thin-clients.md)):
+main and CI, the core contract, documents (editable Word and LibreOffice
+citations, brought forward from M3) and AI surfaces start now; shell features
+wait only for finished rows and text from the engine. The tracking issue
+holds each lane's order. Each foundation lands just before the first feature
+that needs it, and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
 tracking issue holds the order.
@@ -105,7 +108,7 @@ reliability and proof work goes ahead now, and the WinUI, GTK and relay steps
 do not block the Mac
 ([0073](docs/decisions/0073-milestones-and-zotero-documents.md#amended-2026-12-02)).
 
-- Native bindings generate without Tauri (done).
+- Native bindings generate from the engine contract (done).
 - Picker, settings and screen wire types live in `ibis_core::contract`, and
   picker rows join the one method table
   ([0057](docs/decisions/0057-one-method-table.md)) with dispatch in the engine.
@@ -151,7 +154,7 @@ goes to a few named testers once the beta gate in
   Zotero while it is open always clear and never blocking.
 - **Updates:** Sparkle, quiet and automatic, keeping settings and the paste
   permission.
-- **Editors:** the editor endpoint served by the native app, without Tauri.
+- **Editors:** the editor endpoint in the daemon.
 - **Proof:** target rows with evidence (app, version, system, date), and the
   compatibility guide's writing-apps table generated from them. Recordings on
   macOS for VS Code, one TeX editor, Obsidian, Overleaf and Word, with Zotero 7
@@ -220,8 +223,7 @@ co-authors on different managers working from one reference set.
 M4 runs alongside M2. The Windows app uses WinUI 3 and the Linux app uses
 GTK 4. The maintainer and agents test on the maintainer's own Windows and Linux
 machines. Each native app matches the Mac's user-facing workflows and proves
-the same journeys on its system. Tauri takes only fixes until the native app's
-parity ledger closes on each system.
+the same journeys on its system. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 - **Delivery:** automatic paste on Windows, X11, and GNOME and KDE on Wayland
   after a one-time system consent. Sway and Hyprland copy and say so until
