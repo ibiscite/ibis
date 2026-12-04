@@ -25,6 +25,9 @@ impl Zotero {
     }
 
     /// On `port`, or `None` when something else holds it.
+    ///
+    /// Only a closed port reads as Zotero closed: Ibis treats a port that
+    /// answers and hangs up as a Zotero it cannot read, not a closed one.
     pub fn start_on(port: u16, items: Vec<Value>, bbt: Option<Value>) -> Option<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
         listener.set_nonblocking(true).unwrap();
@@ -142,6 +145,12 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
         items.len()
     );
     unexpected
+}
+
+/// Nothing answers on Zotero's own port, checked by holding it for a moment.
+/// Run just before a step that must not reach the real Zotero.
+pub fn zotero_port_free() -> bool {
+    TcpListener::bind(("127.0.0.1", 23119)).is_ok()
 }
 
 impl Drop for Zotero {

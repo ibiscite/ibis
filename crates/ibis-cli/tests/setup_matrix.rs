@@ -11,7 +11,7 @@ mod matrix;
 use ibis::mcp;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine};
-use matrix::zotero::{Zotero, zotero_item};
+use matrix::zotero::{Zotero, zotero_item, zotero_port_free};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -936,6 +936,142 @@ fn unexpected_requests(matrix: &mut Matrix, setup: &str, server: &Zotero) {
     );
 }
 
+/// Arguments, exit status, stdout and a part of stderr.
+type ClosedCase = (&'static [&'static str], u8, &'static str, &'static str);
+
+/// Zotero installed and closed: Ibis reads a private copy of its database, and
+/// Better BibTeX's own store where Zotero 7 last opened it.
+fn zotero_closed(matrix: &mut Matrix) {
+    let closed = "Zotero closed, its database";
+    let seven = "Zotero 7 closed + Better BibTeX store";
+    let pending = "Zotero closed + Better BibTeX store not yet migrated";
+    let schema = include_str!("../../ibis-sources/fixtures/zotero/closed/schema.sql");
+    let zotero10 = include_str!("../../ibis-sources/fixtures/zotero/closed/zotero10.sql");
+    let zotero7 = format!(
+        "{}CREATE TABLE settings(setting TEXT,key TEXT,value,PRIMARY KEY(setting,key));
+         INSERT INTO settings VALUES('client','lastVersion','7.0.15');",
+        include_str!("../../ibis-sources/fixtures/zotero/closed/zotero7.sql")
+    );
+    let note = "a library has warnings or could not refresh";
+    // (setup, version SQL, Better BibTeX store present, cases)
+    let setups: [(&str, &str, bool, &[ClosedCase]); 3] = [
+        (
+            closed,
+            zotero10,
+            false,
+            &[
+                (
+                    &["--zotero", "cite", "Synthetic2020", "--format", "apa"],
+                    0,
+                    "(Example, 2020)",
+                    "",
+                ),
+                (
+                    &["--zotero", "cite", "Synthetic2020", "--format", "pandoc"],
+                    0,
+                    "[@Synthetic2020]",
+                    "",
+                ),
+                // A group item whose key is in Extra, as Better BibTeX 6 pinned it.
+                (
+                    &["--zotero-group", "4321", "cite", "Synthetic2020", "--format", "pandoc"],
+                    0,
+                    "[@Synthetic2020]",
+                    "",
+                ),
+            ],
+        ),
+        (
+            seven,
+            &zotero7,
+            true,
+            &[(
+                &["--zotero", "cite", "Store2020", "--format", "pandoc"],
+                0,
+                "[@Store2020]",
+                "",
+            )],
+        ),
+        (
+            // Better BibTeX 8 has not yet moved its keys into Zotero's field:
+            // Ibis keeps Zotero's own key and refuses keys it cannot vouch for.
+            pending,
+            zotero10,
+            true,
+            &[
+                (
+                    &["--zotero", "cite", "Synthetic2020", "--format", "pandoc"],
+                    1,
+                    "[@Synthetic2020]",
+                    note,
+                ),
+                (
+                    &["--zotero-group", "4321", "cite", "Synthetic2020", "--format", "pandoc"],
+                    4,
+                    "",
+                    "no reference has the key 'Synthetic2020'",
+                ),
+            ],
+        ),
+    ];
+    for (setup, version, store, cases) in setups {
+        let home = TestHome::new().unwrap();
+        let data = home.path().join("Zotero");
+        std::fs::create_dir_all(&data).unwrap();
+        let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+        database.execute_batch(&format!("{schema}{version}")).unwrap();
+        drop(database);
+        if store {
+            rusqlite::Connection::open(data.join("better-bibtex.sqlite"))
+                .unwrap()
+                .execute_batch(
+                    "CREATE TABLE citationkey (itemID INTEGER PRIMARY KEY, itemKey TEXT, libraryID INTEGER,
+                       citationKey TEXT, pinned INTEGER);
+                     INSERT INTO citationkey VALUES (10, 'SYNTH001', 1, 'Store2020', 0);",
+                )
+                .unwrap();
+        }
+        for (args, exit, expected, said) in cases {
+            let case = format!("{} {}", args[..args.len() - 4].join(" "), args[args.len() - 1]);
+            // Only a closed port reads as Zotero closed; never reach a real one.
+            if !zotero_port_free() {
+                matrix.push(
+                    setup,
+                    "program",
+                    &case,
+                    "",
+                    Outcome::Unsupported("not run: Zotero's port is in use"),
+                );
+                continue;
+            }
+            let output = home
+                .command(IBIS)
+                .args(*args)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            let code = u8::try_from(output.status.code().unwrap_or(70)).unwrap_or(70);
+            let (out, err) = (
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr),
+            );
+            let check = if code != *exit {
+                Err(format!("expected exit {exit}"))
+            } else if !err.contains(said) {
+                Err(format!("expected it to say `{said}`"))
+            } else {
+                equal(out.trim_end(), expected)
+            };
+            matrix.check(setup, "program", &case, &shown(code, &out, &err), check);
+        }
+        if setup == pending {
+            matrix.confusing(
+                "the warning names no cause or fix: opening Zotero once lets Better BibTeX finish moving its keys",
+            );
+        }
+    }
+}
+
 #[test]
 fn setup_matrix() {
     let mut matrix = Matrix::default();
@@ -944,5 +1080,6 @@ fn setup_matrix() {
     several_libraries(&mut matrix);
     installed_program(&mut matrix);
     zotero(&mut matrix);
+    zotero_closed(&mut matrix);
     matrix.finish("setup", KNOWN);
 }

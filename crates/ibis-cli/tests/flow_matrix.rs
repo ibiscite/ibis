@@ -15,7 +15,7 @@ mod matrix;
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::test_support::TestHome;
-use matrix::zotero::{Zotero, zotero_item};
+use matrix::zotero::{Zotero, zotero_item, zotero_port_free};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::BufReader;
@@ -24,10 +24,23 @@ use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
+// The private engine names apps as its own platform does.
+#[cfg(not(windows))]
 const VS_CODE: &str = "com.microsoft.VSCode";
+#[cfg(not(windows))]
 const WORD: &str = "com.microsoft.Word";
+#[cfg(not(windows))]
 const CHROME: &str = "com.google.Chrome";
+#[cfg(not(windows))]
 const OBSIDIAN: &str = "md.obsidian";
+#[cfg(windows)]
+const VS_CODE: &str = "Code.exe";
+#[cfg(windows)]
+const WORD: &str = "WINWORD.EXE";
+#[cfg(windows)]
+const CHROME: &str = "chrome.exe";
+#[cfg(windows)]
+const OBSIDIAN: &str = "Obsidian.exe";
 
 /// Failures reported elsewhere: (setup, case, report).
 const KNOWN: &[Known] = &[Known {
@@ -278,7 +291,7 @@ fn switching_apps(matrix: &mut Matrix) {
             &format!("{} → {}", seen(&opened), seen(&delivered)),
             expect(&delivered, wanted, "the delivered text"),
         );
-        if shown.contains("format: Suggested for com.") || shown.contains("format: Remembered for com.") {
+        if shown.contains(&format!("Suggested for {app}")) || shown.contains(&format!("Remembered for {app}")) {
             matrix.confusing("the format line names the app by its bundle ID unless the shell sends its name");
         }
     }
@@ -703,6 +716,19 @@ fn zotero(matrix: &mut Matrix) {
     );
     let mut odd = server.unexpected.lock().unwrap().clone();
     drop(server);
+    // Zotero's port is free again; stop if anything else takes it.
+    let not_run = |matrix: &mut Matrix| {
+        matrix.push(
+            setup,
+            "picker",
+            "the rest",
+            "",
+            Outcome::Unsupported("not run: something took Zotero's port"),
+        );
+    };
+    if !zotero_port_free() {
+        return not_run(matrix);
+    }
     picker.open(VS_CODE, None, false);
     let quit = picker.typed("vale");
     matrix.check(
@@ -725,6 +751,9 @@ fn zotero(matrix: &mut Matrix) {
     );
     drop(picker);
     let mut picker = Picker::start(&home);
+    if !zotero_port_free() {
+        return not_run(matrix);
+    }
     picker.open(VS_CODE, None, false);
     let closed = picker.typed("vale");
     matrix.check(
@@ -738,7 +767,9 @@ fn zotero(matrix: &mut Matrix) {
             Err("expected the picker to say Zotero is not running".into())
         },
     );
-    let server = Zotero::start_on(23119, items(), None).unwrap();
+    let Some(server) = Zotero::start_on(23119, items(), None) else {
+        return not_run(matrix);
+    };
     picker.open(VS_CODE, None, false);
     let started = picker.typed("vale");
     matrix.check(
@@ -792,6 +823,16 @@ fn zotero(matrix: &mut Matrix) {
 #[test]
 fn flow_matrix() {
     let mut matrix = Matrix::default();
+    if cfg!(target_os = "linux") {
+        matrix.push(
+            "every flow",
+            "picker",
+            "Linux",
+            "",
+            Outcome::Missing("Ibis knows no Linux app yet, so the picker cannot tell VS Code from Word"),
+        );
+        return matrix.finish("flows", &[]);
+    }
     first_run(&mut matrix);
     switching_apps(&mut matrix);
     formats(&mut matrix);
