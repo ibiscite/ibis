@@ -11,7 +11,7 @@ mod matrix;
 use ibis::mcp;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine};
-use matrix::zotero::{Zotero, zotero_item, zotero_port_free};
+use matrix::zotero::{Zotero, hold_closed, zotero_item};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::Cursor;
@@ -945,6 +945,19 @@ fn zotero_closed(matrix: &mut Matrix) {
     let closed = "Zotero closed, its database";
     let seven = "Zotero 7 closed + Better BibTeX store";
     let pending = "Zotero closed + Better BibTeX store not yet migrated";
+    // Zotero not running, and no real Zotero can answer while these run.
+    let Some(_closed) = hold_closed() else {
+        for setup in [closed, seven, pending] {
+            matrix.push(
+                setup,
+                "program",
+                "every case",
+                "",
+                Outcome::Unsupported("not run: Zotero's port is in use"),
+            );
+        }
+        return;
+    };
     let schema = include_str!("../../ibis-sources/fixtures/zotero/closed/schema.sql");
     let zotero10 = include_str!("../../ibis-sources/fixtures/zotero/closed/zotero10.sql");
     let zotero7 = format!(
@@ -1033,17 +1046,6 @@ fn zotero_closed(matrix: &mut Matrix) {
         }
         for (args, exit, expected, said) in cases {
             let case = format!("{} {}", args[..args.len() - 4].join(" "), args[args.len() - 1]);
-            // Only a closed port reads as Zotero closed; never reach a real one.
-            if !zotero_port_free() {
-                matrix.push(
-                    setup,
-                    "program",
-                    &case,
-                    "",
-                    Outcome::Unsupported("not run: Zotero's port is in use"),
-                );
-                continue;
-            }
             let output = home
                 .command(IBIS)
                 .args(*args)
@@ -1063,11 +1065,11 @@ fn zotero_closed(matrix: &mut Matrix) {
                 equal(out.trim_end(), expected)
             };
             matrix.check(setup, "program", &case, &shown(code, &out, &err), check);
-        }
-        if setup == pending {
-            matrix.confusing(
-                "the warning names no cause or fix: opening Zotero once lets Better BibTeX finish moving its keys",
-            );
+            if *said == note && err.contains(note) {
+                matrix.confusing(
+                    "the warning names no cause or fix: opening Zotero once lets Better BibTeX finish moving its keys",
+                );
+            }
         }
     }
 }

@@ -1,5 +1,6 @@
 //! A stand-in for Zotero's local API and Better BibTeX's JSON-RPC, serving
-//! invented items. Dropping it closes its port, as quitting Zotero does.
+//! invented items. Dropping it closes its port, as quitting Zotero does; hold
+//! the port with [`hold_closed`] at once so no real Zotero can answer.
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -25,9 +26,6 @@ impl Zotero {
     }
 
     /// On `port`, or `None` when something else holds it.
-    ///
-    /// Only a closed port reads as Zotero closed: Ibis treats a port that
-    /// answers and hangs up as a Zotero it cannot read, not a closed one.
     pub fn start_on(port: u16, items: Vec<Value>, bbt: Option<Value>) -> Option<Self> {
         let listener = TcpListener::bind(("127.0.0.1", port)).ok()?;
         listener.set_nonblocking(true).unwrap();
@@ -43,6 +41,9 @@ impl Zotero {
                     continue;
                 };
                 stream.set_nonblocking(false).unwrap();
+                // A stalled client cannot keep the stand-in from stopping.
+                let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+                let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(2)));
                 if let Some(request) = answer(stream, &items, bbt.as_ref(), off.load(Ordering::Relaxed)) {
                     odd.lock().unwrap().push(request);
                 }
@@ -144,13 +145,24 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
         reply.len(),
         items.len()
     );
+    // Let the client hang up first, so the closed connection's wait does not
+    // keep Zotero's port from being held closed next.
+    let _ = reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_millis(500)));
+    let _ = reader.read_to_end(&mut Vec::new());
     unexpected
 }
 
-/// Nothing answers on Zotero's own port, checked by holding it for a moment.
-/// Run just before a step that must not reach the real Zotero.
-pub fn zotero_port_free() -> bool {
-    TcpListener::bind(("127.0.0.1", 23119)).is_ok()
+/// Zotero closed: its own port held without listening, so connections are
+/// refused as when Zotero is not running and no real Zotero can take it.
+/// `None` when something else holds the port.
+pub fn hold_closed() -> Option<socket2::Socket> {
+    let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None).ok()?;
+    socket
+        .bind(&std::net::SocketAddr::from(([127, 0, 0, 1], 23119)).into())
+        .ok()?;
+    Some(socket)
 }
 
 impl Drop for Zotero {

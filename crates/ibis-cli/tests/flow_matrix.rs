@@ -15,7 +15,7 @@ mod matrix;
 
 use ibis_engine::protocol::{read_response_frame, write_frame};
 use ibis_engine::test_support::TestHome;
-use matrix::zotero::{Zotero, zotero_item, zotero_port_free};
+use matrix::zotero::{Zotero, hold_closed, zotero_item};
 use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
 use std::io::BufReader;
@@ -368,9 +368,15 @@ fn changing_libraries(matrix: &mut Matrix) {
         "picker",
         "choose another file while open, same summon",
         &seen(&same),
-        Ok(()),
+        if seen(&same).contains("oro2015") || seen(&same).contains("No matches in refs.bib") {
+            Ok(())
+        } else {
+            Err("expected either library's answer".into())
+        },
     );
-    matrix.confusing("the open picker still searches the old library, and says \"No matches in refs.bib\"");
+    if seen(&same).contains("No matches in refs.bib") {
+        matrix.confusing("the open picker still searches the old library, and says \"No matches in refs.bib\"");
+    }
     picker.open(VS_CODE, None, false);
     let next = picker.typed("oro");
     matrix.check(
@@ -630,7 +636,7 @@ fn restart(matrix: &mut Matrix) {
         "picker",
         "after a restart, a plain summon",
         &seen(&summoned),
-        Ok(()),
+        expect(&summoned, "screen: Type to find a reference", "an empty draft"),
     );
 }
 
@@ -716,7 +722,6 @@ fn zotero(matrix: &mut Matrix) {
     );
     let mut odd = server.unexpected.lock().unwrap().clone();
     drop(server);
-    // Zotero's port is free again; stop if anything else takes it.
     let not_run = |matrix: &mut Matrix| {
         matrix.push(
             setup,
@@ -726,9 +731,10 @@ fn zotero(matrix: &mut Matrix) {
             Outcome::Unsupported("not run: something took Zotero's port"),
         );
     };
-    if !zotero_port_free() {
+    // Held closed at once, so no real Zotero can answer in its place.
+    let Some(closed_port) = hold_closed() else {
         return not_run(matrix);
-    }
+    };
     picker.open(VS_CODE, None, false);
     let quit = picker.typed("vale");
     matrix.check(
@@ -751,9 +757,6 @@ fn zotero(matrix: &mut Matrix) {
     );
     drop(picker);
     let mut picker = Picker::start(&home);
-    if !zotero_port_free() {
-        return not_run(matrix);
-    }
     picker.open(VS_CODE, None, false);
     let closed = picker.typed("vale");
     matrix.check(
@@ -761,12 +764,13 @@ fn zotero(matrix: &mut Matrix) {
         "picker",
         "Zotero closed when the engine starts",
         &seen(&closed),
-        if seen(&closed).contains("Zotero") {
-            Ok(())
-        } else {
-            Err("expected the picker to say Zotero is not running".into())
-        },
+        expect(
+            &closed,
+            "No Zotero library was found",
+            "that Zotero is closed and its library not found",
+        ),
     );
+    drop(closed_port);
     let Some(server) = Zotero::start_on(23119, items(), None) else {
         return not_run(matrix);
     };

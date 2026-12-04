@@ -24,7 +24,8 @@ pub struct Known {
     pub report: &'static str,
 }
 
-/// Paths on this computer leave the table: the checkout and private homes.
+/// Paths on this computer leave the table: the checkout and private homes
+/// become `…/` and the file's name.
 fn redact(text: &str) -> String {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../");
     let mut text = text.replace(&*checkout.to_string_lossy(), "");
@@ -33,17 +34,20 @@ fn redact(text: &str) -> String {
         "/private/tmp/".to_owned(),
         "/tmp/".to_owned(),
     ] {
+        let mut done = String::new();
         while let Some(start) = text.find(&root) {
-            let end = text[start..]
+            let after = start + root.len();
+            let end = text[after..]
                 .find([' ', '\'', '"', '\t', '\n', ':', ')'])
-                .map_or(text.len(), |n| start + n);
-            let name = text[start..end]
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or_default()
-                .to_owned();
-            text.replace_range(start..end, &format!("…/{name}"));
+                .map_or(text.len(), |n| after + n);
+            let name = text[start..end].rsplit(['/', '\\']).next().unwrap_or_default();
+            done.push_str(&text[..start]);
+            done.push_str("…/");
+            done.push_str(name);
+            text = text[end..].to_owned();
         }
+        done.push_str(&text);
+        text = done;
     }
     text
 }
