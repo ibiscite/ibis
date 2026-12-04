@@ -77,8 +77,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <StackPanel>
-                            <TextBlock Text="{x:Bind DisplayTitle}"
-                                       Visibility="{x:Bind TitleVisibility}"
+                            <TextBlock Text="{x:Bind Title}"
                                        MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
