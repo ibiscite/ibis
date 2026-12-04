@@ -942,8 +942,8 @@ are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
 Two prompts start the common jobs from a client's prompt list or slash menu:
 `cite` (a `reference`, by key or words, and an optional `style`) and
 `check-manuscript` (the manuscript's `kind`). `completion/complete` offers
-style ids from every official CSL style, citation keys that `search` finds for
-the words typed so far, and the three kinds.
+style ids from every official CSL style and the three kinds; it reads no
+library, so the prompt sends the agent to `search` for the reference.
 
 Each answer's `structuredContent` holds the full result. Its text is a short
 summary for the model instead of the same JSON again: one `ref · authors ·
