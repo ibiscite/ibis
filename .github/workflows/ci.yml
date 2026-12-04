@@ -125,7 +125,7 @@ jobs:
           bash scripts/ci-ubuntu-deps.sh cache-key web >> "$GITHUB_OUTPUT"
 
       - name: Cache Ubuntu package downloads (web)
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives
           key: apt-${{ steps.apt.outputs.os }}-web-${{ steps.apt.outputs.key }}
@@ -176,7 +176,7 @@ jobs:
 
       - name: Cache Ubuntu package downloads (brand)
         if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives
           key: apt-${{ steps.apt.outputs.os }}-brand-${{ steps.apt.outputs.key }}
@@ -308,14 +308,14 @@ jobs:
 
       - name: Licenses, bans and sources
         if: needs.plan.outputs.policy == 'true'
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           arguments: --all-features --locked
           command: check licenses bans sources
 
       - name: GTK picker licenses, bans and sources
         if: needs.plan.outputs.policy == 'true'
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           manifest-path: native/linux/Cargo.toml
           arguments: --all-features --locked
@@ -337,7 +337,7 @@ jobs:
         id: advisories
         timeout-minutes: 5 # A database outage must leave time to report the warning.
         continue-on-error: true # The next step warns or fails using the path policy.
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           arguments: --all-features --locked
           command: check advisories
@@ -347,7 +347,7 @@ jobs:
         id: linux_advisories
         timeout-minutes: 5
         continue-on-error: true # The same path policy applies to both workspaces.
-        uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25 # v2.1.1
+        uses: EmbarkStudios/cargo-deny-action@81891abc19297b21343b15ef67dc61e4aea74fda # v2.1.4
         with:
           manifest-path: native/linux/Cargo.toml
           arguments: --all-features --locked
@@ -411,7 +411,7 @@ jobs:
           key: parser-fuzz
 
       - name: Restore the grown corpus
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: fuzz/cached-corpus
           key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
