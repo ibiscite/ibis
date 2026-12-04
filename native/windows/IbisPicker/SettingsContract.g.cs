@@ -636,6 +636,7 @@ internal static partial class SettingsDeclaration {
             ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
             ["chooseLibraryFile"] = "Choose a Library File…",
             ["openLibrary"] = "Open Library",
+            ["findLibrary"] = "Find {IBIS_VALUE}…",
             ["useZotero"] = "Use Zotero",
             ["usePreviousZotero"] = "Use Zotero from Previous Nightly",
             ["noLibrarySelected"] = "No library chosen",

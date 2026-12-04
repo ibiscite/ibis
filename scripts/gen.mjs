@@ -40,7 +40,7 @@ const END = "<!-- End of generated options. -->";
 
 /** The picker words Windows shows in the tray, Settings, and paste or copy notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "settingsSearch", "settingsNoResults",
-  "chooseLibraryFile", "openLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
+  "chooseLibraryFile", "openLibrary", "findLibrary", "useZotero", "usePreviousZotero", "noLibrarySelected", "chooseHint",
   "settingsReplaceLibrary", "missingShortcut", "tryAgain", "disconnected", "requestFailed",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed", "paste", "copied", "copiedWithReason",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",

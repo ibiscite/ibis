@@ -21,10 +21,11 @@ public sealed partial class SettingsWindow : Window
     private readonly List<SearchHit> rows = [];
     internal SettingsRows Rows { get; }
 
-    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action reloadLibrary, bool shortcutRegistered)
+    internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
+        Action reloadLibrary, bool shortcutRegistered)
     {
         InitializeComponent();
-        Rows = new SettingsRows(this, Status, submit, reloadLibrary, shortcutRegistered);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
         AutomationProperties.SetName(SearchBox, SearchBox.PlaceholderText);
         BuildPages();

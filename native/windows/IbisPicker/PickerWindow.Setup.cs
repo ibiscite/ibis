@@ -1,6 +1,7 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using System.Runtime.InteropServices;
 
 namespace IbisPicker;
 
@@ -13,10 +14,14 @@ public sealed partial class PickerWindow
     private string? settingsReadProblem;
     private bool summonPending;
     private bool preferencesChanged;
+    private bool choosingLibraryFile;
+
+    private SettingsLibrary? MissingLibrary => savedSettings?.Libraries.FirstOrDefault() is
+        { Fix.Id: PickerFix.LocateLibrary, File: not null } library ? library : null;
 
     internal void Summon(bool fromShortcut = false)
     {
-        if (closing.IsCancellationRequested || summonPending)
+        if (closing.IsCancellationRequested || summonPending || choosingLibraryFile)
             return;
 
         if (!EnsureEngine())
@@ -83,20 +88,16 @@ public sealed partial class PickerWindow
             return;
         }
 
-        var window = new WelcomeWindow(SubmitSettingsChange, ReloadLibrary, shortcutRegistered, () =>
+        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered, () =>
         {
             welcomeWindow?.Close();
             ShowPopup(forceForeground: true);
         });
         welcomeWindow = window;
-        window.Closed += (_, _) =>
-        {
-            welcomeWindow = null;
-            StopPollingWhenClosed();
-        };
+        window.Closed += (_, _) => welcomeWindow = null;
         UpdateSettingsRows();
         BringForward(window, fromShortcut);
-        StartPollingSettings();
+        ReadSettings(discover: true);
     }
 
     private void OpenSettings(Control? origin = null)
@@ -110,7 +111,7 @@ public sealed partial class PickerWindow
         }
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
-        var window = new SettingsWindow(SubmitSettingsChange, ReloadLibrary, shortcutRegistered);
+        var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>
         {
@@ -120,7 +121,6 @@ public sealed partial class PickerWindow
         window.Closed += (_, _) =>
         {
             settingsWindow = null;
-            StopPollingWhenClosed();
             if (closing.IsCancellationRequested)
                 return;
 
@@ -144,30 +144,19 @@ public sealed partial class PickerWindow
         };
         UpdateSettingsRows();
         window.Activate();
-        StartPollingSettings();
+        ReadSettings(discover: true);
     }
 
     private void StartPollingSettings()
     {
-        if (settingsPoll is null)
+        settingsPoll = dispatcher.CreateTimer();
+        settingsPoll.Interval = TimeSpan.FromSeconds(2);
+        settingsPoll.Tick += (_, _) =>
         {
-            settingsPoll = dispatcher.CreateTimer();
-            settingsPoll.Interval = TimeSpan.FromSeconds(2);
-            settingsPoll.Tick += (_, _) =>
-            {
-                if (!running)
-                    ReadSettings();
-            };
-        }
-        if (!settingsPoll.IsRunning)
-            settingsPoll.Start();
-        ReadSettings();
-    }
-
-    private void StopPollingWhenClosed()
-    {
-        if (welcomeWindow is null && settingsWindow is null)
-            settingsPoll?.Stop();
+            if (!running)
+                ReadSettings(discover: welcomeWindow is not null || settingsWindow is not null);
+        };
+        settingsPoll.Start();
     }
 
     private void CloseSetupWindows()
@@ -177,10 +166,21 @@ public sealed partial class PickerWindow
         settingsWindow?.Close();
     }
 
-    private void ReadSettings()
+    private void ReadSettings(bool discover)
     {
         if (EnsureEngine())
-            Enqueue(client => ReadSetupSettings(client, discover: true));
+            Enqueue(async client =>
+            {
+                await ReadSetupSettings(client, discover);
+                if (!closing.IsCancellationRequested && !opening && !choosingLibraryFile && AppWindow.IsVisible &&
+                    settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
+                    savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
+                    saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
+                {
+                    BeginLibraryOpen();
+                    await OpenLibrary(client, initial: false);
+                }
+            });
     }
 
     private async Task ReadSetupSettings(PickerEngine client, bool discover = false)
@@ -211,7 +211,10 @@ public sealed partial class PickerWindow
 
     private void UpdateSettingsRows(bool discovered = false)
     {
-        bool canEdit = !opening && engine is not null && settingsReadProblem is null;
+        bool canEdit = !opening && !choosingLibraryFile && engine is not null && settingsReadProblem is null;
+        if (notificationArea is { } area)
+            area.FindLibraryLabel = engine is not null && MissingLibrary is { } missing
+                ? SettingsDeclaration.Text("findLibrary").Replace("{IBIS_VALUE}", missing.Name) : null;
         settingsWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         welcomeWindow?.Rows.Show(savedSettings, canEdit, engine is not null, discovered);
         if (savedSettings is { } state)
@@ -235,22 +238,83 @@ public sealed partial class PickerWindow
             string? problem = null;
             try
             {
-                var state = await client.ChangeSettingsAsync(request, closing.Token);
-                ConfirmSettings(state);
-                if (request is not SettingsChangeRequestSet && !closing.IsCancellationRequested)
-                {
-                    BeginLibraryOpen();
-                    await OpenLibrary(client, initial: false);
-                }
-            }
-            catch (PickerRequestException refusal)
-            {
-                problem = refusal.Error.Text;
+                problem = await ApplySettingsChange(client, request);
             }
             finally
             {
                 origin.Complete(request, problem);
             }
         });
+    }
+
+    private void ChooseLibraryFile(Window owner, SettingsRows? origin = null, string? missing = null)
+    {
+        if (choosingLibraryFile || opening || engine is null || settingsReadProblem is not null ||
+            closing.IsCancellationRequested || savedSettings is not { LibraryExtensions.Length: > 0 } state)
+            return;
+
+        choosingLibraryFile = true;
+        UpdateSettingsRows();
+        Enqueue(async client =>
+        {
+            string? problem = null;
+            try
+            {
+                // Let the button invocation return before the shell starts its modal loop.
+                await Task.Yield();
+                if (closing.IsCancellationRequested || origin?.IsClosed == true)
+                    return;
+
+                string? file = LibraryFilePicker.Pick(owner, state.LibraryExtensions, missing);
+                if (file is not null && !closing.IsCancellationRequested && origin?.IsClosed != true)
+                    problem = await ApplySettingsChange(client, new SettingsChangeRequestChooseFile(file), showPicker: origin is null);
+            }
+            catch (Exception error) when (error is COMException or UnauthorizedAccessException)
+            {
+                problem = SettingsDeclaration.Text("requestFailed");
+            }
+            finally
+            {
+                choosingLibraryFile = false;
+                if (!closing.IsCancellationRequested)
+                {
+                    UpdateSettingsRows();
+                    if (origin is not null)
+                        origin.FinishLibraryChoice(problem);
+                    else if (AppWindow.IsVisible)
+                    {
+                        if (problem is not null)
+                            SetNoticeBar(problem, InfoBarSeverity.Warning);
+                        if (active)
+                            FocusPicker();
+                    }
+                    else if (problem is not null)
+                        notificationArea?.Notify(problem);
+                }
+            }
+        });
+    }
+
+    private async Task<string?> ApplySettingsChange(PickerEngine client, SettingsChangeRequest request, bool showPicker = false)
+    {
+        try
+        {
+            ConfirmSettings(await client.ChangeSettingsAsync(request, closing.Token));
+        }
+        catch (PickerRequestException refusal)
+        {
+            return refusal.Error.Text;
+        }
+        if (request is SettingsChangeRequestSet || closing.IsCancellationRequested)
+            return null;
+
+        if (showPicker && !AppWindow.IsVisible)
+            ShowPopup(forceForeground: true);
+        else
+        {
+            BeginLibraryOpen();
+            await OpenLibrary(client, initial: false);
+        }
+        return null;
     }
 }

@@ -24,6 +24,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <Grid ColumnSpacing="8">
             <Grid.ColumnDefinitions>
@@ -111,7 +112,6 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -146,11 +146,15 @@
                            TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                            Style="{StaticResource CaptionTextBlockStyle}" />
-                <InfoBar x:Name="NoticeBar"
-                         Grid.Row="2" Grid.ColumnSpan="3"
-                         AutomationProperties.AutomationId="PickerNotice"
-                         IsClosable="False" IsTabStop="False" />
             </Grid>
         </Border>
+        <InfoBar x:Name="NoticeBar" Grid.Row="3" Visibility="Collapsed"
+                 AutomationProperties.AutomationId="PickerNotice"
+                 IsClosable="False" IsTabStop="False">
+            <InfoBar.ActionButton>
+                <Button x:Name="NoticeFind" AutomationProperties.AutomationId="NoticeFind"
+                        Visibility="Collapsed" Click="NoticeFindClicked" />
+            </InfoBar.ActionButton>
+        </InfoBar>
     </Grid>
 </Window>

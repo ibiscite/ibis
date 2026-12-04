@@ -32,7 +32,7 @@ public sealed partial class PickerWindow : Window
     // The capture a queued reopen is for, so a stale open does not queue another.
     private NativeCapture? reopenFor;
     private bool pasteReady;
-    private PickerNotice? notice;
+    private PickerLibrary? openedLibrary;
     private PickerPreviewResult? preview;
     private bool running;
     private bool applying;
@@ -77,6 +77,7 @@ public sealed partial class PickerWindow : Window
             turns.Clear();
             engine?.Dispose();
         };
+        StartPollingSettings();
     }
 
     private void SetInitialSize()
@@ -209,12 +210,14 @@ public sealed partial class PickerWindow : Window
         }
         else if (opened is not null && state is not null)
         {
+            openedLibrary = opened.Libraries.FirstOrDefault();
             ShowFormats(opened.Formats);
             Search.IsEnabled = ready;
-            Show(state, currentInput: true);
+            Show(state, currentInput: true, opened.Status.FirstOrDefault(status => status.Fix == PickerFix.LocateLibrary));
         }
         else
         {
+            openedLibrary = null;
             SetNotice(null);
             Status.Text = problem ?? "";
         }
@@ -334,8 +337,21 @@ public sealed partial class PickerWindow : Window
 
     private void EmptyPrimaryClicked(object sender, RoutedEventArgs args) => RunEmptyPrimary();
 
+    private void NoticeFindClicked(object sender, RoutedEventArgs args) => LocatePickerLibrary();
+
+    private void LocatePickerLibrary()
+    {
+        if (openedLibrary?.File is { } missing)
+            ChooseLibraryFile(this, missing: missing);
+    }
+
     private void RunEmptyPrimary()
     {
+        if (libraryEmpty?.Primary?.Id == PickerActionId.LocateLibrary)
+        {
+            LocatePickerLibrary();
+            return;
+        }
         OpenSettings(EmptyPrimary);
         settingsWindow?.ChooseLibraryWhenReady();
     }
@@ -585,7 +601,7 @@ public sealed partial class PickerWindow : Window
         }
     }
 
-    private void Show(PickerState state, bool currentInput)
+    private void Show(PickerState state, bool currentInput, PickerStatus? libraryRecovery = null)
     {
         applying = true;
         try
@@ -614,7 +630,7 @@ public sealed partial class PickerWindow : Window
                 CopyCitation.Content = state.Screen.Action(PickerActionId.Deliver).Label;
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
-                SetNotice(state.Notice);
+                SetNotice(state.Notice, libraryRecovery, state.Screen.Empty?.Primary);
                 SetLibraryEmpty(state.Screen.Empty);
                 Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
             }
@@ -635,14 +651,15 @@ public sealed partial class PickerWindow : Window
         ClearCopyConfirmation();
     }
 
-    private void SetNotice(PickerNotice? value)
+    private void SetNotice(PickerNotice? notice, PickerStatus? libraryRecovery = null, PickerAction? primary = null)
     {
-        notice = value;
-        ShowNotice();
+        string? find = notice is { Command: PickerActionId.LocateLibrary } ? notice.ActionLabel :
+            notice is null && libraryRecovery is not null && primary is { Id: PickerActionId.LocateLibrary } ? primary.Label : null;
+        NoticeFind.Content = find;
+        NoticeFind.Visibility = find is null ? Visibility.Collapsed : Visibility.Visible;
+        bool warning = notice?.Kind == PickerNoticeKind.Problem || (notice is null && libraryRecovery is not null);
+        SetNoticeBar(notice?.Text ?? libraryRecovery?.Text, warning ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
     }
-
-    private void ShowNotice() => SetNoticeBar(notice?.Text,
-        notice?.Kind == PickerNoticeKind.Problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
 
     private void ClearCopyConfirmation()
     {
@@ -655,6 +672,7 @@ public sealed partial class PickerWindow : Window
         if (message is null)
         {
             NoticeBar.IsOpen = false;
+            NoticeBar.Visibility = Visibility.Collapsed;
             return;
         }
 
@@ -665,6 +683,7 @@ public sealed partial class PickerWindow : Window
         NoticeBar.IsOpen = false;
         NoticeBar.Message = message;
         NoticeBar.Severity = severity;
+        NoticeBar.Visibility = Visibility.Visible;
         NoticeBar.IsOpen = true;
     }
 
@@ -679,6 +698,8 @@ public sealed partial class PickerWindow : Window
         engine?.Dispose();
         engine = null;
         opening = false;
+        openedLibrary = null;
+        choosingLibraryFile = false;
         summonPending = false;
         turns.Clear();
         Search.IsEnabled = false;

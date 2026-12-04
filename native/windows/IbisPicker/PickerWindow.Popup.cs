@@ -64,7 +64,6 @@ public sealed partial class PickerWindow
             PlacePopup(foreground);
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
-            ShowNotice();
             if (EnsureEngine())
                 OpenForTarget();
         }
@@ -95,7 +94,7 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || formatMenuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (active || formatMenuOpen || choosingLibraryFile || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
@@ -195,6 +194,10 @@ public sealed partial class PickerWindow
         {
             case NotificationArea.Command.Open:
                 Summon(fromShortcut: true);
+                break;
+            case NotificationArea.Command.LocateLibrary:
+                if (MissingLibrary?.File is { } missing)
+                    ChooseLibraryFile(this, missing: missing);
                 break;
             case NotificationArea.Command.ChooseLibrary:
             case NotificationArea.Command.Settings:

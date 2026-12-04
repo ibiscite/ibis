@@ -2,14 +2,12 @@ using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.Windows.Storage.Pickers;
-using System.Runtime.InteropServices;
 
 namespace IbisPicker;
 
 /// <summary>Draws declared Settings rows and keeps their controls in sync with engine replies.</summary>
 internal sealed class SettingsRows(Window window, InfoBar status, Action<SettingsRows, SettingsChangeRequest> submit,
-    Action reloadLibrary, bool shortcutRegistered, Action? openPicker = null)
+    Action<Window, SettingsRows, string?> chooseFile, Action reloadLibrary, bool shortcutRegistered, Action? openPicker = null)
 {
     internal sealed record RenderedRow(SettingsCard Card, Control? Focus);
 
@@ -39,6 +37,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     private static string Text(string id) => SettingsDeclaration.Text(id);
 
     internal bool LibraryMenuOpen => libraryChoices.IsOpen;
+    internal bool IsClosed => closed;
 
     internal RenderedRow? Add(SettingsRow row, Panel parent)
     {
@@ -149,7 +148,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             if (!chooseFileAfterMenu)
                 return;
             chooseFileAfterMenu = false;
-            window.DispatcherQueue.TryEnqueue(() => _ = ChooseFileAsync());
+            window.DispatcherQueue.TryEnqueue(() => chooseFile(window, this, null));
         };
         return libraryAction;
     }
@@ -167,47 +166,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         if (!connected)
             reloadLibrary();
-        else if (saved?.Libraries.FirstOrDefault()?.Missing == true ||
-            (zotero == ZoteroPresence.Absent && !previousZotero && reload?.Visibility != Visibility.Visible))
-            _ = ChooseFileAsync();
+        else if (saved?.Libraries.FirstOrDefault() is { Fix.Id: PickerFix.LocateLibrary, File: { } missing })
+            chooseFile(window, this, missing);
+        else if (zotero == ZoteroPresence.Absent && !previousZotero && reload?.Visibility != Visibility.Visible)
+            chooseFile(window, this, null);
         else if (libraryAction is { } action)
             libraryChoices.ShowAt(action);
-    }
-
-    private async Task ChooseFileAsync()
-    {
-        if (closed || choosing || !editable || saved is null)
-            return;
-
-        choosing = true;
-        UpdateLibrary();
-        bool submitted = false;
-        try
-        {
-            var picker = new FileOpenPicker(window.AppWindow.Id)
-            {
-                SuggestedStartLocation = PickerLocationId.DocumentsLibrary,
-                CommitButtonText = Text("openLibrary"),
-            };
-            foreach (string extension in saved.LibraryExtensions)
-                picker.FileTypeFilter.Add($".{extension}");
-
-            var result = await picker.PickSingleFileAsync();
-            if (result is not null && editable && !closed)
-            {
-                submitted = libraryRequestPending = true;
-                submit(this, new SettingsChangeRequestChooseFile(result.Path));
-            }
-        }
-        catch (Exception error) when (error is COMException or UnauthorizedAccessException)
-        {
-            ShowProblem(Text("requestFailed"));
-        }
-        finally
-        {
-            if (!submitted)
-                FinishChoosing();
-        }
     }
 
     private void SubmitLibrary(SettingsChangeRequest request)
@@ -238,11 +202,12 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         });
     }
 
-    private void FinishChoosing()
+    internal void FinishLibraryChoice(string? problem)
     {
         choosing = libraryRequestPending = false;
         if (closed)
             return;
+        ShowProblem(problem);
         UpdateLibrary();
         window.DispatcherQueue.TryEnqueue(() =>
         {
@@ -309,10 +274,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
             if (!closed)
                 UpdatePreferences();
+            ShowProblem(problem);
         }
         else
-            FinishChoosing();
-        ShowProblem(problem);
+            FinishLibraryChoice(problem);
     }
 
     internal void ShowProblem(string? problem)
