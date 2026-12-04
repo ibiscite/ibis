@@ -16881,6 +16881,11 @@
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
                 "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
+                "type": "string"
               }
             ]
           },
