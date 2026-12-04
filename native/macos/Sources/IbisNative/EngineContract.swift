@@ -1308,6 +1308,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
     case largerText = "larger-text"
+    case openPicker = "open-picker"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

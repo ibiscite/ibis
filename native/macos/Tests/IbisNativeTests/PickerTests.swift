@@ -770,7 +770,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.delivery] != nil }
 
         let reload: [(PickerControl, () throws -> Void)] = [
-            (.format, { try self.send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
+            (.format, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
             (.actions, {
                 let menu = store.actionsMenu { store.run($0) }
                 let item = try XCTUnwrap(menu.item(withTitle: PickerWords.text(.reload)))
@@ -929,20 +929,5 @@ final class PickerTests: XCTestCase {
             try send("\r", key: UInt16(kVK_Return), to: panel)
             try await eventually { deliveries == 1 }
         }
-    }
-
-    @MainActor
-    private func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
-        if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
-        window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
-    }
-
-    @MainActor
-    private func keyEvent(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags, to window: NSWindow) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
-            isARepeat: false, keyCode: key
-        ))
     }
 }
