@@ -296,10 +296,13 @@ fn the_store_copy_names_its_own_alias_in_every_connection() {
     }
     let codex = plan(&home, &["codex"]).remove(0);
     assert_eq!(codex.connect(&home, true, false, false).outcome, Outcome::Connected);
-    let written = fs::read_to_string(home.root.join(".codex").join("config.toml")).unwrap();
-    assert!(
-        written.contains(&format!("command = {}", json!(alias_text))),
-        "{written}"
+    let written: toml::Table = fs::read_to_string(home.root.join(".codex").join("config.toml"))
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert_eq!(
+        written["mcp_servers"]["ibis"]["command"].as_str(),
+        Some(alias_text.as_str())
     );
     home.ibis = Some(IbisCommand::Installed(alias.clone()));
     assert_eq!(
