@@ -33,6 +33,10 @@ enum ReviewState: String, CaseIterable {
     case settingsSearch = "settings-search"
     case settingsUpdates = "settings-updates"
     case settingsUpdatesReady = "settings-updates-ready"
+    case welcomeLibrary = "welcome-library"
+    case welcomePaste = "welcome-paste"
+    case welcomeShortcut = "welcome-shortcut"
+    case welcomeTry = "welcome-try"
 
     private enum Surface: String {
         case picker, settings
@@ -73,13 +77,25 @@ enum ReviewState: String, CaseIterable {
         if settingsPane != nil { return .settings }
         switch self {
         case .choose, .practice, .permission, .permissionGuide: return .firstRun
-        default: return .picker
+        default: return welcomeStep == nil ? .picker : .firstRun
+        }
+    }
+
+    /// The Welcome window's step a state shows.
+    private var welcomeStep: OnboardingStepId? {
+        switch self {
+        case .welcomeLibrary: .library
+        case .welcomePaste: .paste
+        case .welcomeShortcut: .shortcut
+        case .welcomeTry: .try
+        default: nil
         }
     }
 
     private var fixture: Fixture {
         switch self {
-        case .choose, .practice, .permission, .permissionGuide: return .none
+        case .choose, .practice, .permission, .permissionGuide,
+             .welcomeLibrary, .welcomePaste, .welcomeShortcut, .welcomeTry: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .settingsEngineFailure: return .blockedProfile
@@ -87,7 +103,7 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    private var capture: Capture { settingsPane == nil ? .rect : .window }
+    private var capture: Capture { settingsPane == nil && welcomeStep == nil ? .rect : .window }
 
     static let requested: ReviewState? = {
         let arguments = CommandLine.arguments
@@ -155,7 +171,7 @@ enum ReviewState: String, CaseIterable {
         }
     }
 
-    func run(panel: PickerPanel, settings: NativeSettingsWindow) async {
+    func run(panel: PickerPanel, settings: NativeSettingsWindow, welcome: () -> WelcomeWindow) async {
         trace("start")
         // Every shot on the built-in display, at its 2x scale.
         let screen = NSScreen.screens.first { screen in
@@ -193,6 +209,22 @@ enum ReviewState: String, CaseIterable {
                 let area = shown.insetBy(dx: -24, dy: -24)
                 report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
             }
+            return
+        }
+        if let welcomeStep {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            let welcome = welcome()
+            welcome.showWindow(nil)
+            welcome.progress.index = welcome.progress.steps.firstIndex { $0.id == welcomeStep } ?? 0
+            guard let window = welcome.window else { return }
+            if let area = screen?.visibleFrame {
+                window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
+                                              y: area.midY - window.frame.height / 2))
+            }
+            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
+            _ = await readyWindows { [window] }
+            report("\(window.windowNumber)")
             return
         }
         if let settingsPane {

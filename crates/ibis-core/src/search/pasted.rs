@@ -28,13 +28,25 @@ pub(super) struct Entries<'a> {
 }
 
 /// Resolve literal lists before punctuation in a key can become citation syntax.
-pub(super) fn raw_entries<'a>(query: &'a str, work: &mut Work<'_>) -> Result<Option<Entries<'a>>, Stopped> {
+/// Words separated only by spaces are a list when every one is a `known` key,
+/// so prose stays a word search.
+pub(super) fn raw_entries<'a>(
+    query: &'a str,
+    work: &mut Work<'_>,
+    known: &dyn Fn(&str) -> bool,
+) -> Result<Option<Entries<'a>>, Stopped> {
     if !work.spend(query.len()) {
         return work.check().map(|()| None);
     }
     let comma = query.contains(',');
     if !query.contains(['\n', '\r', '\t', ',', ';']) {
-        return Ok(None);
+        let mut words = query.split_whitespace();
+        if words.clone().nth(1).is_none()
+            || words.clone().nth(syntax::MAX_CITATION_ITEMS).is_some()
+            || !words.all(known)
+        {
+            return Ok(None);
+        }
     }
     let mut entries = Vec::new();
     for value in query.split(|c: char| c.is_whitespace() || c == ',' || !comma && c == ';') {

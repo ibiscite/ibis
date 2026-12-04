@@ -145,7 +145,7 @@ impl PickerSession {
                         item: request::ItemSelector::Id(id),
                     })
                     .ok()?;
-                Some((super::row(&item, self.language())?, details))
+                Some((super::row(&item, self.language(), self.choices().details)?, details))
             })
             .collect();
         self.restored(items, draft.keep_order, draft.held);

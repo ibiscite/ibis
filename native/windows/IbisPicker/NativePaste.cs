@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace IbisPicker;
 
 /// <summary>The app in front when the picker opened, as the native library captured it.</summary>
-internal sealed record PasteTarget(string App, string? Identity, string? Name);
+internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
 internal sealed record NativeCapture(ulong Generation, PasteTarget? Target);
@@ -51,7 +51,8 @@ internal static class NativePaste
                 root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
             if (!root.TryGetProperty("generation", out var generation) || !generation.TryGetUInt64(out ulong value))
                 return null;
-            var target = Read("app") is { Length: > 0 } app ? new PasteTarget(app, Read("identity"), Read("name")) : null;
+            var target = Read("app") is { Length: > 0 } app
+                ? new PasteTarget(app, Read("identity"), Read("name"), Read("site")) : null;
             return new NativeCapture(value, target);
         }
         catch (JsonException)

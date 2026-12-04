@@ -1,3 +1,4 @@
+use ibis_core::contract::settings::TextSize;
 use ibis_core::contract::{KeySyntax, OutputSpec};
 use ibis_engine::settings::{self, Settings, writings};
 
@@ -182,7 +183,7 @@ fn a_dangling_writing_binding_is_reported_and_never_silently_saved_as_another_fo
     assert!(settings::load(&path).problem.is_some());
     assert!(
         fixture::edit(&path, |settings| {
-            settings.portable.larger_text = Some(true);
+            settings.portable.text_size = Some(TextSize::Larger);
         })
         .is_err()
     );
