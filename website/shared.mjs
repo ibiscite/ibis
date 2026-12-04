@@ -5,7 +5,7 @@ export const sharedModules = ["platform", "keys", "icon-art"];
 
 /** Keep the desktop modules' relative imports resolvable in the public build. */
 export async function sharedSource(name) {
-  return stripTypeScriptTypes(await readFile(new URL(`../apps/desktop/src/${name}.ts`, import.meta.url), "utf8"))
+  return stripTypeScriptTypes(await readFile(new URL(`./shared/${name}.ts`, import.meta.url), "utf8"))
     .replaceAll(/from "(\.\/[\w-]+)"/g, 'from "$1.js"');
 }
 

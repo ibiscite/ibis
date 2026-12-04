@@ -16,7 +16,6 @@ export const OUTPUTS = Object.freeze({
   windowsContract: "native/windows/IbisPicker/EngineContract.g.cs",
   windowsSettings: "native/windows/IbisPicker/SettingsContract.g.cs",
   cli: "docs/cli.md",
-  bindings: "apps/desktop/src/bindings.ts",
 });
 
 /** Made from docs/parity-native.json alone; the script tests compare it on every pull request. */

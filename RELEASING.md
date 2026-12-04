@@ -15,22 +15,14 @@ requests a milestone version. Do not edit versions manually.
 | --- | --- | --- |
 | Ibis X.Y.Z | `vX.Y.Z` | Numbered release; highest version is Latest. |
 | Ibis Nightly | `nightly` | Rolling pre-release. |
-| Ibis update feed | `stable` | Fixed-tag pre-release for permanent download URLs. |
 
-On Mac, Ibis and Ibis Nightly have separate app IDs.
-Windows ships one NSIS installer, and the same files go to the Microsoft Store
-as an MSIX package (see [The Microsoft Store](#the-microsoft-store)). Packages use stable names
-such as `Ibis-macOS-Apple-silicon.dmg` and `Ibis-Windows-setup.exe`. CLI archives
-contain `ibis`, `LICENSE`, `NOTICE.md` and `THIRD-PARTY-NOTICES.txt`; every app
-package carries the same three files in its `notices` resource folder. Preview's
-notices job writes them once from the lockfiles (`scripts/third-party-notices.py`,
-with `cargo about` and `pnpm licenses`): every licence and NOTICE file each
-dependency ships, and the standard text of its declared licence for the few that
-ship none (listed in the job log; npm ones only after review in the script). It
-fails when a crate's licence cannot be read or named, or an npm package has no
-licence file and no review. The verify job requires them in every package byte
-for byte. `cargo deny` remains the licence policy. Checksums
-and provenance accompany packages.
+Numbered releases and Nightly build the native Mac app for Apple silicon and
+Intel. Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
+
+Each app and standalone CLI archive carries LICENSE, NOTICE.md and
+THIRD-PARTY-NOTICES.txt. The notices job generates them from Cargo.lock.
+Package verification compares them byte for byte. Published packages include
+checksums, build provenance and SBOM attestations.
 
 ## The note people read
 
@@ -51,7 +43,7 @@ like any other branch. Merge updates versions/changelog and tags through the
 release app token, starting
 [Preview](.github/workflows/preview.yml).
 
-1. Build Windows, macOS Apple silicon/Intel and Linux packages. Compare CSL
+1. Build the Apple silicon and Intel Mac packages. Compare CSL
    output with the preceding release; new failures block numbered publication.
 2. Apply configured [macOS signing](docs/code-signing.md) and verify provenance.
    The verify job then opens every package on its own system
@@ -64,15 +56,11 @@ release app token, starting
    Intel macOS is verified but not run, and its release-notes row says so.
 3. The sbom job attests each final package to its CycloneDX SBOM
    (`scripts/sbom.py`, written by the build on its own system: the Rust
-   crates that target links, the embedded citeproc-js, CSL and Zotero files
-   and, for packages built with Tauri, the npm packages).
+   crates that target links, the embedded citeproc-js, CSL and Zotero files).
 4. Stable publishing waits in `updates` for approval. It verifies exact-tag
    checksums, provenance and SBOM attestations (`scripts/verify-sboms.sh`),
-   signs updater archives, attaches packages and SBOMs to the draft and only
-   then publishes it. Numbered publishing is serialized and never changes a
+   attaches packages and SBOMs to the draft, then publishes it. Numbered publishing is serialized and never changes a
    public release.
-5. `stable-feed` replaces packages, then `latest.json` on the fixed `stable`
-   tag. Older versions cannot replace a newer feed. That tag is not a source ref.
 
 At 02:07 UTC, and again at 08:07, 14:07 and 20:07 (GitHub often starts these
 hours late), Preview builds the nightly from main's head if its push CI passed
@@ -81,20 +69,12 @@ replacing downloads; otherwise the preceding nightly stays. GitHub has refused t
 workflow token a tag at a commit when no branch holds all of its workflow files,
 as when main changes a workflow during the build. Publication checks this
 before uploading, stops with the preceding nightly whole, and the next run builds main's head.
-Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
-checks and bounded fuzzing of the source. Nightly qualification (`nightly.yml`) installs
-the published Nightly and runs the Mac journey. Each failure updates its own issue
-([testing](docs/testing.md#where-checks-run)). Run both with `workflow_dispatch` on main
-before a stable release.
+Daily CI adds release-mode, minimum Rust version and fuzz checks.
+The published Nightly is checked on Apple silicon by
+[Nightly qualification](.github/workflows/nightly.yml). Run both with
+`workflow_dispatch` on main before a numbered release.
 
-The Nightly publishes the native Mac app and command line for Apple silicon
-and Intel, with an appcast for each architecture. Publication removes any
-release asset absent from the current build. Windows and Linux users should
-download the [newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
-
-On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
-image links install the native app, replacing the Tauri Mac Nightly. The app
-is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
+Ibis Nightly uses bundle ID `com.ibiscite.ibis.native` and requires macOS
 26 or later. It bundles the matching `ibis` command and engine. Open the disk
 image and drag Ibis Nightly to Applications. Sparkle checks and downloads
 updates automatically. A staged update applies by itself once Ibis is idle:
@@ -129,32 +109,15 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
+The daily installed-update check uses the previous Windows and Linux Nightly,
+so it pauses with them.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store
 
-Every Windows build also makes `Ibis-Windows.msix` (`scripts/build-msix.ps1`):
-the installer's files, the Store images in `apps/desktop/src-tauri/icons/windows`
-and [`AppxManifest.xml`](apps/desktop/src-tauri/packaging/msix/AppxManifest.xml).
-The build installs a copy signed with a throwaway certificate, runs `ibis
---version` through its alias, starts the app from Start and removes it
-(`scripts/test-msix.ps1`). The package is a workflow artifact
-(`store-x86_64-pc-windows-msvc`, kept 90 days), never a release asset: it
-is unsigned, and the Store signs what it receives. Only a numbered release's
-package (product "Ibis") goes to the Store. In Partner Center, open the app,
-start an update submission, replace the package under Packages and submit. The
-Store copy needs Windows 11, where the folders the manifest excludes from
-virtualization are honoured; Windows 10 keeps the installer. It updates through
-the Store, so its updater is off; its startup task
-and command alias replace the Run key and PATH entry (`src-tauri/src/store.rs`).
-
-The manifest's restricted capabilities need a reason in the submission:
-`runFullTrust` because Ibis is a desktop app, and `unvirtualizedResources`
-because Ibis shares its settings with its command line and connects AI apps by
-editing their settings files in AppData (only those folders are excluded).
-
-The identity in `scripts/build-msix.ps1` must match Partner Center's
-Product identity page (package name, publisher and publisher display name).
+The [WinUI packaging instructions](native/windows/package/README.md) build an
+unsigned MSIX from the native Windows zip. Partner Center signs the package
+submitted to the Store.
 
 ## Verifying a download
 
@@ -187,49 +150,9 @@ numbered release carries (packages, checksums, SBOMs, the style list) is
 attached while it is a draft, and nothing edits it after publication except
 GitHub's Latest marker.
 
-The rolling `nightly` and `stable` releases replace their files and the
-nightly tag moves; both were published before the setting, so they stay
-mutable. Never delete them: a new one would lock at its first publication and
-its tag could not be used again, so the publishing scripts refuse to create
-one unless GitHub confirms immutability is off
-(`publication-guard.mjs new-rolling`). If one is lost, the channel has to move
-off GitHub Releases or to a new tag name, which the app's feed URLs and the
-website name; that is a maintainer decision.
-
-## Update keys
-
-The numbered app trusts the key in `tauri.conf.json`. The private key and
-password belong in `updates` (`v*`, required approval). The signing job
-restores no shared cache. Signatures authenticate the build version and
-package bytes. Keep two offline backups of the key and password outside
-the repository.
-`update-feed.mjs` checks signatures against the key in the commit being
-published. The native Mac Nightly uses its own Sparkle key, described above.
-
-**Planned rotation** (for example before a key's holder changes):
-
-1. Generate the new pair offline with `pnpm -C apps/desktop tauri signer generate`
-   and back it up as above.
-2. Bridge release: a reviewed change puts the new public key into the app,
-   while this one release is still signed with the old key, which every
-   installed copy trusts. The feed's key check must accept the old key for
-   exactly this version; that exception is a code change made, reviewed and
-   removed with the rotation, since the scripts allow one key per channel.
-3. Wait until the update counts show most people on the bridge release, then
-   replace the environment's secret with the new key. Later releases are
-   signed with it only. Copies older than the bridge cannot verify them and
-   must install the next release by hand; the release notes say so.
-
-**Lost key** (no backup): installed copies can never accept another update.
-Generate a new pair, ship it in the next release, and say in the release
-notes, the website and a pinned issue that everyone must download
-and install that release by hand. Nothing else changes.
-
-**Leaked key**: remove the secret from its environment at once and treat it as
-lost. A leaked key alone cannot reach people: the app fetches updates only
-from this repository's release feed, which needs write access to change. Check
-the release and environment audit logs for unexpected publications, then ship
-the new key as for a lost one.
+The rolling `nightly` release replaces its files and moves its tag. It was
+published before immutability was enabled. If the release is missing, the
+publisher creates it only when GitHub confirms that immutability is off.
 
 ## One-time setup
 
@@ -237,19 +160,18 @@ The workflows use the `ibis-release` GitHub App, installed only on this
 repository with Contents, Pull requests and Issues read/write. Its
 `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` live in `release` for main.
 `RELEASE_PLEASE=enabled` enables the workflow. The app token allows its tags
-to start workflows. The signing and update environments have separate access.
+to start workflows. The signing, Nightly and numbered publication environments have separate access.
 These names describe workflow requirements, not an audit of live settings.
 
-## Before replacing a Tauri package
+## Before publishing a native package
 
-Before making a native shell the replacement for a shipped Tauri package,
+Before publishing the first package for a native shell,
 run `node scripts/native-parity.mjs --cutover SHELL` from the repository root.
 Use `macos`, `windows` or `linux`. The command lists the outcomes that still
 block the switch and exits with an error if any are open.
 [Preview](.github/workflows/preview.yml) runs the Mac check before building a
 tagged native Mac package. Apply the same check to the Windows and Linux
-build steps when those packages switch. Routine Nightly publishing continues
-on the current path.
+build steps when those packages ship.
 
 Update [the ledger](docs/parity-native.json) as outcomes are kept or dropped
 and run `node scripts/gen.mjs --docs` to regenerate the
@@ -259,7 +181,7 @@ and run `node scripts/gen.mjs --docs` to regenerate the
 
 Use invented libraries on each tested system. Check offline launch, shortcut
 and conflict handling, hide/reopen, library selection, delivery, Quit and
-persisted choices. Preinstall WebView2 for offline Windows installation.
+persisted choices.
 Retain evidence for the exact release build; a build alone is not acceptance.
 
 ## Recovering a package build

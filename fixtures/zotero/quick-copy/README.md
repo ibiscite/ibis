@@ -16,7 +16,7 @@ locale, one cached engine per style. When Zotero fails, the case records its
 error. Regenerate or verify from the repository root:
 
 ```sh
-pnpm -C apps/desktop install   # jsdom, the browser DOM Zotero's code expects
+pnpm -C fixtures/zotero/quick-copy install --frozen-lockfile   # jsdom, the browser DOM Zotero's code expects
 node fixtures/zotero/quick-copy/generate.mjs
 node fixtures/zotero/quick-copy/generate.mjs --check
 ```

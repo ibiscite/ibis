@@ -13,15 +13,15 @@ use std::process::{Command, Stdio};
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 const STABLE: &str = "com.ibiscite.ibis";
-const TAURI_NIGHTLY: &str = "com.ibiscite.ibis.nightly";
+const WINDOWS_LINUX_NIGHTLY: &str = "com.ibiscite.ibis.nightly";
 const NATIVE_MAC: &str = "com.ibiscite.ibis.native";
 const NIGHTLY: &str = if cfg!(target_os = "macos") {
     NATIVE_MAC
 } else {
-    TAURI_NIGHTLY
+    WINDOWS_LINUX_NIGHTLY
 };
 const OTHER_NIGHTLY: &str = if cfg!(target_os = "macos") {
-    TAURI_NIGHTLY
+    WINDOWS_LINUX_NIGHTLY
 } else {
     NATIVE_MAC
 };

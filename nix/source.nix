@@ -6,6 +6,6 @@ lib.cleanSourceWith {
     lib.cleanSourceFilter path type
     && !(builtins.elem (baseNameOf path) [
       ".local" ".claude" ".codex" ".agents" ".env" "target"
-      "node_modules" "dist" "dist-canvas" "gen"
+      "node_modules" "dist"
     ]);
 }

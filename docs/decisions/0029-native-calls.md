@@ -222,3 +222,5 @@ from disk as it decides and just before the final post, outside every lock.
 A hand edit to the settings file takes effect when the watcher reports it, so
 one made during the final post's last 250 ms may still paste: an accepted
 limit, because no read is atomic with an outside file edit.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

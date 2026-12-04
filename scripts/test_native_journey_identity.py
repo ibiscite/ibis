@@ -18,12 +18,9 @@ import native_evidence  # noqa: E402
 class JourneySettings(unittest.TestCase):
     def test_the_native_mac_app_is_told_the_chord_the_journey_presses(self):
         for chord in ("super+shift+y", "alt+shift+super+y"):
-            settings = json.loads(smoke.journey_settings(smoke.NATIVE_MAC_IDENTIFIER, chord))
+            settings = json.loads(smoke.journey_settings(chord))
             self.assertEqual(settings["shortcut"], {"macos": chord})
             self.assertIs(settings["paste"], True)
-
-    def test_other_apps_keep_their_own_settings(self):
-        self.assertEqual(smoke.journey_settings("com.ibiscite.ibis.nightly", "super+shift+y"), smoke.JOURNEY_SETTINGS)
 
 
 class InstalledIdentity(unittest.TestCase):

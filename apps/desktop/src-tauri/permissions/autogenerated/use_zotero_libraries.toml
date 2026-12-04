@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-use-zotero-libraries"
+description = "Enables the use_zotero_libraries command without any pre-configured scope."
+commands.allow = ["use_zotero_libraries"]
+
+[[permission]]
+identifier = "deny-use-zotero-libraries"
+description = "Denies the use_zotero_libraries command without any pre-configured scope."
+commands.deny = ["use_zotero_libraries"]

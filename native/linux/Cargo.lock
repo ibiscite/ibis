@@ -1039,10 +1039,8 @@ name = "ibis-os"
 version = "0.3.13"
 dependencies = [
  "nix",
- "schemars",
  "serde",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
