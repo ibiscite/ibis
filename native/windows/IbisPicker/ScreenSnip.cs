@@ -10,6 +10,11 @@ namespace IbisPicker;
 internal static class ScreenSnip
 {
     private const uint UnicodeText = 13;
+    private const uint MoveableMemory = 0x0002;
+    private const uint ZeroInitialized = 0x0040;
+    private static readonly uint ExcludeFromMonitor = RegisterClipboardFormatW("ExcludeClipboardContentFromMonitorProcessing");
+    private static readonly uint IncludeInHistory = RegisterClipboardFormatW("CanIncludeInClipboardHistory");
+    private static readonly uint UploadToCloud = RegisterClipboardFormatW("CanUploadToCloudClipboard");
     private static readonly TimeSpan WaitForSnip = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan ClipboardHandoff = TimeSpan.FromSeconds(1);
@@ -18,7 +23,7 @@ internal static class ScreenSnip
     internal static async Task<string?> ReadAsync(nint window, CancellationToken cancellation)
     {
         uint before = GetClipboardSequenceNumber();
-        string? earlierText = await ReadTextAsync();
+        string? earlierText = ReadText(window);
         if (GetClipboardSequenceNumber() != before)
         {
             earlierText = null;
@@ -38,9 +43,12 @@ internal static class ScreenSnip
         var elapsed = Stopwatch.StartNew();
         bool sawOverlay = false;
         TimeSpan? overlayLeft = null;
-        while (elapsed.Elapsed < WaitForSnip)
+        bool cancelledAtPoll = false;
+        while (elapsed.Elapsed < WaitForSnip && !cancelledAtPoll)
         {
-            await Task.Delay(PollInterval, cancellation);
+            await Task.Delay(PollInterval);
+            // Check for a published snip once more when the search is cancelled.
+            cancelledAtPoll = cancellation.IsCancellationRequested;
             // The overlay can close shortly before Windows publishes its image.
             if (IsSnippingWindow(GetForegroundWindow()))
             {
@@ -51,7 +59,7 @@ internal static class ScreenSnip
             {
                 overlayLeft ??= elapsed.Elapsed;
                 if (elapsed.Elapsed - overlayLeft >= ClipboardHandoff)
-                    return null;
+                    break;
             }
 
             uint sequence = GetClipboardSequenceNumber();
@@ -65,28 +73,72 @@ internal static class ScreenSnip
                 continue;
 
             using var bitmap = await ReadBitmapAsync();
-            cancellation.ThrowIfCancellationRequested();
-            uint afterRead = GetClipboardSequenceNumber();
-            if (bitmap is null || sequence != afterRead)
+            if (bitmap is null || GetClipboardSequenceNumber() != sequence)
                 continue;
 
             if (earlierText is not null)
-                await RestoreTextAsync(window, afterRead, earlierText, cancellation);
+                await RestoreTextAsync(window, sequence, earlierText);
+            cancellation.ThrowIfCancellationRequested();
             return await RecognizeAsync(bitmap, cancellation);
         }
+        cancellation.ThrowIfCancellationRequested();
         return null;
     }
 
-    private static async Task<string?> ReadTextAsync()
+    private static string? ReadText(nint window)
     {
+        if (ExcludeFromMonitor == 0 || IncludeInHistory == 0 || UploadToCloud == 0 || !OpenClipboard(window))
+            return null;
         try
         {
-            var content = Clipboard.GetContent();
-            return content.Contains(StandardDataFormats.Text) ? await content.GetTextAsync() : null;
+            if (IsClipboardFormatAvailable(ExcludeFromMonitor) || HasOptOut(IncludeInHistory) || HasOptOut(UploadToCloud))
+                return null;
+
+            nint memory = GetClipboardData(UnicodeText);
+            nuint bytes = memory == 0 ? 0 : GlobalSize(memory);
+            if (bytes < sizeof(char) || bytes > int.MaxValue)
+                return null;
+
+            nint buffer = GlobalLock(memory);
+            if (buffer == 0)
+                return null;
+            try
+            {
+                for (int offset = 0; offset <= (int)bytes - sizeof(char); offset += sizeof(char))
+                    if (Marshal.ReadInt16(buffer, offset) == 0)
+                        return Marshal.PtrToStringUni(buffer, offset / sizeof(char));
+                return null;
+            }
+            finally
+            {
+                GlobalUnlock(memory);
+            }
         }
-        catch (Exception error) when (IsClipboardError(error))
+        finally
         {
-            return null;
+            CloseClipboard();
+        }
+    }
+
+    private static bool HasOptOut(uint format)
+    {
+        if (!IsClipboardFormatAvailable(format))
+            return false;
+
+        nint memory = GetClipboardData(format);
+        if (memory == 0 || GlobalSize(memory) < sizeof(uint))
+            return true;
+
+        nint buffer = GlobalLock(memory);
+        if (buffer == 0)
+            return true;
+        try
+        {
+            return Marshal.ReadInt32(buffer) == 0;
+        }
+        finally
+        {
+            GlobalUnlock(memory);
         }
     }
 
@@ -161,14 +213,17 @@ internal static class ScreenSnip
         }
     }
 
-    private static async Task RestoreTextAsync(nint window, uint sequence, string text, CancellationToken cancellation)
+    private static async Task RestoreTextAsync(nint window, uint sequence, string text)
     {
         char[] utf16 = (text + '\0').ToCharArray();
-        nint memory = GlobalAlloc(2, (nuint)utf16.Length * sizeof(char)); // GMEM_MOVEABLE
-        if (memory == 0)
-            return;
+        nint memory = GlobalAlloc(MoveableMemory, (nuint)utf16.Length * sizeof(char));
+        nint history = GlobalAlloc(MoveableMemory | ZeroInitialized, sizeof(uint));
+        nint cloud = GlobalAlloc(MoveableMemory | ZeroInitialized, sizeof(uint));
         try
         {
+            if (memory == 0 || history == 0 || cloud == 0)
+                return;
+
             nint buffer = GlobalLock(memory);
             if (buffer == 0)
                 return;
@@ -183,15 +238,15 @@ internal static class ScreenSnip
 
             for (int attempt = 0; attempt < 5; attempt++)
             {
-                cancellation.ThrowIfCancellationRequested();
                 if (OpenClipboard(window))
                 {
                     try
                     {
                         // Hold the clipboard across the check and replacement.
                         if (GetClipboardSequenceNumber() == sequence && EmptyClipboard() &&
-                            SetClipboardData(UnicodeText, memory) != 0)
-                            memory = 0; // Windows owns it now.
+                            TransferClipboardData(IncludeInHistory, ref history) &&
+                            TransferClipboardData(UploadToCloud, ref cloud))
+                            TransferClipboardData(UnicodeText, ref memory);
                     }
                     finally
                     {
@@ -199,14 +254,26 @@ internal static class ScreenSnip
                     }
                     return;
                 }
-                await Task.Delay(PollInterval, cancellation);
+                await Task.Delay(PollInterval);
             }
         }
         finally
         {
             if (memory != 0)
                 GlobalFree(memory);
+            if (history != 0)
+                GlobalFree(history);
+            if (cloud != 0)
+                GlobalFree(cloud);
         }
+    }
+
+    private static bool TransferClipboardData(uint format, ref nint memory)
+    {
+        if (SetClipboardData(format, memory) == 0)
+            return false;
+        memory = 0; // Windows owns it now.
+        return true;
     }
 
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -233,6 +300,16 @@ internal static class ScreenSnip
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool EmptyClipboard();
 
+    [DllImport("user32.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern uint RegisterClipboardFormatW(string format);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsClipboardFormatAvailable(uint format);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern nint GetClipboardData(uint format);
+
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern nint SetClipboardData(uint format, nint memory);
 
@@ -241,6 +318,9 @@ internal static class ScreenSnip
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     private static extern nint GlobalLock(nint memory);
+
+    [DllImport("kernel32.dll", ExactSpelling = true)]
+    private static extern nuint GlobalSize(nint memory);
 
     [DllImport("kernel32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
