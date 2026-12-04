@@ -407,7 +407,7 @@ struct ResultRow: View {
         let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
         let showsActions = hovered && actionCount > 0
         let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
-        return Text(row.title ?? PickerWords.text(.untitled))
+        return Text(row.title)
             .pickerText(.title, grid, selected: emphasized)
             .lineLimit(1)
             .anchor(.rowTitle, if: marksColumns)
@@ -454,7 +454,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -472,7 +472,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
+        var parts = [row.title] + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }

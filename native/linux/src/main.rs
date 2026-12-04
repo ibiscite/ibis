@@ -1119,14 +1119,8 @@ impl Picker {
 fn make_row(row: &Row, mark: Option<&gtk::Button>) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
     let date = row.date();
-    let title = row.title.as_deref().unwrap_or_default();
-    let title = if title.is_empty() && byline.is_empty() && date.is_none() {
-        word("picker-native-untitled")
-    } else {
-        title.to_owned()
-    };
     let title = gtk::Label::builder()
-        .label(&title)
+        .label(&row.title)
         .wrap(true)
         .xalign(0.0)
         .visible(!title.is_empty())

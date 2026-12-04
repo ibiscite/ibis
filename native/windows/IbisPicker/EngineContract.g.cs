@@ -1607,13 +1607,13 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("kind"), JsonRequired] PickerRowKind Kind,
     [property: JsonPropertyName("kind_label"), JsonRequired] string KindLabel,
     [property: JsonPropertyName("match_reasons"), JsonRequired] string[] MatchReasons,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("citation_key")] string? CitationKey = null,
     [property: JsonPropertyName("date_text")] string? DateText = null,
     [property: JsonPropertyName("first_author")] string? FirstAuthor = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
     [property: JsonPropertyName("search_row")] SearchRow? SearchRow = null,
-    [property: JsonPropertyName("title")] string? Title = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowKindConverter))]

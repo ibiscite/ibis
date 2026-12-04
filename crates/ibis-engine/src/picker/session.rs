@@ -717,12 +717,7 @@ impl PickerSession {
             return false;
         };
         let (row, details) = self.added.remove(index);
-        let name = row
-            .first_author
-            .as_ref()
-            .or(row.title.as_ref())
-            .cloned()
-            .unwrap_or_else(|| word(self.language, "picker-native-untitled", &[]));
+        let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
         let undo = word(self.language, "picker-undo", &[]);
         self.undo = Some(PickerUndo::Removal {

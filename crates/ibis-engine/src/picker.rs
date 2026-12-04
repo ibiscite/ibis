@@ -489,11 +489,32 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
             short
         }
     };
+    let citation_key = record
+        .citation_key()
+        .ok()
+        .flatten()
+        .map(str::to_owned)
+        // A CSL-JSON record's own id, without the snapshot's prefix.
+        .or_else(|| {
+            Some(
+                record
+                    .id
+                    .key
+                    .strip_prefix("record:")
+                    .unwrap_or(&record.id.key)
+                    .to_owned(),
+            )
+        });
+    let title = summary
+        .title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| citation_key.clone().filter(|key| !key.is_empty()))
+        .unwrap_or_else(|| word(language, "picker-native-untitled", &[]));
     Some(PickerRow {
         id: record.id.clone(),
         search_row: None,
         cite: item.fingerprints.cite.clone(),
-        title: summary.title,
+        title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
         author_count: summary.authors.len(),
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
@@ -503,22 +524,7 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         kind: kind(item_type),
         kind_label,
         item_type: summary.item_type,
-        citation_key: record
-            .citation_key()
-            .ok()
-            .flatten()
-            .map(str::to_owned)
-            // A CSL-JSON record's own id, without the snapshot's prefix.
-            .or_else(|| {
-                Some(
-                    record
-                        .id
-                        .key
-                        .strip_prefix("record:")
-                        .unwrap_or(&record.id.key)
-                        .to_owned(),
-                )
-            }),
+        citation_key,
         full_byline,
         bylines,
         match_reasons: Vec::new(),
@@ -798,7 +804,7 @@ fn preview(
             subject: item
                 .as_ref()
                 .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
-                .and_then(|entry| entry.row.title.clone()),
+                .map(|entry| entry.row.title.clone()),
             text: native_message(language, &problem.info.message)
                 .unwrap_or_else(|| word(language, "picker-native-citation-unavailable", &[])),
             fix,

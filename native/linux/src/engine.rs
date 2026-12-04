@@ -181,7 +181,7 @@ pub struct CitationEntry {
 #[derive(Deserialize, PartialEq)]
 pub struct Row {
     pub id: ItemRef,
-    pub title: Option<String>,
+    pub title: String,
     pub bylines: Vec<String>,
     pub year: Option<String>,
     pub date_text: Option<String>,
@@ -461,9 +461,9 @@ mod tests {
             .sections
             .iter()
             .flat_map(|section| &section.rows)
-            .map(|row| row.title.as_deref())
+            .map(|row| row.title.as_str())
             .collect();
-        assert!(titles.contains(&Some("Invented Lantern")), "{titles:?}");
+        assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
         assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: Grant = decode(reply, id).unwrap();

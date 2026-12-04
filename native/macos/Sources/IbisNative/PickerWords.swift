@@ -151,7 +151,6 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
-    case untitled
     case useLibrary
     case usePreviousZotero
     case useZotero
@@ -370,7 +369,6 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
-            .untitled: "Untitled",
             .useLibrary: "Use Library",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",

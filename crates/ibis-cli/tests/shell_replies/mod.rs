@@ -208,7 +208,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
-    assert_eq!(both.citation[0].row.title.as_deref(), Some("Invented Lantern"));
+    assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
     assert!(!delivered.paste);

@@ -22,15 +22,11 @@ public sealed partial record PickerState
 public sealed partial record PickerRow
 {
     public string? Byline => Bylines.FirstOrDefault();
-    public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
-        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
-            ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
-            : Title;
     public string? SourceMark => SearchRow?.Candidates is { Length: > 1 } candidates
         ? string.Join(" · ", candidates.DistinctBy(candidate => candidate.LibraryId).Select(candidate => candidate.SourceLabel))
         : null;
 
-    public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
+    public override string ToString() => Title;
 }
 
 /// <summary>The engine refused a request: its JSON-RPC code and the engine's error, words included.</summary>

@@ -86,7 +86,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("findSource", "picker-find-source-unnamed"),
         ("reload", "picker-reload-library"),
         ("library", "picker-library-region"),
-        ("untitled", "picker-native-untitled"),
         ("cited", "picker-native-cited"),
         ("showAs", "citation-details-form"),
         ("locatorType", "picker-native-locator-type"),

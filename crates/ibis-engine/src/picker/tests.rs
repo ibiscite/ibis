@@ -630,7 +630,7 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     let bridges = state.sections[0]
         .rows
         .iter()
-        .find(|row| row.title.as_deref() == Some("Imaginary bridges"));
+        .find(|row| row.title == "Imaginary bridges");
     let bridges = bridges.unwrap().id.clone();
     act(&mut picker, &engine, json!({"intent":"highlight","item":bridges}));
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterms"}));

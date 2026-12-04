@@ -191,7 +191,8 @@ pub struct PickerRow {
     pub search_row: Option<super::SearchRow>,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
-    pub title: Option<String>,
+    /// The record's title, else its citation key, else the word for untitled.
+    pub title: String,
     pub authors: Vec<String>,
     pub first_author: Option<String>,
     pub author_count: usize,

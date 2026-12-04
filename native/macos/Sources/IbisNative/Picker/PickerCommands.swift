@@ -136,7 +136,7 @@ extension PickerStore {
         let menu = NSMenu()
         let entries = citation
         for (index, entry) in entries.enumerated() {
-            let title = [entry.row.title ?? PickerWords.text(.untitled), entry.note].compactMap { $0 }
+            let title = [entry.row.title, entry.note].compactMap { $0 }
                 .joined(separator: " · ")
             let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
             let actions = NSMenu()

@@ -1038,7 +1038,7 @@ struct PickerRow: Codable, Hashable, Sendable {
     let kindLabel: String
     let matchReasons: [String]
     let searchRow: SearchRow?
-    let title: String?
+    let title: String
     let year: String?
 
     enum CodingKeys: String, CodingKey {
