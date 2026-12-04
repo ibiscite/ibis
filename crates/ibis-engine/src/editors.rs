@@ -282,10 +282,13 @@ impl<H: Host> Drop for Listening<H> {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         // `accept` has no timeout, so one connection wakes it to see the flag.
-        let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
         // The port is free once its thread has returned, so an endpoint
-        // opened next binds it rather than finding it taken.
-        if let Some(accepting) = self.accepting.take() {
+        // opened next binds it rather than finding it taken. A wake that
+        // could not connect would leave it blocked: then it is not awaited.
+        let woken = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok();
+        if let Some(accepting) = self.accepting.take()
+            && woken
+        {
             let _ = accepting.join();
         }
         if self.host.pending().cancel_any() {

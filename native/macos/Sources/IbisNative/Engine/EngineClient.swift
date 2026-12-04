@@ -83,7 +83,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     func open(_ request: PickerOpenRequest) async throws -> PickerOpenResult {
-        try await onQueue {
+        // An editor's opening is sent even when cancelled, so the dismissal after it ends the request.
+        try await onQueue(cancellable: request.editor == nil) {
             self.lastOpening = request
             self.practicing = false
             let opened = try self.read(PickerOpenMethod.self, request, restoring: false)
@@ -283,8 +284,8 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    private func onQueue<T>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
-        try Task.checkCancellation()
+    private func onQueue<T>(cancellable: Bool = true, _ body: @escaping @Sendable () throws -> T) async throws -> T {
+        if cancellable { try Task.checkCancellation() }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { continuation.resume(with: Result(catching: body)) }
         }

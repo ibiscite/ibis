@@ -33,6 +33,9 @@ struct State {
     generation: u64,
     listening: Option<(EditorEndpoint, Listening<Editors>)>,
     problem: Option<EditorEndpointProblem>,
+    /// An address whose port another program held. It never opens again,
+    /// even when forgetting it could not be saved.
+    refused: Option<EditorEndpoint>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -113,8 +116,11 @@ impl Editors {
         // Closing ends the waiting request, which reports a change: never under the lock.
         drop(closing);
         let Some(wanted) = wanted else { return };
-        if locked(&self.state).shells == 0 {
-            return;
+        {
+            let state = locked(&self.state);
+            if state.shells == 0 || state.refused.as_ref() == Some(&wanted) {
+                return;
+            }
         }
         let Some(me) = self.me.upgrade() else { return };
         let opened = if editors::usable(&wanted) {
@@ -130,6 +136,9 @@ impl Editors {
             }
             Err(problem) => {
                 state.problem = Some(problem);
+                if problem == EditorEndpointProblem::PortInUse {
+                    state.refused = Some(wanted.clone());
+                }
                 drop(state);
                 if problem == EditorEndpointProblem::PortInUse {
                     let _ = self.owner.change(|saved| {

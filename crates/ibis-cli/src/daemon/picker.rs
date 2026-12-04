@@ -606,15 +606,23 @@ fn serve_turns(
                         },
                         |mut grant: <picker_methods::Deliver as PickerRow>::Result| {
                             if let Some((request, editors)) = &editor {
-                                let copy = editors.request(*request).is_some_and(|waiting| waiting.clipboard);
-                                if !editors.answer(*request, &grant.text) {
+                                let Some(waiting) = editors.request(*request) else {
                                     // It ended as the person chose: nothing is sent or written.
                                     wire.send(&rpc::failure(Some(&id), ErrorCode::Cancelled.into()))?;
                                     return Ok(false);
-                                }
+                                };
                                 grant.paste = false;
                                 grant.give_back = false;
-                                grant.editor = Some(PickerEditorAnswer { copy });
+                                grant.editor = Some(PickerEditorAnswer {
+                                    copy: waiting.clipboard,
+                                });
+                                let text = grant.text.clone();
+                                wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
+                                // The editor hears once the shell's own copy is done, so
+                                // nothing the answer sets off can interrupt that copy.
+                                let written = wire.acknowledgement();
+                                editors.answer(*request, &text);
+                                return written;
                             }
                             pasting = grant.paste;
                             wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
