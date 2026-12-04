@@ -142,6 +142,7 @@ Amended 2026-11-30.
     current-user-SID DACL, `PIPE_REJECT_REMOTE_CLIENTS` and a peer token
     check.
   - **No network listener.** Another user's session never reaches it.
+    - 2026-12-04: exception: an opt-in loopback listener (127.0.0.1 only, token-checked) in the daemon serves CAYW editors and the Word add-in, open only while a picker shell is attached.
 - **Lifecycle:**
   - The first client starts `ibisd` under an exclusive lock, so racing
     clients join one instance.

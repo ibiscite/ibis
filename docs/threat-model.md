@@ -133,8 +133,10 @@ guards against mistakes, not against a program running as the person. Tests:
 `delivered/tests.rs` and, across two engines, `crates/ibis-cli/tests/daemon.rs`.
 
 The **editor endpoint** (decision 0008) is the one TCP socket: off
-until switched on in Settings, it binds a TCP port on 127.0.0.1 only
-(planned in #2375) so an editor can ask for a
+until switched on in Settings, it binds a TCP port on 127.0.0.1 only, and
+only while the Ibis app waits for editors on its own daemon connection
+([0065](decisions/0065-one-warm-engine-thin-shells.md#the-daemons-contract)),
+so an editor can ask for a
 citation, as Better BibTeX's Cite as You Write does. Any program on the
 computer, or a web page through the browser, can send it bytes, so
 `ibis_engine::cayw::parse` treats every request head as untrusted: a random
@@ -142,10 +144,14 @@ token in the path, new for each address; requests carrying headers browsers
 add are refused, `Host` must name this computer (against DNS rebinding), and
 answers carry no CORS headers; only `GET`; a head of at most 8 KiB within five
 seconds; eight connections at once and one waiting request; fixed refusal
-text that repeats nothing sent. Tests: the `cayw.rs` unit tests (browser
-headers, host names, methods, oversized or broken heads) and the
-`editor_endpoint.rs` tests (probe, pick, a second request, silent or oversized
-clients, the port freed when switched off, a new token per address). Not yet
+text that repeats nothing sent. A port
+another program holds is never shared: Ibis forgets the address, so the token
+is not offered to whoever listens there. Tests: the `cayw.rs` unit tests
+(browser headers, host names, methods, oversized or broken heads), the
+`editors_tests.rs` tests (probe, pick, a second request, silent or oversized
+clients, the port freed when closed, a new token per address) and, through the
+daemon, `crates/ibis-cli/tests/daemon.rs` (the port open only while a shell
+waits, a pick answered by the picker, a port in use). Not yet
 fuzzed: `cayw::parse` lives in `ibis-engine`, which the fuzz crate may not
 depend on (`engine_boundary.rs`); a target needs that layer allowed first.
 
