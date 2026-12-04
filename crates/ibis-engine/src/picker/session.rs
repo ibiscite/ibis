@@ -250,6 +250,14 @@ impl PickerSession {
         self.scope.as_ref()
     }
 
+    /// Whether the citation shown is in the format and form `request` asked for.
+    pub fn answers_editor(&self, request: &crate::editors::EditorRequest) -> bool {
+        self.held.is_none()
+            && self.scope.as_ref().is_some_and(|scope| {
+                scope.editor == Some(request.form) && scope.format.as_deref() == Some(request.format.as_str())
+            })
+    }
+
     /// A remembered format changed: the one used once gives way to it. The
     /// change withdraws the shown ticket, so the citation is drawn again even
     /// when it reads the same.
@@ -355,6 +363,10 @@ impl PickerSession {
                 self.keep_order = on;
             }
             UseFormat { id } => {
+                // An editor gets the format it asked for.
+                if id.is_some() && self.scope.as_ref().is_some_and(|scope| scope.editor.is_some()) {
+                    return Err(ErrorCode::Usage.into());
+                }
                 let known = id
                     .as_ref()
                     .is_none_or(|id| outputs::outputs().iter().any(|output| &output.id == id));

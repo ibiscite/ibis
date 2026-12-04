@@ -219,7 +219,8 @@ fn the_port_is_refused_to_others_and_freed_when_closed() {
         "a busy port is reported, not shared"
     );
     drop(listening);
-    wait_for(|| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
+    // Free at once, so the next endpoint opens rather than finding it taken.
+    assert!(TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok());
 }
 
 #[test]

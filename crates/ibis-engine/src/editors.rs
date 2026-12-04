@@ -48,12 +48,26 @@ pub struct EditorRequest {
 }
 
 type Waiting = Option<(EditorRequest, SyncSender<Option<String>>)>;
+/// A request begun: its id and where its answer arrives.
+type Begun = (u64, Receiver<Option<String>>);
 
 /// One request at a time. An answer counts only for the request it names.
-#[derive(Default)]
 pub struct Pending {
     next: AtomicU64,
     active: Mutex<Waiting>,
+}
+
+impl Default for Pending {
+    /// Numbering starts at random, so a picker still holding a request from
+    /// an engine that restarted never names one of this engine's. It stays
+    /// below 2^52, a whole number in any JSON reader.
+    fn default() -> Self {
+        let start = getrandom::u64().unwrap_or_default() >> 12;
+        Self {
+            next: AtomicU64::new(start),
+            active: Mutex::new(None),
+        }
+    }
 }
 
 impl Pending {
@@ -65,12 +79,7 @@ impl Pending {
     /// closing. `stopped` is read under the lock: closing sets it before it
     /// ends any request here, so a request still reading the person's style
     /// cannot begin after that.
-    fn begin(
-        &self,
-        pick: &CaywPick,
-        output: OutputSpec,
-        stopped: &AtomicBool,
-    ) -> Result<Option<(u64, Receiver<Option<String>>)>, Refusal> {
+    fn begin(&self, pick: &CaywPick, output: OutputSpec, stopped: &AtomicBool) -> Result<Option<Begun>, Refusal> {
         let output = crate::outputs::resolve(&output).map_err(|_| Refusal::Format)?;
         // The picker formats with an output from the engine's list.
         let entry = crate::outputs::named(&output).ok_or(Refusal::Format)?;
@@ -226,9 +235,13 @@ fn serve<H: Host>(mut stream: TcpStream, port: u16, token: &str, host: Arc<H>, s
                 }
             }
             if host.changed() {
-                let text = answer.recv_timeout(ANSWER_DEADLINE).ok().flatten();
+                let mut text = answer.recv_timeout(ANSWER_DEADLINE).ok().flatten();
                 if host.pending().cancel(id) {
                     host.changed();
+                } else if text.is_none() {
+                    // An answer that won the race with the deadline was sent
+                    // under the lock before this cancel, so it is here.
+                    text = answer.try_recv().ok().flatten();
                 }
                 reply(&mut stream, (200, "OK"), text.as_deref().unwrap_or_default());
             } else {
@@ -256,6 +269,7 @@ pub struct Listening<H: Host> {
     port: u16,
     stop: Arc<AtomicBool>,
     host: Arc<H>,
+    accepting: Option<std::thread::JoinHandle<()>>,
 }
 
 impl<H: Host> Listening<H> {
@@ -269,6 +283,11 @@ impl<H: Host> Drop for Listening<H> {
         self.stop.store(true, Ordering::SeqCst);
         // `accept` has no timeout, so one connection wakes it to see the flag.
         let _ = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port));
+        // The port is free once its thread has returned, so an endpoint
+        // opened next binds it rather than finding it taken.
+        if let Some(accepting) = self.accepting.take() {
+            let _ = accepting.join();
+        }
         if self.host.pending().cancel_any() {
             self.host.changed();
         }
@@ -283,7 +302,7 @@ pub fn listen<H: Host>(port: u16, token: String, host: Arc<H>) -> std::io::Resul
     let stopping = Arc::clone(&stop);
     let token: Arc<str> = token.into();
     let serving = Arc::clone(&host);
-    std::thread::Builder::new()
+    let accepting = std::thread::Builder::new()
         .name("ibis-editor-endpoint".into())
         .spawn(move || {
             let open = Arc::new(AtomicUsize::new(0));
@@ -309,7 +328,12 @@ pub fn listen<H: Host>(port: u16, token: String, host: Arc<H>) -> std::io::Resul
                     });
             }
         })?;
-    Ok(Listening { port, stop, host })
+    Ok(Listening {
+        port,
+        stop,
+        host,
+        accepting: Some(accepting),
+    })
 }
 
 /// Whether a saved endpoint can be opened as it is.

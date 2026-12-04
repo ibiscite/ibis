@@ -327,7 +327,10 @@ final class EngineClient: @unchecked Sendable {
             // bypassed; anything later is retried through the endpoint.
             connected = try PrivateEngine(binary: binary, configuration: configuration)
         }
-        if restoring, let opening = lastOpening {
+        if restoring, let opening = lastOpening, opening.editor != nil {
+            // An editor's request ended with the engine that held it.
+            lastOpening = nil
+        } else if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
             let continued = PickerOpenRequest(app: opening.app, editor: opening.editor, file: opening.file,
                                               identity: opening.identity, language: opening.language,

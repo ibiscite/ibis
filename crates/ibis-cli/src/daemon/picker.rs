@@ -6,8 +6,8 @@ use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::{
-    PickerEditorAnswer, PickerEditorWaitRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
-    PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
+    PickerChangeFormatRequest, PickerEditorAnswer, PickerEditorWaitRequest, PickerIntent, PickerLibraryCondition,
+    PickerOpenRequest, PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
@@ -307,12 +307,16 @@ impl Picker<'_> {
         let (session, engine) = (&mut self.session, &self.engine);
         let result = picker::open_result(
             &self.settings,
-            self.target.as_ref(),
-            self.site.as_ref(),
+            editor.as_ref().map_or(
+                picker::Opening::Destination {
+                    app: self.target.as_ref(),
+                    site: self.site.as_ref(),
+                },
+                picker::Opening::Editor,
+            ),
             source.as_ref(),
             error,
             request.language,
-            editor.as_ref(),
             |scope, opening| {
                 let ready = opening.ready();
                 session.open(
@@ -459,15 +463,25 @@ fn serve_turns(
                 Ok(editors.wait(request.after))
             },
             Practice => |params| picker.practice(params),
-            ChangeFormat => |request| {
-                let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
-                if picker.session.scope() != Some(&scope) {
-                    picker.engine.citations().invalidate(SessionId::PICKER);
+            ChangeFormat => |request: PickerChangeFormatRequest| {
+                if picker.editor.is_some() {
+                    // An editor's format stays the one it asked for: a read leaves it.
+                    let reading = request.expected.is_none() && request.remember.is_none() && request.forget.is_none();
+                    if reading {
+                        Ok(picker.session.refresh(&picker.engine))
+                    } else {
+                        Err(ErrorCode::Usage.into())
+                    }
+                } else {
+                    let owner = host.settings_for(picker.settings.clone(), |_| {});
+                    let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
+                    if picker.session.scope() != Some(&scope) {
+                        picker.engine.citations().invalidate(SessionId::PICKER);
+                    }
+                    let state = picker.session.set_scope(&picker.engine, scope);
+                    picker.keep();
+                    Ok(state)
                 }
-                let state = picker.session.set_scope(&picker.engine, scope);
-                picker.keep();
-                Ok(state)
             },
             Act => |intent| {
                 if let PickerIntent::NoticeFeedback {
@@ -583,7 +597,9 @@ fn serve_turns(
                             .as_ref()
                             .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| match &editor {
-                            Some((request, editors)) => editors.request(*request).is_some(),
+                            Some((request, editors)) => editors
+                                .request(*request)
+                                .is_some_and(|waiting| picker.session.answers_editor(&waiting)),
                             None => picker.session.scope().is_some_and(|scope| {
                                 picker::scope_is_current(scope, saved, picker.target.as_ref(), picker.site.as_ref())
                             }),

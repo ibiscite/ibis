@@ -255,12 +255,13 @@ impl Connection {
         let (session, engine) = (&mut self.session, &self.engine);
         let result = picker::open_result(
             &self.settings,
-            self.target.as_ref(),
-            None,
+            picker::Opening::Destination {
+                app: self.target.as_ref(),
+                site: None,
+            },
             source.as_ref(),
             None,
             request.language,
-            None,
             |scope, opening| session.open(engine, opening, scope.clone(), Vec::new(), request.language, resume),
         );
         self.paste_at_opening = result.paste_enabled;

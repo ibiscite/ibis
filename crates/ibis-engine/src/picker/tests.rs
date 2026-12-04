@@ -857,12 +857,10 @@ fn picker_open_names_the_library_and_offers_its_fix() {
     let open = |source, error| {
         open_result(
             &dir.path().join("settings.json"),
-            None,
-            None,
+            Opening::Destination { app: None, site: None },
             source,
             error,
             Language::English,
-            None,
             |scope, opening| {
                 PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
             },

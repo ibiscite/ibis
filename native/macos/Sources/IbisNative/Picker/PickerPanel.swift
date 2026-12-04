@@ -160,8 +160,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     /// The editor gave up or was answered elsewhere: close the picker it opened.
+    /// A delivery under way closes it itself, after any copy the editor asked for.
     func editorRequestEnded(_ request: UInt64) {
-        if shown, store.editorRequest == request { dismiss() }
+        if shown, store.editorRequest == request, !store.isDelivering { dismiss() }
     }
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {

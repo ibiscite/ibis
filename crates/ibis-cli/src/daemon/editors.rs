@@ -13,9 +13,9 @@ use ibis_engine::settings::{self, EditorEndpoint, Owner};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
-/// A waiting shell asks again after this long with nothing new, so a lost
-/// connection is noticed without a heartbeat of its own.
-const WAIT: Duration = Duration::from_secs(25);
+/// A waiting shell asks again after this long with nothing new. A shell that
+/// quit is noticed then, so the port stays open at most this long after it.
+const WAIT: Duration = Duration::from_secs(10);
 
 pub(crate) struct Editors {
     owner: Arc<Owner>,
@@ -145,6 +145,12 @@ impl Editors {
 
     /// What Settings shows, from what is listening now.
     pub(crate) fn status(&self, mut saved: SettingsEditorEndpoint) -> SettingsEditorEndpoint {
+        // A port in use switched it off after `saved` was read.
+        saved.on = self
+            .owner
+            .read()
+            .cites()
+            .is_ok_and(|current| current.device.editor_endpoint.is_some());
         let state = locked(&self.state);
         saved.address = state.listening.as_ref().map(|(endpoint, _)| editors::address(endpoint));
         saved.problem = state.problem;

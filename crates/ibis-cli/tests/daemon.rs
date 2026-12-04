@@ -1897,6 +1897,16 @@ fn an_editor_request_opens_the_waiting_picker_and_gets_the_citation_chosen() {
     );
     assert_eq!(screen["bar_title"], "Send to Editor");
     assert_eq!(opened["paste_enabled"], false);
+    // The editor's format holds: a read leaves it, a change is refused.
+    let read = shell.call("picker/format", json!({}));
+    assert_eq!(read["screen"]["bar_title"], "Send to Editor", "{read}");
+    let refused = shell.reply("picker/act", json!({"intent":"use-format","id":"apa"}));
+    assert!(refused["error"].is_object(), "{refused}");
+    let refused = shell.reply(
+        "picker/format",
+        json!({"expected":read["format_scope"],"remember":"apa"}),
+    );
+    assert!(refused["error"].is_object(), "{refused}");
     let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
     let grant = shell.call(

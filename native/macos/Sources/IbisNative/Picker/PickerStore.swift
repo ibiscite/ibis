@@ -388,7 +388,9 @@ final class PickerStore: ObservableObject {
             do {
                 // The next opening must follow the old window's last intents and dismissal.
                 await dismissal?.value
-                try Task.checkCancellation()
+                // An editor's opening always reaches the engine, so the
+                // dismissal that waits for it ends the editor's request too.
+                if request.editor == nil { try Task.checkCancellation() }
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
