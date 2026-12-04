@@ -66,7 +66,7 @@ Anything not listed follows Apple. A new departure is added here in the same cha
 | Secondary text | Semantic secondary label ink | Native Settings derives its secondary ink from the system label. The picker uses opaque inks derived from that label over glass. Both keep 4.5:1. The Tauri shell uses 60% black in light appearance on glass without vibrancy. |
 | Native Settings › Appearance | macOS draws the selected segment with system accent and ink that can fall below 4.5:1 | The picture check excludes only the selected **System** label when its fill differs from both unselected appearance options |
 | Native Settings search | macOS draws the empty search field's placeholder in a distinct ink that can fall below 4.5:1 | The picture check excludes only **Search Settings** in the empty search field |
-| Native buttons | macOS draws a button's title in its own ink on the accent, bezel or disabled fill, which can fall below 4.5:1 | The picture check excludes words whose fill differs from the shot's main surface, and the footer of states whose controls are disabled |
+| Native buttons | macOS draws a button's title in its own ink on the accent, bezel or disabled fill, which can fall below 4.5:1 | The picture check excludes words in the footer and notice rows whose fill differs from the shot's main surface, and the footer of states whose controls are disabled |
 | Accent | System accent | Follow the Mac by default, or **Ibis scarlet** |
 | Citation colour | None | The scarlet beak marks the citation; its text stays in the text colours [C14] |
 | Large buttons | Capsules on macOS 26 | Rounded rectangles at every size |

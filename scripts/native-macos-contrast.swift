@@ -136,11 +136,20 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
         && abs(reading.background - dark.background) > 0.04
 }
 
-/// A picker word on a fill that is not the panel's own surface sits inside a
-/// system control: the default button's accent, a bordered button's bezel or a
-/// disabled control. The system draws that text; the floor is for Ibis's own.
-private func isOnSystemControl(_ reading: Reading, surface: Double) -> Bool {
-    abs(reading.background - surface) > 0.04
+/// A footer or notice word on a fill that is not the panel's own surface sits
+/// inside a system button: the default button's accent, a bordered button's
+/// bezel or a disabled control. The system draws that text; the floor is for
+/// Ibis's own. Only the two lowest text rows, the footer and the notice line
+/// above it, hold such buttons; a selected result row is Ibis's own drawing.
+private func isOnSystemControl(_ reading: Reading, surface: Double, among words: [Reading]) -> Bool {
+    guard abs(reading.background - surface) > 0.04 else { return false }
+    var rows: [CGRect] = []
+    for word in words.sorted(by: { $0.box.midY < $1.box.midY }) {
+        if let last = rows.last, abs(word.box.midY - last.midY) < last.height / 2 { continue }
+        rows.append(word.box)
+        if rows.count == 2 { break }
+    }
+    return rows.contains { abs(reading.box.midY - $0.midY) < $0.height / 2 }
 }
 
 /// States whose footer controls are disabled by design; WCAG exempts inactive controls.
@@ -195,7 +204,7 @@ for path in screenshots {
             guard word.ratio < minimumContrast else { return true }
             let role: String
             if !settings {
-                if isOnSystemControl(word, surface: measured.surface) {
+                if isOnSystemControl(word, surface: measured.surface, among: words) {
                     role = "a system control's own drawing"
                 } else if isInactiveFooter(word, state: state, among: words) {
                     role = "a disabled footer control"
