@@ -81,8 +81,13 @@ internal static class PickerKeys
         // Letters and digits by their key, as Windows shortcuts are, whatever the layout types.
         if (key is >= VirtualKey.A and <= VirtualKey.Z)
             return ((char)('a' + (key - VirtualKey.A))).ToString();
+        // A digit key with Shift is the symbol it types, as the engine reads it: Ctrl+Shift+1 is Control+! on a US layout.
         if (key is >= VirtualKey.Number0 and <= VirtualKey.Number9)
+        {
+            if (shift && Typed(key, scanCode, shift) is { } symbol && IsSymbol(symbol))
+                return symbol;
             return ((char)('0' + (key - VirtualKey.Number0))).ToString();
+        }
         if (key is >= VirtualKey.F1 and <= VirtualKey.F24)
             return $"F{key - VirtualKey.F1 + 1}";
         string? named = key switch
@@ -127,6 +132,8 @@ internal static class PickerKeys
     /// <summary>The modifiers and the key of a binding; <c>Control++</c> is Control and the plus key.</summary>
     private static (string Modifiers, string Key) Split(string binding)
     {
+        if (binding == "+")
+            return ("", "+");
         if (binding.EndsWith("++", StringComparison.Ordinal))
             return (binding[..^2], "+");
         int at = binding.LastIndexOf('+');

@@ -50,6 +50,8 @@ public sealed partial class SettingsWindow : Window
     // The command whose button waits for a key, and the one last changed, whose row shows the engine's refusal.
     private PickerActionId? recording;
     private PickerActionId? asked;
+    // Each typed change or submitted search, so an older answer moves nothing.
+    private long searchRevision;
 
     internal SettingsWindow(Action<SettingsWindow, string> saveLibrary, Action<SettingsPreference, PreferenceValue> setPreference,
         Action<PickerActionId, string?> setKey, Func<string, Task<SettingsHit[]?>> search, Action reloadLibrary,
@@ -397,6 +399,8 @@ public sealed partial class SettingsWindow : Window
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput)
             return;
+        // Typing moves on from any search submitted before.
+        searchRevision++;
         string query = sender.Text.Trim();
         if (query.Length == 0)
         {
@@ -426,29 +430,31 @@ public sealed partial class SettingsWindow : Window
 
     private async void SearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
+        long revision = ++searchRevision;
         var hit = args.ChosenSuggestion as SearchHit;
         if (hit is null && args.QueryText.Trim() is { Length: > 0 } query)
             hit = (await Search(query)).FirstOrDefault();
-        if (hit is null || closed)
+        // Only the latest search moves the page and the keyboard.
+        if (hit is null || closed || revision != searchRevision)
             return;
         ShowPage(hit.Page);
         if (hit.Card.IsLoaded)
-            DispatcherQueue.TryEnqueue(() => Reveal(hit));
+            DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
         else
         {
             // A page just shown lays out its rows first.
             void Loaded(object sender, RoutedEventArgs loaded)
             {
                 hit.Card.Loaded -= Loaded;
-                DispatcherQueue.TryEnqueue(() => Reveal(hit));
+                DispatcherQueue.TryEnqueue(() => Reveal(hit, revision));
             }
             hit.Card.Loaded += Loaded;
         }
     }
 
-    private void Reveal(SearchHit hit)
+    private void Reveal(SearchHit hit, long revision)
     {
-        if (closed)
+        if (closed || revision != searchRevision)
             return;
         hit.Card.StartBringIntoView();
         if (hit.Focus is not { IsEnabled: true } control || !control.Focus(FocusState.Programmatic))
