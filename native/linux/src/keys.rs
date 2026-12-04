@@ -83,12 +83,48 @@ pub fn accelerator(binding: &str) -> Option<String> {
         "Space" => "space".to_owned(),
         "PageUp" => "Page_Up".to_owned(),
         "PageDown" => "Page_Down".to_owned(),
-        key if key.chars().count() == 1 => gdk::Key::from_unicode(key.chars().next()?).name()?.to_string(),
-        key => key.to_owned(),
+        key if key.chars().all(|character| character.is_ascii_alphanumeric()) => key.to_owned(),
+        key => (*SYMBOLS.iter().find(|(symbol, _)| *symbol == key)?).1.to_owned(),
     };
     accelerator.push_str(&name);
     Some(accelerator)
 }
+
+/// X keysym names of the ASCII symbols, as GTK accelerators spell them.
+const SYMBOLS: [(&str, &str); 32] = [
+    ("!", "exclam"),
+    ("\"", "quotedbl"),
+    ("#", "numbersign"),
+    ("$", "dollar"),
+    ("%", "percent"),
+    ("&", "ampersand"),
+    ("'", "apostrophe"),
+    ("(", "parenleft"),
+    (")", "parenright"),
+    ("*", "asterisk"),
+    ("+", "plus"),
+    (",", "comma"),
+    ("-", "minus"),
+    (".", "period"),
+    ("/", "slash"),
+    (":", "colon"),
+    (";", "semicolon"),
+    ("<", "less"),
+    ("=", "equal"),
+    (">", "greater"),
+    ("?", "question"),
+    ("@", "at"),
+    ("[", "bracketleft"),
+    ("\\", "backslash"),
+    ("]", "bracketright"),
+    ("^", "asciicircum"),
+    ("_", "underscore"),
+    ("`", "grave"),
+    ("{", "braceleft"),
+    ("|", "bar"),
+    ("}", "braceright"),
+    ("~", "asciitilde"),
+];
 
 /// The modifiers and the key of a binding; `Control++` is Control and the plus key.
 fn split(binding: &str) -> (&str, &str) {
@@ -134,5 +170,9 @@ mod tests {
             assert!(gtk::accelerator_parse(accelerator).is_some(), "{accelerator}");
         }
         assert_eq!(super::accelerator("Hyper+y"), None);
+        for (symbol, name) in SYMBOLS {
+            let key = gdk::Key::from_name(name).unwrap_or_else(|| panic!("{name}"));
+            assert_eq!(key.to_unicode().map(String::from).as_deref(), Some(symbol), "{name}");
+        }
     }
 }
