@@ -3,22 +3,20 @@
 Every delivery ends visibly: pasted, or copied with a reason. Ibis captures the
 target, writes every clipboard format, restores focus and sends the platform's
 paste shortcut only while its one-use proof remains valid. A copy leaves the
-citation on the clipboard. A paste leaves it there too. On the Mac it carries
-`org.nspasteboard.TransientType`, so clipboard managers skip a citation the
-person never copied; a paste that turns into a copy is rewritten without it.
-macOS reports no moment when a paste has been read, so restoring the earlier
-clipboard after a delay could paste the old contents into a slow app. Restoring
-is therefore a Mac setting, off by default (Settings › General › Pasting): a
-second after the paste keys, the earlier items come back with every type,
-unless something was copied meanwhile or the paste became a copy. Where macOS
-would ask before Ibis reads the clipboard, nothing is read and the citation
-stays, as it does when the earlier clipboard cannot be read whole within a
-short budget. A clipboard its source marked to keep no copy (a password, a
-passing or a generated value, [nspasteboard.org](http://nspasteboard.org)) is
-never read or restored: restored under a new change count, a password would
-outlive the password manager that clears it. Neither is anything copied in
-Ibis, citations included. Native proof, timing and permission rules are in
-[0029](0029-native-calls.md).
+citation on the clipboard. A paste writes it with `org.nspasteboard.TransientType`
+on Mac, or with clipboard history and cloud sync exclusions on Windows. On
+Mac, a paste that turns into a copy is rewritten as an ordinary copy.
+
+On 2026-12-04 the maintainer made **Restore the clipboard after pasting** on by
+default on Mac. A second after a successful paste, Ibis restores its in-memory
+snapshot if it still owns the clipboard. macOS gives no signal when the
+destination reads the paste, so a slow app can receive the restored contents.
+Ibis skips snapshots when reading would prompt, when any type cannot be read
+within the time and size limits, or when the clipboard contains a file promise,
+a [marker asking clipboard tools to keep no copy](http://nspasteboard.org), or
+an Ibis copy. Restoring a password under a new change count could make it outlive
+the password manager that clears it. Native proof, timing and permission rules
+are in [0029](0029-native-calls.md).
 
 Pasting is on by default; Settings › General › Pasting turns it off. Terminals,
 remote desktops, VMs, elevated apps, secure input and uncertain targets only

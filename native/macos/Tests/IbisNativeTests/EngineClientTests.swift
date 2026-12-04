@@ -164,7 +164,7 @@ final class EngineClientTests: XCTestCase {
             case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
-            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"version":"fixture"}}' ;;
+            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":true},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"version":"fixture"}}' ;;
         esac
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -206,9 +206,9 @@ final class EngineClientTests: XCTestCase {
               echo drop >> "$calls"
               exit 0
             fi
-            preferences='"preferences":{"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"give_back_clipboard":true}'
           else
-            preferences='"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":true}'
           fi
           echo read >> "$calls"
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
@@ -289,7 +289,7 @@ final class EngineClientTests: XCTestCase {
         discovery=''
         [ "$operation" != discover ] || discovery=',"zotero_presence":"available"'
         id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"version":"fixture"'"$discovery"'}}'
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":'"$paste"',"give_back_clipboard":true},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"version":"fixture"'"$discovery"'}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
@@ -421,15 +421,18 @@ final class EngineClientTests: XCTestCase {
         let initial = try await client.readSettings()
         XCTAssertEqual(initial.preferences.density, .comfortable)
         XCTAssertTrue(initial.preferences.paste)
+        XCTAssertTrue(initial.preferences.giveBackClipboard)
         XCTAssertNil(initial.shortcut)
         let shortcut = "Control+Alt+Shift+Command+F18"
         _ = try await client.setPreference(.appearance, .string(Appearance.dark.rawValue))
         _ = try await client.setPreference(.density, .string(Density.comfortable.rawValue))
         _ = try await client.setPreference(.largerText, .boolean(true))
         _ = try await client.setPreference(.paste, .boolean(false))
+        _ = try await client.setPreference(.giveBackClipboard, .boolean(false))
         let saved = try await client.setShortcut(shortcut)
         XCTAssertEqual(saved.preferences.density, .comfortable)
         XCTAssertFalse(saved.preferences.paste)
+        XCTAssertFalse(saved.preferences.giveBackClipboard)
         XCTAssertFalse(saved.version.isEmpty)
         let reader = fixture.client()
         let reloaded = try await reader.readSettings()

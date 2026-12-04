@@ -947,7 +947,8 @@ fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
     use serde_json::json;
 
     for (setting, paste, expected) in [
-        (None, true, false),
+        (None, true, true),
+        (None, false, false),
         (Some(true), true, true),
         (Some(true), false, false),
         (Some(false), true, false),

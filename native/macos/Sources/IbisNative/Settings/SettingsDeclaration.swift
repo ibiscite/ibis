@@ -102,7 +102,7 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .giveBackClipboard),
                             capability: .nativePaste,
-                            control: .toggle(default: false),
+                            control: .toggle(default: true),
                             enabledWhen: .on(key: .paste),
                             help: "picker-native-settings-give-back-description",
                             helpLine: "picker-native-settings-give-back-line",

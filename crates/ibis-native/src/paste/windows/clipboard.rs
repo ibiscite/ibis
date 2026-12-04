@@ -10,22 +10,33 @@ pub fn sequence() -> Option<u32> {
     clipboard_win::seq_num().map(std::num::NonZeroU32::get)
 }
 
-/// One representation of the citation, in the order it is written.
+/// One eagerly published format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Flavor {
-    Text,
-    Html,
-    Rtf,
+enum Flavor<'a> {
+    Bytes(&'static str, &'a [u8]),
+    Html(&'a str),
+    Text(&'a str),
 }
 
-/// Publish richer formats before text: Windows recipients can choose the
-/// first supported format in clipboard order. Every flavor comes from the
-/// same result, so they share its content hash.
-fn flavors<'a>(content: &ClipboardContent<'a>) -> Vec<(Flavor, &'a str)> {
-    let mut flavors = Vec::with_capacity(3);
-    flavors.extend(content.html.map(|html| (Flavor::Html, html)));
-    flavors.extend(content.rtf.map(|rtf| (Flavor::Rtf, rtf)));
-    flavors.push((Flavor::Text, content.text));
+/// Windows interprets these registered formats as history and sync opt-outs.
+/// The monitor marker accepts any data; the other two require a DWORD zero.
+/// https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats
+const TRANSIENT_FORMATS: [Flavor<'static>; 3] = [
+    Flavor::Bytes("ExcludeClipboardContentFromMonitorProcessing", &[0]),
+    Flavor::Bytes("CanIncludeInClipboardHistory", &0_u32.to_le_bytes()),
+    Flavor::Bytes("CanUploadToCloudClipboard", &0_u32.to_le_bytes()),
+];
+
+/// Write the exclusions before the citation, then richer formats before
+/// text because recipients can choose the first supported format.
+fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>> {
+    let mut flavors = Vec::with_capacity(3 + if transient { TRANSIENT_FORMATS.len() } else { 0 });
+    if transient {
+        flavors.extend(TRANSIENT_FORMATS);
+    }
+    flavors.extend(content.html.map(Flavor::Html));
+    flavors.extend(content.rtf.map(|rtf| Flavor::Bytes("Rich Text Format", rtf.as_bytes())));
+    flavors.push(Flavor::Text(content.text));
     flavors
 }
 
@@ -33,7 +44,7 @@ fn flavors<'a>(content: &ClipboardContent<'a>) -> Vec<(Flavor, &'a str)> {
 /// caller holds the owner's lock, so no other Ibis copy can take the same
 /// HWND's ownership between closing the write and proving its sequence.
 #[cfg(target_os = "windows")]
-pub fn write(owner: usize, content: ClipboardContent<'_>) -> Result<Option<u32>, String> {
+pub fn write(owner: usize, content: ClipboardContent<'_>, transient: bool) -> Result<Option<u32>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::{
         Clipboard,
@@ -44,25 +55,26 @@ pub fn write(owner: usize, content: ClipboardContent<'_>) -> Result<Option<u32>,
     // About 100 ms in all: 20 retries, 5 ms apart.
     let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
     raw::empty().map_err(|_| FAILED.to_string())?;
-    let mut formats = Vec::with_capacity(3);
-    for (flavor, value) in flavors(&content) {
+    let flavors = flavors(content, transient);
+    let mut formats = Vec::with_capacity(flavors.len());
+    for flavor in flavors {
         let (format, written) = match flavor {
-            Flavor::Text => (CF_UNICODETEXT, raw::set_string_with(value, NoClear)),
-            Flavor::Html => {
+            Flavor::Text(text) => (CF_UNICODETEXT, raw::set_string_with(text, NoClear)),
+            Flavor::Html(value) => {
                 let html = Html::new().ok_or_else(|| FAILED.to_string())?;
                 (html.code(), raw::set_html(html.code(), value))
             }
-            Flavor::Rtf => {
-                let rtf = raw::register_format("Rich Text Format").ok_or_else(|| FAILED.to_string())?;
-                (rtf.get(), raw::set_without_clear(rtf.get(), value.as_bytes()))
+            Flavor::Bytes(name, data) => {
+                let format = raw::register_format(name).ok_or_else(|| FAILED.to_string())?.get();
+                (format, raw::set_without_clear(format, data))
             }
         };
         written.map_err(|_| FAILED.to_string())?;
         formats.push(format);
     }
-    // Each SetClipboardData advances the sequence; CloseClipboard can advance
-    // it again when Windows adds synthesized text formats. Only the final
-    // sequence identifies the copy seen by a recipient.
+    // Sample after every SetClipboardData, including the exclusions.
+    // CloseClipboard can advance the sequence again when Windows adds
+    // synthesized text formats.
     let written = WindowsWrite {
         formats,
         sequence: sequence(),
@@ -132,8 +144,13 @@ mod tests {
 
     #[test]
     fn windows_clipboard_receipt_accounts_for_format_writes_and_synthesis_on_close() {
-        for (formats, sequence) in [(vec![13], 19_u32), (vec![49_152, 49_153, 13], 21)] {
-            // EmptyClipboard, then one SetClipboardData per representation.
+        for (formats, sequence) in [
+            (vec![13], 19_u32),
+            (vec![49_152, 49_153, 13], 21),
+            (vec![49_154, 49_155, 49_156, 13], 22),
+            (vec![49_154, 49_155, 49_156, 49_152, 49_153, 13], 24),
+        ] {
+            // EmptyClipboard, then one SetClipboardData per format.
             let written = WindowsWrite {
                 sequence: Some(sequence),
                 formats: formats.clone(),
@@ -145,6 +162,8 @@ mod tests {
                     written.completed_sequence(Some(final_sequence), &completed),
                     Some(final_sequence)
                 );
+                assert_eq!(written.completed_sequence(Some(final_sequence + 1), &completed), None);
+                assert_eq!(written.completed_sequence(Some(final_sequence), &completed[1..]), None);
             }
         }
         let wrapping = WindowsWrite {
@@ -178,24 +197,49 @@ mod tests {
     }
 
     #[test]
-    fn first_supported_format_preserves_rich_text_and_plain_text_fallback() {
+    fn paste_writes_three_exclusions_before_the_same_formats_as_copy() {
         let rich = ClipboardContent {
             text: "Ŝynthetic 山田",
             html: Some("<i>Ŝynthetic 山田</i>"),
             rtf: Some("{\\rtf1 {\\i Synthetic}}"),
         };
+        let html = Flavor::Html("<i>Ŝynthetic 山田</i>");
+        let rtf = Flavor::Bytes("Rich Text Format", b"{\\rtf1 {\\i Synthetic}}");
+        let text = Flavor::Text("Ŝynthetic 山田");
+        let copy = flavors(rich, false);
+        assert_eq!(copy, [html, rtf, text]);
+        let paste = flavors(rich, true);
+        assert_eq!(
+            paste,
+            [
+                Flavor::Bytes("ExcludeClipboardContentFromMonitorProcessing", &[0]),
+                Flavor::Bytes("CanIncludeInClipboardHistory", &[0, 0, 0, 0]),
+                Flavor::Bytes("CanUploadToCloudClipboard", &[0, 0, 0, 0]),
+                html,
+                rtf,
+                text,
+            ]
+        );
+        let plain = ClipboardContent {
+            text: rich.text,
+            html: None,
+            rtf: None,
+        };
+        assert_eq!(flavors(plain, false), [text]);
+        let plain_paste = flavors(plain, true);
+        assert_eq!(plain_paste.len(), 4);
+        assert_eq!(&plain_paste[..3], &paste[..3]);
+        assert_eq!(plain_paste[3], text);
+
         // Windows enumerates formats in publication order. Rich Edit pastes
         // the first one it supports, even if richer formats follow it.
         for (supported, expected) in [
-            (vec![Flavor::Html, Flavor::Rtf, Flavor::Text], Flavor::Html),
-            (vec![Flavor::Rtf, Flavor::Text], Flavor::Rtf),
-            (vec![Flavor::Html, Flavor::Text], Flavor::Html),
-            (vec![Flavor::Text], Flavor::Text),
+            (vec![html, rtf, text], html),
+            (vec![rtf, text], rtf),
+            (vec![html, text], html),
+            (vec![text], text),
         ] {
-            let selected = flavors(&rich)
-                .into_iter()
-                .find(|(flavor, _)| supported.contains(flavor));
-            assert_eq!(selected.map(|(flavor, _)| flavor), Some(expected));
+            assert_eq!(paste.iter().find(|flavor| supported.contains(flavor)), Some(&expected));
         }
     }
 
@@ -226,6 +270,7 @@ mod tests {
                 html: Some(html),
                 rtf: Some(rtf),
             },
+            true,
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
@@ -234,9 +279,25 @@ mod tests {
         assert_eq!(clipboard_win::seq_num().map(std::num::NonZeroU32::get), Some(sequence));
         let html_format = raw::register_format("HTML Format").ok_or("HTML format")?.get();
         let rtf_format = raw::register_format("Rich Text Format").ok_or("RTF format")?.get();
+        let exclude = raw::register_format("ExcludeClipboardContentFromMonitorProcessing")
+            .ok_or("monitor exclusion format")?
+            .get();
+        let history = raw::register_format("CanIncludeInClipboardHistory")
+            .ok_or("history format")?
+            .get();
+        let cloud = raw::register_format("CanUploadToCloudClipboard")
+            .ok_or("cloud format")?
+            .get();
         {
             let _open = Clipboard::new_attempts(20).map_err(|_| "open clipboard")?;
             let published: Vec<_> = raw::EnumFormats::new().collect();
+            assert!(published.starts_with(&[exclude, history, cloud, html_format, rtf_format, CF_UNICODETEXT]));
+            for (format, expected) in [(exclude, &[0][..]), (history, &[0; 4]), (cloud, &[0; 4])] {
+                let mut bytes = [0xff; 4];
+                let len = raw::get(format, &mut bytes[..expected.len()]).map_err(|_| "clipboard exclusion bytes")?;
+                assert_eq!(len, expected.len());
+                assert_eq!(&bytes[..len], expected);
+            }
             // Check the real publication order, including synthesized formats.
             for (supported, expected) in [
                 (vec![html_format, rtf_format, CF_UNICODETEXT], html_format),
@@ -297,7 +358,7 @@ mod tests {
             );
             assert_eq!(windows_sequence(owner.ptr(), &written), None);
         }
-        // A later key-only copy must remove stale rich formats.
+        // A later key-only copy must remove stale rich formats and exclusions.
         let next_sequence = write(
             owner.ptr() as usize,
             ClipboardContent {
@@ -305,6 +366,7 @@ mod tests {
                 html: None,
                 rtf: None,
             },
+            false,
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);
@@ -313,7 +375,9 @@ mod tests {
             Some(next_sequence)
         );
         let open = Clipboard::new_attempts(20).map_err(|_| "reopen clipboard")?;
-        assert!(!raw::is_format_avail(html_format) && !raw::is_format_avail(rtf_format));
+        for format in [exclude, history, cloud, html_format, rtf_format] {
+            assert!(!raw::is_format_avail(format));
+        }
         let mut bytes = vec![];
         raw::get_string(&mut bytes).map_err(|_| "plain text")?;
         assert_eq!(bytes, b"[@Synthetic2026]");

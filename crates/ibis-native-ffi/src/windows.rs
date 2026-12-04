@@ -199,9 +199,9 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
 }
 
 /// Write a citation the engine granted for `request`, from `ibis_native_begin`.
-/// With `paste`, the write keeps a ticket for `ibis_native_paste`; either way
-/// it retires any earlier ticket. Returns the write's receipt, or 0 when the
-/// clipboard was not written.
+/// A granted paste with an attempt writes a transient citation and can leave
+/// a ticket for `ibis_native_paste`. Every write retires any earlier ticket.
+/// Returns the write's receipt, or 0 when the clipboard was not written.
 ///
 /// # Safety
 ///
@@ -234,10 +234,13 @@ pub unsafe extern "C" fn ibis_native_write(
         return 0;
     };
     let content = ClipboardContent { text, html, rtf };
+    let attempt = attempt.filter(|_| paste);
+    let transient = attempt.is_some();
     TARGET
-        .write_copy(attempt.filter(|_| paste), || {
-            Ok(windows::write(owner, content)?.map(i64::from))
-        })
+        .write_copy(
+            attempt,
+            || Ok(windows::write(owner, content, transient)?.map(i64::from)),
+        )
         .unwrap_or(0)
 }
 

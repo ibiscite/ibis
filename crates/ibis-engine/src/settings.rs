@@ -300,7 +300,7 @@ pub const DEFAULTS: Defaults = Defaults {
     recent_citations: true,
     small_surprises: true,
     larger_text: false,
-    give_back_clipboard: false,
+    give_back_clipboard: true,
 };
 
 /// A choice as the file stores it: nothing when it is the default.
