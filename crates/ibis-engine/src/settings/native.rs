@@ -63,7 +63,8 @@ pub fn change_settings(
     request: SettingsChangeRequest,
     owner: &Owner,
     opened: Option<&Opened>,
-    validate_library: impl FnOnce(&LibrarySetting) -> Result<(), EngineError>,
+    // Opens the replacement off to the side and counts its references.
+    validate_library: impl FnOnce(&LibrarySetting) -> Result<usize, EngineError>,
 ) -> Result<SettingsResult, EngineError> {
     let restore_nightly = matches!(request, SettingsChangeRequest::RestoreNightly {});
     let library = match request {
@@ -105,18 +106,23 @@ pub fn change_settings(
             previous_nightly_zotero(owner.path())?.ok_or_else(|| settings_code(&SettingsError::Changed))?
         }
     };
-    validate_library(&library).map_err(|error| {
+    let references = validate_library(&library).map_err(|error| {
         if restore_nightly && error.code == ErrorCode::NotFound && error.reason.is_none() {
             EngineError::because(ErrorCode::NotFound, ErrorReason::SourceLibraryNotFound)
         } else {
             error
         }
     })?;
-    change(owner, opened, |portable| {
+    // The reply describes the replacement as just read, not the picker's older opening.
+    let opened = Opened::Ready {
+        library: &library,
+        references,
+    };
+    change(owner, Some(&opened), |portable| {
         if restore_nightly && portable.library.is_some() {
             return Err(SettingsError::Changed);
         }
-        portable.library = Some(library);
+        portable.library = Some(library.clone());
         Ok(())
     })
 }
@@ -398,7 +404,7 @@ mod tests {
             drop(
                 change_settings(request, &owner, None, |candidate| {
                     assert_eq!(Some(candidate), expected_library.as_ref());
-                    Ok(())
+                    Ok(0)
                 })
                 .unwrap(),
             ); // The write committed before the connection lost its reply.
@@ -490,15 +496,18 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), state);
 
         let other = directory.path().join("another.bib");
+        std::fs::write(&other, "").unwrap();
         let saved = change_settings(
             SettingsChangeRequest::ChooseFile {
                 file: other.to_str().unwrap().into(),
             },
             &owner,
             None,
-            |_| Ok(()),
+            |_| Ok(7),
         )
         .unwrap();
+        // The reply describes the replacement as the validator read it.
+        assert_eq!(saved.libraries[0].status, "Ready · 7 references");
         let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(kept["search_glyph"], "magnifier");
         assert_eq!(saved.libraries[0].name, "another.bib");
@@ -515,7 +524,7 @@ mod tests {
             },
             &owner,
             None,
-            |_| Ok(()),
+            |_| Ok(0),
         )
         .unwrap();
 
@@ -532,7 +541,7 @@ mod tests {
 
         let saved = change_settings(SettingsChangeRequest::ChooseZotero {}, &owner, None, |candidate| {
             assert_eq!(candidate, &selected);
-            Ok(())
+            Ok(0)
         })
         .unwrap();
         assert_eq!(saved.libraries[0].name, "Zotero");
@@ -561,7 +570,7 @@ mod tests {
 
         let saved = change_settings(SettingsChangeRequest::RestoreNightly {}, &owner, None, |candidate| {
             assert_eq!(serde_json::to_value(candidate).unwrap(), source);
-            Ok(())
+            Ok(0)
         })
         .unwrap();
         assert_eq!(saved.libraries[0].name, "Zotero");
@@ -590,7 +599,7 @@ mod tests {
                     Ok::<_, SettingsError>(())
                 })
                 .unwrap();
-            Ok(())
+            Ok(0)
         });
         assert_eq!(rejected.err().unwrap().code, ErrorCode::SourceUnavailable);
         assert_eq!(

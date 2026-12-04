@@ -751,6 +751,8 @@ mod tests {
                     Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
+                // Neither window dims a row by another switch yet.
+                assert!(row.enabled_when.is_none(), "{platform:?} cannot dim {:?}", row.id);
             }
         }
     }

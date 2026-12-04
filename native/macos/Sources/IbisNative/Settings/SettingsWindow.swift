@@ -660,7 +660,10 @@ private struct NativeSettingsForm: View {
         case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
             EmptyView() // Status buttons; no row binds them yet.
         case .preference(let preference):
-            if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
+            if let saved {
+                let confirmed = (preferences.saved ?? saved).preferences
+                preferenceRow(row, preference, saved: saved).disabled(locked || !row.isEnabled(confirmed))
+            }
         }
     }
 
@@ -840,6 +843,16 @@ private struct SearchResultRow: View {
     @ViewBuilder private var background: some View {
         if highlighted {
             RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .selectedContentBackgroundColor)).padding(.horizontal, 10)
+        }
+    }
+}
+
+extension SettingsRow {
+    /// A row the declaration dims until another switch is on.
+    func isEnabled(_ preferences: SettingsPreferences) -> Bool {
+        switch enabledWhen {
+        case nil: true
+        case .on(let key): preferences.value(key).isOn
         }
     }
 }

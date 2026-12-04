@@ -455,11 +455,22 @@ pub(crate) fn serve(
             },
             SettingsChange => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let opened = picker.opened();
-                let saved = settings::native::change_settings(request, &owner, opened.as_ref(), |library| {
-                    // Validate a replacement off to the side so the current picker ticket stays usable.
-                    picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
-                })?;
+                use ibis_core::contract::settings::SettingsChangeRequest as Change;
+                let replacing = !matches!(request, Change::Set { .. } | Change::SetShortcut { .. });
+                let saved = {
+                    let opened = picker.opened();
+                    settings::native::change_settings(request, &owner, opened.as_ref(), |library| {
+                        // Validate a replacement off to the side so the current picker ticket stays usable.
+                        let engine = host.cli_engine()?;
+                        picker::open_library(&engine, library, false, &Cancellation::default())?;
+                        let (snapshot, _) = engine.health()?;
+                        Ok(ibis_engine::health::counts(&snapshot).values().sum())
+                    })?
+                };
+                if replacing {
+                    // The saved library was just read, so an older failure no longer describes it.
+                    picker.failed = None;
+                }
                 Ok(saved)
             },
             Forms => |params| {
