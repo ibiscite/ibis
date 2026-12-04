@@ -133,6 +133,8 @@ fn entry(tool: &Tool) -> Value {
         "inputSchema": (tool.input)(),
         "outputSchema": output_schema((tool.output)()),
         "annotations": annotations,
+        // Claude Code keeps every whole answer in the conversation rather than in a file.
+        "_meta": {"anthropic/maxResultSizeChars": MAX_ANSWER},
     })
 }
 
