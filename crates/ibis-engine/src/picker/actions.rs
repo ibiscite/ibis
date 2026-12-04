@@ -16,6 +16,8 @@ pub(super) struct ScreenInput<'a> {
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
+    /// The open library holds no references at all.
+    pub library_empty: bool,
     pub highlight: Option<&'a ItemRef>,
     pub entries: &'a [PickerEntry],
     pub can_keep_order: bool,
@@ -46,11 +48,11 @@ impl ScreenInput<'_> {
         let format_owner = self
             .scope
             .and_then(|scope| scope.remembers_for.as_deref())
-            .map(|id| self.owner_name(id));
+            .and_then(|id| self.owner_name(id));
         let remembered_format_owner = self
             .scope
             .and_then(|scope| scope.remembered_for.as_deref())
-            .map(|id| self.owner_name(id));
+            .and_then(|id| self.owner_name(id));
         let format_context = self.format_context(
             &format_name,
             format_owner.as_deref(),
@@ -173,7 +175,7 @@ impl ScreenInput<'_> {
                 Some(library) if library.condition == PickerLibraryCondition::Missing => (
                     E::Missing,
                     word(lang, "picker-native-library-missing", &[("name", &library.name)]),
-                    Some(w("picker-native-missing-hint")),
+                    None,
                     Some(LocateLibrary),
                     Some(ChooseLibrary),
                     true,
@@ -199,6 +201,14 @@ impl ScreenInput<'_> {
                     Some(OpenSource),
                     false,
                 ),
+                Some(library) if self.library_empty => (
+                    E::NewLibrary,
+                    word(lang, "library-empty-title", &[("name", &library.name)]),
+                    Some(w("setup-empty-line")),
+                    Some(OpenSource),
+                    Some(ChooseLibrary),
+                    false,
+                ),
                 Some(_) => (
                     E::NewLibrary,
                     w("picker-type-to-find"),
@@ -211,7 +221,7 @@ impl ScreenInput<'_> {
             let action = |id| {
                 let mut action = actions.iter().find(|action| action.id == id)?.clone();
                 match (kind, id) {
-                    (E::NoMatches, OpenSource) => action.label = w("picker-native-open-library"),
+                    (E::NoMatches | E::NewLibrary, OpenSource) => action.label = w("picker-native-open-library"),
                     (E::PracticeOffer, ChooseLibrary) => action.label = w("setup-own-library"),
                     _ => {}
                 }
@@ -300,13 +310,16 @@ impl ScreenInput<'_> {
         }
     }
 
-    fn owner_name(&self, id: &str) -> String {
+    /// An app's readable name: the shell's for the app in front, else the
+    /// destination table's. An ID alone, such as a bundle ID, is never shown.
+    fn owner_name(&self, id: &str) -> Option<String> {
         if self.target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
             && let Some(name) = &self.presentation.target_name
         {
-            return name.clone();
+            return Some(name.clone());
         }
-        id.to_owned()
+        ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
+            .map(|app| app.name.to_owned())
     }
 }
 

@@ -764,7 +764,8 @@ fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     );
     let empty = state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
-    assert!(empty.primary.is_none());
+    assert!(empty.title.starts_with("No references in"), "an empty library says so");
+    assert!(!empty.return_runs_primary);
 
     let state = picker.open(
         &engine,
@@ -976,5 +977,35 @@ fn picker_words_reject_transport_diagnostics() {
     );
     for language in Language::ALL {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
+    }
+}
+
+#[test]
+fn a_format_owner_is_named_by_its_app_never_its_id() {
+    let (_dir, engine) = two_books();
+    for (id, named) in [
+        ("org.example.inventededitor", None),
+        ("winword.exe", Some("Microsoft Word")),
+    ] {
+        let mut picker = PickerSession::default();
+        let state = picker.open(
+            &engine,
+            ready_library(),
+            PickerFormatScope {
+                from: FormatFrom::Suggestion,
+                remembers_for: Some(id.into()),
+                ..scope("apa")
+            },
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        let context = state.screen.format_context.unwrap();
+        assert!(!context.contains(id), "{context}");
+        assert_eq!(
+            named.is_some_and(|name| context.contains(name)),
+            named.is_some(),
+            "{context}"
+        );
     }
 }

@@ -2216,7 +2216,7 @@ picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
 picker-native-settings-source-missing = File is missing
 picker-native-settings-source-unreadable = File could not be opened
 picker-native-settings-source-unchecked = Checked when the picker opens
-picker-native-library-missing = { $name } can’t be found
+picker-native-library-missing = { $name } was moved or deleted. Choose it again.
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
@@ -2233,7 +2233,6 @@ picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.
 picker-native-no-search = The search is already clear.
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
-picker-native-missing-hint = It may have moved or been renamed.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
 picker-native-untitled = Untitled
