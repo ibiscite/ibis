@@ -105,7 +105,8 @@ fn read_address(handle: usize, pid: u32, deadline: Instant) -> Option<String> {
         .flatten()
 }
 
-/// The value of the first address field in the checked top-level window.
+/// The value of the first address field in the checked top-level window,
+/// unless it has keyboard focus and may hold an address yet to be opened.
 fn address_field(automation: &UIAutomation, window: &UIElement) -> Option<String> {
     let walker = automation.get_control_view_walker().ok()?;
     // Breadth first through the window's own controls; a document is a page,
@@ -122,6 +123,9 @@ fn address_field(automation: &UIAutomation, window: &UIElement) -> Option<String
         }
         match element.get_control_type() {
             Ok(ControlType::Edit) => {
+                if element.has_keyboard_focus().ok()? {
+                    return None;
+                }
                 return element.get_pattern::<UIValuePattern>().ok()?.get_value().ok();
             }
             // A page, or a control that will not say what it is, is never entered.
