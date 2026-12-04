@@ -2,6 +2,21 @@
 
 Search, list and the delivery bar ([design](../design.md#the-model)). The Inspector and Reader are in [inspector-and-reader.md](inspector-and-reader.md); copying, pasting and notices in [delivery.md](delivery.md).
 
+## Choosing a library for a citation
+
+A shared DOI gets one result with a source mark naming its libraries. When a
+project bibliography confirms exactly one of the differing keys for that DOI,
+Return uses that key. Formatted text and matching keys use the highest-ranked
+record.
+
+When differing keys remain unresolved, the bar shows **Choose library…**. The
+chooser lists each library with its exact citation output and starts with no
+selection. Use the arrows to select a library, Return to finish delivery and
+Escape to go back to the results. Open the source mark to try a library in the
+preview before delivering. The choice applies to this citation. If the project
+bibliography changes, the picker redraws from the current file and asks again
+when a choice is needed.
+
 ## Native macOS app
 
 Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like Spotlight it is one field, one list and one footer line; the maintainer chose it from A/B mock-ups on 2026-11-28.

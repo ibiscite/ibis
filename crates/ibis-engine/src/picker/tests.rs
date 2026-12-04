@@ -1033,9 +1033,105 @@ fn a_doi_row_selection_previews_its_record_and_refresh_retires_the_ticket() {
             .commit(SessionId::PICKER, &preview.ticket, &preview.content_hash)
             .is_err()
     );
-    assert!(
-        picker
-            .act(&engine, PickerIntent::SelectSource { item: 0, selection })
-            .is_err()
+    let redrawn = picker
+        .act(&engine, PickerIntent::SelectSource { item: 0, selection })
+        .unwrap()
+        .preview
+        .unwrap();
+    assert!(redrawn.alternative.is_some());
+    assert!(redrawn.ticket.is_empty());
+}
+
+#[test]
+fn a_project_bibliography_change_redraws_the_ticket_and_reasks_a_stale_choice() {
+    let dir = tempfile::tempdir().unwrap();
+    let bib = |key| {
+        format!(
+            "@book{{{key},title={{Invented Marsh Lanterns}},author={{Vale, Mira}},year={{2021}},doi={{10.1234/marsh}}}}"
+        )
+    };
+    let engine = Engine::new().unwrap().without_file_watches();
+    for (filename, key) in [("marsh.bib", "vale2021"), ("lantern.bib", "ValeMarsh21")] {
+        let path = dir.path().join(filename);
+        std::fs::write(&path, bib(key)).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    }
+    let project = dir.path().join("project.bib");
+    std::fs::write(&project, bib("vale2021")).unwrap();
+    let mut picker = PickerSession::default();
+    picker.open(
+        &engine,
+        PickerOpening {
+            writing: Some(settings::writings::Writing {
+                name: "Marsh article".into(),
+                format: OutputSpec::Preset { name: "pandoc".into() },
+                bibliography: Some(project.clone()),
+            }),
+            ..ready_library()
+        },
+        scope("pandoc"),
+        Vec::new(),
+        Language::English,
+        None,
     );
+
+    let query = json!({"intent":"type","query":"marsh lanterns"});
+    let shown = act(&mut picker, &engine, query.clone()).preview.unwrap();
+    assert_eq!(shown.text, "[@vale2021]");
+    std::fs::write(&project, format!("{}\n{}", bib("vale2021"), bib("ValeMarsh21"))).unwrap();
+    let denied = deliver(
+        &engine,
+        &dir.path().join("settings.json"),
+        PickerDeliverRequest {
+            ticket: shown.ticket,
+            content_hash: shown.content_hash,
+            paste: false,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        false,
+        None,
+        |_| true,
+        |_| panic!("the old preview must not be delivered"),
+    );
+    assert_eq!(denied.unwrap_err(), CitationError::ChangedItem.into());
+
+    let state = act(&mut picker, &engine, query);
+    assert_eq!(state.screen.bar_title, "Choose library…");
+    let preview = state.preview.unwrap();
+    assert!(preview.problem.is_none() && preview.ticket.is_empty());
+    let choices = preview.alternative.unwrap();
+    let choice = &choices.choices[0];
+    let mut outputs = choice
+        .candidates
+        .iter()
+        .filter_map(|candidate| candidate.text.as_deref())
+        .collect::<Vec<_>>();
+    outputs.sort_unstable();
+    assert_eq!(outputs, ["[@ValeMarsh21]", "[@vale2021]"]);
+
+    std::fs::write(&project, bib("ValeMarsh21")).unwrap();
+    let redrawn = picker
+        .act(
+            &engine,
+            PickerIntent::SelectSource {
+                item: choice.item,
+                selection: RowSelection {
+                    record_id: choice.candidates[0].candidate.record_id.clone(),
+                    revision: choice.revision.clone(),
+                },
+            },
+        )
+        .unwrap()
+        .preview
+        .unwrap();
+    assert!(redrawn.problem.is_none() && redrawn.ticket.is_empty());
+    assert_ne!(redrawn.alternative.unwrap().choices[0].revision, choice.revision);
+
+    let restored = picker
+        .act(&engine, PickerIntent::CancelSource)
+        .unwrap()
+        .preview
+        .unwrap();
+    assert_eq!(restored.text, "[@ValeMarsh21]");
+    assert!(restored.alternative.is_none());
 }

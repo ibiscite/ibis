@@ -26,14 +26,18 @@ public sealed partial record PickerRow
         string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
             ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
             : Title;
+    public string? SourceMark => SearchRow?.Candidates is { Length: > 1 } candidates
+        ? string.Join(" · ", candidates.DistinctBy(candidate => candidate.LibraryId).Select(candidate => candidate.SourceLabel))
+        : null;
 
     public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
 }
 
 /// <summary>The engine refused a request with this JSON-RPC error code.</summary>
-internal sealed class PickerRequestException(int code) : IOException
+internal sealed class PickerRequestException(int code, CitationError? citationError = null) : IOException
 {
     public int Code { get; } = code;
+    public CitationError? CitationError { get; } = citationError;
 }
 
 // Each process holds an ordered picker connection. The daemon bridge keeps
@@ -143,7 +147,11 @@ internal sealed class PickerEngine : IDisposable
             if (error.ValueKind != JsonValueKind.Object || !error.TryGetProperty("code", out var code) ||
                 code.ValueKind != JsonValueKind.Number || !code.TryGetInt32(out int number))
                 throw new IOException("Ibis engine returned an invalid error code.");
-            throw new PickerRequestException(number);
+            var citationError = error.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object &&
+                data.TryGetProperty("citation_error", out var cause) && cause.ValueKind == JsonValueKind.String
+                    ? CitationErrorConverter.Parse(cause.GetString())
+                    : null;
+            throw new PickerRequestException(number, citationError);
         }
         if (!response.RootElement.TryGetProperty("result", out var result))
             throw new IOException("Ibis engine did not return a picker result.");

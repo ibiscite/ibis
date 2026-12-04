@@ -22,6 +22,7 @@ enum PickerWord {
     case changed
     case choose
     case chooseHint
+    case chooseLibrary
     case chooseLibraryFile
     case chooseTitle
     case cited
@@ -152,6 +153,7 @@ enum PickerWord {
     case tryAgain
     case undo
     case untitled
+    case useLibrary
     case usePreviousZotero
     case useZotero
     case windowMenu
@@ -245,6 +247,7 @@ enum PickerWords {
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibrary: "Choose library…",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
@@ -375,6 +378,7 @@ enum PickerWords {
             .tryAgain: "Try Again",
             .undo: "Undo",
             .untitled: "Untitled",
+            .useLibrary: "Use Library",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
             .windowMenu: "Window",

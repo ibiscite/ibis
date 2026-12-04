@@ -238,24 +238,29 @@ pub(super) struct RowContext {
 }
 
 impl RowContext {
-    pub(super) fn check(&self, engine: &Engine) -> Result<(), EngineError> {
+    pub(super) fn check_library(&self, engine: &Engine) -> Result<(), EngineError> {
         if let Some(revision) = &self.revision
             && &engine.snapshot()?.fingerprints().full != revision
         {
             return Err(stale());
         }
-        if let Some((path, read)) = &self.bibliography
-            && !read.same_answers(&ProjectRead::read(path, Some(read)))
-        {
-            return Err(stale());
-        }
         Ok(())
+    }
+
+    pub(super) fn bibliography_changed(&self) -> bool {
+        self.bibliography
+            .as_ref()
+            .is_some_and(|(path, read)| !read.same_answers(&ProjectRead::read(path, Some(read))))
     }
 }
 
 impl ResolvedRows {
     pub fn check(&self, engine: &Engine) -> Result<(), EngineError> {
-        self.context.check(engine)
+        self.context.check_library(engine)?;
+        if self.context.bibliography_changed() {
+            return Err(stale());
+        }
+        Ok(())
     }
 
     pub(crate) fn bind(self, prepared: &mut PreparedCitation) {
@@ -335,7 +340,7 @@ impl Engine {
         writing: Option<&Writing>,
         cancel: &Cancellation,
     ) -> Result<RowResolution, EngineError> {
-        self.resolve_rows_at(request, rows, writing, None, cancel)
+        self.resolve_rows_at(request, rows, writing, None, None, cancel)
     }
 
     pub(crate) fn resolve_rows_at(
@@ -344,6 +349,7 @@ impl Engine {
         rows: &[CitationRow],
         writing: Option<&Writing>,
         opening: Option<u64>,
+        bibliography: Option<&ProjectRead>,
         cancel: &Cancellation,
     ) -> Result<RowResolution, EngineError> {
         let mut resolved = ResolvedRows {
@@ -365,7 +371,8 @@ impl Engine {
         if uses_citation_keys(&output)
             && let Some(path) = writing.and_then(|writing| writing.bibliography.as_ref())
         {
-            resolved.context.bibliography = Some((path.clone(), ProjectRead::read(path, None)));
+            let read = bibliography.cloned().unwrap_or_else(|| ProjectRead::read(path, None));
+            resolved.context.bibliography = Some((path.clone(), read));
         }
         let read = resolved.context.bibliography.as_ref().map(|(_, read)| read);
         let file_revision = read.map(|read| (read.fingerprint(), read.problem()));
@@ -519,7 +526,7 @@ impl Engine {
     }
 }
 
-pub(super) fn uses_citation_keys(output: &OutputSpec) -> bool {
+pub(crate) fn uses_citation_keys(output: &OutputSpec) -> bool {
     ibis_core::syntax::capabilities(output)
         .is_ok_and(|capabilities| !capabilities.exports_records && !capabilities.zotero_items)
 }

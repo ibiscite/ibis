@@ -454,6 +454,151 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testLibraryChoicePreviewsCancelsAndCompletesTheOriginalReturn() async throws {
+        guard CGMainDisplayID() != 0, CGSessionCopyCurrentDictionary() != nil else {
+            throw XCTSkip("A WindowServer session is needed to host an AppKit panel.")
+        }
+        _ = NSApplication.shared
+        let fixture = try Self.groupedLibrary()
+        try fixture.identifyDaemon()
+        var writes: [String] = []
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: {
+            writes.append($0.text)
+            return 1
+        }, nativePasteDecision: { _, _, _ in IbisCopyOnly })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
+        panel.pinned = ("com.apple.TextEdit", "Invented Editor", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.useFormatOnce("apa")
+        store.type("marsh lanterns")
+        try await eventually { store.settled && store.rows.count == 1 && store.canRun(.deliver) }
+
+        // The source mark can reveal the alternatives even in a formatted-text preset.
+        let row = try XCTUnwrap(store.rows.first)
+        let original = try XCTUnwrap(store.state?.preview?.text)
+        XCTAssertEqual(row.searchRow?.candidates.count, 2)
+        store.chooseCitationLibrary(for: row)
+        try await eventually { store.settled && store.libraryChooser != nil }
+        XCTAssertNil(store.libraryChooser?.selected)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.libraryChooser == nil && store.state?.preview?.text == original }
+        XCTAssertEqual(store.query, "marsh lanterns")
+
+        store.chooseCitationLibrary(for: row)
+        try await eventually { store.settled && store.libraryChooser != nil }
+        let formatted = try XCTUnwrap(store.libraryChooser?.choice.candidates)
+        let otherIndex = try XCTUnwrap(formatted.firstIndex(where: { $0.text != original }))
+        let otherOutput = try XCTUnwrap(formatted[otherIndex].text)
+        for _ in 0...otherIndex { try send("\u{f701}", key: UInt16(kVK_DownArrow), to: panel) }
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        try await eventually { store.settled && store.libraryChooser == nil && store.state?.preview?.text == otherOutput }
+        XCTAssertTrue(writes.isEmpty)
+
+        store.useFormatOnce("pandoc")
+        try await eventually { store.settled && store.needsLibraryChoice }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.chooseLibrary))
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        let choice = try XCTUnwrap(store.libraryChooser?.choice)
+        XCTAssertEqual(Set(choice.candidates.compactMap(\.text)), ["[@vale2021]", "[@ValeMarsh21]"])
+        XCTAssertNil(store.libraryChooser?.selected)
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        XCTAssertNil(store.libraryChooser?.selected)
+        XCTAssertTrue(writes.isEmpty)
+        try send("\u{f700}", key: UInt16(kVK_UpArrow), to: panel)
+        XCTAssertEqual(store.libraryChooser?.selected, choice.candidates.last?.candidate.recordId)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try await eventually { store.settled && store.libraryChooser == nil }
+        XCTAssertEqual(store.rows.first?.id, row.id)
+
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        XCTAssertNil(store.libraryChooser?.selected)
+        try send("\u{f701}", key: UInt16(kVK_DownArrow), to: panel)
+        XCTAssertEqual(store.libraryChooser?.selected, choice.candidates.first?.candidate.recordId)
+        try send("\r", key: UInt16(kVK_Return), to: panel)
+        try await eventually { !store.isDelivering && writes.count == 1 }
+        XCTAssertEqual(writes.first, choice.candidates.first?.text)
+    }
+
+    @MainActor
+    func testChangedProjectBibliographyRedrawsAndAsksAgain() async throws {
+        let fixture = try Self.groupedLibrary()
+        let project = fixture.root.appendingPathComponent("Invented Article.bib")
+        func record(_ key: String) -> String {
+            "@book{\(key), title={Invented marsh lanterns}, year={2021}, doi={10.1234/vale}}"
+        }
+        try Data(record("vale2021").utf8).write(to: project)
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                               withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: [
+            "schema_version": 2,
+            "writings": [["name": "Invented Article", "format": "pandoc", "bibliography": project.path]],
+            "writing_apps": ["macos:com.apple.textedit": "Invented Article"]
+        ]).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        var writes: [String] = []
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: {
+            writes.append($0.text)
+            return 1
+        }, nativePasteDecision: { _, _, _ in IbisCopyOnly })
+        store.present(app: fixture.opening.app, name: "Invented Editor")
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        XCTAssertEqual(store.formatScope?.project, "Invented Article")
+        store.type("marsh lanterns")
+        try await eventually { store.settled && store.state?.preview?.text == "[@vale2021]" }
+        try Data([record("vale2021"), record("ValeMarsh21")].joined(separator: "\n").utf8).write(to: project)
+        store.deliver()
+        try await eventually { !store.isDelivering && store.libraryChooser != nil }
+        let choice = try XCTUnwrap(store.libraryChooser?.choice)
+        XCTAssertNil(store.clientProblem)
+        XCTAssertNil(store.libraryChooser?.selected)
+        XCTAssertTrue(writes.isEmpty)
+
+        try Data(record("ValeMarsh21").utf8).write(to: project)
+        store.moveLibraryChoice(1)
+        store.confirmLibraryChoice()
+        try await eventually { store.settled && store.libraryChooser?.choice.revision != choice.revision }
+        XCTAssertNotNil(store.libraryChooser)
+        XCTAssertNil(store.libraryChooser?.selected)
+        XCTAssertNil(store.clientProblem)
+        XCTAssertTrue(writes.isEmpty)
+        store.cancelLibraryChooser()
+        try await eventually { store.settled && store.state?.preview?.text == "[@ValeMarsh21]" }
+        XCTAssertTrue(writes.isEmpty)
+
+        // A passive redraw can resolve the choice before its queued confirmation reaches the engine.
+        try Data([record("vale2021"), record("ValeMarsh21")].joined(separator: "\n").utf8).write(to: project)
+        store.type("invented marsh lanterns")
+        try await eventually { store.settled && store.needsLibraryChoice }
+        store.deliver()
+        XCTAssertNotNil(store.libraryChooser)
+        store.moveLibraryChoice(1)
+        try Data(record("vale2021").utf8).write(to: project)
+        store.changeSize(10)
+        store.confirmLibraryChoice()
+        try await eventually {
+            store.settled && store.libraryChooser == nil && store.state?.preview?.text == "[@vale2021]"
+        }
+        XCTAssertNil(store.clientProblem)
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    private static func groupedLibrary() throws -> Fixture {
+        let fixture = try Fixture()
+        try Data("""
+        [
+          {"id":"first","type":"book","title":"Invented marsh lanterns","author":[{"family":"Vale"}],
+           "citation-key":"vale2021","DOI":"10.1234/vale","issued":{"date-parts":[[2021]]}},
+          {"id":"second","type":"book","title":"Invented marsh lanterns","author":[{"family":"Marsh"}],
+           "citation-key":"ValeMarsh21","DOI":"10.1234/vale","issued":{"date-parts":[[2021]]}}
+        ]
+        """.utf8).write(to: fixture.library)
+        return fixture
+    }
+
+    @MainActor
     func testNonactivatingPanelTakesSearchAndArrowKeys() async throws {
         guard CGMainDisplayID() != 0, CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to host an AppKit panel.")

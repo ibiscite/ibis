@@ -288,6 +288,7 @@ impl Citations<'_> {
         rows: &[CitationRow],
         writing: Option<&crate::settings::writings::Writing>,
         opening: u64,
+        bibliography: Option<&crate::ProjectRead>,
         cancel: Cancellation,
     ) -> Result<Result<Preview, CitationAlternative>, SessionError> {
         let worker = self.worker(SessionId::PICKER)?;
@@ -296,7 +297,7 @@ impl Citations<'_> {
         let request = draft_request(draft, &cancel)?;
         match self
             .engine
-            .resolve_rows_at(&request, rows, writing, Some(opening), &cancel)?
+            .resolve_rows_at(&request, rows, writing, Some(opening), bibliography, &cancel)?
         {
             crate::RowResolution::Choose(choices) => Ok(Err(choices)),
             crate::RowResolution::Cite(resolved) => {
@@ -1050,6 +1051,7 @@ impl Worker {
         let snapshot = self.engine.snapshot()?.fingerprints().cite.clone();
         let result = self.engine.recite(&citation, &cancel).map_err(|error| match error {
             crate::CitationCommitError::Engine(error) => SessionError::from(error),
+            crate::CitationCommitError::BibliographyChanged => CitationError::ChangedItem.into(),
             _ => SessionError::SnapshotChanged,
         })?;
         if self.engine.snapshot()?.fingerprints().cite != snapshot {
@@ -1198,9 +1200,10 @@ impl CheckedCitation {
             latest = Some(current);
         }
         self.cancel.check()?;
-        engine
-            .still_current(&self.citation)
-            .map_err(|_| SessionError::SnapshotChanged)?;
+        engine.still_current(&self.citation).map_err(|error| match error {
+            crate::CitationCommitError::BibliographyChanged => CitationError::ChangedItem.into(),
+            _ => SessionError::SnapshotChanged,
+        })?;
         if self.session.closed.load(Ordering::Acquire) || engine.snapshot()?.fingerprints().cite != self.snapshot {
             return Err(SessionError::SnapshotChanged);
         }

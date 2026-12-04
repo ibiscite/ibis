@@ -424,6 +424,8 @@ pub enum PickerIntent {
     ChooseSource {
         item: usize,
     },
+    /// Close an explicit source choice and restore the preceding preview.
+    CancelSource,
     SelectSource {
         item: usize,
         selection: super::RowSelection,

@@ -725,25 +725,33 @@ pub(crate) fn search(
 }
 
 /// Render the citation the person would deliver, as one ticket.
-pub(crate) fn preview(
+struct PickerChoices<'a> {
+    opening: u64,
+    selected: &'a std::collections::BTreeMap<String, RowSelection>,
+    forced: Option<&'a str>,
+    bibliography: Option<&'a crate::ProjectRead>,
+}
+
+fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
     format: OutputSpec,
     keep_order: bool,
     language: Language,
     writing: Option<&settings::writings::Writing>,
-    choices: (u64, &std::collections::BTreeMap<String, Option<RowSelection>>),
+    choices: PickerChoices<'_>,
 ) -> PickerPreviewResult {
-    let (opening, selections) = choices;
     let rows = entries
         .iter()
         .enumerate()
         .filter_map(|(item, entry)| {
-            entry.row.search_row.as_ref().map(|row| CitationRow {
+            let row = entry.row.search_row.as_ref()?;
+            let choose = choices.forced == Some(row.reference.as_str());
+            Some(CitationRow {
                 item,
                 reference: row.reference.clone(),
-                selection: selections.get(&row.reference).cloned().flatten(),
-                choose: selections.get(&row.reference).is_some_and(Option::is_none),
+                selection: choices.selected.get(&row.reference).filter(|_| !choose).cloned(),
+                choose,
             })
         })
         .collect::<Vec<_>>();
@@ -770,7 +778,8 @@ pub(crate) fn preview(
         },
         &rows,
         writing,
-        opening,
+        choices.opening,
+        choices.bibliography,
         Cancellation::default(),
     );
     let status = |problem: Problem| {

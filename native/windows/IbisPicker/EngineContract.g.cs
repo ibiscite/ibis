@@ -1212,6 +1212,7 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentReorder), "reorder")]
 [JsonDerivedType(typeof(PickerIntentDetails), "details")]
 [JsonDerivedType(typeof(PickerIntentChooseSource), "choose-source")]
+[JsonDerivedType(typeof(PickerIntentCancelSource), "cancel-source")]
 [JsonDerivedType(typeof(PickerIntentSelectSource), "select-source")]
 [JsonDerivedType(typeof(PickerIntentKeepOrder), "keep-order")]
 [JsonDerivedType(typeof(PickerIntentUseFormat), "use-format")]
@@ -1242,6 +1243,7 @@ public sealed partial record PickerIntentDetails(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
 public sealed partial record PickerIntentChooseSource(
     [property: JsonPropertyName("item"), JsonRequired] ulong Item) : PickerIntent;
+public sealed partial record PickerIntentCancelSource : PickerIntent;
 public sealed partial record PickerIntentSelectSource(
     [property: JsonPropertyName("item"), JsonRequired] ulong Item,
     [property: JsonPropertyName("selection"), JsonRequired] RowSelection Selection) : PickerIntent;

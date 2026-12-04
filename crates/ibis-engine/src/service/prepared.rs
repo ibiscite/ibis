@@ -279,6 +279,8 @@ fn resolve(request: &CitationRequest) -> Result<crate::outputs::ResolvedRequest,
 pub enum CitationCommitError {
     #[error("citation preview changed")]
     PreviewChanged,
+    #[error("project bibliography changed")]
+    BibliographyChanged,
     #[error("citation item refused")]
     Refused { item: usize, error: CitationError },
     #[error("citation commit unavailable")]
@@ -415,9 +417,7 @@ impl Engine {
         prepared: &PreparedCitation,
         cancel: &Cancellation,
     ) -> Result<CitationResult, CitationCommitError> {
-        if let Some(context) = &prepared.row_context {
-            context.check(self)?;
-        }
+        prepared.check_rows(self)?;
         let items = prepared.request.items.len();
         if prepared.result.copy_content(items).is_none() {
             return Err(refusal(&prepared.result));
@@ -459,9 +459,7 @@ impl Engine {
     /// Zotero read. Cheap, with no formatting: a copy checks it right before
     /// it writes, because a full read can begin while the copy waits.
     pub fn still_current(&self, prepared: &PreparedCitation) -> Result<(), CitationCommitError> {
-        if let Some(context) = &prepared.row_context {
-            context.check(self)?;
-        }
+        prepared.check_rows(self)?;
         let state = self.state()?;
         prepared.check_zotero(state.as_ref())?;
         let snapshot = state.index.snapshot();
@@ -478,6 +476,16 @@ impl Engine {
     }
 }
 impl PreparedCitation {
+    fn check_rows(&self, engine: &Engine) -> Result<(), CitationCommitError> {
+        if let Some(context) = &self.row_context {
+            context.check_library(engine)?;
+            if context.bibliography_changed() {
+                return Err(CitationCommitError::BibliographyChanged);
+            }
+        }
+        Ok(())
+    }
+
     fn check_zotero(&self, state: &super::State) -> Result<(), CitationCommitError> {
         if let Some(expected) = self.zotero_generation {
             if !state.zotero_ready {

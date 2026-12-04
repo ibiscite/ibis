@@ -1,10 +1,10 @@
 //! The picker session: one per picker connection, owning everything a shell
 //! would otherwise keep a copy of (decision 0066). A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
-use super::{DRAFT_KEPT_FOR, PickerResume, PickerSearchResult, preview, problem_status, search, word};
+use super::{DRAFT_KEPT_FOR, PickerChoices, PickerResume, PickerSearchResult, preview, problem_status, search, word};
 use crate::catalogue;
 use crate::citations::SessionId;
-use crate::{Cancellation, Engine, outputs};
+use crate::{Cancellation, Engine, ProjectRead, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use std::collections::BTreeMap;
@@ -57,7 +57,9 @@ pub struct PickerSession {
     keep_order: bool,
     undo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, OutputSpec, bool, PickerPreviewResult)>,
-    source_choices: BTreeMap<String, Option<RowSelection>>,
+    bibliography: Option<ProjectRead>,
+    source_choices: BTreeMap<String, RowSelection>,
+    forced_source: Option<String>,
     choice_opening: u64,
     problem: Option<PickerStatus>,
     revision: u64,
@@ -245,6 +247,7 @@ impl PickerSession {
 
     fn retire_choices(&mut self) {
         self.source_choices.clear();
+        self.forced_source = None;
         self.choice_opening = OPENINGS.fetch_add(1, Ordering::Relaxed);
     }
 
@@ -384,27 +387,48 @@ impl PickerSession {
                     .and_then(|(entries, _, _, _)| entries.get(item))
                     .and_then(|entry| entry.row.search_row.as_ref())
                     .ok_or_else(|| EngineError::citation(CitationError::ChangedItem))?;
-                self.source_choices.insert(row.reference.clone(), None);
+                self.forced_source = Some(row.reference.clone());
                 self.rendered = None;
             }
+            CancelSource => {
+                if self.forced_source.take().is_some() {
+                    self.rendered = None;
+                }
+            }
             SelectSource { item, selection } => {
+                let stale = || EngineError::citation(CitationError::ChangedItem);
                 let choice = self
                     .rendered
                     .as_ref()
                     .and_then(|(_, _, _, preview)| {
                         let CitationAlternative { choices, .. } = preview.alternative.as_ref()?;
-                        choices.iter().find(|choice| {
-                            choice.item == item
-                                && choice.revision == selection.revision
-                                && choice
-                                    .candidates
-                                    .iter()
-                                    .any(|output| output.candidate.record_id == selection.record_id)
-                        })
+                        choices.iter().find(|choice| choice.item == item)
                     })
-                    .ok_or_else(|| EngineError::citation(CitationError::ChangedItem))?;
-                self.source_choices.insert(choice.reference.clone(), Some(selection));
-                self.rendered = None;
+                    .ok_or_else(stale)?;
+                let reference = choice.reference.clone();
+                let selection = if choice.revision != selection.revision {
+                    self.forced_source = Some(reference.clone());
+                    self.rendered = None;
+                    None
+                } else if choice.candidates.iter().any(|output| {
+                    output.candidate.record_id == selection.record_id
+                        && output.text.is_some()
+                        && output.refusal.is_none()
+                }) {
+                    Some((reference.clone(), selection))
+                } else {
+                    return Err(stale());
+                };
+                let next = self.redraw(engine, selection);
+                if next
+                    .citation
+                    .get(item)
+                    .and_then(|entry| entry.row.search_row.as_ref())
+                    .is_none_or(|row| row.reference != reference)
+                {
+                    return Err(stale());
+                }
+                return Ok(next);
             }
             KeepOrder { on } => {
                 self.save_undo();
@@ -710,6 +734,10 @@ impl PickerSession {
     }
 
     fn state(&mut self, engine: &Engine) -> PickerState {
+        self.redraw(engine, None)
+    }
+
+    fn redraw(&mut self, engine: &Engine, selection: Option<(String, RowSelection)>) -> PickerState {
         self.revision += 1;
         let language = self.language;
         let (pending, citation_decided) = self.pending_decided();
@@ -731,21 +759,53 @@ impl PickerSession {
                 entry.row.search_row = group;
             }
         }
-        self.source_choices.retain(|reference, _| {
+        let contains_row = |reference: &str| {
             entries.iter().any(|entry| {
                 entry
                     .row
                     .search_row
                     .as_ref()
-                    .is_some_and(|row| &row.reference == reference)
+                    .is_some_and(|row| row.reference == reference)
             })
-        });
+        };
+        self.source_choices.retain(|reference, _| contains_row(reference));
+        self.forced_source = self.forced_source.take().filter(|reference| contains_row(reference));
         let format = self.format();
         let writing = self.opening.writing.as_ref();
         let output = writing
             .filter(|_| self.held.is_none())
             .map(|writing| writing.format.clone())
             .or_else(|| format.as_ref().map(|name| OutputSpec::Preset { name: name.clone() }));
+        let bibliography = writing
+            .and_then(|writing| writing.bibliography.as_ref())
+            .filter(|_| !entries.is_empty() && !self.blocked())
+            .filter(|_| {
+                output
+                    .as_ref()
+                    .and_then(|output| outputs::resolve(output).ok())
+                    .is_some_and(|output| crate::service::uses_citation_keys(&output))
+            })
+            .map(|path| ProjectRead::read(path, self.bibliography.as_ref()));
+        let bibliography_changed = match (&self.bibliography, &bibliography) {
+            (Some(previous), Some(current)) => !previous.same_answers(current),
+            (None, None) => false,
+            _ => true,
+        };
+        self.bibliography = bibliography;
+        if bibliography_changed {
+            self.source_choices.clear();
+            self.rendered = None;
+        }
+        if let Some((reference, choice)) = selection.filter(|(reference, _)| contains_row(reference)) {
+            if bibliography_changed {
+                // A chooser confirmation is bound to the bibliography that was drawn.
+                self.forced_source = Some(reference);
+            } else {
+                self.source_choices.insert(reference, choice);
+                self.forced_source = None;
+            }
+            self.rendered = None;
+        }
         let keep_order = self.keep_order && entries.len() > 1;
         let preview = match &output {
             Some(output) if !entries.is_empty() && !self.blocked() => {
@@ -761,7 +821,12 @@ impl PickerSession {
                         keep_order,
                         language,
                         writing,
-                        (self.choice_opening, &self.source_choices),
+                        PickerChoices {
+                            opening: self.choice_opening,
+                            selected: &self.source_choices,
+                            forced: self.forced_source.as_deref(),
+                            bibliography: self.bibliography.as_ref(),
+                        },
                     );
                     self.rendered = Some((entries.clone(), output.clone(), keep_order, result));
                 }
@@ -883,6 +948,7 @@ impl PickerSession {
             format: format.as_deref(),
             held: self.held.is_some(),
             can_deliver,
+            choose_source: preview.as_ref().is_some_and(|preview| preview.alternative.is_some()),
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
         }

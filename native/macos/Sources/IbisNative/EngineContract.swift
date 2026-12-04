@@ -646,6 +646,7 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case reorder(item: ItemRef, step: Int64)
     case details(details: PickerDetails, item: ItemRef)
     case chooseSource(item: UInt64)
+    case cancelSource
     case selectSource(item: UInt64, selection: RowSelection)
     case keepOrder(on: Bool)
     case useFormat(id: String?)
@@ -706,6 +707,8 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case let .chooseSource(item):
             try container.encode("choose-source", forKey: .intent)
             try container.encode(item, forKey: .item)
+        case .cancelSource:
+            try container.encode("cancel-source", forKey: .intent)
         case let .selectSource(item, selection):
             try container.encode("select-source", forKey: .intent)
             try container.encode(item, forKey: .item)
