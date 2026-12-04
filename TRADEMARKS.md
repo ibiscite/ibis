@@ -17,10 +17,8 @@ build provenance. Verify a downloaded file with:
 gh attestation verify <file> --repo ibiscite/ibis
 ```
 
-Updates are signed; the app checks them against its built-in public keys.
-The stable public key lives at `plugins.updater.pubkey` in
-[tauri.conf.json](apps/desktop/src-tauri/tauri.conf.json). Stable and Nightly
-have [separate update keys](RELEASING.md#update-keys).
+The Mac Nightly verifies its Sparkle updates with the public key in
+[`NightlyUpdate.plist`](native/macos/NightlyUpdate.plist).
 
 ## Using the name
 

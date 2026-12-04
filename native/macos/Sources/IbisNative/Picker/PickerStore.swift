@@ -48,12 +48,6 @@ final class PickerStore: ObservableObject {
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
     @Published private(set) var peek: ItemRef?
-    @Published private(set) var libraryChooser: PickerLibraryChooser?
-    private enum SourceRequest: Equatable {
-        case highlight(ItemRef)
-        case choose(UInt64)
-    }
-    private var sourceRequest: SourceRequest?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
     private var previousResultsHeight: CGFloat?
@@ -182,21 +176,19 @@ final class PickerStore: ObservableObject {
         !optionHeld && screen?.paste == true && (pinnedDestination?.decision ?? pasteDecision) == IbisPasted
     }
 
-    var needsLibraryChoice: Bool { state?.preview?.alternative?.outcome == .chooseLibrary }
-
     var deliveryTitle: String {
         (showsPaste ? screen?.barTitle : action(.copy)?.label) ?? ""
     }
 
     var deliveryShortTitle: String {
-        (showsPaste || needsLibraryChoice ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
+        (showsPaste ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
     }
 
     var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
 
     /// The captured application's icon is a native effect.
     var destinationIcon: NSImage? {
-        guard showsPaste, !needsLibraryChoice else { return nil }
+        guard showsPaste else { return nil }
         if let pinnedDestination { return pinnedDestination.icon }
         guard let targetPID, let app = NSRunningApplication(processIdentifier: targetPID) else { return nil }
         return app.icon
@@ -286,18 +278,9 @@ final class PickerStore: ObservableObject {
     /// The panel's height follows its content, as Spotlight's does.
     func height(_ grid: PickerGrid) -> CGFloat {
         var height = upperBands(grid) + lowerBands(grid)
-        if libraryChooser != nil { height += 1 + chooserHeight(grid) }
-        else if let empty = screen?.empty { height += 1 + emptyHeight(empty.kind, grid: grid) }
+        if let empty = screen?.empty { height += 1 + emptyHeight(empty.kind, grid: grid) }
         else if showsList { height += 1 + resultsLayout(in: .zero, grid: grid).preferredHeight }
         return ceil(height)
-    }
-
-    private func chooserHeight(_ grid: PickerGrid) -> CGFloat {
-        grid.heading + (grid.row(density) + 1) * CGFloat(min(libraryChooser?.choice.candidates.count ?? 0, 6))
-    }
-
-    func chooserViewport(in size: CGSize, grid: PickerGrid) -> CGFloat {
-        min(chooserHeight(grid), max(0, size.height - upperBands(grid) - 1 - lowerBands(grid)))
     }
 
     private func emptyHeight(_ state: PickerEmptyKind, grid: PickerGrid) -> CGFloat {
@@ -374,8 +357,6 @@ final class PickerStore: ObservableObject {
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
-        libraryChooser = nil
-        sourceRequest = nil
         opening = request
         openingTask?.cancel()
         let dismissal = dismissal
@@ -446,7 +427,6 @@ final class PickerStore: ObservableObject {
         announcer.cancel()
         openingGeneration &+= 1
         let wasOpen = opening != nil
-        if libraryChooser != nil || sourceRequest != nil, !forDelivery { send(.cancelSource) }
         let wasPracticing = practicing
         endPractice()
         let discardSeed = selectionSeed
@@ -489,8 +469,6 @@ final class PickerStore: ObservableObject {
                 self.hiddenDraft = inProgress ? .retained(until: self.now().addingTimeInterval(retention)) : .empty
             }
         }
-        libraryChooser = nil
-        sourceRequest = nil
         pendingReturn = nil
         sentDetails = [:]
         chosenKind = [:]
@@ -653,7 +631,6 @@ final class PickerStore: ObservableObject {
     func type(_ text: String, selectionSeed: Bool = false) {
         guard text != query else { return }
         if isOpening { editedDuringOpen = true }
-        if libraryChooser != nil || sourceRequest != nil { cancelLibraryChooser() }
         self.selectionSeed = selectionSeed
         query = text
         pendingReturn = nil
@@ -711,17 +688,6 @@ final class PickerStore: ObservableObject {
                 guard !Task.isCancelled else { return }
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
-                if case .selectSource = intent,
-                   (error as? EngineClient.Rejected)?.data?.citationError == .changedItem,
-                   let updated = try? await engine.act(.type(query: query)) {
-                    guard !Task.isCancelled else { return }
-                    guard opening != nil, !isOpening else { continue }
-                    libraryChooser?.selected = nil
-                    libraryChooser?.submitting = false
-                    failure = nil
-                    apply(updated)
-                    continue
-                }
                 if error as? DaemonError == .changed, practicing {
                     endPractice()
                     failure = .operation(error)
@@ -729,8 +695,6 @@ final class PickerStore: ObservableObject {
                 }
                 failure = .operation(error)
                 pendingReturn = nil
-                if case .chooseSource = intent { sourceRequest = nil }
-                if case .selectSource = intent { libraryChooser?.submitting = false }
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -742,7 +706,6 @@ final class PickerStore: ObservableObject {
             }
         }
         pump = nil
-        consumeSourceRequest()
         consumePendingReturn()
     }
 
@@ -767,7 +730,6 @@ final class PickerStore: ObservableObject {
             previousResultsHeight = height / scale
         }
         state = next
-        updateLibraryChooser(after: intent)
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
         // Peek follows the highlight, as Quick Look follows the selection.
@@ -874,7 +836,6 @@ final class PickerStore: ObservableObject {
     func escape(returningToSearch: Bool = false) -> Bool {
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
-        if libraryChooser != nil || sourceRequest != nil { cancelLibraryChooser(); return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
         guard !practicing, !query.isEmpty else { return false }
         query = ""
@@ -917,103 +878,6 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    // MARK: Library choices
-
-    func canChooseLibrary(for row: PickerRow) -> Bool {
-        !practicing && !isOpening && !isDelivering && (row.searchRow?.candidates.count ?? 0) > 1
-            && (!query.isEmpty || added.isEmpty || entry(row.id) != nil)
-    }
-
-    func chooseCitationLibrary(for row: PickerRow) {
-        guard canChooseLibrary(for: row), sourceRequest == nil, libraryChooser == nil else { return }
-        failure = nil
-        pendingReturn = nil
-        sourceRequest = .highlight(row.id)
-        highlight(row.id)
-        consumeSourceRequest()
-    }
-
-    private func consumeSourceRequest() {
-        guard case let .highlight(row) = sourceRequest, settled else { return }
-        sourceRequest = nil
-        guard let index = citation.firstIndex(where: { $0.row.id == row }) else { return }
-        let item = UInt64(index)
-        if let choice = state?.preview?.alternative?.choices.first(where: { $0.item == item }) {
-            showLibraryChooser(choice, delivery: nil)
-        } else {
-            sourceRequest = .choose(item)
-            send(.chooseSource(item: item))
-        }
-    }
-
-    private func showLibraryChooser(_ choice: LibraryChoice, delivery: PickerLibraryChooser.Delivery?) {
-        closeEditing(refocus: false)
-        peek = nil
-        showNumbers(false)
-        libraryChooser = PickerLibraryChooser(choice: choice, delivery: delivery)
-    }
-
-    func moveLibraryChoice(_ step: Int) { libraryChooser?.move(step) }
-
-    func selectLibrary(_ record: String?) {
-        guard let chooser = libraryChooser, !chooser.submitting,
-              record.map(chooser.options.contains) ?? true else { return }
-        libraryChooser?.selected = record
-    }
-
-    func confirmLibraryChoice() {
-        guard let chooser = libraryChooser, !chooser.submitting, !isDelivering,
-              let record = chooser.selected, chooser.options.contains(record) else { return }
-        libraryChooser?.submitting = true
-        failure = nil
-        send(.selectSource(item: chooser.choice.item,
-                           selection: RowSelection(recordId: record, revision: chooser.choice.revision)))
-    }
-
-    func cancelLibraryChooser() {
-        sourceRequest = nil
-        libraryChooser = nil
-        send(.cancelSource)
-        focusSearch()
-    }
-
-    func libraryConfirmationTitle(_ chooser: PickerLibraryChooser) -> String {
-        guard let delivery = chooser.delivery else { return PickerWords.text(.useLibrary) }
-        let decision = PickerPasteFeedback.decisionAtReturn(shown: delivery.shown, current: pasteDecision)
-        if !delivery.copyOnly, decision == IbisPasted, let targetName {
-            return PickerWords.text(.paste, targetName)
-        }
-        return PickerWords.text(.copyCitation)
-    }
-
-    private func updateLibraryChooser(after intent: PickerIntent?) {
-        let choices = state?.preview?.alternative?.choices ?? []
-        if case let .chooseSource(item) = intent, sourceRequest == .choose(item) {
-            sourceRequest = nil
-            if let choice = choices.first(where: { $0.item == item }) {
-                showLibraryChooser(choice, delivery: nil)
-            }
-        } else if let chooser = libraryChooser {
-            let replacement = choices.first { $0.item == chooser.choice.item && $0.rowId == chooser.choice.rowId }
-            if case .selectSource = intent, chooser.submitting {
-                if let next = replacement ?? (chooser.delivery == nil ? nil : choices.first) {
-                    showLibraryChooser(next, delivery: chooser.delivery)
-                } else {
-                    libraryChooser = nil
-                    focusSearch()
-                    if let delivery = chooser.delivery {
-                        pendingReturn = (delivery.copyOnly, query, delivery.shown, highlight)
-                    }
-                }
-            } else if !chooser.submitting, let replacement, replacement != chooser.choice {
-                showLibraryChooser(replacement, delivery: chooser.delivery)
-            } else if !chooser.submitting, replacement == nil {
-                libraryChooser = nil
-                focusSearch()
-            }
-        }
-    }
-
     // MARK: Delivery
 
     /// Return delivers what the footer shows, once the engine has caught up.
@@ -1030,12 +894,6 @@ final class PickerStore: ObservableObject {
             return
         }
         if practicing { completePractice(); return }
-        if libraryChooser != nil { confirmLibraryChoice(); return }
-        guard sourceRequest == nil else { return }
-        if let choice = state?.preview?.alternative?.choices.first {
-            showLibraryChooser(choice, delivery: .init(copyOnly: copyOnly, shown: shown))
-            return
-        }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
@@ -1082,17 +940,8 @@ final class PickerStore: ObservableObject {
                 }
             } catch {
                 guard delivery == attempt else { return }
-                if (error as? EngineClient.Rejected)?.data?.citationError == .changedItem,
-                   let updated = try? await engine.act(.type(query: query)), delivery == attempt {
-                    failure = nil
-                    apply(updated)
-                    if let choice = updated.preview?.alternative?.choices.first {
-                        showLibraryChooser(choice, delivery: .init(copyOnly: copyOnly, shown: shown))
-                    }
-                } else if delivery == attempt {
-                    failure = .operation(error)
-                    await refreshState(attempt)
-                }
+                failure = .operation(error)
+                await refreshState(attempt)
             }
             if delivery == attempt {
                 delivery = nil
@@ -1161,7 +1010,7 @@ final class PickerStore: ObservableObject {
 
     func restoreSearchFocus() {
         guard panel?.pickerIsOpen == true, panel?.isKeyWindow == true,
-              editing == nil, libraryChooser == nil, !choosingLibrary, searchField?.hasFocus == false else { return }
+              editing == nil, !choosingLibrary, searchField?.hasFocus == false else { return }
         focusSearch()
     }
 

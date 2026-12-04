@@ -12,7 +12,7 @@ case "$mode" in
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
-      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
+      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the app and disk image' \
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
@@ -25,6 +25,27 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 package="$root/native/macos"
 app="$root/target/native-macos/Ibis.app"
+# A local build signs with this Mac's own pinned identity when
+# scripts/macos-local-signing.sh has set one up, so macOS keeps the
+# Accessibility grant across rebuilds. CI and other Macs sign ad hoc; Preview
+# re-signs published builds with the Nightly identity (docs/code-signing.md).
+identity=${IBIS_MACOS_SIGN_IDENTITY:-}
+if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
+  dev="$HOME/Library/Application Support/IbisDev"
+  keychain="$HOME/Library/Keychains/ibis-dev.keychain-db"
+  if [[ -r "$dev/sign-identity" ]]; then
+    identity=$(tr -d '[:space:]' < "$dev/sign-identity")
+    if [[ -n "$identity" && -r "$dev/keychain-password.txt" && -e "$keychain" ]]; then
+      # A dedicated keychain locks at logout; it holds only this throwaway identity.
+      security unlock-keychain -p "$(<"$dev/keychain-password.txt")" "$keychain" || true
+    fi
+    if [[ -n "$identity" ]] && ! security find-identity -p codesigning | grep -qi "$identity"; then
+      printf 'The local signing identity %s is missing; signing ad hoc, so Accessibility must be granted again.\n' "$identity" >&2
+      identity=''
+    fi
+  fi
+fi
+identity=${identity:--}
 if [[ "$mode" == shots ]]; then
   out='' only='' before=''
   while [[ $# -gt 0 ]]; do
@@ -77,7 +98,7 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     version=$4
     set -- "$1" "$2" "$3"
   else
-    version=$(node scripts/update-feed.mjs version)
+    version=$(node scripts/release-version.mjs expected "${GITHUB_REF:-refs/heads/local}")
   fi
   [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
@@ -88,7 +109,14 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   esac
   product='Ibis Nightly'
   commit=$(git rev-parse HEAD)
-  export IBIS_VERSION="$version+${commit:0:7}"
+  identifier=com.ibiscite.ibis.native
+  if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    product=Ibis
+    identifier=com.ibiscite.ibis
+    export IBIS_VERSION="$version"
+  else
+    export IBIS_VERSION="$version+${commit:0:7}"
+  fi
   export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
@@ -173,11 +201,12 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
-cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
+cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   plist="$app/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
   plutil -insert CFBundleShortVersionString -string "$version" "$plist"
@@ -203,9 +232,9 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
       plutil -insert IbisReleaseNotes -json "$notes" "$plist"
     fi
   fi
-  codesign --force --sign - "$app/Contents/MacOS/ibis"
+  codesign --force --sign "$identity" "$app/Contents/MacOS/ibis"
 fi
-codesign --force --sign - "$app"
+codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 

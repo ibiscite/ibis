@@ -105,8 +105,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("afterExample", "picker-native-after-example"),
         ("after", "citation-details-suffix"),
         ("copyCitation", "picker-native-copy-citation"),
-        ("chooseLibrary", "picker-native-choose-library"),
-        ("useLibrary", "picker-native-use-library"),
         ("add", "key-add-to-citation"),
         ("remove", "key-remove-from-citation"),
         ("actionsTitle", "palette-actions-title"),

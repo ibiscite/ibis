@@ -1,4 +1,4 @@
-// The macOS hands of smoke-native.py --journey: accessibility reads, key
+// The macOS hands of smoke-native.py: accessibility reads, key
 // posting and text selection, one command per run, one JSON line out.
 // It reads and writes only what the journey names; it never searches other
 // apps' windows. Build: swiftc -O scripts/macos-journey.swift -o helper
@@ -46,9 +46,14 @@ func range(_ element: AXUIElement) -> [Int]? {
     return [range.location, range.length]
 }
 
-/// The app's one document text area, found by role (TextEdit has one per window).
-func textArea(_ app: AXUIElement) -> AXUIElement? {
-    var stack = elements(app, kAXWindowsAttribute)
+/// The text area of the window showing this document, found by role (TextEdit
+/// has one per window). TextEdit can restore other documents at launch, so
+/// only the journey's own window is read or selected.
+func textArea(_ app: AXUIElement, _ path: String) -> AXUIElement? {
+    let wanted = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    var stack = elements(app, kAXWindowsAttribute).filter {
+        URL(string: string($0, kAXDocumentAttribute))?.resolvingSymlinksInPath().path == wanted
+    }
     var seen = 0
     while let item = stack.popLast(), seen < 2000 {
         seen += 1
@@ -128,13 +133,15 @@ case "strings":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
     out(strings(AXUIElementCreateApplication(target)))
 case "document":
-    guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
-    guard let area = textArea(AXUIElementCreateApplication(target)) else { out(["available": false]); break }
+    // document PID PATH
+    guard arguments.count == 3, let target = pid_t(arguments[1]) else { fail("usage") }
+    guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { out(["available": false]); break }
     out(["available": true, "text": string(area, kAXValueAttribute), "selection": range(area) as Any])
 case "select":
-    guard arguments.count == 4, let target = pid_t(arguments[1]), let start = Int(arguments[2]),
-          let length = Int(arguments[3]) else { fail("usage") }
-    guard let area = textArea(AXUIElementCreateApplication(target)) else { fail("no-text-area") }
+    // select PID PATH START LENGTH
+    guard arguments.count == 5, let target = pid_t(arguments[1]), let start = Int(arguments[3]),
+          let length = Int(arguments[4]) else { fail("usage") }
+    guard let area = textArea(AXUIElementCreateApplication(target), arguments[2]) else { fail("no-text-area") }
     var wanted = CFRange(location: start, length: length)
     guard let value = AXValueCreate(.cfRange, &wanted),
           AXUIElementSetAttributeValue(area, kAXSelectedTextRangeAttribute as CFString, value) == .success

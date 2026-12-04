@@ -20,7 +20,7 @@ does not execute the app while holding the identity.
 Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
 signed. With the pin, missing signing secrets fail the job. Stable and Nightly
 use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [updater keys](../RELEASING.md#update-keys)
+is not a boundary between channels; [Sparkle signing](../RELEASING.md#how-a-release-is-built)
 are separate.
 
 ## Roles and review
@@ -42,6 +42,22 @@ pin using a 20-year RSA certificate. It does not import the identity, change
 system trust or call GitHub. Keep the directory out of the repository and
 logs; back it up privately. Losing or rotating the identity can require new
 paste permission grants.
+
+## Local builds keep their grant
+
+An ad-hoc build changes identity on every rebuild, so macOS forgets its
+Accessibility grant. On a development Mac, run once:
+
+```sh
+bash scripts/macos-local-signing.sh
+```
+
+It prepares a separate identity with the helper above in
+`~/Library/Application Support/IbisDev`, imports it into its own keychain and
+appends that keychain to the search list. `scripts/native-macos.sh` then signs
+local builds with it, warns and signs ad hoc if it is gone, and ignores it in
+CI. `IBIS_MACOS_SIGN_IDENTITY` overrides it. This identity is for one Mac's
+local builds only, never the Nightly's.
 
 ## GitHub configuration requiring maintainer authorization
 

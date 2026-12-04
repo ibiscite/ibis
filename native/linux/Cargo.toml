@@ -5,7 +5,6 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 publish = false
 
-# GTK 4 and the Tauri app's GTK 3 use different versions of the GLib bindings.
 [workspace]
 
 [features]

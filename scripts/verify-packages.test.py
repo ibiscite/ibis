@@ -1,10 +1,10 @@
 """verify-packages.py against invented packages, good and planted bad ones."""
 
 import argparse
-import gzip
 import hashlib
 import importlib.util
 import io
+import os
 import plistlib
 import shutil
 import struct
@@ -50,11 +50,6 @@ def pe(build=BUILD, machine=0x8664):
     return head + b"PE\0\0" + struct.pack("<H", machine) + b"\0" * 18 + field(build)
 
 
-def version_resource(version):
-    """A version resource's String entry: header, key, alignment pad, value."""
-    return struct.pack("<HHH", 0, len(version) + 1, 1) + "ProductVersion".encode("utf-16-le") + b"\0\0" + b"\0\0" + version.encode("utf-16-le") + b"\0\0"
-
-
 def tar_bytes(files):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
@@ -64,46 +59,6 @@ def tar_bytes(files):
             info.mode = 0o755
             archive.addfile(info, io.BytesIO(data))
     return buffer.getvalue()
-
-
-def app_files(prefix, programs, notices=NOTICES):
-    """An app's resource folder at `prefix`: its notices beside the resource that names it."""
-    folder = f"{prefix}/" if prefix else ""
-    return {f"{folder}notices/{name}": data for name, data in notices.items()} | {
-        f"{folder}resources/samples.csljson": b"[]"} | programs
-
-
-def linux_app(prefix="./usr", build=BUILD):
-    return app_files(f"{prefix}/lib/Ibis Nightly", {f"{prefix}/bin/ibis-nightly": elf(build), f"{prefix}/lib/Ibis Nightly/binaries/ibis": elf(build)})
-
-
-def deb_bytes(files, version=VERSION):
-    def member(name, data):
-        header = f"{name:<16}{0:<12}{0:<6}{0:<6}{100644:<8}{len(data):<10}`\n".encode()
-        return header + data + (b"\n" if len(data) % 2 else b"")
-
-    control = tar_bytes({"./control": f"Package: ibis-nightly\nVersion: {version}\nArchitecture: amd64\n".encode()})
-    return b"!<arch>\n" + member("debian-binary", b"2.0\n") + member("control.tar.gz", control) + member("data.tar.gz", tar_bytes(files))
-
-
-def rpm_bytes(files, version=VERSION):
-    def header(tags):
-        store, index = b"", b""
-        for tag, value in tags.items():
-            index += struct.pack(">IIII", tag, 6, len(store), 1)
-            store += value.encode() + b"\0"
-        return b"\x8e\xad\xe8\x01\0\0\0\0" + struct.pack(">II", len(tags), len(store)) + index + store
-
-    cpio = b""
-    for name, data in list(files.items()) + [("TRAILER!!!", b"")]:
-        encoded = name.encode() + b"\0"
-        fields = [0, 0o100755, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(encoded), 0]
-        entry = b"070701" + b"".join(f"{value:08x}".encode() for value in fields) + encoded
-        entry += b"\0" * ((4 - len(entry) % 4) % 4) + data
-        cpio += entry + b"\0" * ((4 - len(entry) % 4) % 4)
-    signature = header({1000: "synthetic"})
-    signature += b"\0" * ((8 - len(signature) % 8) % 8)
-    return b"\xed\xab\xee\xdb" + b"\0" * 92 + signature + header({1001: version, 1125: "gzip"}) + gzip.compress(cpio)
 
 
 def cli_tar(build=BUILD, notices=NOTICES):
@@ -152,16 +107,11 @@ class Packages(unittest.TestCase):
         # The command line's belong at the archive's top, not in a folder.
         self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({f"notices/{n}": d for n, d in NOTICES.items()} | {"ibis": elf()})),
                          "0 copies of LICENSE at the archive's top")
-        # An app's belong in its own resource folder, not elsewhere in the package.
-        elsewhere = {k: v for k, v in app_files("./usr/share/doc/ibis", {}).items() if "samples" not in k}
-        misplaced = elsewhere | {"./usr/lib/Ibis Nightly/resources/samples.csljson": b"[]", "./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()}
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(misplaced)), "0 copies of LICENSE in the app's resource folder")
-        # Another product's resource folder is not this app's.
-        stable = app_files("./usr/lib/Ibis", {"./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()})
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(stable)), "0 Linux apps with resources where Ibis Nightly")
-        # Resources and notices moved together out of where the app installs them.
-        moved = app_files("./usr/share/doc/ibis", {"./usr/bin/ibis-nightly": elf(), "./usr/bin/ibis": elf()})
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(moved)), "0 Linux apps with resources")
+        prefix = "Ibis Nightly.app/Contents/Resources/"
+        notice = {f"{prefix}elsewhere/{name}": data for name, data in NOTICES.items()}
+        archive = self.write("Ibis-macOS-Apple-silicon.app.tar.gz",
+                             tar_bytes({prefix + "ibis-menu-bar.png": b"fixture", **notice}))
+        self.assertFails(archive, "0 copies of LICENSE in the app's resource folder", "aarch64-apple-darwin")
 
     def test_a_missing_changed_or_doubled_notice_fails(self):
         missing = {k: v for k, v in NOTICES.items() if k != "THIRD-PARTY-NOTICES.txt"}
@@ -214,22 +164,7 @@ class Packages(unittest.TestCase):
         self.assertFalse(verify.embeds(b"\nIbis-Build: 10.4.1-nightly.1+abc1234\n", "0.4.1-nightly.1+abc1234"))
         self.assertFalse(verify.embeds(b"x0.4.1-nightly.1+abc1234", "0.4.1-nightly.1+abc1234"))
 
-    def test_debian_and_rpm_packages_state_the_version(self):
-        self.check(self.write("Ibis-Linux.deb", deb_bytes(linux_app())))
-        self.check(self.write("Ibis-Linux.rpm", rpm_bytes(linux_app())))
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(linux_app(), version="0.4.0")), "says version '0.4.0'")
-        self.assertFails(self.write("Ibis-Linux.rpm", rpm_bytes(linux_app(), version="0.4.0")), "says version '0.4.0'")
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(linux_app(build="0.4.0"))), "the app does not embed version")
-        # Only the command line Settings installs counts; a current copy elsewhere cannot stand in.
-        elsewhere = linux_app() | {"./usr/lib/Ibis Nightly/binaries/ibis": elf("0.4.0"), "./usr/bin/ibis": elf()}
-        self.assertFails(self.write("Ibis-Linux.deb", deb_bytes(elsewhere)), "bundled command-line does not embed")
-        no_program = {k: v for k, v in linux_app().items() if "/bin/ibis-nightly" not in k}
-        self.assertFails(self.write("Ibis-Linux.rpm", rpm_bytes(no_program)), "0 app programs")
-
     def test_a_damaged_escaping_or_unknown_package_fails(self):
-        good = deb_bytes(linux_app())
-        self.assertFails(self.write("Ibis-Linux.deb", good[: len(good) // 2]), "could not be opened|damaged")
-        self.assertFails(self.write("Ibis-Linux.rpm", b"not an rpm"), "not an rpm")
         self.assertFails(self.write("ibis-Linux.tar.gz", b"\x1f\x8b broken"), "could not be opened")
         self.assertFails(self.write("ibis-Linux.tar.gz", tar_bytes({"../escape": b"x"})), "leaves its folder")
         self.assertFails(self.write("Ibis-Linux.snap", b""), "no way to open")
@@ -243,20 +178,14 @@ class Packages(unittest.TestCase):
             verify.load_notices(self.notices)
 
     def test_each_target_needs_its_packages_and_nothing_else(self):
-        linux = ["Ibis-Linux.AppImage", "Ibis-Linux.deb", "SHA256SUMS-x86_64-unknown-linux-gnu.txt", "ibis-Linux.tar.gz"]
-        self.assertEqual(verify.expected_packages("x86_64-unknown-linux-gnu", linux, VERSION), ["Ibis-Linux.deb", "Ibis-Linux.AppImage", "ibis-Linux.tar.gz"])
-        self.assertIn("Ibis-Linux.rpm", verify.expected_packages("x86_64-unknown-linux-gnu", linux + ["Ibis-Linux.rpm"], VERSION))
-        with self.assertRaisesRegex(verify.Failure, "missing packages: Ibis-Linux.AppImage"):
-            verify.expected_packages("x86_64-unknown-linux-gnu", linux[1:], VERSION)
-        with self.assertRaisesRegex(verify.Failure, "unexpected files: Ibis-Linux.deb.sig"):
-            verify.expected_packages("x86_64-unknown-linux-gnu", linux + ["Ibis-Linux.deb.sig"], VERSION)
-        # A numbered release always has its rpm.
-        with self.assertRaisesRegex(verify.Failure, "missing packages: Ibis-Linux.rpm"):
-            verify.expected_packages("x86_64-unknown-linux-gnu", linux, "0.4.0")
-        with self.assertRaisesRegex(verify.Failure, "missing packages: .*SHA256SUMS"):
-            verify.expected_packages("x86_64-pc-windows-msvc", ["Ibis-Windows-setup.exe", "ibis-Windows.zip"], VERSION)
-        with self.assertRaisesRegex(verify.Failure, "no packages are known"):
-            verify.expected_packages("riscv64gc-unknown-linux-gnu", [], VERSION)
+        target = "aarch64-apple-darwin"
+        packages = ["Ibis-macOS-Apple-silicon.dmg", "Ibis-macOS-Apple-silicon.app.tar.gz", "ibis-macOS-Apple-silicon.tar.gz"]
+        names = packages + [f"SHA256SUMS-{target}.txt"]
+        self.assertEqual(verify.expected_packages(target, names), packages)
+        with self.assertRaisesRegex(verify.Failure, "missing packages: Ibis-macOS-Apple-silicon.dmg"):
+            verify.expected_packages(target, names[1:])
+        with self.assertRaisesRegex(verify.Failure, "unexpected files: extra.zip"):
+            verify.expected_packages(target, names + ["extra.zip"])
 
     def test_checksums_must_list_exactly_the_packages(self):
         dist = self.dir / "dist"
@@ -273,49 +202,28 @@ class Packages(unittest.TestCase):
         with self.assertRaisesRegex(verify.Failure, "lists"):
             verify.check_sums(dist, "x86_64-unknown-linux-gnu", ["ibis-Linux.tar.gz"])
 
+    @unittest.skipUnless(sys.platform != "win32" and shutil.which("shasum"), "needs the package collection tools")
+    def test_collected_mac_packages_have_exact_checksums(self):
+        target = "aarch64-apple-darwin"
+        bundle = self.dir / "bundle"
+        (bundle / "dmg").mkdir(parents=True)
+        (bundle / "dmg/Ibis.dmg").write_bytes(b"invented disk image")
+        (bundle / "macos/Ibis.app").mkdir(parents=True)
+        cli = self.dir / "target" / target / "release/ibis"
+        cli.parent.mkdir(parents=True)
+        cli.write_bytes(b"invented CLI")
+        collector = Path(__file__).with_name("collect-packages.sh").resolve()
+        subprocess.run(["bash", str(collector), str(bundle)], cwd=self.dir, check=True, capture_output=True,
+                       env={**os.environ, "TARGET": target, "GITHUB_REF": "refs/tags/v0.3.13", "NOTICES": str(self.notices)})
+        dist = self.dir / "dist"
+        packages = verify.expected_packages(target, [p.name for p in dist.iterdir()])
+        verify.check_sums(dist, target, packages)
+
     def test_executable_headers_name_their_processor(self):
         self.assertEqual(verify.architecture(elf()), "x86_64")
         self.assertEqual(verify.architecture(pe(machine=0xAA64)), "arm64")
         self.assertEqual(verify.architecture(b"\xcf\xfa\xed\xfe" + struct.pack("<I", 0x0100000C)), "arm64")
         self.assertEqual(verify.architecture(b"\x7fELF"), "unknown")
-        self.assertEqual(verify.product_version(b"junk" + version_resource("0.4.1")), "0.4.1")
-
-    @unittest.skipUnless(sys.platform == "linux", "AppImages open only on Linux")
-    def test_a_whole_linux_build_and_its_planted_bad_copies(self):
-        dist = self.dir / "dist"
-        dist.mkdir()
-        payload = self.dir / "payload.tar.gz"
-        payload.write_bytes(tar_bytes(linux_app(prefix="usr")))
-        appimage = f"#!/bin/sh\n[ \"$1\" = --appimage-extract ] || exit 9\nmkdir squashfs-root && tar -xzf '{payload}' -C squashfs-root\n"
-        packages = {"Ibis-Linux.deb": deb_bytes(linux_app()), "Ibis-Linux.AppImage": appimage.encode(), "ibis-Linux.tar.gz": cli_tar()}
-        for name, data in packages.items():
-            (dist / name).write_bytes(data)
-        (dist / "SHA256SUMS-x86_64-unknown-linux-gnu.txt").write_text(
-            "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in packages.items()))
-        verify.self_test(dist, "x86_64-unknown-linux-gnu", self.notices, OPTIONS)
-        verify.verify(dist, "x86_64-unknown-linux-gnu", self.notices, OPTIONS)
-        # A verifier that accepted anything fails its own self-test.
-        accept_all = verify.check_package
-        verify.check_package = lambda *args: None
-        self.addCleanup(setattr, verify, "check_package", accept_all)
-        with self.assertRaisesRegex(verify.Failure, "planted bad packages passed"):
-            verify.self_test(dist, "x86_64-unknown-linux-gnu", self.notices, OPTIONS)
-
-    @unittest.skipUnless(shutil.which("7z"), "needs 7-Zip")
-    def test_a_setup_executable_is_unpacked_with_7zip(self):
-        for name, version in (("good", VERSION), ("old", "0.4.0")):
-            source = self.dir / name
-            files = app_files("", {"ibis-desktop.exe": pe() + version_resource(version), "ibis.exe": pe(), "uninstall.exe": pe()})
-            for path, data in files.items():
-                (source / path).parent.mkdir(parents=True, exist_ok=True)
-                (source / path).write_bytes(data)
-            archive = self.dir / f"{name}-setup.exe"
-            # Stored, not compressed: the program's version resource is readable as the installer's.
-            subprocess.run(["7z", "a", "-t7z", "-mx0", str(archive), "."], cwd=source, check=True, capture_output=True)
-            if name == "good":
-                self.check(archive, "x86_64-pc-windows-msvc")
-            else:
-                self.assertFails(archive, "says version '0.4.0'", "x86_64-pc-windows-msvc")
 
     @unittest.skipUnless(sys.platform == "darwin" and shutil.which("cc"), "disk images and signatures need macOS")
     def test_a_disk_image_holds_a_signed_app_of_this_version(self):
@@ -323,17 +231,16 @@ class Packages(unittest.TestCase):
         app = source / "Ibis Nightly.app/Contents"
         (app / "MacOS").mkdir(parents=True)
         (app / "Resources/notices").mkdir(parents=True)
-        (app / "Resources/resources").mkdir(parents=True)
-        (app / "Resources/resources/samples.csljson").write_bytes(b"[]")
+        (app / "Resources/ibis-menu-bar.png").touch()
         for name, data in NOTICES.items():
             (app / "Resources/notices" / name).write_bytes(data)
         program = self.dir / "main.c"
         program.write_text(f'#include <stdio.h>\nconst char *version = "\\nIbis-Build: {BUILD}\\n";\n'
                            f'int main(void) {{ puts("ibis {BUILD}"); return version[0] == 0; }}\n')
-        subprocess.run(["cc", "-arch", "arm64", "-o", str(app / "MacOS/ibis-desktop"), str(program)], check=True)
-        shutil.copy(app / "MacOS/ibis-desktop", app / "MacOS/ibis")
+        subprocess.run(["cc", "-arch", "arm64", "-o", str(app / "MacOS/IbisNative"), str(program)], check=True)
+        shutil.copy(app / "MacOS/IbisNative", app / "MacOS/ibis")
         info = {"CFBundleShortVersionString": VERSION, "CFBundleIdentifier": "com.example.invented",
-                "CFBundleExecutable": "ibis-desktop", "CFBundlePackageType": "APPL"}
+                "CFBundleExecutable": "IbisNative", "CFBundlePackageType": "APPL"}
         (app / "Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["codesign", "-s", "-", str(app.parent)], check=True, capture_output=True)
         image = self.dir / "Ibis-macOS-Apple-silicon.dmg"

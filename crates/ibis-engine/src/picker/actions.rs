@@ -25,7 +25,6 @@ pub(super) struct ScreenInput<'a> {
     pub format: Option<&'a str>,
     pub held: bool,
     pub can_deliver: bool,
-    pub choose_source: bool,
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
 }
@@ -63,17 +62,13 @@ impl ScreenInput<'_> {
             .as_deref()
             .filter(|_| self.can_deliver && self.paste_allowed);
         let copy = w("picker-native-copy-citation");
-        let (bar_title, bar_short_title) = if self.choose_source {
-            let choose = w("picker-native-choose-library");
-            (choose.clone(), choose)
-        } else if let Some(app) = paste_target {
-            (
-                word(lang, "picker-bar-paste", &[("app", app)]),
-                w("picker-native-paste-short"),
-            )
+        let bar_title =
+            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
+        let bar_short_title = w(if paste_target.is_some() {
+            "picker-native-paste-short"
         } else {
-            (copy.clone(), w("key-copy"))
-        };
+            "key-copy"
+        });
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
@@ -121,8 +116,8 @@ impl ScreenInput<'_> {
             (LargerText, w("picker-native-text-larger"), "palette-ibis", text_percent < 200, TextSize, Some("Command+=")),
             (SmallerText, w("picker-native-text-smaller"), "palette-ibis", text_percent > 100, TextSize, Some("Command+-")),
             (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired, Some("Command+,")),
-            (Copy, if self.choose_source { bar_title.clone() } else { copy }, "", self.can_deliver || self.choose_source, NoCitation, Some("Option+Return")),
-            (Deliver, bar_title.clone(), "", self.can_deliver || self.choose_source, NoCitation, Some("Return")),
+            (Copy, copy, "", self.can_deliver, NoCitation, Some("Option+Return")),
+            (Deliver, bar_title.clone(), "", self.can_deliver, NoCitation, Some("Return")),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired, None),
         ];
         let actions = commands
@@ -285,7 +280,14 @@ impl ScreenInput<'_> {
             return Some(w("picker-format-held", &[("format", name)]));
         }
         if let Some(project) = scope.project.as_deref() {
-            return Some(w("picker-native-format-project", &[("name", project)]));
+            return Some(w(
+                if scope.requires_bibliography {
+                    "picker-native-format-project-blocked"
+                } else {
+                    "picker-native-format-project"
+                },
+                &[("name", project)],
+            ));
         }
         match scope.from {
             FormatFrom::App => remembered_owner.map(|name| w("picker-format-remembered", &[("app", name)])),
