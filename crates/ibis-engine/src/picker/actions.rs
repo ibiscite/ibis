@@ -114,6 +114,7 @@ impl ScreenInput<'_> {
             (ClearSearch, w(PickerFix::ClearSearch.label_id()), "palette-citation", can_clear, EmptySearch),
             (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice),
             (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice),
+            (AllowPaste, w(PickerFix::AllowPaste.label_id()), "", notice_command == Some(AllowPaste), NoNotice),
             (Library, w("picker-library-region"), "palette-library", self.library.is_some(), LibraryRequired),
             (OpenSource, w("picker-native-open-source"), "palette-library", ready, LibraryRequired),
             (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile),

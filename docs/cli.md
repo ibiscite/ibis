@@ -1005,6 +1005,32 @@ no network and only for clipboard writing; it shows library text as text, never
 as markup. Every other client gets the same answers as text and
 `structuredContent`.
 
+### MCP Bundle and Registry listing
+
+`node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb ibis-macOS-*.tar.gz` makes an
+[MCP Bundle](https://github.com/modelcontextprotocol/mcpb) from release CLI
+archives: the `ibis` command (one universal binary from the two macOS
+archives), its licence and notices, the icon and
+[the manifest](../plugins/ibis/mcpb/manifest.json) with the release version.
+Opening the file in Claude Desktop installs `ibis mcp --app-libraries`
+without editing any configuration. `node scripts/mcpb.mjs server DIR` prints
+the MCP Registry entry, `server.json`, for the bundles in `DIR`, with each
+one's SHA-256, which clients check before installing.
+
+Releases do not attach bundles yet, and nothing is published to the registry.
+Publishing needs an owner of the `ibiscite` organization, whose namespace is
+`io.github.ibiscite`. The interactive `mcp-publisher login github` grants only
+a personal namespace, so log in with a token that can read organization roles
+(a classic token with `read:org`, or a fine-grained one with Members read
+access), or publish from GitHub Actions with OIDC:
+
+```sh
+node scripts/mcpb.mjs server dist > server.json
+mcp-publisher validate
+mcp-publisher login github --token "$TOKEN"
+mcp-publisher publish
+```
+
 Settings backup/restore instructions live in
 [moving to a new computer](moving-to-a-new-computer.md).
 

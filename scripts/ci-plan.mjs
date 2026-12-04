@@ -274,18 +274,25 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
 }
 
 // The merge queue runs exactly what a push to main runs, so nothing main checks
-// can first fail after merging. Pull requests skip the Mac's workspace Rust
-// (`cfg(target_os = "macos")` code compiles nowhere else) and the release-mode,
-// minimum Rust and budget checks; the queue catches both. Native shells retain their OS.
+// can first fail after merging. Pull requests get the fast Linux checks only:
+// format, lint, tests, fidelity and generated files for what changed. The
+// native pickers on three systems, the CSL suite and the release-mode, minimum
+// Rust and budget checks run from the merge queue on, where runners are spent
+// once per merge rather than once per push.
 export function hostedChecks(chosen, env) {
   const broad = env.EVENT !== "pull_request";
+  const macos = broad && chosen.macos, winui = broad && chosen.winui;
   const images = [
     chosen.rust && env.LINUX,
-    (chosen.macos || (broad && chosen.workspace)) && env.MACOS,
-    (chosen.winui || chosen.workspace) && env.WINDOWS,
+    (macos || (broad && chosen.workspace)) && env.MACOS,
+    (winui || (broad && chosen.workspace)) && env.WINDOWS,
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),
+    macos,
+    winui,
+    gtk: broad && chosen.gtk,
+    csl: broad && chosen.csl,
     release: broad && chosen.workspace,
     broad,
     policy: chosen.full,
