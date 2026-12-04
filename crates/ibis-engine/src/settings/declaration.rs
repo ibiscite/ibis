@@ -1258,13 +1258,18 @@ mod tests {
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
             assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
             let paste = &declaration.words["onboarding-paste-line"];
-            if matches!(platform, Platform::MacOS) {
-                assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
-                assert!(paste.contains("⌘V"));
-            } else {
+            match platform {
+                Platform::MacOS => {
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
+                    assert!(paste.contains("⌘V"));
+                }
+                // Windows pastes with Return; Alt+Return copies.
+                Platform::Windows => assert!(paste.contains("Alt+Return") && paste.contains("pastes")),
                 // Where Ibis cannot paste, the step explains copying and has nothing to set.
-                assert!(rows(StepId::Paste).is_empty());
-                assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
+                Platform::Linux => {
+                    assert!(rows(StepId::Paste).is_empty());
+                    assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
+                }
             }
             assert_eq!(
                 declaration.words["onboarding-progress"],

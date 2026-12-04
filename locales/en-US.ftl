@@ -1085,11 +1085,13 @@ onboarding-done = Done
 onboarding-paste-title =
     { $platform ->
         [macos] Let Ibis paste for you
+        [windows] Ibis pastes for you
        *[other] You paste with Ctrl+V
     }
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
+        [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
 onboarding-shortcut-title = Open Ibis from any app
