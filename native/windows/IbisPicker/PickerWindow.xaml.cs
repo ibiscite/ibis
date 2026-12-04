@@ -14,8 +14,6 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow : Window
 {
-    private const string EngineConnectionMessage = "Ibis could not connect to the engine. Close and reopen the picker to try again.";
-
     private readonly CancellationTokenSource closing = new();
     private readonly Queue<Func<PickerEngine, Task>> turns = new();
     private readonly UISettings appearance = new();
@@ -25,11 +23,7 @@ public sealed partial class PickerWindow : Window
     private XamlRoot? layoutRoot;
     private (double Display, double Text) limitsScale;
     private PickerEngine? engine;
-    private SettingsWindow? settingsWindow;
-    private SettingsResult? savedSettings;
-    private bool preferencesChanged;
-    private PickerLibrary? library;
-    private string? libraryProblem;
+    private PickerEmpty? libraryEmpty;
     private string? copyConfirmation;
     // The latest showing's capture, and the one the engine last opened for:
     // Return pastes only while they are the same.
@@ -43,8 +37,7 @@ public sealed partial class PickerWindow : Window
     private bool running;
     private bool applying;
     private bool active;
-    private bool opening = true;
-    private bool initialFocusPending = true;
+    private bool opening;
     private bool formatMenuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
@@ -65,7 +58,7 @@ public sealed partial class PickerWindow : Window
             dispatcher.TryEnqueue(HideIfInactive);
         };
         usualFormat.Click += (_, _) => SelectFormat(null);
-        Layout.Loaded += Open;
+        Layout.Loaded += LayoutLoaded;
         appearance.TextScaleFactorChanged += TextScaleChanged;
         Activated += (_, args) =>
         {
@@ -80,7 +73,7 @@ public sealed partial class PickerWindow : Window
             appearance.TextScaleFactorChanged -= TextScaleChanged;
             if (layoutRoot is not null)
                 layoutRoot.Changed -= ViewportChanged;
-            settingsWindow?.Close();
+            CloseSetupWindows();
             turns.Clear();
             engine?.Dispose();
         };
@@ -135,51 +128,51 @@ public sealed partial class PickerWindow : Window
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern uint GetDpiForWindow(nint hwnd);
 
-    private void Open(object sender, RoutedEventArgs args)
+    private void LayoutLoaded(object sender, RoutedEventArgs args)
     {
-        Layout.Loaded -= Open;
+        Layout.Loaded -= LayoutLoaded;
         layoutRoot = Layout.XamlRoot;
         if (layoutRoot is not null)
             layoutRoot.Changed += ViewportChanged;
         RefreshSizeLimits();
-        if (opening && engine is null)
-            ConnectLibrary(initial: true);
+        if (!opening)
+            FocusPicker();
     }
 
-    private void ConnectLibrary(bool initial)
+    private bool EnsureEngine()
     {
+        if (closing.IsCancellationRequested)
+            return false;
+        if (engine is not null)
+            return true;
+
         try
         {
             engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
-            Enqueue(client => OpenLibrary(client, initial));
+            return true;
         }
         catch (Exception error) when (IsEngineError(error))
         {
             ShowFailure();
+            return false;
         }
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool initial, SettingsResult? confirmed = null)
+    private async Task OpenLibrary(PickerEngine client, bool initial)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
+        string? problem = null;
         NativeCapture? captured = capture;
         pasteReady = false;
         try
         {
-            confirmed ??= await client.ReadSettingsAsync(closing.Token);
-            if (closing.IsCancellationRequested)
-                return;
-
-            // Only an authoritative Settings reply can distinguish an absent
-            // saved library from a settings file that the engine cannot read.
-            string? sample = confirmed.Libraries.Length == 0 ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
             openedFor = captured;
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
-            opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
+            opened = await client.OpenAsync(null, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site);
             if (closing.IsCancellationRequested)
                 return;
@@ -199,18 +192,13 @@ public sealed partial class PickerWindow : Window
         catch (PickerRequestException refusal)
         {
             opened = null;
-            libraryProblem = refusal.Error.Text;
+            problem = refusal.Error.Text;
         }
         if (closing.IsCancellationRequested)
             return;
 
         bool ready = opened?.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready;
         copyConfirmation = opened?.CopyConfirmation;
-        if (opened is not null)
-        {
-            library = opened.Libraries.FirstOrDefault();
-            libraryProblem = ready ? null : state?.Screen.Empty?.Title;
-        }
 
         if (captured != capture)
         {
@@ -219,31 +207,26 @@ public sealed partial class PickerWindow : Window
             if (reopenFor != capture)
                 OpenForTarget();
         }
-        else if (ready && opened is not null && state is not null)
+        else if (opened is not null && state is not null)
         {
             ShowFormats(opened.Formats);
+            Search.IsEnabled = ready;
             Show(state, currentInput: true);
-            Search.IsEnabled = true;
         }
         else
         {
-            SetNotice(state?.Notice);
-            Status.Text = libraryProblem == notice?.Text ? "" : libraryProblem ?? "";
+            SetNotice(null);
+            Status.Text = problem ?? "";
         }
 
         opening = false;
-        UpdateLibrarySettings();
-        if (confirmed is not null)
-            savedSettings = confirmed;
-        if (settingsWindow is { } window)
-        {
-            if (confirmed is not null)
-                window.Show(confirmed);
-            else if (libraryProblem is not null)
-                window.ShowFailure(libraryProblem);
-        }
-        else if (initial && initialFocusPending)
-            (ready ? (Control)Search : OpenSettingsButton).Focus(FocusState.Programmatic);
+        if (active && AppWindow.IsVisible && settingsWindow is null && captured == capture)
+            FocusPicker();
+
+        // Read again after opening so the Settings library row can describe what opened.
+        UpdateSettingsRows();
+        if (welcomeWindow is not null || settingsWindow is not null)
+            await ReadSetupSettings(client);
     }
 
     private async Task<PasteChoice?> CapturePolicy(PickerEngine client, PasteTarget? target)
@@ -264,34 +247,23 @@ public sealed partial class PickerWindow : Window
     private void OpenForTarget()
     {
         reopenFor = capture;
-        // The earlier app's rows go now, so a failed open cannot leave them up.
-        Results.ItemsSource = Array.Empty<PickerRow>();
-        shownQueryRevision = -1;
-        queryRevision++;
-        inputRevision++;
-        InvalidatePreview();
-        SetNotice(null);
-        inputQuery = "";
-        Search.Text = "";
-        Preview.Text = "";
+        BeginLibraryOpen();
         Enqueue(client => OpenLibrary(client, initial: true));
     }
 
     private void ReloadLibrary()
     {
-        if (opening || closing.IsCancellationRequested)
+        if (opening || !EnsureEngine())
             return;
 
         BeginLibraryOpen();
-        if (engine is null)
-            ConnectLibrary(initial: false);
-        else
-            Enqueue(client => OpenLibrary(client, initial: false));
+        Enqueue(client => OpenLibrary(client, initial: false));
     }
 
     private void BeginLibraryOpen()
     {
         opening = true;
+        SetLibraryEmpty(null);
         libraryRevision++;
         queryRevision++;
         inputRevision++;
@@ -303,13 +275,9 @@ public sealed partial class PickerWindow : Window
         Search.Text = "";
         Preview.Text = "";
         Results.ItemsSource = null;
-        Status.Text = "Opening library…";
-        UpdateLibrarySettings();
-        settingsWindow?.ShowOpening();
+        Status.Text = "";
+        UpdateSettingsRows();
     }
-
-    private void UpdateLibrarySettings() =>
-        settingsWindow?.ShowLibrary(library, libraryProblem, opening, engine is not null);
 
     private void QueryChanged(object sender, TextChangedEventArgs args)
     {
@@ -332,6 +300,12 @@ public sealed partial class PickerWindow : Window
         {
             args.Handled = true;
             OpenSettings(FocusManager.GetFocusedElement(Layout.XamlRoot) as Control ?? OpenSettingsButton);
+        }
+        else if (args.Key == VirtualKey.Enter && libraryEmpty is { ReturnRunsPrimary: true } &&
+            OpenSettingsButton.FocusState == FocusState.Unfocused && EmptyPrimary.IsEnabled)
+        {
+            args.Handled = true;
+            RunEmptyPrimary();
         }
         else if (args.Key == VirtualKey.Enter &&
             FormatChooser.FocusState == FocusState.Unfocused &&
@@ -358,97 +332,35 @@ public sealed partial class PickerWindow : Window
 
     private void SettingsClicked(object sender, RoutedEventArgs args) => OpenSettings(OpenSettingsButton);
 
-    private void OpenSettings(Control origin)
+    private void EmptyPrimaryClicked(object sender, RoutedEventArgs args) => RunEmptyPrimary();
+
+    private void RunEmptyPrimary()
     {
-        if (closing.IsCancellationRequested)
-            return;
-
-        if (settingsWindow is { } open)
-        {
-            open.Activate();
-            return;
-        }
-
-        initialFocusPending = false;
-        var window = new SettingsWindow(
-            (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
-            (key, value) =>
-            {
-                preferencesChanged = true;
-                Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(key, value, closing.Token)));
-            },
-            ReloadLibrary, shortcutRegistered);
-        settingsWindow = window;
-        window.Activated += (_, args) =>
-        {
-            if (args.WindowActivationState == WindowActivationState.Deactivated)
-                dispatcher.TryEnqueue(HideIfInactive);
-        };
-        window.Closed += (_, _) =>
-        {
-            settingsWindow = null;
-            if (closing.IsCancellationRequested)
-                return;
-            bool shown = AppWindow.IsVisible;
-            ShowPopup();
-            // A picker left open under Settings opens again, so Return and its
-            // button follow the preferences just changed.
-            if (shown && preferencesChanged && engine is not null)
-                OpenForTarget();
-            preferencesChanged = false;
-            dispatcher.TryEnqueue(() =>
-            {
-                if (!closing.IsCancellationRequested && settingsWindow is null && !origin.Focus(FocusState.Programmatic))
-                    OpenSettingsButton.Focus(FocusState.Programmatic);
-            });
-        };
-        UpdateLibrarySettings();
-        if (savedSettings is { } known)
-            window.Show(known);
-        if (!opening && engine is null)
-            window.ShowConnectionFailure();
-        else
-            window.ShowOpening();
-        window.Activate();
-        // Settings can be the first window opened from the tray after sign-in.
-        if (opening && engine is null)
-            ConnectLibrary(initial: true);
-        else if (!opening && engine is not null)
-            Enqueue(client => UpdateSettings(client, () => client.ReadSettingsAsync(closing.Token)));
+        OpenSettings(EmptyPrimary);
+        settingsWindow?.ChooseLibraryWhenReady();
     }
 
-    private async Task UpdateSettings(PickerEngine client, Func<Task<SettingsResult>> request, SettingsWindow? chooser = null)
+    private void FocusPicker()
     {
-        bool libraryRefused = false;
-        try
+        Control focus = EmptyPrimary.IsEnabled && libraryEmpty is not null ? EmptyPrimary :
+            Search.IsEnabled ? Search : OpenSettingsButton;
+        focus.Focus(FocusState.Programmatic);
+    }
+
+    private void SetLibraryEmpty(PickerEmpty? empty)
+    {
+        libraryEmpty = empty?.Primary?.Id is PickerActionId.ChooseLibrary or PickerActionId.LocateLibrary ? empty : null;
+        bool show = libraryEmpty is not null;
+        EmptyLibrary.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        SearchArea.Visibility = Results.Visibility = CitationFooter.Visibility = show ? Visibility.Collapsed : Visibility.Visible;
+        if (libraryEmpty is { Primary: { } action } screen)
         {
-            var state = await request();
-            if (closing.IsCancellationRequested)
-                return;
-            savedSettings = state;
-            if (chooser is null)
-                settingsWindow?.Show(state);
-            else
-            {
-                chooser.ShowLibraryProblem(null);
-                libraryProblem = null;
-                BeginLibraryOpen();
-                await OpenLibrary(client, initial: false, confirmed: state);
-            }
-        }
-        catch (PickerRequestException refusal)
-        {
-            if (chooser is null)
-                settingsWindow?.ShowFailure(refusal.Error.Text);
-            else
-            {
-                chooser.ShowLibraryProblem(refusal.Error.Text);
-                libraryRefused = true;
-            }
-        }
-        finally
-        {
-            chooser?.FinishLibraryChoice(restoreFocus: libraryRefused);
+            EmptyTitle.Text = screen.Title;
+            EmptyDetail.Text = screen.Detail ?? "";
+            EmptyDetail.Visibility = screen.Detail is null ? Visibility.Collapsed : Visibility.Visible;
+            EmptyPrimary.Content = action.Label;
+            EmptyPrimary.IsEnabled = action.Enabled;
+            AutomationProperties.SetName(EmptyPrimary, action.Label);
         }
     }
 
@@ -703,6 +615,7 @@ public sealed partial class PickerWindow : Window
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
+                SetLibraryEmpty(state.Screen.Empty);
                 Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
             }
 
@@ -766,6 +679,7 @@ public sealed partial class PickerWindow : Window
         engine?.Dispose();
         engine = null;
         opening = false;
+        summonPending = false;
         turns.Clear();
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
@@ -773,13 +687,10 @@ public sealed partial class PickerWindow : Window
         SetNotice(null);
         Results.ItemsSource = null;
         Preview.Text = "";
-        Status.Text = EngineConnectionMessage;
-        if (settingsWindow is { } open)
-        {
-            UpdateLibrarySettings();
-            open.ShowConnectionFailure();
-        }
-        else if (active)
+        SetLibraryEmpty(null);
+        Status.Text = SettingsDeclaration.Text("disconnected");
+        ShowSettingsReadProblem(Status.Text);
+        if (active && settingsWindow is null)
             OpenSettingsButton.Focus(FocusState.Programmatic);
     }
 }

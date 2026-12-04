@@ -104,7 +104,7 @@ internal sealed class NotificationArea : IDisposable
         try
         {
             string open = SettingsDeclaration.Text("open");
-            AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\tCtrl+Shift+Y" : open);
+            AppendMenu(menu, 0, (nuint)Command.Open, shortcutRegistered ? open + "\t" + PickerWindow.OpeningShortcut : open);
             AppendMenu(menu, 0, (nuint)Command.ChooseLibrary, SettingsDeclaration.Text("choose"));
             AppendMenu(menu, 0, (nuint)Command.Settings, SettingsDeclaration.Text("settings"));
             AppendMenu(menu, 0x0800, 0, null); // MF_SEPARATOR

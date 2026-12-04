@@ -10,6 +10,7 @@ namespace IbisPicker;
 
 public sealed partial class PickerWindow
 {
+    internal const string OpeningShortcut = "Ctrl+Shift+Y";
     private const int OpenPickerHotKey = 1;
     private const uint HotKeyMessage = 0x0312;
     private const uint ControlShiftNoRepeat = 0x4006;
@@ -50,17 +51,10 @@ public sealed partial class PickerWindow
         }
     }
 
-    internal void ShowPopup(bool fromShortcut = false)
+    private void ShowPopup(bool forceForeground = false)
     {
         if (closing.IsCancellationRequested)
             return;
-        if (settingsWindow is { } settings)
-        {
-            settings.Activate();
-            if (fromShortcut)
-                SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));
-            return;
-        }
 
         if (!AppWindow.IsVisible)
         {
@@ -71,20 +65,13 @@ public sealed partial class PickerWindow
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
             ShowNotice();
-            if (engine is not null)
-                // Even mid-open: that open is for the app captured before.
+            if (EnsureEngine())
                 OpenForTarget();
-            else if (!opening)
-            {
-                initialFocusPending = true;
-                BeginLibraryOpen();
-                ConnectLibrary(initial: true);
-            }
         }
         else
             Activate();
 
-        if (fromShortcut)
+        if (forceForeground)
             SetForegroundWindow(Handle);
         if (Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
@@ -182,7 +169,7 @@ public sealed partial class PickerWindow
         if (message == HotKeyMessage && key == OpenPickerHotKey)
         {
             // Windows grants foreground activation to the registered hotkey handler.
-            ShowPopup(fromShortcut: true);
+            Summon(fromShortcut: true);
             return 0;
         }
 
@@ -191,7 +178,7 @@ public sealed partial class PickerWindow
             bool hadIcon = area.IsRegistered;
             bool handled = area.HandleMessage(message, key, data);
             if (hadIcon && !area.IsRegistered && !shortcutRegistered)
-                ShowPopup();
+                Summon();
             if (handled)
                 return 0;
         }
@@ -207,7 +194,7 @@ public sealed partial class PickerWindow
         switch (command)
         {
             case NotificationArea.Command.Open:
-                ShowPopup(fromShortcut: true);
+                Summon(fromShortcut: true);
                 break;
             case NotificationArea.Command.ChooseLibrary:
             case NotificationArea.Command.Settings:

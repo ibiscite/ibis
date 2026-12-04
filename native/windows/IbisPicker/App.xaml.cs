@@ -12,6 +12,6 @@ public partial class App : Application
     {
         window = new PickerWindow();
         if (!Environment.GetCommandLineArgs().Skip(1).Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase))
-            window.ShowPopup();
+            window.Summon();
     }
 }

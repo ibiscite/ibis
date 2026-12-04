@@ -94,15 +94,11 @@ internal sealed class PickerEngine : IDisposable
             ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
             : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
-    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
+    public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation, bool discover = false) =>
+        CallAsync(EngineMethods.SettingsRead, discover ? new SettingsReadRequestDiscover() : new SettingsReadRequestRead(), cancellation);
 
-    // A Settings row sends its preference key and the value it shows.
-    public Task<SettingsResult> SetPreferenceAsync(SettingsPreference key, PreferenceValue value, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSet(key, value), cancellation);
-
-    public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
+    public Task<SettingsResult> ChangeSettingsAsync(SettingsChangeRequest request, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, request, cancellation);
 
     public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
