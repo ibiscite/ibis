@@ -2258,6 +2258,7 @@ picker-native-paste-secure-input = Secure Keyboard Entry is on.
 picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
+picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
 picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
