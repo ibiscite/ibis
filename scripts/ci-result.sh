@@ -15,7 +15,7 @@ for entry in "${planned[@]}"; do
 done
 case "${planned[*]%%:*}" in "rust csl release") ;; *) echo '::error::Unexpected planned jobs.'; exit 1;; esac
 case "$EVENT:${planned[2]}" in
-  pull_request:release:false:skipped|merge_group:release:false:skipped|push:release:"$WORKSPACE":*|schedule:release:true:success|workflow_dispatch:release:true:success) ;;
+  pull_request:release:false:skipped|merge_group:release:"$WORKSPACE":*|push:release:"$WORKSPACE":*|schedule:release:true:success|workflow_dispatch:release:true:success) ;;
   *) echo '::error::Release qualification does not match the event and workspace.'; exit 1;;
 esac
 case "$WORKSPACE:${planned[0]}" in

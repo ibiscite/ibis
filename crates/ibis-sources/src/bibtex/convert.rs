@@ -266,22 +266,26 @@ pub(crate) fn convert(
     if doi.as_deref().is_some_and(|doi| doi.contains('\\')) {
         problems.push(Problem::new(WarningCause::Identifier, Some("doi")));
     }
+    // `howpublished` holds either a link or, as Zotero and pandoc read it,
+    // who published the work.
+    let published_at = own_fields.get("howpublished").and_then(|raw| {
+        command_url(raw).or_else(|| {
+            let raw = raw.trim();
+            (raw.starts_with("https://") || raw.starts_with("http://"))
+                .then_some(raw)
+                .filter(|raw| !raw.contains(char::is_whitespace))
+        })
+    });
     let url = own_fields
         .get("url")
         .map(|url| decode_identifier(url))
         .filter(|url| !url.is_empty())
-        .or_else(|| {
-            own_fields
-                .get("howpublished")
-                .and_then(|raw| command_url(raw))
-                .map(decode_identifier)
-        });
-    if url.is_none()
-        && own_fields
-            .get("howpublished")
-            .is_some_and(|value| !value.trim().is_empty())
+        .or_else(|| published_at.map(decode_identifier));
+    if published_at.is_none()
+        && !variables.contains_key("publisher")
+        && let Some(publisher) = text("howpublished")
     {
-        problems.push(Problem::new(WarningCause::Link, Some("howpublished")));
+        variables.insert("publisher".to_string(), publisher);
     }
     let abstract_text = text("abstract");
     let keywords: Vec<String> = text("keywords")

@@ -59,6 +59,10 @@ export function checkAgentIdentities(event = eventInput()) {
     if (parents.length !== 2 || parents[1] !== tip) fail("the checkout must be the matching PR merge candidate.");
     base = verify(parents[0]); // Current merge base can be newer than the event base.
     git(["merge-base", "--is-ancestor", pr.base.sha, base]);
+  } else if (process.env.GITHUB_EVENT_NAME === "merge_group") {
+    // The queue's candidate: what main will hold once it merges.
+    base = verify(event?.merge_group?.base_sha);
+    if (verify(event.merge_group.head_sha) !== head) fail("the checkout must match the merge group head.");
   } else if (process.env.GITHUB_EVENT_NAME === "push" && event && !event.ref?.startsWith("refs/tags/")) {
     tip = verify(event.after);
     if (tip !== head) fail("the checkout must match the pushed commit.");

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-update-picker-activity"
+description = "Enables the update_picker_activity command without any pre-configured scope."
+commands.allow = ["update_picker_activity"]
+
+[[permission]]
+identifier = "deny-update-picker-activity"
+description = "Denies the update_picker_activity command without any pre-configured scope."
+commands.deny = ["update_picker_activity"]
