@@ -611,8 +611,7 @@ fn cite_input() -> Value {
             "form": {"type": "string", "enum": ["normal", "narrative", "author-only", "year-only", "full", "bibliography-only"], "description": "narrative: one reference, one author in APA-like styles, no numbered styles. bibliography-only: entries."},
             "keep_order": {"type": "boolean", "description": "Keep this order where a style would sort."},
             "strict": {"type": "boolean", "description": ibis_engine::catalogue::text("mcp-strict-help", None, &[]).unwrap_or_default()},
-            "for_app": {"type": "string", "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there."},
-            "include_receipt": {"type": "boolean", "description": "Add the audit receipt: hashes of the request, formatter and sources."}
+            "for_app": {"type": "string", "description": "A macOS bundle ID or Windows executable: use the output Ibis uses there."}
         },
         "additionalProperties": false
     })
@@ -627,7 +626,7 @@ fn cite_output() -> Value {
             "notices": {"type": "array"},
             "losses": {"type": "array", "description": "What was asked for but could not be shown."},
             "warnings": {"type": "array"},
-            "receipt": {"type":"object", "description": "Only with include_receipt."},
+            "receipt": {"type":"object", "description": "What was cited, from which records and sources, for audit."},
             "destination": {"type": "object", "description": "Delivery for for_app, with pasting on and permitted."},
             "bibliography": {"type": "object", "description": "The project's .bib checks; filenames only."},
             "provenance": {"type": "string"},
@@ -779,7 +778,7 @@ fn cite_submitted(
     } else {
         (prepared.result().clone(), prepared.source_health().clone(), None)
     };
-    let mut answer = written(&result, count, arguments)?;
+    let mut answer = written(&result, count)?;
     answer["provenance"] = json!(PROVENANCE);
     if let Some(destination) = destination {
         answer["destination"] = json!(destination);
@@ -788,15 +787,6 @@ fn cite_submitted(
         answer["bibliography"] = json!(bibliography);
     }
     with_library_notes(answer, engine, &source_health)
-}
-
-fn receipt_asked(arguments: &Map<String, Value>) -> Result<bool, Refusal> {
-    match arguments.get("include_receipt") {
-        None => Ok(false),
-        Some(asked) => asked
-            .as_bool()
-            .ok_or_else(|| Refusal::bad(ToolProblem::IncludeReceipt, &[])),
-    }
 }
 
 fn strict(arguments: &Map<String, Value>) -> Result<bool, Refusal> {
@@ -852,7 +842,7 @@ fn language_and_form(
 }
 
 /// A complete citation as an agent receives it, or the refusal that says why not.
-fn written(result: &CitationResult, count: usize, arguments: &Map<String, Value>) -> Result<Value, Refusal> {
+fn written(result: &CitationResult, count: usize) -> Result<Value, Refusal> {
     let Some(content) = result.copy_content(count) else {
         return Err(refusal(result));
     };
@@ -866,10 +856,9 @@ fn written(result: &CitationResult, count: usize, arguments: &Map<String, Value>
         "notices": result.notices,
         "losses": result.losses,
     });
-    // The receipt is for audit, and most of an answer's size: only when asked.
-    if receipt_asked(arguments)? {
-        answer["receipt"] = json!(result.receipt);
-    }
+    // Every citation carries its evidence: record identities and fingerprints,
+    // locators, source reads and formatter versions.
+    answer["receipt"] = json!(result.receipt);
     if !result.warnings.is_empty() {
         answer["warnings"] = json!(result.warnings);
     }
@@ -905,7 +894,7 @@ fn cite_records(engine: &Engine, arguments: &Map<String, Value>, cancel: &Cancel
         },
         cancel,
     )?;
-    let mut answer = written(&result, records.len(), arguments)?;
+    let mut answer = written(&result, records.len())?;
     answer["provenance"] = json!(RECORDS_PROVENANCE);
     answer["source_health"] = json!(SourceHealth::of(std::iter::empty()));
     Ok(answer)

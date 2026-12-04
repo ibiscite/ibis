@@ -268,10 +268,6 @@
           ],
           "type": "string"
         },
-        "include_receipt": {
-          "description": "Add the audit receipt: hashes of the request, formatter and sources.",
-          "type": "boolean"
-        },
         "items": {
           "description": "The references, in order.",
           "items": {
