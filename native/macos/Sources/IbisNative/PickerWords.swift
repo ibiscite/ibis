@@ -321,7 +321,7 @@ enum PickerWords {
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
-            .newerEngine: "A newer Ibis engine is running. Build the native app with the newer Ibis.",
+            .newerEngine: "A newer Ibis is running. Quit this Ibis and open the newer one.",
             .noEngine: "Ibis could not start its local engine.",
             .noLibrarySelected: "No library chosen",
             .noticeRestartAction: "Restart to Update",

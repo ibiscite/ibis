@@ -229,7 +229,10 @@ cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods }
 cli-spelling-match = (spelling match)
 cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
 cli-file-help = Open a { -library-formats } file, or a folder of PDFs Ibis has kept; repeat for several libraries
-cli-folder-kept = { $folder }: kept { $kept } PDFs in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
+cli-folder-kept = { $folder }: kept { $kept ->
+        [one] 1 PDF
+       *[other] { $kept } PDFs
+    } in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
 cli-folder-not-kept = Ibis has not kept this folder’s PDFs yet; run ibis sources keep --file FOLDER first.
 cli-file-unreadable = It cannot be read, or it is not a { -library-formats } library; check its permissions and contents.
 app-file-dialog-title = Choose a library
@@ -2091,6 +2094,7 @@ cli-key-duplicate = the citation key '{ $key }' is used by more than one entry{ 
 cli-key-damaged = the entry '{ $key }'{ $at } could not be read, so Ibis skips it{ $reason }; fix it in your library.
 cli-key-library-incomplete = cannot find '{ $key }': { $reason }
 cli-key-ambiguous = several references use the citation key '{ $key }'; give each one its own key in your library.
+cli-key-ambiguous-libraries = different references use the citation key '{ $key }' in these libraries: { $libraries }. Open only the one to cite from.
 cli-key-without-library = cannot look up '{ $key }': no library is open; add --file <library> or --zotero.
 cli-key-not-found-search = no reference has the citation key '{ $key }'; find the right key with: ibis search <words>
 cli-key-too-long = the citation key '{ $key }…' is too long.
@@ -2319,7 +2323,7 @@ picker-native-copy-failed = The clipboard changed or could not be written.
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-peer = Ibis could not verify its local engine.
-picker-native-engine-newer = A newer Ibis engine is running. Build the native app with the newer Ibis.
+picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis could not start its local engine.
 picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.

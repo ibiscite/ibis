@@ -1,0 +1,24 @@
+{
+ "about": "Read back from Word for Mac 16.115.3 after Zotero 10.0.9 refreshed an invented document written in Zotero's format by an AppleScript probe. Invented data.",
+ "prefs": "<data data-version=\"3\" zotero-version=\"10.0.9\"><session id=\"w3oOCSV1\"/><style id=\"http://www.zotero.org/styles/apa\" locale=\"en-US\" hasBibliography=\"1\" bibliographyStyleHasBeenSet=\"1\"/><prefs><pref name=\"fieldType\" value=\"Field\"/><pref name=\"automaticJournalAbbreviations\" value=\"true\"/></prefs></data>",
+ "fields": [
+  {
+   "id": "c1",
+   "code": " ADDIN ZOTERO_ITEM CSL_CITATION {\"citationID\":\"IbisCit1\",\"properties\":{\"formattedCitation\":\"(Quill, 2019)\",\"plainCitation\":\"(Quill, 2019)\",\"noteIndex\":0},\"citationItems\":[{\"id\":\"w3oOCSV1/o96I8nwh\",\"uris\":[\"urn:ibis:document:item-a\"],\"itemData\":{\"id\":\"ibis-a\",\"type\":\"article-journal\",\"title\":\"Lantern signals in tidal estuaries\",\"author\":[{\"family\":\"Quill\",\"given\":\"Marisol\"}],\"issued\":{\"date-parts\":[[2019]]},\"container-title\":\"Journal of Invented Coasts\",\"volume\":\"12\",\"page\":\"33-48\"}}],\"schema\":\"https://github.com/citation-style-language/schema/raw/master/csl-citation.json\"} ",
+   "text": "(Quill, 2019)",
+   "note": 0
+  },
+  {
+   "id": "c2",
+   "code": " ADDIN ZOTERO_ITEM CSL_CITATION {\"citationID\":\"IbisCit2\",\"properties\":{\"formattedCitation\":\"(Ostrander, 2021, p. 7)\",\"plainCitation\":\"(Ostrander, 2021, p. 7)\",\"noteIndex\":1},\"citationItems\":[{\"id\":\"w3oOCSV1/C034f7Vr\",\"uris\":[\"urn:ibis:document:item-b\"],\"itemData\":{\"id\":\"ibis-b\",\"type\":\"book\",\"title\":\"Paper harbours\",\"author\":[{\"family\":\"Ostrander\",\"given\":\"Bram\"}],\"issued\":{\"date-parts\":[[2021]]},\"publisher\":\"Example Press\",\"publisher-place\":\"Nowhere\"},\"locator\":\"7\",\"label\":\"page\"}],\"schema\":\"https://github.com/citation-style-language/schema/raw/master/csl-citation.json\"} ",
+   "text": "(Ostrander, 2021, p. 7)",
+   "note": 1
+  },
+  {
+   "id": "bib",
+   "code": " ADDIN ZOTERO_BIBL {\"uncited\":[],\"omitted\":[],\"custom\":[]} CSL_BIBLIOGRAPHY ",
+   "text": "Ostrander, B. (2021). Paper harbours. Example Press.\rQuill, M. (2019). Lantern signals in tidal estuaries. Journal of Invented Coasts, 12, 33–48.\r",
+   "note": 0
+  }
+ ]
+}

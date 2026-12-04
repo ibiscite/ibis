@@ -222,7 +222,12 @@ impl Picker<'_> {
     /// What Settings may say about the library this daemon read last.
     fn opened(&self) -> Option<settings::native::Opened<'_>> {
         use settings::native::Opened;
-        match &self.checked {
+        // The open library's live count outlasts an earlier check of the same library.
+        let checked = self
+            .checked
+            .as_ref()
+            .filter(|(library, _)| Some(library) != self.source.as_ref());
+        match checked {
             Some((library, Ok(references))) => Some(Opened::Ready {
                 library,
                 references: *references,
