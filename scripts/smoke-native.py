@@ -117,8 +117,8 @@ def shows(strings, text):
 class MacOS:
     """TextEdit, Terminal and Ibis through Accessibility and posted keys.
 
-    Needs this terminal to have Accessibility access. Reads only TextEdit's
-    one text area and Ibis's own windows, and types only into Ibis."""
+    Needs this terminal to have Accessibility access. Reads only the text of
+    the journey's own TextEdit document and Ibis's own windows, and types only into Ibis."""
 
     name, terminal = "TextEdit", "Terminal"
     select_all = "super+a"
@@ -227,13 +227,14 @@ class MacOS:
             return front if front["bundle"] == "com.apple.TextEdit" else None
         wait_for(textedit, "TextEdit in front with the invented document")
         self.editor = textedit()["pid"]
+        self.document_path = document
         wait_for(lambda: self.document().get("text") == JOURNEY_DOCUMENT, "TextEdit shows the invented document")
 
     def document(self):
-        return self.helper("document", self.editor)
+        return self.helper("document", self.editor, self.document_path)
 
     def select(self, start, length):
-        self.helper("select", self.editor, start, length)
+        self.helper("select", self.editor, self.document_path, start, length)
 
     def document_in_front(self):
         return self.front()["bundle"] == "com.apple.TextEdit"

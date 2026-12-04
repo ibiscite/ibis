@@ -277,48 +277,8 @@ impl Citations<'_> {
         let mut worker = self.worker(id)?;
         worker.sample = draft.sample;
         let reserved = worker.reserve_preview_with(cancel);
-        Ok(CitationTask(Box::new(move || {
-            let request = draft_request(draft, &worker.preview_cancellation(reserved)?)?;
-            worker.preview_request(reserved, &request, None)
-        })))
+        Ok(CitationTask(Box::new(move || worker.preview_for(reserved, draft))))
     }
-    pub(crate) fn picker_preview(
-        &self,
-        draft: Draft,
-        rows: &[CitationRow],
-        writing: Option<&crate::settings::writings::Writing>,
-        opening: u64,
-        bibliography: Option<&crate::ProjectRead>,
-        cancel: Cancellation,
-    ) -> Result<Result<Preview, CitationAlternative>, SessionError> {
-        let worker = self.worker(SessionId::PICKER)?;
-        let reserved = worker.reserve_preview_with(cancel);
-        let cancel = worker.preview_cancellation(reserved)?;
-        let request = draft_request(draft, &cancel)?;
-        match self
-            .engine
-            .resolve_rows_at(&request, rows, writing, Some(opening), bibliography, &cancel)?
-        {
-            crate::RowResolution::Choose(choices) => Ok(Err(choices)),
-            crate::RowResolution::Cite(resolved) => {
-                let prepared = worker.engine.prepare_citation(&resolved.request, &cancel)?;
-                if let Some(writing) = writing
-                    && resolved
-                        .project_citation(self.engine, writing, &prepared, &cancel)?
-                        .assessment
-                        .is_some_and(|assessment| !assessment.can_copy())
-                {
-                    return Err(CitationError::ConflictingKey.into());
-                }
-                resolved.check(self.engine)?;
-                let mut prepared = prepared;
-                let request = resolved.request.clone();
-                resolved.bind(&mut prepared);
-                Ok(Ok(worker.preview_request(reserved, &request, Some(prepared))?))
-            }
-        }
-    }
-
     pub fn forms(
         &self,
         id: SessionId,
@@ -459,91 +419,6 @@ impl Citations<'_> {
     }
 }
 /// Invalid field input retains its recovery and field focus until rendering.
-fn draft_request(draft: Draft, cancel: &Cancellation) -> Result<CitationRequest, SessionError> {
-    let Draft {
-        items,
-        output,
-        keep_order,
-        form,
-        input_language,
-        output_locale,
-        ..
-    } = draft;
-    let output = &output;
-    cancel.check()?;
-    ibis_core::citation::check_item_limit(items.len())?;
-    // Bound raw native field input before parsing or constructing rich text.
-    // The engine owns its own rich-text accounting and validation.
-    let bytes = items
-        .iter()
-        .flat_map(|item| {
-            [
-                item.locator_input.as_ref().map(|input| input.text.as_str()),
-                item.locator.as_ref().map(|locator| locator.value.as_str()),
-                item.prefix.as_deref(),
-                item.suffix.as_deref(),
-            ]
-        })
-        .flatten()
-        .fold(0_usize, |sum, text| sum.saturating_add(text.len()));
-    if bytes > ibis_core::syntax::MAX_CITATION_BYTES {
-        return Err(SessionError::CitationTooLarge);
-    }
-    let literal = |text: Option<String>| {
-        text.filter(|text| !text.is_empty())
-            .into_iter()
-            .map(|text| TextRun {
-                text,
-                ..TextRun::default()
-            })
-            .collect()
-    };
-    // The engine writes each form in the output's own way, a narrative
-    // BibLaTeX citation as \textcite included; the picker only asks.
-    let items: Vec<_> = items
-        .into_iter()
-        .enumerate()
-        .map(|(index, item)| {
-            let locator = match (item.locator, item.locator_input) {
-                (Some(_), Some(_)) => {
-                    let mut problem = CitationError::InvalidLocator.problem();
-                    problem.info.message.id = "app-command-locator-conflict".into();
-                    problem.info = problem
-                        .info
-                        .for_item(item.id)
-                        .argument("number", (index + 1).to_string());
-                    return Err(SessionError::Presented(problem));
-                }
-                (locator, None) => locator,
-                (None, Some(input)) => Some(
-                    ibis_core::locator::read_field(input.label, &input.text)
-                        .map_err(|error| field_failure(error, index, item.id.clone()))?,
-                ),
-            };
-            Ok(CitationItem {
-                item: item.id,
-                expected_cite: Some(item.cite),
-                form: item.form.filter(|form| *form != CitationForm::Normal),
-                suppress_author: false,
-                locator,
-                prefix: literal(item.prefix),
-                suffix: literal(item.suffix),
-                annotation: None,
-                expected_annotation_cite: None,
-            })
-        })
-        .collect::<Result<_, SessionError>>()?;
-    Ok(CitationRequest {
-        items,
-        keep_order: keep_order || matches!(output, OutputSpec::Key { .. }),
-        output: output.clone(),
-        form,
-        input_language,
-        strict: false,
-        output_locale,
-    })
-}
-
 fn field_failure(error: ibis_core::locator::FieldError, index: usize, item: ItemRef) -> SessionError {
     use ibis_core::locator::FieldError;
     let (FieldError::MissingValue(term) | FieldError::InvalidValue(term)) = error;
@@ -747,17 +622,95 @@ impl Worker {
         Ok(latest.1.clone())
     }
 
-    fn preview_request(
-        &self,
-        reservation: u64,
-        request: &CitationRequest,
-        prepared: Option<PreparedCitation>,
-    ) -> Result<Preview, SessionError> {
+    fn preview_for(&self, reservation: u64, draft: Draft) -> Result<Preview, SessionError> {
+        let Draft {
+            items,
+            output,
+            keep_order,
+            form,
+            input_language,
+            output_locale,
+            ..
+        } = draft;
+        let output = &output;
+        // A late-starting worker stops before building a request. A running
+        // worker shares this token with the engine and QuickJS interrupt handler.
         let cancel = self.preview_cancellation(reservation)?;
-        let citation = match prepared {
-            Some(prepared) => prepared,
-            None => self.engine.prepare_citation(request, &cancel)?,
+        ibis_core::citation::check_item_limit(items.len())?;
+        // Bound raw native field input before parsing or constructing rich text.
+        // The engine owns its own rich-text accounting and validation.
+        let bytes = items
+            .iter()
+            .flat_map(|item| {
+                [
+                    item.locator_input.as_ref().map(|input| input.text.as_str()),
+                    item.locator.as_ref().map(|locator| locator.value.as_str()),
+                    item.prefix.as_deref(),
+                    item.suffix.as_deref(),
+                ]
+            })
+            .flatten()
+            .fold(0_usize, |sum, text| sum.saturating_add(text.len()));
+        if bytes > ibis_core::syntax::MAX_CITATION_BYTES {
+            return Err(SessionError::CitationTooLarge);
+        }
+        let literal = |text: Option<String>| {
+            text.filter(|text| !text.is_empty())
+                .into_iter()
+                .map(|text| TextRun {
+                    text,
+                    ..TextRun::default()
+                })
+                .collect()
         };
+        // The engine writes each form in the output's own way, a narrative
+        // BibLaTeX citation as \textcite included; the picker only asks.
+        let items: Vec<_> = items
+            .into_iter()
+            .enumerate()
+            .map(|(index, item)| {
+                let locator = match (item.locator, item.locator_input) {
+                    (Some(_), Some(_)) => {
+                        let mut problem = CitationError::InvalidLocator.problem();
+                        problem.info.message.id = "app-command-locator-conflict".into();
+                        problem.info = problem
+                            .info
+                            .for_item(item.id)
+                            .argument("number", (index + 1).to_string());
+                        return Err(SessionError::Presented(problem));
+                    }
+                    (locator, None) => locator,
+                    (None, Some(input)) => Some(
+                        ibis_core::locator::read_field(input.label, &input.text)
+                            .map_err(|error| field_failure(error, index, item.id.clone()))?,
+                    ),
+                };
+                Ok(CitationItem {
+                    item: item.id,
+                    expected_cite: Some(item.cite),
+                    form: item.form.filter(|form| *form != CitationForm::Normal),
+                    suppress_author: false,
+                    locator,
+                    prefix: literal(item.prefix),
+                    suffix: literal(item.suffix),
+                    annotation: None,
+                    expected_annotation_cite: None,
+                })
+            })
+            .collect::<Result<_, SessionError>>()?;
+        let request = CitationRequest {
+            items,
+            keep_order: keep_order || matches!(output, OutputSpec::Key { .. }),
+            output: output.clone(),
+            form,
+            input_language,
+            strict: false,
+            output_locale,
+        };
+        let citation = self
+            .engine
+            .prepare_citation(&request, &cancel)
+            .map_err(SessionError::from)?;
         let original_output = citation.request_output().clone();
         let result = citation.result();
         if result.copy_content(request.items.len()).is_none() {
@@ -768,7 +721,7 @@ impl Worker {
                 })
             };
             // A key another record also has is named, so the picker can say what to rename.
-            if let Some(key) = refused(CitationError::AmbiguousKey).and_then(|item| self.citation_key(request, item)) {
+            if let Some(key) = refused(CitationError::AmbiguousKey).and_then(|item| self.citation_key(&request, item)) {
                 return Err(SessionError::SharedCitationKey { key });
             }
             if let Some(item) = refused(CitationError::UnsupportedForm) {
@@ -1051,7 +1004,6 @@ impl Worker {
         let snapshot = self.engine.snapshot()?.fingerprints().cite.clone();
         let result = self.engine.recite(&citation, &cancel).map_err(|error| match error {
             crate::CitationCommitError::Engine(error) => SessionError::from(error),
-            crate::CitationCommitError::BibliographyChanged => CitationError::ChangedItem.into(),
             _ => SessionError::SnapshotChanged,
         })?;
         if self.engine.snapshot()?.fingerprints().cite != snapshot {
@@ -1200,10 +1152,9 @@ impl CheckedCitation {
             latest = Some(current);
         }
         self.cancel.check()?;
-        engine.still_current(&self.citation).map_err(|error| match error {
-            crate::CitationCommitError::BibliographyChanged => CitationError::ChangedItem.into(),
-            _ => SessionError::SnapshotChanged,
-        })?;
+        engine
+            .still_current(&self.citation)
+            .map_err(|_| SessionError::SnapshotChanged)?;
         if self.session.closed.load(Ordering::Acquire) || engine.snapshot()?.fingerprints().cite != self.snapshot {
             return Err(SessionError::SnapshotChanged);
         }
