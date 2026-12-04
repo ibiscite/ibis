@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copied-notice"
+description = "Enables the copied_notice command without any pre-configured scope."
+commands.allow = ["copied_notice"]
+
+[[permission]]
+identifier = "deny-copied-notice"
+description = "Denies the copied_notice command without any pre-configured scope."
+commands.deny = ["copied_notice"]

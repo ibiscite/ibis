@@ -1,7 +1,10 @@
 [
   {
     "_meta": {
-      "anthropic/maxResultSizeChars": 262144
+      "anthropic/maxResultSizeChars": 262144,
+      "ui": {
+        "resourceUri": "ui://ibis/card.html"
+      }
     },
     "annotations": {
       "destructiveHint": false,
@@ -217,7 +220,10 @@
   },
   {
     "_meta": {
-      "anthropic/maxResultSizeChars": 262144
+      "anthropic/maxResultSizeChars": 262144,
+      "ui": {
+        "resourceUri": "ui://ibis/card.html"
+      }
     },
     "annotations": {
       "destructiveHint": false,
