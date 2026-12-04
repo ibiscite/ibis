@@ -11,6 +11,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 mod actions;
+pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;

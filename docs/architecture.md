@@ -81,6 +81,10 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
+Native shells call the shell section of the same method table. The engine
+answers each picker connection (`ibis_engine::picker::connection`); the daemon
+and `__picker_stdio` keep only framing, the delivery fence and the
+acknowledgement deadline.
 The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
 picker still starts its own `ibis __picker_stdio` child.
 [M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.

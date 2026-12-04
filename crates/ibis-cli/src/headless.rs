@@ -201,7 +201,7 @@ pub(super) struct Host {
     scopes: Mutex<Vec<(Selection, Engine)>>,
     settings: Mutex<BTreeMap<PathBuf, Profile>>,
     adapter_open: Mutex<()>,
-    pub(crate) picker_history: std::sync::OnceLock<crate::daemon::picker::History>,
+    pub(crate) picker_history: std::sync::OnceLock<ibis_engine::picker::connection::History>,
     /// The latest refusals this engine gave shells, for their diagnostics report.
     pub(crate) problems: ibis_engine::diagnostics::Problems,
 }

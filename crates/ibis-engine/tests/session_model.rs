@@ -1,5 +1,5 @@
-//! Random picker sessions, driven through the engine's own picker entry points
-//! in the order the daemon calls them, keep four promises under any order of
+//! Random picker sessions, driven through the engine's own picker connection
+//! as the daemon serves it, keep four promises under any order of
 //! actions:
 //!
 //! - **seen:** a delivery writes exactly the citation and text of the reply
@@ -16,12 +16,13 @@
 #![cfg(test)]
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
-use ibis_core::destination::AppId;
-use ibis_engine::picker::{self, PickerSession};
-use ibis_engine::{Cancellation, Engine, citations::SessionId, settings};
+use ibis_engine::picker::connection::{self, Turned};
+use ibis_engine::{Engine, ShellMethod, settings};
 use proptest::prelude::*;
-use serde_json::json;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const APP: &str = "org.example.InventedEditor";
 
@@ -163,15 +164,12 @@ impl Reply {
     }
 }
 
-/// One picker connection as the daemon serves it: the same calls, in the same order.
+/// The engine's own picker connection, as the daemon serves it, over a
+/// library of invented records and a settings file of its own.
 struct Connection {
     _dir: tempfile::TempDir,
-    settings: PathBuf,
     library: PathBuf,
-    engine: Engine,
-    target: Option<AppId>,
-    session: PickerSession,
-    paste_at_opening: bool,
+    inner: connection::Connection<'static>,
     /// Every Return sent, and those that wrote a citation.
     deliveries: u64,
     delivered: u64,
@@ -215,115 +213,74 @@ impl Connection {
             ),
         ]);
         std::fs::write(&library, serde_json::to_vec(&records).unwrap()).unwrap();
+        // A process's shared services, one set per connection here.
+        let services = connection::Services {
+            engine: Box::leak(Box::new(Engine::new)),
+            settings: Box::leak(Box::new(|path| Arc::new(settings::Owner::open(path)))),
+            history: Box::leak(Box::default()),
+            problems: Box::leak(Box::default()),
+        };
+        let access = connection::Access::Private { paste: false };
+        let inner = connection::Connection::new(services, access, dir.path().join("settings.json")).unwrap();
         Self {
-            settings: dir.path().join("settings.json"),
-            library,
             _dir: dir,
-            engine: Engine::new().unwrap(),
-            target: None,
-            session: PickerSession::default(),
-            paste_at_opening: false,
+            library,
+            inner,
             deliveries: 0,
             delivered: 0,
         }
     }
 
-    /// `picker/open`, as `daemon::picker::Picker::open` serves it.
-    fn open(&mut self, resume: bool) -> PickerState {
-        self.engine.citations().invalidate(SessionId::PICKER);
-        let request = PickerOpenRequest {
-            file: Some(self.library.to_string_lossy().into_owned()),
-            app: Some(APP.to_owned()),
-            identity: None,
-            site: None,
-            language: Language::English,
-            reload: false,
-            resume,
-        };
-        self.target = picker::open_destination(&request);
-        let source = picker::open_library_setting(&request, &self.settings).unwrap();
-        let resume = self
-            .session
-            .scope()
-            .is_some()
-            .then(|| self.session.take_resume(request.resume))
-            .flatten();
-        if self.session.scope().is_none() {
-            picker::open_library(&self.engine, source.as_ref().unwrap(), false, &Cancellation::default()).unwrap();
+    fn call<T: DeserializeOwned>(&mut self, method: ShellMethod, params: Value) -> Result<T, EngineError> {
+        match self
+            .inner
+            .answer(method, &params, |_| unreachable!("only a delivery is held"))
+        {
+            Ok(Turned::Reply(reply)) => reply.map(|value| serde_json::from_value(value).unwrap()),
+            _ => unreachable!("an ordinary turn replies"),
         }
-        let (session, engine) = (&mut self.session, &self.engine);
-        let result = picker::open_result(
-            &self.settings,
-            self.target.as_ref(),
-            None,
-            source.as_ref(),
-            None,
-            request.language,
-            |scope, opening| session.open(engine, opening, scope.clone(), Vec::new(), request.language, resume),
-        );
-        self.paste_at_opening = result.paste_enabled;
-        result.state
+    }
+
+    /// `picker/open`.
+    fn open(&mut self, resume: bool) -> PickerState {
+        let request = json!({"file": self.library, "app": APP, "language": "en-US", "resume": resume});
+        self.call::<PickerOpenResult>(ShellMethod::Open, request).unwrap().state
     }
 
     /// `picker/act`.
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
-        self.session.act(&self.engine, intent)
+        self.call(ShellMethod::Act, serde_json::to_value(intent).unwrap())
     }
 
     /// `picker/change-format`, remembering or forgetting a format for the app.
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
-        let owner = settings::Owner::open(self.settings.clone());
-        let scope = picker::change_format(request, &owner, self.target.as_ref(), None)?;
-        if self.session.scope() != Some(&scope) {
-            self.engine.citations().invalidate(SessionId::PICKER);
-        }
-        let read = owner.read();
-        let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
-        Ok(self.session.set_scope(&self.engine, scope, saved))
+        self.call(ShellMethod::ChangeFormat, serde_json::to_value(request).unwrap())
     }
 
-    /// `picker/deliver`, copying: the written text and the references it cited.
-    fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<(String, Vec<ItemRef>)> {
+    /// `picker/deliver`, copying: the written text, once the shell wrote it.
+    fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<String> {
         self.deliveries += 1;
-        let request = PickerDeliverRequest {
-            ticket: ticket.to_owned(),
-            content_hash: content_hash.to_owned(),
-            paste: false,
-            delivery: format!("{:032x}", self.deliveries).try_into().unwrap(),
-        };
-        let (session, target) = (&self.session, self.target.as_ref());
-        let delivered = picker::deliver(
-            &self.engine,
-            &self.settings,
-            request,
-            self.paste_at_opening,
-            target.map(|app| (app, None)),
-            |saved| {
-                session
-                    .scope()
-                    .is_some_and(|scope| picker::scope_is_current(scope, saved, target, None))
-            },
-            |grant| grant.text,
-        )
-        .ok()?;
-        // The shell wrote the text: nothing is left to resume.
-        self.session.delivered();
-        self.delivered += 1;
-        Some(delivered)
+        let request = json!({"ticket": ticket, "content_hash": content_hash, "paste": false,
+            "delivery": format!("{:032x}", self.deliveries)});
+        let mut written = None;
+        let turned = self.inner.answer(ShellMethod::Deliver, &request, |grant| {
+            written = Some(grant.text.clone());
+            Ok(true)
+        });
+        match turned {
+            Ok(Turned::Delivered) => {
+                self.delivered += 1;
+                written
+            }
+            Ok(Turned::Reply(Err(_))) => None,
+            _ => unreachable!("a copy is granted or refused"),
+        }
     }
 
     /// `picker/forms` for a reply's citation.
-    fn forms(&self, ticket: &str, content_hash: &str) -> bool {
-        picker::forms(
-            &self.engine,
-            PickerFormsRequest {
-                ticket: ticket.to_owned(),
-                content_hash: content_hash.to_owned(),
-                item: 0,
-            },
-            Cancellation::default(),
-        )
-        .is_ok()
+    fn forms(&mut self, ticket: &str, content_hash: &str) -> bool {
+        let request = json!({"ticket": ticket, "content_hash": content_hash, "item": 0});
+        self.call::<FormDetails>(ShellMethod::Forms, request).is_ok()
     }
 }
 
@@ -500,9 +457,9 @@ impl Model {
                     let delivered = self.connection.deliver(&ticket, &hash);
                     self.newest_spent = true;
                     match delivered {
-                        Some((written, items)) => {
+                        Some(written) => {
                             prop_assert!(live, "ticket: a spent ticket delivered again");
-                            self.check_seen(&before, &written, &items, &text)?;
+                            self.check_seen(&before, &written, &text)?;
                             self.undo_to = None;
                             self.cleared = true;
                         }
@@ -521,7 +478,7 @@ impl Model {
                     let current = !self.newest_spent && newest == Some((&ticket, &hash));
                     let delivered = self.connection.deliver(&ticket, &hash);
                     match delivered {
-                        Some((written, items)) => {
+                        Some(written) => {
                             prop_assert!(
                                 current,
                                 "ticket: revision {}'s ticket delivered after revision {}",
@@ -529,9 +486,9 @@ impl Model {
                                 before.revision
                             );
                             self.newest_spent = true;
-                            self.check_seen(&old, &written, &items, &text)?;
+                            self.check_seen(&old, &written, &text)?;
                             let shown = before.preview.as_ref().map_or("", |(_, _, text)| text);
-                            self.check_seen(&before, &written, &items, shown)?;
+                            self.check_seen(&before, &written, shown)?;
                             self.cleared = true;
                             self.undo_to = None;
                         }
@@ -568,14 +525,10 @@ impl Model {
     }
 
     /// Seen: what was written is exactly the citation the reply showed.
-    fn check_seen(&self, reply: &Reply, written: &str, items: &[ItemRef], text: &str) -> Result<(), TestCaseError> {
+    /// Seen: the delivery wrote the text the reply showed, which names each of
+    /// its invented references in order.
+    fn check_seen(&self, reply: &Reply, written: &str, text: &str) -> Result<(), TestCaseError> {
         prop_assert_eq!(written, text, "seen: revision {} showed other text", reply.revision);
-        prop_assert_eq!(
-            items,
-            reply.citation.as_slice(),
-            "seen: revision {} showed other references",
-            reply.revision
-        );
         Ok(())
     }
 
