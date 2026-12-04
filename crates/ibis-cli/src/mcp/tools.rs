@@ -207,6 +207,10 @@ impl Refusal {
             Recovery::Retry | Recovery::EditInput => Recovery::RestartSession,
             first => first,
         };
+        // The agent sent nothing yet, so no startup failure is its usage.
+        if matches!(refusal.code, ErrorCode::Usage | ErrorCode::BadInput) {
+            refusal.code = ErrorCode::SourceUnavailable;
+        }
         refusal.problem.info =
             ibis_core::contract::RecoveryInfo::new("mcp-startup-failed", recovery).argument("error", cause);
         refusal.advice = ibis_engine::catalogue::problem(&refusal.problem, Audience::Agent).into();

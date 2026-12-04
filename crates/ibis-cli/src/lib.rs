@@ -2653,6 +2653,7 @@ mod tests {
         assert_eq!(problem["code"], "no-library-chosen", "{reply}");
         assert_eq!(problem["recovery"]["action"], "choose-library", "{reply}");
         let words = reply["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(words.starts_with("error: source-unavailable."), "{reply}");
         assert!(words.contains("No library is chosen in Ibis"), "{reply}");
         assert!(
             words.contains("choose their Zotero library or a reference file"),
