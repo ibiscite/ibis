@@ -146,6 +146,11 @@ enum PickerWord {
     case shortcuts
     case showAs
     case startOver
+    case startupChangeFailed
+    case startupDisabledByPolicy
+    case startupDisabledByUser
+    case startupEnabledByPolicy
+    case startupReadFailed
     case system
     case token
     case tryAgain
@@ -443,6 +448,11 @@ enum PickerWords {
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
             .startOver: "Start Over",
+            .startupChangeFailed: "Windows did not change whether Ibis starts when you sign in.",
+            .startupDisabledByPolicy: "Windows policy prevents Ibis from starting when you sign in.",
+            .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
+            .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
+            .startupReadFailed: "Ibis could not read the Windows startup setting.",
             .system: "System",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",

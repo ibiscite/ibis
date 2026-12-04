@@ -900,10 +900,9 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste => matches!(self, Self::MacOS | Self::Windows),
+            Capability::NativePaste | Capability::LoginItem => matches!(self, Self::MacOS | Self::Windows),
             Capability::PastePermission
             | Capability::ClipboardRestore
-            | Capability::LoginItem
             | Capability::PickerAppearance
             | Capability::Updates => matches!(self, Self::MacOS),
             Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
@@ -1182,8 +1181,12 @@ mod tests {
                 let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
-                    // Both draw a switch or a menu for any saved preference.
-                    Control::Toggle { .. } | Control::Choice { .. } => preference,
+                    Control::Toggle { .. } => {
+                        preference
+                            || (matches!(platform, Platform::Windows)
+                                && matches!(row.binding, Binding::Native { key: Native::LoginItem }))
+                    }
+                    Control::Choice { .. } => preference,
                     // Linux opens and resets the settings file.
                     Control::Action { .. } => {
                         matches!(platform, Platform::Linux)
@@ -1238,11 +1241,9 @@ mod tests {
 
     #[test]
     fn catalogue_selectors_use_the_requested_platform() {
-        // Login is currently a Mac-only row. Exercise the same word resolver for
-        // the other platforms before they provide a native login control.
         for (platform, label) in [
             (Platform::MacOS, "Open at login"),
-            (Platform::Windows, "Start when you sign in"),
+            (Platform::Windows, "Start Ibis when you sign in"),
             (Platform::Linux, "Start on login"),
         ] {
             assert_eq!(platform.text(Language::English, "general-login-label").unwrap(), label);
@@ -1376,6 +1377,14 @@ mod tests {
         );
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
+
+        let windows = compile(Platform::Windows, Language::English).unwrap();
+        let general: Vec<_> = windows.pages[0].groups.iter().flat_map(|group| &group.rows).collect();
+        assert_eq!(
+            general.iter().map(|row| row.id).collect::<Vec<_>>(),
+            [RowId::Paste, RowId::LoginItem]
+        );
+        assert!(matches!(general[1].control, Control::Toggle { default: false }));
     }
 
     #[test]

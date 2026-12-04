@@ -142,7 +142,8 @@ public sealed partial class PickerWindow : Window
         if (layoutRoot is not null)
             layoutRoot.Changed += ViewportChanged;
         RefreshSizeLimits();
-        ConnectLibrary(initial: true);
+        if (opening && engine is null)
+            ConnectLibrary(initial: true);
     }
 
     private void ConnectLibrary(bool initial)
@@ -409,7 +410,10 @@ public sealed partial class PickerWindow : Window
         else
             window.ShowOpening();
         window.Activate();
-        if (!opening && engine is not null)
+        // Settings can be the first window opened from the tray after sign-in.
+        if (opening && engine is null)
+            ConnectLibrary(initial: true);
+        else if (!opening && engine is not null)
             Enqueue(client => UpdateSettings(client, () => client.ReadSettingsAsync(closing.Token)));
     }
 

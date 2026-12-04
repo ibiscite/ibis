@@ -11,6 +11,7 @@ public partial class App : Application
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         window = new PickerWindow();
-        window.ShowPopup();
+        if (!Environment.GetCommandLineArgs().Skip(1).Contains(WindowsLoginItem.StartupArgument, StringComparer.OrdinalIgnoreCase))
+            window.ShowPopup();
     }
 }

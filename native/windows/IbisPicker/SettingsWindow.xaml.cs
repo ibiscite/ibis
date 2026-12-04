@@ -152,7 +152,11 @@ public sealed partial class SettingsWindow : Window
             onToggle: _ =>
             {
                 if (key is not { } preference)
+                {
+                    if (row.Binding is SettingsBinding.Native { Key: SettingsNative.LoginItem })
+                        card.Content = focus = LoginItemSwitch(card, label, Text(row.HelpLine));
                     return;
+                }
                 var toggle = new ToggleSwitch { IsEnabled = false };
                 AutomationProperties.SetName(toggle, label);
                 toggle.Toggled += (_, _) => Change(preference, new PreferenceValueBoolean(toggle.IsOn));
@@ -219,6 +223,47 @@ public sealed partial class SettingsWindow : Window
         yield return card;
         foreach (var element in extra)
             yield return element;
+    }
+
+    private ToggleSwitch LoginItemSwitch(SettingsCard card, string label, string helpLine)
+    {
+        var toggle = new ToggleSwitch { IsEnabled = false };
+        AutomationProperties.SetName(toggle, label);
+        bool updating = false;
+
+        async Task RefreshAsync(bool? requested = null)
+        {
+            if (closed || updating)
+                return;
+
+            updating = true;
+            try
+            {
+                var update = requested is { } enabled ? WindowsLoginItem.SetAsync(enabled) : WindowsLoginItem.ReadAsync();
+                if (!update.IsCompleted)
+                    toggle.IsEnabled = false;
+                var state = await update;
+                if (closed)
+                    return;
+
+                toggle.IsOn = state.IsOn == true;
+                card.Description = state.Reason is { } reason ? Text(reason) : helpLine;
+                toggle.IsEnabled = state.IsOn.HasValue;
+            }
+            finally
+            {
+                updating = false;
+            }
+        }
+
+        toggle.Loaded += async (_, _) => await RefreshAsync();
+        toggle.Toggled += async (_, _) => await RefreshAsync(toggle.IsOn);
+        Activated += async (_, args) =>
+        {
+            if (toggle.IsLoaded && args.WindowActivationState != WindowActivationState.Deactivated)
+                await RefreshAsync();
+        };
+        return toggle;
     }
 
     private static bool Flag(SettingsPreferences state, SettingsPreference key) => key switch

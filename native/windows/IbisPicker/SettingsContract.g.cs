@@ -83,6 +83,24 @@ internal static partial class SettingsDeclaration {
                         )
                     ],
                     "general-paste-title"
+                ),
+                new SettingsGroup(
+                    null,
+                    "startup",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Native(SettingsNative.LoginItem),
+                            SettingsCapability.LoginItem,
+                            new SettingsControl.Toggle(false),
+                            null,
+                            "general-login-description",
+                            "general-login-description",
+                            SettingsRowId.LoginItem,
+                            "general-login-label",
+                            ["settings-startup-words"]
+                        )
+                    ],
+                    "settings-startup"
                 )
             ],
             SettingsPageId.General,
@@ -539,6 +557,8 @@ internal static partial class SettingsDeclaration {
             ["app-tray-settings"] = "Settings…",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
+            ["general-login-description"] = "Keeps the shortcut ready after a restart.",
+            ["general-login-label"] = "Start Ibis when you sign in",
             ["general-paste-description"] = "Otherwise Ibis copies and you press Ctrl+V.",
             ["general-paste-label"] = "Paste into the app you came from",
             ["general-paste-title"] = "Pasting",
@@ -602,6 +622,8 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
+            ["settings-startup"] = "Startup",
+            ["settings-startup-words"] = "startup launch restart login",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
@@ -612,6 +634,11 @@ internal static partial class SettingsDeclaration {
             ["quit"] = "Quit Ibis",
             ["settingsSearch"] = "Search Settings",
             ["settingsNoResults"] = "No settings match ‘{IBIS_VALUE}’",
+            ["startupDisabledByUser"] = "Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.",
+            ["startupDisabledByPolicy"] = "Windows policy prevents Ibis from starting when you sign in.",
+            ["startupEnabledByPolicy"] = "Windows policy keeps Ibis on at sign-in.",
+            ["startupReadFailed"] = "Ibis could not read the Windows startup setting.",
+            ["startupChangeFailed"] = "Windows did not change whether Ibis starts when you sign in.",
             ["paste"] = "Paste into {IBIS_VALUE}",
             ["copied"] = "Copied. Press ⌘V to paste.",
             ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",

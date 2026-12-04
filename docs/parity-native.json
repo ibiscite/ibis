@@ -42,7 +42,7 @@
         {
           "outcome": "Open Ibis at login and keep the shortcut ready.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/LoginItem.swift"},
-          "windows": {"state": "open"},
+          "windows": {"state": "kept", "path": "native/windows/IbisPicker/WindowsLoginItem.cs"},
           "linux": {"state": "open"}
         },
         {

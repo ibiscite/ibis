@@ -578,7 +578,7 @@ settings-about-description = The version, updates and where Ibis comes from.
 general-login-label =
     { $platform ->
         [macos] Open at login
-        [windows] Start when you sign in
+        [windows] Start Ibis when you sign in
        *[linux] Start on login
     }
 general-login-description = Keeps the shortcut ready after a restart.
@@ -781,6 +781,11 @@ settings-forget-failed = Ibis could not forget the app’s format; the saved cho
 settings-open-failed = Ibis could not open the settings file.
 settings-choice-failed = Ibis could not save this choice; the saved value is shown.
 settings-startup-words = startup launch restart login
+settings-windows-startup-disabled-by-user = Ibis is turned off in Windows. Turn it on in Settings > Apps > Startup.
+settings-windows-startup-disabled-by-policy = Windows policy prevents Ibis from starting when you sign in.
+settings-windows-startup-enabled-by-policy = Windows policy keeps Ibis on at sign-in.
+settings-windows-startup-read-failed = Ibis could not read the Windows startup setting.
+settings-windows-startup-change-failed = Windows did not change whether Ibis starts when you sign in.
 settings-paste-words = paste copy clipboard Enter
 settings-appearance-words = dark mode light theme system
 look-appearance = Appearance
