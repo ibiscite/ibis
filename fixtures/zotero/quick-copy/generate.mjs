@@ -1,12 +1,12 @@
 // Zotero's own Quick Copy output for every invented item of the mapping corpus.
-// Run from any directory with Node 22+ after `pnpm -C apps/desktop install`
+// Run from any directory with Node 22+ after `pnpm -C fixtures/zotero/quick-copy install`
 // (for jsdom, which stands in for the browser DOM Zotero's code expects).
 // Runs pinned, unmodified Zotero code (quickCopy.js, style.js, cite.js) over the
 // citeproc-js, styles and locale Ibis bundles. Never runs Ibis's mapper or
 // formatter, Zotero itself, or a real library.
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
+import { JSDOM } from "jsdom";
 import { fileURLToPath } from "node:url";
 import { zstdDecompressSync } from "node:zlib";
 import path from "node:path";
@@ -21,7 +21,6 @@ for (const { out, sha256 } of manifest.files) {
   const bytes = await readFile(path.join(vendor, out));
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw new Error(`Pinned oracle digest changed: ${out}`);
 }
-const { JSDOM } = createRequire(path.join(root, "apps/desktop/package.json"))("jsdom");
 const { window } = new JSDOM("");
 const { default: CSL } = await import(path.join(root, "crates/ibis-csl/vendor/citeproc.mjs"));
 

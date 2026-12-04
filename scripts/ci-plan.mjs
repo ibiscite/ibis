@@ -5,12 +5,10 @@
 // selected job passed and every other one was skipped (decision 0049).
 import { spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { OUTPUTS } from "./generated-paths.mjs";
 
-export const SELECTABLE = ["rust", "workspace", "pictures", "csl", "gtk", "macos", "winui", "desktop"];
+export const SELECTABLE = ["rust", "workspace", "csl", "gtk", "macos", "winui"];
 const FULL = Object.fromEntries(SELECTABLE.map((job) => [job, true]));
 const NONE = Object.fromEntries(SELECTABLE.map((job) => [job, false]));
 
@@ -27,8 +25,6 @@ const ALWAYS_FULL = [
 const GENERATED = new Set(Object.values(OUTPUTS));
 const runsEverything = (path) => typeof path !== "string" || path === "" ||
   GENERATED.has(path) || ALWAYS_FULL.some((rule) => rule.test(path));
-// These content files are outside the canvas graph. Generated files run
-// everything before this classification is used.
 const CONTENT = [
   /^docs\/.+\.md$/,
   /^docs\/parity-native\.json$/,
@@ -42,17 +38,12 @@ const DOCS = [
   /^\.(agents|claude)\/skills(\/|$)/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter and the Obsidian plugin.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
-// The interface: its own tests, the pictures, and the app that embeds it.
-const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
+// Pandoc filter, the Obsidian plugin and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
-const MACOS_BUNDLE_ICON = "apps/desktop/src-tauri/icons/icon.icns";
-const ROOT = fileURLToPath(new URL("../", import.meta.url));
-const DESKTOP = join(ROOT, "apps", "desktop");
 
-// The default actions/checkout paths on GitHub's hosted runners, by system,
-// whichever image version CI uses. Include the trailing separator. Path limits are exclusive (the terminating NUL must fit).
+// The default actions/checkout paths on GitHub's hosted runners, by system.
+// Path limits are exclusive (the terminating NUL must fit).
 const CHECKOUT_LIMITS = {
   linux: {
     root: "/home/runner/work/ibis/ibis/",
@@ -137,12 +128,10 @@ export function plan(paths, workspace) {
   if (!Array.isArray(paths) || paths.length === 0) return { ...FULL, full: true, reason: "no changed paths could be read" };
   const byDepth = [...workspace].filter((crate) => crate.dir).sort((a, b) => b.dir.length - a.dir.length);
   const changed = new Set();
-  let interfaceChanged = false;
   const nativeShells = new Set();
   for (const path of paths) {
     if (runsEverything(path)) return { ...FULL, full: true, reason: `${path} affects more than one part` };
     if (DOCS.some((rule) => rule.test(path))) continue;
-    if (INTERFACE.test(path)) { interfaceChanged = true; continue; }
     const shell = path.match(NATIVE_SHELL)?.[1];
     if (shell) { nativeShells.add(shell); continue; }
     const tester = TESTED_BY.find(([rule]) => rule.test(path))?.[1];
@@ -164,23 +153,21 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
-  // GTK links Rust crates directly. WinUI calls the CLI daemon.
-  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
+  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon.
+  // Each decodes the shell replies the CLI's tests capture.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native") || affected.has("ibis");
   const winui = nativeShells.has("windows") || affected.has("ibis");
-  // The Mac app links the FFI archive, embeds the CLI, and copies the Tauri icon.
-  const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis") ||
-    paths.includes(MACOS_BUNDLE_ICON);
-  const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`), ...(interfaceChanged ? ["the interface"] : [])];
+  // The Mac app links the FFI archive and embeds the CLI.
+  const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis");
+  const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`)];
   return {
-    rust: tested.some((crate) => crate.name !== "ibis-fuzz") || interfaceChanged ||
+    rust: tested.some((crate) => crate.name !== "ibis-fuzz") ||
       nativeShells.has("linux") || nativeShells.has("windows"),
     workspace: workspaceAffected,
-    pictures: interfaceChanged,
     csl: affected.has("ibis-csl"),
     gtk,
     macos,
     winui,
-    desktop: interfaceChanged || affected.has("ibis-desktop"),
     full: false,
     reason: parts.length ? `affects ${parts.join(", ")}` : "documentation only",
   };
@@ -258,49 +245,7 @@ function workspaceCrates() {
   return crates(JSON.parse(result.stdout));
 }
 
-/** Resolve inputs with the Picture gate's Vite configuration, without writing a bundle. */
-export async function canvasInputs(paths) {
-  const require = createRequire(join(DESKTOP, "package.json"));
-  const { build } = await import(pathToFileURL(require.resolve("vite")).href);
-  const inputs = new Set();
-  let publicDir;
-  await build({
-    root: DESKTOP,
-    configFile: join(DESKTOP, "vite.canvas.config.ts"),
-    logLevel: "silent",
-    build: { write: false },
-    plugins: [{
-      name: "ci-canvas-inputs",
-      configResolved(config) {
-        publicDir = config.publicDir && resolve(config.publicDir);
-        for (const file of config.configFileDependencies) inputs.add(resolve(file));
-      },
-      generateBundle(_, bundle) {
-        for (const id of this.getModuleIds()) {
-          const file = id.split("?")[0];
-          if (isAbsolute(file)) inputs.add(resolve(file));
-        }
-        for (const output of Object.values(bundle)) {
-          if (output.type !== "asset") continue;
-          for (const file of output.originalFileNames) inputs.add(resolve(DESKTOP, file));
-        }
-      },
-    }],
-  });
-  if (!inputs.size) throw new Error("the canvas build reported no inputs");
-  return new Set(paths.filter((path) => {
-    const file = resolve(ROOT, path);
-    return inputs.has(file) || (publicDir && file.startsWith(`${publicDir}${sep}`));
-  }));
-}
-
-async function pictureInputs(paths) {
-  const install = spawnSync("pnpm", ["-C", DESKTOP, "install", "--frozen-lockfile"], { timeout: 120_000 });
-  if (install.status !== 0) throw new Error("installing canvas build dependencies failed");
-  return canvasInputs(paths);
-}
-
-export async function decide(env, read = { changedPaths, treePaths, workspaceCrates, pictureInputs }) {
+export async function decide(env, read = { changedPaths, treePaths, workspaceCrates }) {
   // This is a required check, even when selection is disabled or a diff is unreadable.
   const incremental = ["pull_request", "merge_group", "push"].includes(env.EVENT);
   const tracked = incremental ? new Set(read.treePaths()) : new Set();
@@ -316,31 +261,20 @@ export async function decide(env, read = { changedPaths, treePaths, workspaceCra
     if (Array.isArray(paths) && !paths.length) return { ...NONE, full: false, reason: "identical trees" };
     const isContent = (path) => !runsEverything(path) && CONTENT.some((rule) => rule.test(path));
     if (Array.isArray(paths) && paths.length && paths.every(isContent)) return { ...NONE, full: false, reason: "documentation and website copy only" };
-    const chosen = plan(paths, read.workspaceCrates());
-    if (chosen.pictures) return chosen;
-    // Website copy, prose, workspace Rust source and native Swift are outside the canvas graph.
-    const possibleInputs = paths.filter((path) => !isContent(path) &&
-      !/^crates\/.+\.rs$/.test(path) && !/^native\/macos\/.+\.swift$/.test(path));
-    if (!possibleInputs.length) return chosen;
-    // Deleting a possible input can remove a member of a glob from the new graph.
-    const removed = possibleInputs.find((path) => !tracked.has(path));
-    if (removed) return { ...chosen, pictures: true, reason: `${chosen.reason}; ${removed} was removed` };
-    const input = (await read.pictureInputs(possibleInputs)).values().next().value;
-    return input ? { ...chosen, pictures: true, reason: `${chosen.reason}; ${input} is a canvas build input` } : chosen;
+    return plan(paths, read.workspaceCrates());
   } catch (error) {
     return { ...FULL, full: true, reason: `${error.message}` };
   }
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "--local") {
-  // What scripts/check.sh runs: the same plan for this branch, without the
-  // picture inputs, since the picture gate runs only on CI.
-  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths: localTreePaths, workspaceCrates, pictureInputs: async () => new Set() });
+  // What scripts/check.sh runs for this branch.
+  const chosen = await decide({ EVENT: "pull_request" }, { changedPaths: localPaths, treePaths: localTreePaths, workspaceCrates });
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
 }
 
 // Qualification on main and on scheduled or manual runs is independent of the
-// pull request and queue gates. Native shells and the desktop retain their OS.
+// pull request and queue gates. Native shells retain their OS.
 // Workspace Rust is linted and tested on a Mac from the merge queue on, since
 // `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
 export function hostedChecks(chosen, env) {
@@ -348,8 +282,8 @@ export function hostedChecks(chosen, env) {
   const broad = env.EVENT !== "pull_request";
   const images = [
     chosen.rust && env.LINUX,
-    (chosen.macos || chosen.desktop || (broad && chosen.workspace)) && env.MACOS,
-    (chosen.winui || chosen.desktop || chosen.workspace) && env.WINDOWS,
+    (chosen.macos || (broad && chosen.workspace)) && env.MACOS,
+    (chosen.winui || chosen.workspace) && env.WINDOWS,
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),

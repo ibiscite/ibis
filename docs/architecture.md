@@ -1,10 +1,7 @@
 # Architecture
 
-Ibis has a Rust engine, a command line, native desktop shells for macOS
-(AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita), and
-the Tauri desktop app, which gets maintenance only until the native shell
-replaces it on each system
-([0065](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover)).
+Ibis shares a Rust engine across the CLI and native desktop shells for macOS
+(AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita).
 This page describes this checkout. Plans live in [ROADMAP.md](../ROADMAP.md).
 
 ## Layers
@@ -20,7 +17,7 @@ uses it alone, and `cargo test` runs it.
 | Readers and formatter | `ibis-sources`, `ibis-csl` | A library file or Zotero read into a snapshot; a snapshot formatted with a CSL style |
 | Engine | `ibis-engine` | One `Engine` answering every method of the table and holding citation sessions, in process |
 | Transports and background engine | `ibis serve`, `ibis mcp` and `ibis daemon` in `ibis-cli` | The same methods over JSON-RPC, MCP and a same-user socket ([below](#warm-local-engine)) |
-| Apps | `ibis-cli`, the native shells, the Tauri app, `ibis-native` | The `ibis` command, the picker, native paste |
+| Apps | `ibis-cli`, the native shells, `ibis-native` | The `ibis` command, the picker, native paste |
 
 `ibis-os` sits beside core under everything else: the operating system calls
 the layers share (private atomic writes, bounded filesystem work, contained
@@ -34,39 +31,21 @@ the Rust crates are not published and their APIs may change before 1.0
 | Location | Responsibility |
 | --- | --- |
 | `crates/ibis-core` | Shared model, citation requests/results, key syntaxes, search and delivery rules. |
-| `crates/ibis-os` | Whole-file private writes, the bounded filesystem worker, parser and worker panic containment, and installing the `ibis` command and its toggle receipt. Depends on no Ibis crate. |
+| `crates/ibis-os` | Whole-file private writes, the bounded filesystem worker, parser and worker panic containment, and the Mac toggle receipt. Depends on no Ibis crate. |
 | `crates/ibis-sources` | Read-only file and Zotero readers (`zotero_local`: the local API and its rules, the closed database and Better BibTeX), discovery, database snapshots and file watches. Includes the built-in EndNote [source adapter](source-adapters.md) and, behind the `pdf-reader` feature, the PDF parser that only `ibis __extract-pdf` runs. Each reader declares what its library offers. |
 | `crates/ibis-csl` | citeproc-js in QuickJS, ICU4X collation, bundled CSL styles and locales. |
 | `crates/ibis-engine` | Typed methods, source lifecycle, prepared citations and citation sessions, settings owner, recents, frame and result budgets. Speaks no transport. |
 | `crates/ibis-cli` | The `ibis` executable, its JSON-RPC server and MCP runtime over the engine's public calls, its same-user daemon and the child processes for PDFs, documents and built-in source adapters. Depends on core and engine, and enables the EndNote reader, the document readers and the PDF reader in `ibis-sources` for those processes. |
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
-| `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer shared by the desktop shells. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
+| `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`). |
 | `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio`, a child with its own engine, and reads its replies with the core and engine types (`src/engine.rs`). |
-| `apps/desktop/src-tauri` | The Tauri app, in maintenance: native windows, clipboard, paste delivery through `ibis-native`, shortcuts, settings dialogs and updates. Depends on core, engine, native and its command macro crate. |
-| `apps/desktop/src` | The Tauri app's React interface, shared controls in `ui/`, tokens in `tokens.css`. |
 
-**Tauri app lifecycle (maintenance).** The Tauri app runs the engine in its own
-process and manages `ibis_engine::library::Owner`: commands submit intents and
-read its current library or view. The owner publishes library status; the app
-adds its settings notice and schedules picker and tray effects on the main thread.
-Settings-dependent state is created after the plugins and before the event
-loop runs (`create_state` in `main.rs`), so no handler, command or second
-launch can read it before it exists; setup starts effects. Handed-over
-launches are answered one at a time, in order, by `instance::Handoff`: one that
-arrives during setup or while another is answered waits its turn.
-Every command is `async` unless marked `#[command(main)]`, which answers at IPC
-receipt and never waits; settings reads use the owner's published view
-(`settings::Owner::view`), so the picker never waits behind a settings write.
-
-The Tauri app links the engine in process, with generated TypeScript bindings;
-it is given no PDF reader, so PDF parsing never runs in the app ([0055](decisions/0055-agent-layers-full-text-writes-remote.md)).
-Documents (manuscripts for `check` and `export`) are parsed only in `ibis __document`, the
-command line's child; the readers sit behind the `documents` feature of `ibis-core` and
-`ibis-sources`, which only `ibis-cli` enables, and a desktop test proves them absent ([0060](decisions/0060-one-document-pipeline.md)).
-Contracts for the CLI, JSON-RPC and MCP are in [the CLI reference](cli.md); the
-desktop also provides the [editor endpoint](parity.md#better-bibtex-cite-as-you-write).
+Documents are parsed in `ibis __document`. Those readers are behind the
+`documents` feature, enabled by the CLI
+([0060](decisions/0060-one-document-pipeline.md)). See the
+[CLI reference](cli.md) for CLI, JSON-RPC and MCP contracts.
 Library results carry `source_health` from the state they read; later refresh
 failures cannot change it.
 
@@ -97,8 +76,6 @@ picker still starts its own `ibis __picker_stdio` child.
   of their hash so socket paths and pipe names stay short. A command linked
   elsewhere, such as `~/.local/bin/ibis`, joins the installation it points
   to, so the native app and an installed Nightly never refuse each other.
-  An AppImage mounts anew at every launch, so its image file names the
-  installation instead of its folder.
   Every instance shares the person's files. A startup lock serializes launches. The daemon holds a separate
   lock for its lifetime. Both ends exchange a protocol version and build
   identity before dispatch. A newer client of the same installation asks an
@@ -125,8 +102,7 @@ CLI and MCP source adapters start in the invoking process's working directory.
 Direct socket clients supply absolute file paths.
 
 The daemon owns CLI settings writes, watches settings files for hand edits
-and clears stored recents when the saved switch is off. The Tauri app keeps
-its in-process engine until its [native replacement](decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
+and clears stored recents when the saved switch is off.
 When engines use the same profile, settings and recents use the settings
 file lock. A recents save rewrites only the apps that engine recorded and
 keeps every other app's list, so two engines never drop each other's history. Paste approvals in
@@ -187,6 +163,15 @@ Snapshots are immutable and share unchanged objects. Each object has a
 data. Search metadata can change without invalidating a citation. Citation
 keys retain their source and aliases; conflicting or ambiguous keys are
 refused for key output.
+
+Search groups records with a canonical DOI before its row limit. A row has a
+stable ID and summary, the best-ranked matching record and the in-scope
+candidates, with opaque IDs, source labels, keys and citation fingerprints.
+The citation resolver uses the representative for formatted output and shared
+keys. For differing keys it needs exactly one candidate key confirmed with
+the same DOI in the current project bibliography. Otherwise it returns typed
+library choices with rendered outputs and checks. A choice is bound to the
+request, library snapshot and project bibliography revision.
 
 Errors and citation refusals carry a stable code, a catalogue message id with
 arguments, exactly one `Recovery` action and a `FocusTarget`. Core maps every
@@ -356,17 +341,11 @@ Cross-client task-context plans are in [the roadmap](../ROADMAP.md#m2-the-native
 
 ## Desktop app
 
-UI changes go through the shared piece, never one screen alone: in the Tauri app `tokens.css`, a component in `apps/desktop/src/ui/` or the part's page under `design/`; in the native Mac app (`native/macos`) the system's own controls, colours and SF Symbols and the shared views there ([decision 0066](decisions/0066-native-shells-use-system-parts.md)). Logos and icons come only from `brand/`.
+Native shells use their system controls and share each platform's own views
+([design](design.md)). Logos and icons come from `brand/`.
 
-
-The interface uses React, React Aria controls and a pure citation-session
-reducer read through `useSyncExternalStore`. A headless controller and native
-adapters own I/O with session and operation identities. Search and preview
-cancellation reaches engine workers; late completions cannot replace newer
-work. Library notifications use channels rather than polling.
-
-State that newer work replaces has one owner: `ibis_core::epoch::Epoch` in
-Rust and `latest()` in `apps/desktop/src/latest.ts`. The owner holds the state;
+State that newer work replaces has one owner. In Rust,
+`ibis_core::epoch::Epoch` keeps that state. The owner holds the state and
 work reserves a stamp when it is asked for and commits its result, success or
 failure, through that stamp. Beginning newer work, hiding or closing retires
 older stamps, whose updates then never run. There is no setter and no way to
@@ -409,10 +388,8 @@ the target, picker presentation and clipboard generation:
   field values. Selected text is read separately for search. Foreign-window
   checks and posting are sequential, so programmatic changes inside one
   surface are not fully detectable.
-- **Windows:** the Tauri shell calls `ibis-native` to write the clipboard
-  and to capture the HWND, process and integrity level. A guarded Ctrl+V
-  requires that target in front, an unchanged clipboard sequence and no held
-  keys. Elevated targets, password fields and uncertain checks copy instead.
+- **Windows:** `ibis-native` owns the clipboard and guarded Ctrl+V. The guard
+  checks target identity, clipboard sequence and held keys.
 - **Linux:** copies and reports why; the person pastes.
 
 Paste refusals do not retry; permission recovery needs a fresh summon and

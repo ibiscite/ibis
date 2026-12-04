@@ -11,8 +11,13 @@ pub struct PreparedCitation {
     result: CitationResult,
     sample: bool,
     source_health: super::health::SourceHealth,
+    row_context: Option<super::rows::RowContext>,
 }
 impl PreparedCitation {
+    pub(super) fn bind_rows(&mut self, context: super::rows::RowContext) {
+        self.row_context = Some(context);
+    }
+
     /// Caller owns the selected bibliography and binds it to this task's
     /// immutable context. Rechecking never consumes or changes the preview.
     /// A check is advice: only a key known to name a different work withholds the citation.
@@ -67,8 +72,7 @@ impl PreparedCitation {
     /// they share the key-output request family; their target needs no
     /// project bibliography.
     pub fn uses_citation_keys(&self) -> bool {
-        ibis_core::syntax::capabilities(&self.request.output)
-            .is_ok_and(|capabilities| !capabilities.exports_records && !capabilities.zotero_items)
+        super::rows::uses_citation_keys(&self.request.output)
     }
     pub fn result(&self) -> &CitationResult {
         &self.result
@@ -275,6 +279,8 @@ fn resolve(request: &CitationRequest) -> Result<crate::outputs::ResolvedRequest,
 pub enum CitationCommitError {
     #[error("citation preview changed")]
     PreviewChanged,
+    #[error("project bibliography changed")]
+    BibliographyChanged,
     #[error("citation item refused")]
     Refused { item: usize, error: CitationError },
     #[error("citation commit unavailable")]
@@ -391,6 +397,7 @@ impl Engine {
             result,
             sample: false,
             source_health,
+            row_context: None,
         };
         // Formatting takes time, and a Zotero read can begin or finish during it.
         prepared
@@ -410,6 +417,7 @@ impl Engine {
         prepared: &PreparedCitation,
         cancel: &Cancellation,
     ) -> Result<CitationResult, CitationCommitError> {
+        prepared.check_rows(self)?;
         let items = prepared.request.items.len();
         if prepared.result.copy_content(items).is_none() {
             return Err(refusal(&prepared.result));
@@ -451,6 +459,7 @@ impl Engine {
     /// Zotero read. Cheap, with no formatting: a copy checks it right before
     /// it writes, because a full read can begin while the copy waits.
     pub fn still_current(&self, prepared: &PreparedCitation) -> Result<(), CitationCommitError> {
+        prepared.check_rows(self)?;
         let state = self.state()?;
         prepared.check_zotero(state.as_ref())?;
         let snapshot = state.index.snapshot();
@@ -467,6 +476,16 @@ impl Engine {
     }
 }
 impl PreparedCitation {
+    fn check_rows(&self, engine: &Engine) -> Result<(), CitationCommitError> {
+        if let Some(context) = &self.row_context {
+            context.check_library(engine)?;
+            if context.bibliography_changed() {
+                return Err(CitationCommitError::BibliographyChanged);
+            }
+        }
+        Ok(())
+    }
+
     fn check_zotero(&self, state: &super::State) -> Result<(), CitationCommitError> {
         if let Some(expected) = self.zotero_generation {
             if !state.zotero_ready {

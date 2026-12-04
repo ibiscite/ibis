@@ -12,7 +12,7 @@ case "$mode" in
   *)
     printf '%s\n' 'Usage: scripts/native-macos.sh build|run [--file LIBRARY] [--show]' \
       '       scripts/native-macos.sh test [--filter TEST]' \
-      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the Nightly app and disk image' \
+      '       scripts/native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]  build the app and disk image' \
       '       scripts/native-macos.sh package-app TARGET NOTICES SPARKLE_ARCHIVE VERSION  build only the Nightly app' \
       '       scripts/native-macos.sh install  rebuild, replace /Applications/Ibis.app and open it' \
       '       scripts/native-macos.sh dev      install, then open the picker on the review library' \
@@ -77,7 +77,7 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
     version=$4
     set -- "$1" "$2" "$3"
   else
-    version=$(node scripts/update-feed.mjs version)
+    version=$(node scripts/release-version.mjs expected "${GITHUB_REF:-refs/heads/local}")
   fi
   [[ $# == 2 || $# == 3 ]] || { echo 'Usage: native-macos.sh package TARGET NOTICES [SPARKLE_ARCHIVE]' >&2; exit 2; }
   target=$1 notices=$2
@@ -88,7 +88,14 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
   esac
   product='Ibis Nightly'
   commit=$(git rev-parse HEAD)
-  export IBIS_VERSION="$version+${commit:0:7}"
+  identifier=com.ibiscite.ibis.native
+  if [[ "${GITHUB_REF:-}" == refs/tags/v* ]]; then
+    product=Ibis
+    identifier=com.ibiscite.ibis
+    export IBIS_VERSION="$version"
+  else
+    export IBIS_VERSION="$version+${commit:0:7}"
+  fi
   export MACOSX_DEPLOYMENT_TARGET=$deployment
   rust_build=(--release --target "$target")
   rust_bin="$CARGO_TARGET_DIR/$target/release"
@@ -132,6 +139,8 @@ if [[ ! -f "$link_stamp" || "$(cat "$link_stamp")" != "$fingerprint" ]]; then
 fi
 if [[ "$mode" == test ]]; then
   cargo test --locked -p ibis-native-ffi
+  # The contract tests decode the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
   hang_log="$CARGO_TARGET_DIR/native-macos/test-hang.txt"
   # The native CI evidence step uploads this directory even on failure.
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
@@ -171,11 +180,12 @@ cp "$package/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/IbisNative" "$app/Contents/MacOS/IbisNative"
 # The daemon handshake uses the CLI binary's size and modification time.
 cp -p "$rust_bin/ibis" "$app/Contents/MacOS/ibis"
-cp "$root/apps/desktop/src-tauri/icons/icon.icns" "$app/Contents/Resources/"
+cp "$root/native/macos/icon.icns" "$app/Contents/Resources/"
 cp "$root/brand/exports/png/ibis-menu-bar.png" "$app/Contents/Resources/"
 cp -R "$root/brand/exports/macos-picker" "$app/Contents/Resources/"
 if [[ "$mode" == package || "$mode" == package-app ]]; then
   plist="$app/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string "$identifier" "$plist"
   plutil -replace CFBundleName -string "$product" "$plist"
   plutil -replace CFBundleDisplayName -string "$product" "$plist"
   plutil -insert CFBundleShortVersionString -string "$version" "$plist"

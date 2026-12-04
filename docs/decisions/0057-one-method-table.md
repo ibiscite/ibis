@@ -184,3 +184,5 @@ green main; the old path goes in the last step of its family.
 A procedural-macro framework, generated handlers, a generic app `call`
 command, and any compatibility shim or old name kept for older clients before
 1.0. Steps 1 to 4, 7 and 8 change nothing on the wire.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

@@ -26,3 +26,5 @@ the native apps' design. It builds on
 4. **Review by gallery.** Every visible change is shown on one page of every
    affected screen, light and dark, before and after. The maintainer
    comments on any screenshot, and the comments are applied as one batch.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

@@ -20,7 +20,14 @@ const SUMMARIZED: [&str; 5] = ["type", "title", "author", "container-title", "DO
 
 /// What an agent needs to recognise and cite a record. Fields the record lacks are left out.
 pub(super) fn summary(csl: &CitableFields, reference: String) -> Map<String, Value> {
-    let summary = RecordSummary::citable(csl);
+    let mut data = summary_fields(&RecordSummary::citable(csl), reference);
+    if let Some(doi) = csl.plain().get("DOI").map(shorten).filter(|value| !value.is_null()) {
+        data.insert("doi".into(), doi);
+    }
+    data
+}
+
+pub(super) fn summary_fields(summary: &RecordSummary, reference: String) -> Map<String, Value> {
     let text = |text: Option<&String>| text.map(|text| Value::String(clean_plain(text)));
     let authors: Vec<Value> = summary
         .authors
@@ -36,7 +43,6 @@ pub(super) fn summary(csl: &CitableFields, reference: String) -> Map<String, Val
         ("authors", (!authors.is_empty()).then_some(Value::Array(authors))),
         ("year", text(summary.year.as_ref())),
         ("container", text(summary.container.as_ref())),
-        ("doi", csl.plain().get("DOI").map(shorten)),
     ];
     for (name, value) in found {
         if let Some(value) = value.filter(|value| !value.is_null()) {

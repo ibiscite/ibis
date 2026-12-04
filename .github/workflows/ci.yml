@@ -38,12 +38,10 @@ jobs:
     outputs:
       rust: ${{ steps.plan.outputs.rust }}
       workspace: ${{ steps.plan.outputs.workspace }}
-      pictures: ${{ steps.plan.outputs.pictures }}
       csl: ${{ steps.plan.outputs.csl }}
       gtk: ${{ steps.plan.outputs.gtk }}
       macos: ${{ steps.plan.outputs.macos }}
       winui: ${{ steps.plan.outputs.winui }}
-      desktop: ${{ steps.plan.outputs.desktop }}
       macos_runner: ${{ steps.runner.outputs.macos_runner }}
       macos_image: ${{ steps.runner.outputs.macos_image }}
       images: ${{ steps.plan.outputs.images }}
@@ -85,14 +83,6 @@ jobs:
           node-version: 26
           package-manager-cache: false
 
-      - name: Set up pnpm for canvas input discovery
-        if: github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'push'
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
       - name: Choose the checks
         id: plan
         env:
@@ -107,46 +97,10 @@ jobs:
           RUSTUP_TOOLCHAIN: stable
         run: node scripts/ci-plan.mjs
 
-  interface:
-    needs: plan
-    if: needs.plan.outputs.desktop == 'true'
-    name: Build the web interface
-    runs-on: *linux
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build the web interface
-        run: bash scripts/check.sh desktop-deps interface
-
-      - name: Share the web interface
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-web
-          path: apps/desktop/dist
-          if-no-files-found: error
-          retention-days: 1
-
   web:
     needs: plan
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    name: Web interface
+    name: Scripts and website
     runs-on: *linux
     container:
       image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
@@ -163,18 +117,6 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-
-      - name: Set up pnpm
-        if: needs.plan.outputs.desktop == 'true'
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Install web dependencies
-        if: needs.plan.outputs.desktop == 'true'
-        run: bash scripts/check.sh desktop-deps
 
       - name: Choose Ubuntu package cache (web)
         id: apt
@@ -197,66 +139,12 @@ jobs:
           bash scripts/ci-ubuntu-deps.sh web
           bash scripts/check.sh scripts
 
-      - name: Type check and test the interface
-        if: needs.plan.outputs.desktop == 'true'
-        run: bash scripts/check.sh web
-
-  pictures:
-    needs: plan
-    if: needs.plan.outputs.pictures == 'true'
-    name: Picture gate
-    runs-on: *linux
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.62.0-noble@sha256:51d31fdfacb0cff99a1a724152e34ae408d2bd4e7da310ff157450f49261cc59
-      options: --init
-    timeout-minutes: 15
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build and render the canvas in WebKit
-        run: |
-          pnpm -C apps/desktop install --frozen-lockfile
-          pnpm -C apps/desktop exec vite build --config vite.canvas.config.ts
-          node apps/desktop/gallery/canvas.mjs apps/desktop/dist-canvas picture-actual webkit
-
-      - name: Compare with the visual spec
-        run: node apps/desktop/gallery/check-pictures.mjs apps/desktop/gallery/baselines picture-actual picture-diffs
-
-      - name: Keep pictures and diffs of a failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: pictures
-          path: |
-            picture-actual/*.png
-            picture-diffs/*.png
-          if-no-files-found: warn
-          retention-days: 14
-
   rust:
-    needs: [plan, interface]
+    needs: plan
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success'
-      && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true')
-      && ((needs.plan.outputs.desktop == 'true' && needs.interface.result == 'success')
-      || (needs.plan.outputs.desktop == 'false' && needs.interface.result == 'skipped')) }}
-    name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and desktop' || 'Native Mac picker' }} (${{ matrix.os }})
+      && (needs.plan.outputs.rust == 'true' || needs.plan.outputs.macos == 'true') }}
+    name: ${{ needs.plan.outputs.rust == 'true' && 'Rust and native pickers' || 'Native Mac picker' }} (${{ matrix.os }})
     # Only reviewed main runs may use the optional Mac runner.
     runs-on: >-
       ${{ matrix.os == needs.plan.outputs.macos_image && github.event_name != 'pull_request'
@@ -278,46 +166,34 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check Windows updater activation contracts
-        if: runner.os == 'Windows'
-        run: |
-          command -v pwsh
-          python -B scripts/update-e2e.py --self-test
-
-      - name: Test the Windows offline observer
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-offline.tests.ps1
-
       - name: Prepare Ubuntu package cache (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.desktop == 'true'
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         id: apt
         run: |
           sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
           { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
-          bash scripts/ci-ubuntu-deps.sh cache-key desktop >> "$GITHUB_OUTPUT"
+          bash scripts/ci-ubuntu-deps.sh cache-key brand >> "$GITHUB_OUTPUT"
 
-      - name: Cache Ubuntu package downloads (desktop)
-        if: runner.os == 'Linux' && needs.plan.outputs.desktop == 'true'
+      - name: Cache Ubuntu package downloads (brand)
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
         with:
           path: /var/cache/apt/archives
-          key: apt-${{ steps.apt.outputs.os }}-desktop-${{ steps.apt.outputs.key }}
+          key: apt-${{ steps.apt.outputs.os }}-brand-${{ steps.apt.outputs.key }}
 
-      - name: Install system WebView libraries (Linux)
-        if: runner.os == 'Linux' && needs.plan.outputs.desktop == 'true'
+      - name: Install brand rendering tools (Linux)
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         working-directory: .
         run: |
-          bash scripts/ci-ubuntu-deps.sh desktop
+          bash scripts/ci-ubuntu-deps.sh brand
           sudo chmod -R a+rX /var/cache/apt/archives
 
       - name: Install GTK picker libraries (Linux)
         if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
-        run: sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev dbus-daemon
+        run: sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends libgtk-4-dev libadwaita-1-dev dbus-daemon xvfb xauth
 
       - name: Check generated brand assets (Linux)
-        # Its fonts and SVG tools come with the desktop packages above.
-        if: runner.os == 'Linux' && needs.plan.outputs.desktop == 'true'
+        if: runner.os == 'Linux' && needs.plan.outputs.policy == 'true'
         run: bash scripts/check.sh brand
 
       - name: Format
@@ -332,31 +208,14 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Download the web interface
-        if: needs.plan.outputs.desktop == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop-web
-          path: apps/desktop/dist
-
       # Compile every test target first so contract errors report early on every system.
       - name: Lint the workspace
         if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
         run: bash scripts/check.sh lint
 
-      - name: Lint the app
-        if: needs.plan.outputs.desktop == 'true'
-        run: bash scripts/check.sh lint-app
-
       - name: Test
         if: needs.plan.outputs.workspace == 'true' && (runner.os != 'macOS' || needs.plan.outputs.broad == 'true')
         run: bash scripts/check.sh test
-
-      - name: Test and build the app
-        if: needs.plan.outputs.desktop == 'true'
-        id: native_build
-        working-directory: .
-        run: bash scripts/check.sh test-app
 
       # Installed only after cargo test: with Pandoc present, cargo test also runs the
       # syntax_contract consumer tests, which fail on Ubuntu's older Pandoc.
@@ -371,7 +230,7 @@ jobs:
       # The bindings, schemas, MCP tools and CLI options made from the Rust code.
       - name: Check generated files (Linux)
         if: runner.os == 'Linux'
-        run: bash scripts/check.sh ${{ needs.plan.outputs.desktop == 'true' && 'generated' || 'generated-headless' }}
+        run: bash scripts/check.sh generated
 
       - name: Check the GTK picker (Linux)
         if: runner.os == 'Linux' && needs.plan.outputs.gtk == 'true'
@@ -385,34 +244,21 @@ jobs:
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
-      # Every shell reply fixture decodes with the generated C# contract; the probe links the same client.
+      # Every shell reply the daemon tests capture decodes with the generated C# contract; the probe links the same client.
       - name: Test the WinUI engine contract (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: |
+          cargo test --locked -p ibis --test daemon shell_replies
           dotnet run --project native/windows/ContractTests
           dotnet build native/windows/Probe
 
       - name: Paste into Notepad (Windows)
-        if: runner.os == 'Windows' && needs.plan.outputs.desktop == 'true'
+        if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: cargo test -p ibis-native --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
 
       - name: Test the scripts (macOS and Windows)
         if: (runner.os == 'Windows' || runner.os == 'macOS') && needs.plan.outputs.policy == 'true'
         run: bash scripts/check.sh scripts
-
-      - name: Exercise the native picker (Linux)
-        if: ${{ !cancelled() && steps.native_build.outcome == 'success' && runner.os == 'Linux' }}
-        run: |
-          for tool in Xvfb xvfb-run xauth dbus-run-session; do command -v "$tool"; done
-          # Each layout owns a new server: an exited WM can leave root properties behind.
-          for layout in old new missing; do
-            IBIS_GTK_CONTROL_TEST=1 GDK_BACKEND=x11 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/update-gtk-probe.test.py --layout "$layout"
-          done
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- cargo test -p ibis-desktop --locked gtk_offer_return_declines_and_explicit_install_button_accepts -- --ignored --test-threads=1
-          xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p ibis-desktop --locked x11_server_focus_stays_with_editor_during_keyboard_grab -- --ignored --nocapture
-          xvfb-run -a -s '-screen 0 1280x800x24' cargo test -p ibis-desktop --locked a_full_screen_active_window_is_detected_from_window_manager_hints -- --ignored --nocapture
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/smoke-native.py --app target/debug/ibis-desktop --output screenshots/smoke-Linux
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- /usr/bin/python3 scripts/smoke-native.py --app target/debug/ibis-desktop --output screenshots/preferences-Linux --first-run-preferences
 
       # Keep native smoke evidence even after a failure or timeout.
       - name: Keep screenshots and startup logs
@@ -423,56 +269,6 @@ jobs:
           path: screenshots/*
           if-no-files-found: warn
           retention-days: 14
-
-  # System WebKit rendering is part of daily/manual qualification.
-  webkit:
-    name: WebKit colours and shuffled tests (macOS)
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: *macos
-    timeout-minutes: 35
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          package-manager-cache: false
-
-      - name: Set up pnpm
-        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-        with:
-          package_json_file: apps/desktop/package.json
-          cache: true
-          cache_dependency_path: apps/desktop/pnpm-lock.yaml
-
-      - name: Build the design canvas
-        working-directory: apps/desktop
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build:canvas
-
-      - name: Check colours in the system's own WebKit
-        run: |
-          swiftc -O apps/desktop/gallery/webkit.swift -o "$RUNNER_TEMP/ibis-webkit"
-          "$RUNNER_TEMP/ibis-webkit" apps/desktop/dist-canvas webkit-pictures
-
-      - name: Keep the pictures of a failure
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: webkit-${{ github.sha }}
-          path: webkit-pictures/*
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Hunt for order-dependent desktop test failures
-        if: success() || failure()
-        timeout-minutes: 25
-        run: bash scripts/ci-flake-hunt.sh
 
   dependencies:
     needs: plan
@@ -688,7 +484,7 @@ jobs:
   result:
     name: CI result
     if: always()
-    needs: [plan, interface, rust, web, pictures, webkit, dependencies, release-checks, fuzz, conformance]
+    needs: [plan, rust, web, dependencies, release-checks, fuzz, conformance]
     runs-on: *linux
     timeout-minutes: 5
     steps:
@@ -705,12 +501,10 @@ jobs:
           # Each planned job as name:selected:result; see scripts/ci-result.sh.
           SELECTED: >-
             rust:${{ fromJSON(needs.plan.outputs.rust) || fromJSON(needs.plan.outputs.macos) }}:${{ needs.rust.result }}
-            pictures:${{ needs.plan.outputs.pictures }}:${{ needs.pictures.result }}
             csl:${{ needs.plan.outputs.csl }}:${{ needs.conformance.result }}
             release:${{ needs.plan.outputs.release }}:${{ needs.release-checks.result }}
-            interface:${{ needs.plan.outputs.desktop }}:${{ needs.interface.result }}
           WORKSPACE: ${{ needs.plan.outputs.workspace }}
-          QUALIFICATION: ${{ needs.webkit.result }} ${{ needs.fuzz.result }}
+          QUALIFICATION: ${{ needs.fuzz.result }}
           EVENT: ${{ github.event_name }}
         run: scripts/ci-result.sh
 

@@ -98,7 +98,7 @@ listens on a same-user local socket and never on the network. The CLI and
 each `ibis mcp` session connect to it when it is available and start it on
 demand; without it every command runs in its own process. Each installed
 Ibis has its own instance, named by a hash of the configuration directory and
-the program's folder (an AppImage's image file), with the same checks. On Linux
+the program's folder, with the same checks. On Linux
 and macOS the socket sits in a directory of mode `0700` that the person owns,
 and each end checks the other's user ID (`SO_PEERCRED`, `getpeereid`). On
 Windows it is a named pipe created as the first instance, refusing remote
@@ -134,7 +134,7 @@ guards against mistakes, not against a program running as the person. Tests:
 
 The **editor endpoint** (decision 0008) is the one TCP socket: off
 until switched on in Settings, it binds a TCP port on 127.0.0.1 only
-(`apps/desktop/src-tauri/src/editor_endpoint.rs`) so an editor can ask for a
+(planned in #2375) so an editor can ask for a
 citation, as Better BibTeX's Cite as You Write does. Any program on the
 computer, or a web page through the browser, can send it bytes, so
 `ibis_engine::cayw::parse` treats every request head as untrusted: a random
@@ -156,11 +156,8 @@ last good snapshot.
 
 ## Updates
 
-Update packages are signed with a key built into the app, separate for Ibis and
-Ibis Nightly, and checks read an HTTPS feed from GitHub
-([decision 0019](decisions/0019-updates.md)). Publishing refuses a feed signed
-by any other key (`scripts/update-feed.test.mjs`), and release packages carry
-build provenance attestations, verified before publishing and verifiable by
+The Mac Nightly verifies its Sparkle appcast and archive against its embedded
+public key. Published packages carry build provenance attestations, verified before publishing and verifiable by
 anyone ([RELEASING.md](../RELEASING.md), which also covers the keys).
 `scripts/mac-update-e2e.sh` has Sparkle update an
 installed native Mac build to the next over loopback HTTPS on a discarded

@@ -1,9 +1,10 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::PickerNoticeSurface;
+use ibis_core::contract::picker::{PickerIntent, PickerNoticeSurface};
 use ibis_core::contract::settings::{
     Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
 };
+use ibis_core::contract::{CitationAlternative, RowSelection, SearchRow};
 use ibis_engine::{PickerMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -69,7 +70,14 @@ pub enum Turn {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    Copy(Preview, String),
+    ChooseSource(usize),
+    SelectSource(usize, RowSelection),
+    CancelSource,
+    Copy {
+        preview: Preview,
+        delivery: String,
+        query: String,
+    },
 }
 
 pub enum Reply {
@@ -116,6 +124,7 @@ pub struct State {
     pub query: String,
     pub sections: Vec<Section>,
     pub highlight: Option<ItemRef>,
+    pub citation: Vec<CitationEntry>,
     pub preview: Option<Preview>,
     pub notice: Option<Status>,
     pub screen: Screen,
@@ -164,6 +173,11 @@ pub struct Section {
     pub rows: Vec<Row>,
 }
 
+#[derive(Deserialize)]
+pub struct CitationEntry {
+    pub row: Row,
+}
+
 #[derive(Deserialize, PartialEq)]
 pub struct Row {
     pub id: ItemRef,
@@ -171,6 +185,7 @@ pub struct Row {
     pub bylines: Vec<String>,
     pub year: Option<String>,
     pub date_text: Option<String>,
+    pub search_row: Option<SearchRow>,
 }
 
 impl Row {
@@ -185,6 +200,7 @@ impl Row {
 
 #[derive(Clone, Deserialize)]
 pub struct Preview {
+    pub alternative: Option<CitationAlternative>,
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
@@ -193,6 +209,11 @@ pub struct Preview {
 #[derive(Deserialize)]
 pub struct Status {
     pub text: String,
+}
+
+#[derive(Deserialize)]
+struct Grant {
+    text: String,
 }
 
 impl Stream {
@@ -217,19 +238,25 @@ impl Stream {
             Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
             Turn::Highlight(item) => self.act(json!({ "intent": "highlight", "item": item })),
             Turn::UseFormat(id) => self.act(json!({ "intent": "use-format", "id": id })),
-            Turn::Copy(preview, delivery) => {
-                #[derive(Deserialize)]
-                struct Grant {
-                    text: String,
-                }
-
-                let grant: Grant = self.request(
+            Turn::ChooseSource(item) => self.act(json!(PickerIntent::ChooseSource { item })),
+            Turn::SelectSource(item, selection) => self.act(json!(PickerIntent::SelectSource { item, selection })),
+            Turn::CancelSource => self.act(json!(PickerIntent::CancelSource)),
+            Turn::Copy {
+                preview,
+                delivery,
+                query,
+            } => {
+                let reply = self.exchange(
                     "picker/deliver",
                     json!({
                         "ticket": preview.ticket, "content_hash": preview.content_hash,
                         "paste": false, "delivery": delivery,
                     }),
                 )?;
+                if reply.pointer("/error/data/citation_error").and_then(Value::as_str) == Some("changed-item") {
+                    return self.act(json!(PickerIntent::Type { query }));
+                }
+                let grant: Grant = decode(reply, self.id)?;
                 Ok(Reply::Copy(grant.text))
             }
         }
@@ -262,6 +289,11 @@ impl Stream {
     }
 
     fn request<T: serde::de::DeserializeOwned>(&mut self, method: &str, params: Value) -> io::Result<T> {
+        let reply = self.exchange(method, params)?;
+        decode(reply, self.id)
+    }
+
+    fn exchange(&mut self, method: &str, params: Value) -> io::Result<Value> {
         self.id += 1;
         let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params });
         protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
@@ -271,15 +303,24 @@ impl Stream {
         if reply["jsonrpc"] != "2.0" || reply["id"] != self.id {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if reply.get("error").is_some() {
-            return Err(io::ErrorKind::InvalidInput.into());
-        }
-        serde_json::from_value(reply["result"].clone()).map_err(io::Error::other)
+        Ok(reply)
     }
+
 
     pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
         protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)
     }
+}
+
+/// The result of the reply to request `id`; a refusal is `InvalidInput`.
+fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Result<T> {
+    if reply["jsonrpc"] != "2.0" || reply["id"] != id {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if reply.get("error").is_some() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
 }
 
 pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
@@ -351,6 +392,103 @@ mod tests {
         assert_eq!(state.notice.unwrap().text, "1 entry to check");
         assert!(state.screen.action("copy").unwrap().enabled);
         assert_eq!(state.preview.unwrap().text, "[@lantern]");
+    }
+
+    /// The shell turns `ibis`'s daemon tests capture into `target/shell-replies`
+    /// (`cargo test -p ibis --locked --test daemon shell_replies`) decode into
+    /// this picker's own types, and refusals reach it as refusals.
+    #[test]
+    fn captured_shell_replies_decode_into_the_picker_types() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/shell-replies");
+        let files = std::fs::read_dir(&folder)
+            .unwrap_or_else(|error| panic!("no captured shell replies in {}: {error}", folder.display()));
+        let mut turns = std::collections::BTreeMap::new();
+        for file in files {
+            let path = file.unwrap().path();
+            let name = path.file_stem().unwrap().to_string_lossy().into_owned();
+            let transcript: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            // Requests and replies in wire order; the shell's acknowledgement of a grant is a bare boolean.
+            let frames: Vec<&Value> = transcript["transcript"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|frame| !frame["shell"].is_boolean())
+                .collect();
+            for (index, pair) in frames.chunks(2).enumerate() {
+                let request = &pair[0]["shell"];
+                let reply = pair[1]["engine"].clone();
+                let id = request["id"].as_u64().unwrap();
+                turns.insert(
+                    (name.clone(), index),
+                    (request["method"].as_str().unwrap().to_owned(), id, reply),
+                );
+            }
+        }
+        assert!(!turns.is_empty(), "no captured shell replies in {}", folder.display());
+
+        // Every reply to a method this picker sends decodes, or is refused as a refusal.
+        for ((name, index), (method, id, reply)) in &turns {
+            let decoded = match method.as_str() {
+                "settings/read" | "settings/change" => decode::<SettingsState>(reply.clone(), *id).map(drop),
+                "picker/open" => decode::<Opened>(reply.clone(), *id).map(drop),
+                "picker/act" => decode::<State>(reply.clone(), *id).map(drop),
+                "picker/deliver" => decode::<Grant>(reply.clone(), *id).map(drop),
+                _ => continue,
+            };
+            match decoded {
+                Err(error) if reply.get("error").is_some() => {
+                    assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{name} turn {index}");
+                }
+                decoded => decoded.unwrap_or_else(|error| panic!("{name} turn {index}: {error}")),
+            }
+        }
+
+        let turn = |name: &str, index: usize| {
+            let (_, id, reply) = &turns[&(name.to_owned(), index)];
+            (reply.clone(), *id)
+        };
+        let (reply, id) = turn("settings-change.choose-file", 0);
+        let settings: SettingsState = decode(reply, id).unwrap();
+        assert_eq!(settings.libraries[0].name, "invented.bib");
+        assert!(!settings.libraries[0].missing);
+        let (reply, id) = turn("picker-open", 0);
+        let opened: Opened = decode(reply, id).unwrap();
+        assert_eq!(opened.libraries[0].condition, "ready");
+        assert!(!opened.formats.is_empty());
+        let (reply, id) = turn("picker-act", 0);
+        let lantern: State = decode(reply, id).unwrap();
+        let titles: Vec<_> = lantern
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .map(|row| row.title.as_deref())
+            .collect();
+        assert!(titles.contains(&Some("Invented Lantern")), "{titles:?}");
+        assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
+        let (reply, id) = turn("picker-deliver", 0);
+        let grant: Grant = decode(reply, id).unwrap();
+        assert_eq!(grant.text, "[@lantern; @bridge]");
+        let (reply, id) = turn("picker-deliver", 1);
+        let after: State = decode(reply, id).unwrap();
+        assert_eq!(after.preview.unwrap().text, "[@lantern]");
+        for refused in [
+            "settings-change.refused",
+            "picker-deliver.refused",
+            "picker-act.refused-in-practice",
+        ] {
+            let (reply, id) = turn(refused, 0);
+            assert_eq!(
+                decode::<Value>(reply, id).unwrap_err().kind(),
+                io::ErrorKind::InvalidInput,
+                "{refused}"
+            );
+        }
+        // A reply to another request is never taken for this one.
+        let (reply, id) = turn("picker-open", 0);
+        assert_eq!(
+            decode::<Value>(reply, id + 1).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

@@ -139,6 +139,23 @@ impl Engine {
         prepared: &super::PreparedCitation,
         cancel: &Cancellation,
     ) -> Result<WritingCitation, EngineError> {
+        cancel.check()?;
+        let read = if prepared.uses_citation_keys() {
+            writing.bibliography.as_ref().map(|path| ProjectRead::read(path, None))
+        } else {
+            None
+        };
+        cancel.check()?;
+        self.writing_prepared_with_read(writing, request, prepared, read.as_ref())
+    }
+
+    pub(super) fn writing_prepared_with_read(
+        &self,
+        writing: &crate::settings::writings::Writing,
+        request: &CitationRequest,
+        prepared: &super::PreparedCitation,
+        read: Option<&ProjectRead>,
+    ) -> Result<WritingCitation, EngineError> {
         crate::settings::writings::validate(std::slice::from_ref(writing)).map_err(|_| error(ErrorCode::BadInput))?;
         let source_health = prepared.source_health().clone();
         let mut assessment = None;
@@ -149,30 +166,19 @@ impl Engine {
             bibliography: None,
             checked_at_ms: None,
         };
-        let checked = if prepared.uses_citation_keys() {
-            writing
-                .bibliography
-                .as_ref()
-                .map(|path| {
-                    cancel.check()?;
-                    let read = ProjectRead::read(path, None);
-                    cancel.check()?;
-                    evidence.bibliography = read.fingerprint().cloned();
-                    evidence.checked_at_ms = read.current_complete().then(now_ms);
-                    let project = prepared.project_evidence(&read, |_, _| {});
-                    let keys = project.checks.clone();
-                    assessment = Some(project);
-                    Ok::<_, EngineError>(ProjectResult {
-                        name: project_name(path),
-                        keys,
-                        problem: read.problem(),
-                        damaged_lines: read.damaged_lines().to_vec(),
-                    })
-                })
-                .transpose()?
-        } else {
-            None
-        };
+        let checked = read.map(|read| {
+            evidence.bibliography = read.fingerprint().cloned();
+            evidence.checked_at_ms = read.current_complete().then(now_ms);
+            let project = prepared.project_evidence(read, |_, _| {});
+            let keys = project.checks.clone();
+            assessment = Some(project);
+            ProjectResult {
+                name: read.name(),
+                keys,
+                problem: read.problem(),
+                damaged_lines: read.damaged_lines().to_vec(),
+            }
+        });
         if request.strict
             && prepared.uses_citation_keys()
             && (checked.as_ref().is_none_or(|check| !check.settled())

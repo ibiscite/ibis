@@ -12,7 +12,7 @@ zip’s SHA-256.
 From the repository root in PowerShell, with the generated files under `target/notices`:
 
 ```powershell
-$env:IBIS_VERSION = "$(node scripts/update-feed.mjs version)+$(git rev-parse --short=7 HEAD)"
+$env:IBIS_VERSION = "$(node scripts/release-version.mjs version)+$(git rev-parse --short=7 HEAD)"
 cargo build --locked -p ibis --release --target x86_64-pc-windows-msvc
 python native/windows/package/package.py build target/x86_64-pc-windows-msvc/release/ibis.exe target/notices target/Ibis-Windows-x64.zip
 python native/windows/package/package.py verify target/Ibis-Windows-x64.zip $env:IBIS_VERSION
@@ -33,3 +33,11 @@ line. With no library chosen, it opens the invented sample library. There are
 no automatic updates yet: to update, quit Ibis and replace the folder with a
 newer download. Microsoft explains this layout in its
 [self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps).
+
+To build the unsigned Store package from that zip on a machine with the Windows SDK:
+
+```powershell
+./scripts/build-msix.ps1 -Package target/Ibis-Windows-x64.zip -Version 0.3.13 -Product Ibis
+```
+
+The package is written to `store/Ibis-Windows.msix`.

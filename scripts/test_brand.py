@@ -17,7 +17,7 @@ class BrandDrift(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             BUILD["ui_icons"](output)
-            name = Path("apps/desktop/src/icon-art.ts")
+            name = Path("website/shared/icon-art.ts")
             self.assertEqual((output / name).read_text(), (root / name).read_text())
             self.assertIn(name, BUILD["generated_files"](output))
             for source in (root / "brand/icons").glob("*.svg"):
@@ -46,18 +46,18 @@ class BrandDrift(unittest.TestCase):
 
     def test_website_tokens_are_generated_without_changing_app_roles(self):
         root = Path(__file__).resolve().parents[1]
-        original = (root / "apps/desktop/src/tokens.css").read_text()
+        original = (root / "website/shared/tokens.css").read_text()
         prefix = original.split(BUILD["PALETTE_START"])[0].rstrip()
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory)
             BUILD["website_tokens"](output)
-            target = output / "apps/desktop/src/tokens.css"
+            target = output / "website/shared/tokens.css"
             result = target.read_text()
             self.assertEqual(result.split(BUILD["PALETTE_START"])[0].rstrip(), prefix)
             self.assertEqual(result.count(BUILD["PALETTE_START"]), 1)
             self.assertIn("--website-bg: light-dark(#FFFFFF, #111111)", result)
             self.assertIn("@media (forced-colors: none)", result)
-            self.assertIn(Path("apps/desktop/src/tokens.css"), BUILD["generated_files"](output))
+            self.assertIn(Path("website/shared/tokens.css"), BUILD["generated_files"](output))
             BUILD["website_tokens"](output)
             self.assertEqual(target.read_text(), result)
 
@@ -95,22 +95,22 @@ class BrandDrift(unittest.TestCase):
             root = Path(directory)
             source, generated = root / "source", root / "generated"
             files = ["brand/exports/logo.svg", "brand/exports/png/logo.png",
-                     "apps/desktop/src-tauri/icons/source/example.desktop",
-                     "apps/desktop/src-tauri/icons/icon.ico", "apps/desktop/src/brand.ts"]
+                     "native/windows/package/msix/Assets/StoreLogo.scale-100.png",
+                     "native/macos/icon.icns", "website/shared/icon-art.ts"]
             for tree in (source, generated):
                 for name in files:
                     path = tree / name
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(b"synthetic artwork")
-            code = source / "apps/desktop/src-tauri/icons/source/generate.py"
+            code = source / "brand/desktop_icons.py"
             code.parent.mkdir(parents=True, exist_ok=True)
             code.write_text("synthetic input, not a generated file")
             compare = BUILD["drift"]
             self.assertEqual(compare(source, generated), [])
             (source / files[0]).write_text("changed by hand")
             (source / files[1]).unlink()
-            (source / files[2]).write_text("stale desktop template")
-            extra = source / "apps/desktop/src-tauri/icons/source/retired.svg"
+            (source / files[2]).write_text("stale Store logo")
+            extra = source / "native/windows/package/msix/Assets/retired.png"
             extra.write_text("retired artwork")
             self.assertEqual(compare(source, generated), sorted(files[:3] + [extra.relative_to(source).as_posix()]))
             self.assertEqual(code.read_text(), "synthetic input, not a generated file")

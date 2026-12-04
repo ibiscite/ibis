@@ -9,6 +9,7 @@
 
 use super::super::formatting::formatter_error;
 use super::super::{Cancellation, Engine, error, select};
+use super::copy::{CopyError, CopyPaths};
 use super::{Problem as KeyProblem, key_problem, stop};
 use crate::request::ItemSelector;
 use ibis_core::contract::{
@@ -109,12 +110,11 @@ impl Engine {
         let Some(reader) = &self.documents else {
             return refused(FormatRefusal::Document(Refusal::Unavailable));
         };
-        let output = std::path::absolute(&request.output).map_err(|_| error(ErrorCode::BadInput))?;
-        let input = std::path::absolute(&request.document).map_err(|_| error(ErrorCode::BadInput))?;
-        let Some(kind) = Kind::of(&input) else {
+        let paths = CopyPaths::new(&request.document, &request.output)?;
+        let Some(kind) = Kind::of(&paths.input) else {
             return refused(FormatRefusal::Document(Refusal::Unsupported));
         };
-        if Kind::of(&output) != Some(kind) {
+        if Kind::of(&paths.output) != Some(kind) {
             return refused(FormatRefusal::OutputKind);
         }
         // The style is checked before the document is read.
@@ -123,32 +123,11 @@ impl Engine {
         if ibis_csl::Formatter::style_writes_notes(&request.style).map_err(formatter_error)? {
             return refused(FormatRefusal::NoteStyle);
         }
+        let (document, output) = match paths.read(cancel) {
+            Ok(copy) => copy,
+            Err(reason) => return copy_refusal(reason, cancel),
+        };
         let cancelled = stop(cancel);
-        let document =
-            match ibis_sources::document::read(&input, ibis_sources::document::MAX_OFFICE_BYTES, cancelled.clone()) {
-                Ok(document) => document,
-                Err(refusal) => {
-                    cancel.check()?;
-                    return refused(FormatRefusal::Document(refusal));
-                }
-            };
-        // Never resolve or probe a parent before the checked reader refuses
-        // links. Compare handle identities under those same local-file rules;
-        // hard links and case aliases must also name the original, not a copy.
-        match ibis_sources::zotero_local::closed::same_local_file(
-            &input,
-            &output,
-            cancelled.clone(),
-            ibis_sources::document::READ_BUDGET,
-        ) {
-            Ok(Some(true)) => return refused(FormatRefusal::SameFile),
-            Ok(Some(false)) => return refused(FormatRefusal::OutputExists),
-            Ok(None) => {}
-            Err(_) => {
-                cancel.check()?;
-                return refused(FormatRefusal::OutputUnwritable);
-            }
-        }
         let scanned = match reader.scan_office(&document, &*cancelled) {
             Ok(scanned) if scanned.kind == kind => scanned,
             Ok(_) => return refused(FormatRefusal::Document(Refusal::Unsupported)),
@@ -275,15 +254,8 @@ impl Engine {
                 return refused(FormatRefusal::Document(refusal));
             }
         };
-        cancel.check()?;
-        // A new file only: never one that appeared while formatting.
-        let created = ibis_os::atomic_file::AtomicFile::new(&output, &written).and_then(|file| file.create());
-        match created {
-            Ok(()) => {}
-            Err(failure) if failure.kind() == std::io::ErrorKind::AlreadyExists => {
-                return refused(FormatRefusal::OutputExists);
-            }
-            Err(_) => return refused(FormatRefusal::OutputUnwritable),
+        if let Err(reason) = output.create(&written, cancel) {
+            return copy_refusal(reason, cancel);
         }
         Ok(FormatResult::Written(FormatReport {
             kind,
@@ -313,6 +285,20 @@ impl Engine {
         cancel.check()?;
         answer.map_err(formatter_error)
     }
+}
+
+fn copy_refusal(reason: CopyError, cancel: &Cancellation) -> Result<FormatResult, EngineError> {
+    let refusal = match reason {
+        CopyError::Document(reason) => {
+            cancel.check()?;
+            FormatRefusal::Document(reason)
+        }
+        CopyError::Engine(reason) => return Err(reason),
+        CopyError::SameFile => FormatRefusal::SameFile,
+        CopyError::OutputExists => FormatRefusal::OutputExists,
+        CopyError::OutputUnwritable => FormatRefusal::OutputUnwritable,
+    };
+    Ok(FormatResult::Refused(refusal))
 }
 
 pub(super) fn office_request(style: &str, locale: Option<&str>, items: Vec<CitationItem>) -> CitationRequest {

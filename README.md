@@ -40,43 +40,16 @@ it with **+** ([installation help](docs/compatibility.md#installation-blocks)).
 To report a problem, open Settings and choose Help › **Copy Diagnostics**,
 then paste it into the report.
 
-### Ibis Nightly for Windows and Linux
-
-The native Windows and Linux apps are early Nightly builds. They do not update
-themselves yet: to update, download the newest file again.
-
-- **Windows 10 and 11, x64:** download
-  [Ibis-Windows-x64.zip](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-Windows-x64.zip),
-  unpack it and open `IbisPicker.exe`. Keep the folder together; its
-  `ibis.exe` is the command line. To update, quit Ibis and replace the folder.
-- **Ubuntu 26.04, x64:** download
-  [Ibis-Linux-x64.deb](https://github.com/ibiscite/ibis/releases/download/nightly/Ibis-Linux-x64.deb)
-  and install it with `sudo apt install ./Ibis-Linux-x64.deb`. Open
-  **Ibis Nightly** and choose a BibTeX library. The command line is
-  `/usr/lib/ibis-nightly/ibis`. To update, install a newer download the same way.
-
 ### Numbered release and other systems
 
-For the numbered preview on Windows and Linux, use the
-[newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 On Mac, Ibis and Ibis Nightly install as separate apps. Both are early previews.
 See [how to recognise official Ibis](TRADEMARKS.md#how-to-recognise-official-ibis).
 
-| System | Ibis download |
-| --- | --- |
-| macOS Apple silicon | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Apple-silicon.dmg) |
-| macOS Intel | [Disk image](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-macOS-Intel.dmg) |
-| Windows x64 | [Installer](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Windows-setup.exe) |
-| Linux x64 | [AppImage](https://github.com/ibiscite/ibis/releases/download/stable/Ibis-Linux.AppImage); `.deb` on the release page |
+For macOS, choose the Apple silicon or Intel disk image from the
+[latest numbered release](https://github.com/ibiscite/ibis/releases/latest).
+Move Ibis to Applications before opening it.
 
-On macOS, drag Ibis to Applications. On Windows, run the installer. On Linux,
-make the AppImage executable (`chmod +x Ibis-Linux.AppImage`) and open it.
-See [installation help and tested systems](docs/compatibility.md) for security
-warnings, WebView2, FUSE and Wayland shortcuts.
-
-[Install with Nix](docs/nix.md): `nix profile add github:ibiscite/ibis` installs
-the CLI on Linux and macOS (x86_64 and aarch64). Add `#ibis-desktop` for the
-Linux desktop app.
+Windows and Linux users should install [Ibis 0.3.13](https://github.com/ibiscite/ibis/releases/tag/v0.3.13) until the [native Nightlies](https://github.com/ibiscite/ibis/issues/2573) are available.
 
 ## First use
 
@@ -120,10 +93,8 @@ Ibis reads local changes automatically where file notifications work.
 
 ## Command line
 
-The desktop app puts the matching `ibis` command in `~/.local/bin` on macOS and
-Linux (Settings shows the line to add if that folder is not on your PATH) and on
-PATH on Windows. The command also installs on its own (Homebrew, winget, Nix
-or a download) and works without the app:
+The `ibis` command installs through Homebrew, winget, Nix or a download and
+works without the desktop app:
 
 ```sh
 ibis search lantern --file refs.bib

@@ -2,10 +2,17 @@ import Foundation
 import XCTest
 @testable import IbisNative
 
-/// Every golden shell turn in `fixtures/shell-replies` decodes through the
-/// client's own reply decoder, and every value it holds survives decoding.
+/// Every shell turn the daemon tests capture into `target/shell-replies`
+/// decodes through the client's own reply decoder, and every value it holds
+/// survives decoding. `scripts/native-macos.sh test` captures them first.
 final class ContractFixtureTests: XCTestCase {
     private struct UnknownMethod: Error {}
+
+    private struct MissingCapture: LocalizedError {
+        var errorDescription: String? {
+            "no captured shell replies; run cargo test -p ibis --locked --test daemon shell_replies"
+        }
+    }
 
     /// One request and the engine's reply, from a transcript of the frames in wire order.
     private struct Turn {
@@ -21,12 +28,14 @@ final class ContractFixtureTests: XCTestCase {
 
     private static let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("fixtures/shell-replies")
+        .deletingLastPathComponent().appendingPathComponent("target/shell-replies")
 
     private func turns() throws -> [Turn] {
+        guard FileManager.default.fileExists(atPath: Self.folder.path) else { throw MissingCapture() }
         let files = try FileManager.default.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        if files.isEmpty { throw MissingCapture() }
         return try files.flatMap { file in
             let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
             var frames = try XCTUnwrap(fixture["transcript"] as? [[String: Any]])[...]
@@ -68,7 +77,7 @@ final class ContractFixtureTests: XCTestCase {
         }
     }
 
-    func testEveryShellReplyFixtureDecodesWithEveryValue() throws {
+    func testEveryShellReplyDecodesWithEveryValue() throws {
         let turns = try turns()
         XCTAssertFalse(turns.isEmpty)
         for turn in turns {
@@ -91,7 +100,7 @@ final class ContractFixtureTests: XCTestCase {
         }
     }
 
-    func testShellReplyFixturesDecodeToTheInventedLibrary() throws {
+    func testShellRepliesDecodeToTheInventedLibrary() throws {
         let turns = Dictionary(uniqueKeysWithValues: try turns().map { ($0.name, $0) })
         func reply<M: PickerRPC>(_ method: M.Type, _ file: String, turn index: Int = 0) throws -> M.Reply {
             let turn = try XCTUnwrap(turns["\(file) turn \(index)"], file)
@@ -106,8 +115,9 @@ final class ContractFixtureTests: XCTestCase {
             }
         }
         let settings = try reply(SettingsChangeMethod.self, "settings-change.choose-file.json")
-        XCTAssertEqual(settings.libraries.first?.file, "/invented/library.bib")
-        XCTAssertEqual(settings.version, "0.0.0-fixture")
+        XCTAssertEqual(settings.libraries.first?.name, "invented.bib")
+        XCTAssertTrue(settings.libraries.first?.file?.hasSuffix("invented.bib") == true)
+        XCTAssertFalse(settings.version.isEmpty)
         let opened = try reply(PickerOpenMethod.self, "picker-open.json")
         XCTAssertEqual(opened.libraries.first?.condition, .ready)
         let both = try reply(PickerActMethod.self, "picker-act.type-more.json")

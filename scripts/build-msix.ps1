@@ -1,9 +1,7 @@
-# Preview's Store package step (preview.yml), from the repository root, after
-# the Windows packages are built: the NSIS installer's files, Store images and
-# apps/desktop/src-tauri/packaging/msix/AppxManifest.xml in one unsigned MSIX,
-# store/Ibis-Windows.msix. The Store signs what Partner Center receives.
+# Build an unsigned Store package from the checked native Windows zip.
+# Run from the repository root. Partner Center signs the published package.
 param(
-  [Parameter(Mandatory)][string]$Target,
+  [Parameter(Mandatory)][string]$Package,
   # The release version, such as 0.4.0 or 0.4.1-nightly.20261128000000.
   [Parameter(Mandatory)][string]$Version,
   [Parameter(Mandatory)][ValidateSet('Ibis', 'Ibis Nightly')][string]$Product
@@ -41,42 +39,38 @@ $description = if ($Product -eq 'Ibis Nightly') {
   'Cite from your library with a shortcut in the stable edition of Ibis.'
 }
 
-$setup = Get-ChildItem "target/$Target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
-if (-not $setup) { throw "No NSIS installer in target/$Target/release/bundle/nsis." }
-$stage = Join-Path $env:RUNNER_TEMP 'msix'
-Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-& 7z x -y "-o$stage" $setup.FullName | Out-Null
-if ($LASTEXITCODE -ne 0) { throw '7-Zip could not open the installer.' }
-if (Test-Path "$stage/`$INSTDIR") { $stage = Join-Path $stage '$INSTDIR' }
-# What only the installer uses: its plug-ins, script, uninstaller and PATH helper.
-Get-ChildItem $stage -Force | Where-Object { $_.Name -like '$*' -or $_.Name -in '[NSIS].nsi', 'uninstall.exe', 'packaging' } |
-  Remove-Item -Recurse -Force
-foreach ($file in 'ibis-desktop.exe', 'ibis.exe', 'resources/samples.csljson', 'notices/LICENSE') {
-  if (-not (Test-Path (Join-Path $stage $file))) { throw "The installer holds no $file." }
+$stage = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+try {
+  Expand-Archive -LiteralPath $Package -DestinationPath $stage
+  python native/windows/package/package.py check $stage
+  if ($LASTEXITCODE -ne 0) { throw 'The native package did not pass verification.' }
+
+  $source = 'native/windows/package/msix'
+  Copy-Item "$source/Assets" $stage -Recurse -Force
+  $manifest = (Get-Content "$source/AppxManifest.xml" -Raw).
+    Replace('{{name}}', $name).
+    Replace('{{publisher}}', $Identity.Publisher).
+    Replace('{{publisher_name}}', $Identity.PublisherName).
+    Replace('{{version}}', $packageVersion).
+    Replace('{{product}}', $Product).
+    Replace('{{description}}', $description)
+  if ($manifest -match '\{\{') { throw 'The manifest still has a value to fill.' }
+  [IO.File]::WriteAllText((Join-Path $stage 'AppxManifest.xml'), $manifest)
+
+  # Index the scale and target-size images, so Windows picks the right one.
+  $makepri = Get-SdkTool 'makepri.exe'
+  $config = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString() + '.xml')
+  Invoke-Tool $makepri @('createconfig', '/cf', $config, '/dq', 'en-US', '/pv', '10.0.0', '/o')
+  # One package holds every image: no separate resource packs per scale.
+  [xml]$pri = Get-Content $config -Raw
+  $pri.resources.packaging | ForEach-Object { $_.ParentNode.RemoveChild($_) | Out-Null }
+  $pri.Save($config)
+  Invoke-Tool $makepri @('new', '/pr', $stage, '/cf', $config, '/of', (Join-Path $stage 'resources.pri'), '/o')
+
+  New-Item -ItemType Directory -Force store | Out-Null
+  Invoke-Tool (Get-SdkTool 'makeappx.exe') @('pack', '/d', $stage, '/p', 'store/Ibis-Windows.msix', '/o')
+  "Built store/Ibis-Windows.msix: $name $packageVersion"
+} finally {
+  Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+  if ($config) { Remove-Item $config -Force -ErrorAction SilentlyContinue }
 }
-
-$source = 'apps/desktop/src-tauri'
-Copy-Item "$source/icons/windows" (Join-Path $stage 'Assets') -Recurse
-$manifest = (Get-Content "$source/packaging/msix/AppxManifest.xml" -Raw).
-  Replace('{{name}}', $name).
-  Replace('{{publisher}}', $Identity.Publisher).
-  Replace('{{publisher_name}}', $Identity.PublisherName).
-  Replace('{{version}}', $packageVersion).
-  Replace('{{product}}', $Product).
-  Replace('{{description}}', $description)
-if ($manifest -match '\{\{') { throw 'The manifest still has a value to fill.' }
-Set-Content (Join-Path $stage 'AppxManifest.xml') $manifest -Encoding utf8NoBOM
-
-# Index the scale and target-size images, so Windows picks the right one.
-$makepri = Get-SdkTool 'makepri.exe'
-$config = Join-Path $env:RUNNER_TEMP 'priconfig.xml'
-Invoke-Tool $makepri @('createconfig', '/cf', $config, '/dq', 'en-US', '/pv', '10.0.0', '/o')
-# One package holds every image: no separate resource packs per scale.
-[xml]$pri = Get-Content $config -Raw
-$pri.resources.packaging | ForEach-Object { $_.ParentNode.RemoveChild($_) | Out-Null }
-$pri.Save($config)
-Invoke-Tool $makepri @('new', '/pr', $stage, '/cf', $config, '/of', (Join-Path $stage 'resources.pri'), '/o')
-
-New-Item -ItemType Directory -Force store | Out-Null
-Invoke-Tool (Get-SdkTool 'makeappx.exe') @('pack', '/d', $stage, '/p', 'store/Ibis-Windows.msix', '/o')
-"Built store/Ibis-Windows.msix: $name $packageVersion"

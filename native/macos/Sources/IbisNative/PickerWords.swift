@@ -3,9 +3,10 @@ import Foundation
 
 enum PickerWord {
     case about
-    case accessAdd
+    case accessDrag
     case accessTitle
-    case accessWait
+    case accessTurnOn
+    case accessWhy
     case actionsTitle
     case add
     case after
@@ -22,6 +23,7 @@ enum PickerWord {
     case changed
     case choose
     case chooseHint
+    case chooseLibrary
     case chooseLibraryFile
     case chooseTitle
     case cited
@@ -145,13 +147,13 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
-    case showInFinder
     case startOver
     case system
     case token
     case tryAgain
     case undo
     case untitled
+    case useLibrary
     case usePreviousZotero
     case useZotero
     case windowMenu
@@ -226,9 +228,10 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .enUS: [
             .about: "About Ibis",
-            .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
+            .accessDrag: "Not there? Drag this icon in.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
-            .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
+            .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
+            .accessWhy: "{IBIS_VALUE} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
@@ -245,6 +248,7 @@ enum PickerWords {
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibrary: "Choose Source…",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
@@ -368,13 +372,13 @@ enum PickerWords {
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
-            .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
             .untitled: "Untitled",
+            .useLibrary: "Use Library",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
             .windowMenu: "Window",
