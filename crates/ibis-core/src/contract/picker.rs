@@ -3,7 +3,7 @@
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
-use crate::destination::{AppPaste, FormatFrom};
+use crate::destination::{AppPaste, FormatFrom, FormatKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -256,6 +256,38 @@ pub struct PickerFormsRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct PickerWhyFormatRequest {
+    pub ticket: String,
+    pub content_hash: String,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerWhyFormat {
+    pub title: String,
+    pub reason: String,
+    pub use_once_label: String,
+    pub make_default_label: String,
+    /// The format in use first, then the one it stands in for, if different.
+    pub options: Vec<PickerWhyOption>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerWhyOption {
+    pub format: String,
+    pub name: String,
+    pub label: String,
+    /// This citation in this format, when it can be written.
+    pub text: Option<String>,
+    pub current: bool,
+    /// On a non-current option, Use once sends PickerIntent::UseFormat with
+    /// this ID. None returns to the destination's own format.
+    pub use_once: Option<String>,
+    /// The exact request Make default sends, when it applies.
+    pub make_default: Option<PickerChangeFormatRequest>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct PickerDeliverRequest {
     pub ticket: String,
     pub content_hash: String,
@@ -322,6 +354,7 @@ pub enum PickerActionId {
     Page,
     Peek,
     Format,
+    WhyFormat,
     KeepOrder,
     Undo,
     StartOver,
@@ -594,7 +627,9 @@ pub struct PickerPracticePreview {
 pub struct PickerFormatScope {
     pub format: Option<String>,
     pub from: FormatFrom,
+    pub kind: FormatKind,
     pub usual_format: Option<String>,
+    pub usual_suggested: bool,
     pub remembers_for: Option<String>,
     pub remembered_for: Option<String>,
     pub project: Option<String>,
@@ -609,7 +644,7 @@ pub struct PickerFormatRequest {}
 
 /// Remember or forget the format for the captured destination, if the scope
 /// the shell saw is still current.
-#[derive(Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerChangeFormatRequest {
     Remember {

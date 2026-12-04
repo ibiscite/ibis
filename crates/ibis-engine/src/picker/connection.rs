@@ -468,6 +468,15 @@ impl<'a> Connection<'a> {
                     ErrorCode::Cancelled.into()
                 })
             }),
+            ShellMethod::WhyFormat => answer::<shell_methods::WhyFormat>(params, |request| {
+                self.session
+                    .why_format(&self.engine, request, Cancellation::default())
+                    .map_err(|error| {
+                        self.services.problems.note(method.as_str(), error.problem());
+                        noted = true;
+                        ErrorCode::Cancelled.into()
+                    })
+            }),
             ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
                 settings::native::read_settings(request, &self.owner(), self.opened().as_ref())
             }),

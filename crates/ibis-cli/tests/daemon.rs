@@ -930,6 +930,8 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
+    let why = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"]});
+    transcripts.push(("picker-why-format", shell_turn(engine, "picker/why-format", why)));
     let format = shell_turn(engine, "picker/format", json!({}));
     let expected = reply(&format)["result"]["format_scope"].clone();
     assert!(expected["remembers_for"].is_string(), "{format:?}");

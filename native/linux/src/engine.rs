@@ -2,9 +2,9 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    ShellError,
+    DeliveryId, PickerAction, PickerActionId, PickerChangeFormatRequest, PickerDeliverRequest, PickerIntent,
+    PickerNoticeCopyReason, PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow,
+    PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
@@ -75,7 +75,9 @@ pub enum Turn {
     Search(String),
     Move(i32),
     Highlight(ItemRef),
-    UseFormat(String),
+    UseFormat(Option<String>),
+    WhyFormat(PickerWhyFormatRequest),
+    ChangeFormat(PickerChangeFormatRequest),
     Copy(Preview, String),
 }
 
@@ -85,6 +87,7 @@ pub enum Reply {
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
+    WhyFormat(PickerWhyFormat),
     Copy(String),
 }
 
@@ -134,7 +137,11 @@ impl Stream {
             Turn::Search(query) => self.act(&PickerIntent::Type { query }),
             Turn::Move(step) => self.act(&PickerIntent::Move { step }),
             Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
-            Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
+            Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id }),
+            Turn::WhyFormat(request) => self.call::<shell_methods::WhyFormat>(&request).map(Reply::WhyFormat),
+            Turn::ChangeFormat(request) => self
+                .call::<shell_methods::ChangeFormat>(&request)
+                .map(|state| Reply::State(Box::new(state))),
             Turn::Copy(preview, delivery) => {
                 let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
                     ticket: preview.ticket,

@@ -17,6 +17,8 @@ mod draft;
 mod format_scope;
 mod practice;
 mod session;
+#[cfg(test)]
+mod why_format_tests;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
 pub use format_scope::{change_format, read_format, scope_is_current};

@@ -24,6 +24,7 @@ extension PickerStore {
         return switch id {
         case .focusFooter: searchField?.hasFocus == true
         case .format: !isChangingFormat
+        case .whyFormat: !isChangingFormat && settled
         case .chooseLibrary, .locateLibrary: !choosingLibrary
         default: true
         }
@@ -68,6 +69,7 @@ extension PickerStore {
         case .page: edit()
         case .peek: togglePeek()
         case .format: openFormatMenu()
+        case .whyFormat: explainFormat()
         case .keepOrder: keepOrder(!(state?.keepOrder ?? false))
         case .undo: undo()
         case .startOver: startOver()
@@ -199,6 +201,12 @@ extension PickerStore {
     func openFormatMenu() {
         guard canRun(.format), let scope = formatScope, let screen, let formats = catalog?.formats else { return }
         let menu = NSMenu()
+        if let why = action(.whyFormat) {
+            let item = PickerMenuItem(why.label) { [weak self] in self?.explainFormat() }
+            item.isEnabled = canRun(.whyFormat)
+            menu.autoenablesItems = false
+            menu.addItem(item)
+        }
         if let context = screen.formatContext { menu.addItem(.sectionHeader(title: context)) }
         let held = state?.formatHeld == true
         let remember = scope.project == nil && screen.formatOwner != nil

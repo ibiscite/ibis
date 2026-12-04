@@ -8,7 +8,9 @@ use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, Stream, Turn, action, row_date};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::{PickerActionId, PickerLibraryCondition, PickerState};
+use ibis_core::contract::picker::{
+    PickerActionId, PickerChangeFormatRequest, PickerLibraryCondition, PickerState, PickerWhyFormatRequest,
+};
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -312,7 +314,9 @@ enum Input {
     Search(String),
     Move(i32),
     Highlight(ItemRef),
-    UseFormat(String),
+    UseFormat(Option<String>),
+    WhyFormat,
+    ChangeFormat(PickerChangeFormatRequest),
     /// Copy the citation; from a row, only while the engine still highlights that row.
     Copy(Option<ItemRef>),
 }
@@ -386,7 +390,7 @@ impl Picker {
             .sensitive(false)
             .css_classes(["suggested-action"])
             .build();
-        let format = format::Selector::new();
+        let format = format::Selector::new(&search);
         let choose_library = gtk::Button::builder()
             .label(word("picker-choose-library-menu"))
             .halign(gtk::Align::Start)
@@ -526,7 +530,13 @@ impl Picker {
         let picker = Rc::downgrade(self);
         self.format.connect_select(move |id| {
             if let Some(picker) = picker.upgrade() {
-                picker.enqueue(Input::UseFormat(id));
+                picker.enqueue(Input::UseFormat(Some(id)));
+            }
+        });
+        let picker = Rc::downgrade(self);
+        self.format.connect_why(move || {
+            if let Some(picker) = picker.upgrade() {
+                picker.enqueue(Input::WhyFormat);
             }
         });
         self.choose_library.connect_clicked(glib::clone!(
@@ -708,6 +718,7 @@ impl Picker {
     }
 
     fn search_changed(self: &Rc<Self>) {
+        self.format.dismiss();
         self.search_revision.set(self.search_revision.get().wrapping_add(1));
         self.accept_row_input.set(false);
         self.ticket.take();
@@ -719,6 +730,7 @@ impl Picker {
                 Input::Open
                     | Input::ReadSettings
                     | Input::UseFormat(_)
+                    | Input::ChangeFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::SetPreference(..)
                     | Input::SetKey(..)
@@ -755,10 +767,19 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
+                Input::WhyFormat => {
+                    let ticket = self.ticket.borrow();
+                    let Some(preview) = ticket.as_ref() else { continue };
+                    Turn::WhyFormat(PickerWhyFormatRequest {
+                        ticket: preview.ticket.clone(),
+                        content_hash: preview.content_hash.clone(),
+                    })
+                }
+                Input::ChangeFormat(request) => Turn::ChangeFormat(request),
                 Input::Copy(row) => {
                     // A summon's reply can replace the rows a double-click chose from.
                     let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
-                    let Some(ticket) = self.ticket.take().filter(|_| !moved) else {
+                    let Some(ticket) = self.ticket.borrow_mut().take_if(|_| !moved && self.copy.is_sensitive()) else {
                         self.announce_status();
                         continue;
                     };
@@ -781,7 +802,8 @@ impl Picker {
             Turn::SetPreference(..) | Turn::SetKey(..) | Turn::OpenSettingsFile | Turn::ResetSettings
         );
         let presentation = self.presentation.get();
-        if !choosing_library && !reading_settings && !changing_preference {
+        if !choosing_library && !reading_settings && !changing_preference && !matches!(turn, Turn::WhyFormat(_)) {
+            self.format.dismiss();
             self.ticket.take();
             self.copy.set_sensitive(false);
         }
@@ -908,6 +930,27 @@ impl Picker {
                     picker.present_reply(opened.state, stream);
                 }
                 Ok(Reply::State(state)) => picker.present_reply(*state, stream),
+                Ok(Reply::WhyFormat(why)) => {
+                    if picker.presentation.get() == presentation && picker.search_revision.get() == submitted_revision {
+                        let use_once = Rc::downgrade(&picker);
+                        let make_default = use_once.clone();
+                        picker.format.show_why(
+                            why,
+                            move |id| {
+                                if let Some(picker) = use_once.upgrade() {
+                                    picker.enqueue(Input::UseFormat(id));
+                                }
+                            },
+                            move |request| {
+                                if let Some(picker) = make_default.upgrade() {
+                                    picker.enqueue(Input::ChangeFormat(request));
+                                }
+                            },
+                        );
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
                     if reading_settings {
@@ -999,8 +1042,9 @@ impl Picker {
         if let Some(copy) = copy {
             self.copy.set_label(&copy.label);
         }
-        let ticket = state.preview.filter(|_| copy.is_some_and(|copy| copy.enabled));
-        self.copy.set_sensitive(ticket.is_some());
+        let ticket = state.preview.filter(|preview| !preview.ticket.is_empty());
+        self.copy
+            .set_sensitive(ticket.is_some() && copy.is_some_and(|copy| copy.enabled));
         if results_changed && let Some(window) = self.search.root().and_downcast::<adw::ApplicationWindow>() {
             // GTK retains the last window height. Fit the new list without
             // resizing the window when only the selected row changes.

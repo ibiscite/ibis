@@ -192,9 +192,8 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         Settings => &["Control+,"],
         Actions if mac => &["Command+k"],
         Actions => &["Control+k"],
-        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | KeepOrder | StartOver | Library | Practice => {
-            &[]
-        }
+        RespondToNotice | DismissNotice | AllowPaste | LocateLibrary | WhyFormat | KeepOrder | StartOver | Library
+        | Practice => &[],
     }
 }
 
@@ -217,6 +216,7 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Page => "picker-native-edit-page",
         Peek => "palette-peek",
         Format => PickerFix::ChooseFormat.label_id(),
+        WhyFormat => "picker-why-title",
         KeepOrder => "picker-keep-my-order",
         Undo => "picker-undo",
         StartOver => "picker-native-start-over",
@@ -240,10 +240,10 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
     }
 }
 
-/// Keys that move the picker or deliver; people change the rest.
+/// Commands whose keys can be changed in Settings.
 pub const fn rebindable(command: PickerActionId) -> bool {
     use PickerActionId::*;
-    !matches!(command, FocusFooter | Toggle | Deliver)
+    !matches!(command, FocusFooter | Toggle | Deliver | WhyFormat)
 }
 
 /// Why the engine refuses a custom key.
@@ -358,7 +358,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 24] = {
+pub const COMMANDS: [PickerActionId; 25] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -366,6 +366,7 @@ pub const COMMANDS: [PickerActionId; 24] = {
         Page,
         Peek,
         Format,
+        WhyFormat,
         KeepOrder,
         Undo,
         StartOver,
