@@ -617,6 +617,10 @@ fn search_and_cite_name_a_card_for_hosts_with_mcp_apps() {
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     assert_eq!(card, ["search", "cite"]);
+    // The card sits beside Claude Code's whole-answer hint, not in its place.
+    for tool in tools["result"]["tools"].as_array().unwrap() {
+        assert!(tool["_meta"]["anthropic/maxResultSizeChars"].is_u64(), "{tool}");
+    }
 
     let listed = handle(&engine, &modern(3, "resources/list", json!({}))).unwrap();
     let listed = listed["result"]["resources"].as_array().unwrap();
