@@ -6,8 +6,8 @@
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
-use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
-use ibis_engine::{PickerMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
+use ibis_core::contract::{ErrorCode, FormDetails};
+use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +40,8 @@ fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
         assert_eq!(reply["jsonrpc"], "2.0", "{at}");
         assert_eq!(request["id"], reply["id"], "{at}");
         let method = request["method"].as_str().unwrap().to_owned();
-        if method == "picker/deliver" && reply.get("result").is_some() {
+        let held = ShellMethod::parse(&method).is_some_and(|method| method.turn() == ibis_engine::Turn::Held);
+        if held && reply.get("result").is_some() {
             let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
             assert!(
                 acknowledgement.is_some_and(Value::is_boolean),
@@ -80,7 +81,7 @@ pub fn check_and_write(transcripts: &[(&str, Vec<Value>)]) {
 }
 
 fn schemas() -> BTreeMap<String, (Value, Value)> {
-    let Value::Array(rows) = PickerMethod::schemas() else {
+    let Value::Array(rows) = ShellMethod::schemas() else {
         panic!("the method schemas are a list")
     };
     rows.into_iter()
@@ -124,8 +125,9 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let (params, result) = &schemas[&turn.method];
             check(params, &turn.params, &format!("{at} params"));
             if let Some(error) = turn.reply.get("error") {
-                // Refusals carry the engine's typed error, with the JSON-RPC code for its kind.
-                let decoded: EngineError = serde_json::from_value(error["data"].clone()).unwrap();
+                // Refusals carry the shell's error, words included, with the JSON-RPC code for its kind.
+                let decoded: ShellError = serde_json::from_value(error["data"].clone()).unwrap();
+                assert!(!decoded.text.trim().is_empty(), "{at} has no words");
                 let code = match decoded.code {
                     ErrorCode::Usage => -32601,
                     ErrorCode::BadInput => -32602,
@@ -141,19 +143,20 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             }
             let reply = &turn.reply["result"];
             check(result, reply, &format!("{at} result"));
-            let method = PickerMethod::parse(&turn.method).unwrap();
+            let method = ShellMethod::parse(&turn.method).unwrap();
             let decoded = match method {
-                PickerMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
-                PickerMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
-                PickerMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
-                PickerMethod::Act => decode::<PickerIntent, PickerState>(turn),
-                PickerMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
-                PickerMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
-                PickerMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
-                PickerMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
-                PickerMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
-                PickerMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
-                PickerMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
+                ShellMethod::CapturePolicy => decode::<PickerCapturePolicyRequest, PasteChoice>(turn),
+                ShellMethod::Open => decode::<PickerOpenRequest, PickerOpenResult>(turn),
+                ShellMethod::PracticeOpen => decode::<PickerPracticeOpenRequest, PickerPracticeResult>(turn),
+                ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
+                ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
+                ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
+                ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
+                ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
+                ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
+                ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
+                ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
             // Every field survives decoding: the engine type writes the same bytes back.
             assert_eq!(
@@ -172,7 +175,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     };
     let reply = |name: &str| turn(name, 0)["result"].clone();
     let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
-    let refusal = |name: &str| serde_json::from_value::<EngineError>(turn(name, 0)["error"]["data"].clone()).unwrap();
+    let refusal = |name: &str| serde_json::from_value::<ShellError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
     let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report")).unwrap();
     assert_eq!(report.engine, AnsweringEngine::Private);
@@ -205,7 +208,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
-    assert_eq!(both.citation[0].row.title.as_deref(), Some("Invented Lantern"));
+    assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
     assert!(!delivered.paste);

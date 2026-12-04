@@ -27,6 +27,7 @@ public sealed partial class PickerWindow : Window
     private PickerEngine? engine;
     private SettingsWindow? settingsWindow;
     private SettingsResult? savedSettings;
+    private bool preferencesChanged;
     private PickerLibrary? library;
     private string? libraryProblem;
     private string? copyConfirmation;
@@ -194,10 +195,10 @@ public sealed partial class PickerWindow : Window
                 ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
                 : opened.State;
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusal)
         {
             opened = null;
-            libraryProblem = SettingsDeclaration.Text("requestFailed");
+            libraryProblem = refusal.Error.Text;
         }
         if (closing.IsCancellationRequested)
             return;
@@ -370,7 +371,11 @@ public sealed partial class PickerWindow : Window
         initialFocusPending = false;
         var window = new SettingsWindow(
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
-            (key, value) => Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(key, value, closing.Token))),
+            (key, value) =>
+            {
+                preferencesChanged = true;
+                Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(key, value, closing.Token)));
+            },
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>
@@ -383,7 +388,13 @@ public sealed partial class PickerWindow : Window
             settingsWindow = null;
             if (closing.IsCancellationRequested)
                 return;
+            bool shown = AppWindow.IsVisible;
             ShowPopup();
+            // A picker left open under Settings opens again, so Return and its
+            // button follow the preferences just changed.
+            if (shown && preferencesChanged && engine is not null)
+                OpenForTarget();
+            preferencesChanged = false;
             dispatcher.TryEnqueue(() =>
             {
                 if (!closing.IsCancellationRequested && settingsWindow is null && !origin.Focus(FocusState.Programmatic))
@@ -421,13 +432,13 @@ public sealed partial class PickerWindow : Window
                 await OpenLibrary(client, initial: false, confirmed: state);
             }
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException refusal)
         {
             if (chooser is null)
-                settingsWindow?.ShowFailure(SettingsDeclaration.Text("requestFailed"));
+                settingsWindow?.ShowFailure(refusal.Error.Text);
             else
             {
-                chooser.ShowLibraryProblem(SettingsDeclaration.Text("requestFailed"));
+                chooser.ShowLibraryProblem(refusal.Error.Text);
                 libraryRefused = true;
             }
         }
@@ -641,10 +652,10 @@ public sealed partial class PickerWindow : Window
                 {
                     await next(connected);
                 }
-                catch (PickerRequestException)
+                catch (PickerRequestException refusal)
                 {
                     if (!closing.IsCancellationRequested)
-                        Status.Text = SettingsDeclaration.Text("requestFailed");
+                        Status.Text = refusal.Error.Text;
                 }
             }
         }

@@ -673,19 +673,19 @@ pub fn picker_daemon() -> io::Result<()> {
 /// that word, as the macOS app does around its own turn.
 fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
-    use ibis_engine::PickerMethod;
+    use ibis_engine::ShellMethod;
     use picker::Wire;
 
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        match rpc::parse_message_for(&frame, PickerMethod::parse) {
+        match rpc::parse_message_for(&frame, ShellMethod::parse) {
             Message::Request(Request {
                 id: Some(id), method, ..
             }) => {
-                let deliver = matches!(method, PickerMethod::Deliver);
-                let _held = match &fence {
-                    Some(endpoint) if deliver => match endpoint.0.lock("delivery")? {
-                        Some(held) => Some(held),
+                let held = method.turn() == ibis_engine::Turn::Held;
+                let _fence = match &fence {
+                    Some(endpoint) if held => match endpoint.0.lock("delivery")? {
+                        Some(lock) => Some(lock),
                         // Another delivery, or a restart, holds the fence. The
                         // engine would take theirs for this turn's, so the turn
                         // is not forwarded and nothing is copied.
@@ -698,7 +698,7 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                     _ => None,
                 };
                 let reply: Value = engine.exchange(frame)?;
-                if deliver && reply.get("result").is_some() {
+                if held && reply.get("result").is_some() {
                     shell.send_in_time(&reply)?;
                     let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
                     engine.send(&Value::Bool(acknowledged))?;
@@ -706,7 +706,8 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                     shell.send(&reply)?;
                 }
             }
-            Message::Reply(reply) => shell.send(&reply)?,
+            // The engine refuses a frame its table cannot answer, in the shell's words.
+            Message::Reply(_) => shell.send(&engine.exchange::<Value>(frame)?)?,
             _ => {}
         }
     }
@@ -734,13 +735,8 @@ fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connect
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio(nightly: bool) -> io::Result<()> {
-    let profile = if nightly {
-        crate::app_libraries::NIGHTLY_PROFILE.0
-    } else {
-        picker::PRIVATE_PROFILE
-    };
-    private_picker(profile, true)
+pub fn picker_stdio() -> io::Result<()> {
+    private_picker(picker::PRIVATE_PROFILE, true)
 }
 
 fn private_picker(profile: &str, paste: bool) -> io::Result<()> {

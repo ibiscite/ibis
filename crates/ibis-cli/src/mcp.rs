@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, mpsc};
 #[cfg(test)]
 mod cancellation_tests;
 
+mod elicit;
 mod errors;
 mod prompts;
 mod resources;
@@ -537,13 +538,56 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str);
-            let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let original = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            // A 2026-07-28 client with forms is asked for each quotation's
+            // page; its retry carries the answers, and a declined one is not
+            // asked again.
+            let forms =
+                modern && name == Some("cite") && elicit::can_ask(meta.and_then(|meta| meta.get(CAPABILITIES_KEY)));
+            let retry = forms && (params.get("inputResponses").is_some() || params.get("requestState").is_some());
+            let (arguments, answers) = if retry {
+                match elicit::answered(&params, &original) {
+                    Ok(answered) => answered,
+                    Err(message) => return Some(error(id, -32602, message)),
+                }
+            } else {
+                (original.clone(), elicit::Answers::default())
+            };
+            let missing = if forms {
+                elicit::unlocated(&arguments, &answers.declined)
+            } else {
+                Vec::new()
+            };
             let writes = session.proposals.is_some();
             let writing = session.proposals.as_ref().map(|proposals| tools::Writing {
                 proposals,
                 client: session.client.as_deref().unwrap_or_default(),
             });
             match tools::offered_tool(engine, &session.formats, writes, name) {
+                // The rest of the request is checked first, with a stand-in
+                // page, so the person is asked only about a citation that
+                // can be made, and about works the library holds.
+                Some(tool) if !missing.is_empty() => {
+                    let trial = tools::call(
+                        engine,
+                        session.library_problem.as_ref(),
+                        &session.formats,
+                        tool,
+                        &elicit::trial(&arguments, &missing),
+                        cancel,
+                        session.submission.as_deref(),
+                        None,
+                    );
+                    if trial["isError"] == true {
+                        trial
+                    } else {
+                        let asks: Vec<(usize, String)> = missing
+                            .iter()
+                            .map(|&index| (index, tools::quoted_work(engine, &arguments["items"][index], cancel)))
+                            .collect();
+                        elicit::question(&original, &asks, &answers)
+                    }
+                }
                 Some(tool) => tools::call(
                     engine,
                     session.library_problem.as_ref(),
@@ -568,7 +612,9 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         _ => return Some(error(id, -32601, "Method not found")),
     };
     if modern || method == "server/discover" {
-        result["resultType"] = json!("complete");
+        if result.get("resultType").is_none() {
+            result["resultType"] = json!("complete");
+        }
         if result.get("_meta").is_none() {
             result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
         }

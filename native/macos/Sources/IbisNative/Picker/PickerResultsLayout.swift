@@ -25,7 +25,7 @@ struct PickerResultsLayout {
         }
         self.rows = rows
         let contentHeight = y + grid.resultsInset
-        preferredHeight = min(contentHeight, 8 * rowHeight + 2 * grid.heading + 2 * grid.resultsInset)
+        preferredHeight = Self.band(grid: grid, density: density)
         let height = min(preferredHeight, max(0, window.height - top - bottom))
         viewport = CGRect(x: 0, y: top, width: window.width, height: height)
         maximumOffset = max(0, contentHeight - height)
@@ -38,6 +38,12 @@ struct PickerResultsLayout {
     }
 
     private static let rounding: CGFloat = 0.000_001
+
+    /// Room for eight rows under two headings, whatever the results hold, so the picker keeps
+    /// one height while it is open.
+    static func band(grid: PickerGrid, density: Density) -> CGFloat {
+        8 * grid.row(density) + 2 * grid.heading + 2 * grid.resultsInset
+    }
 
     func number(for item: ItemRef) -> Int? {
         numberedRows.firstIndex(of: item).map { $0 + 1 }

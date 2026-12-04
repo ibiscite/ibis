@@ -102,12 +102,12 @@ final class LoginOfferTests: XCTestCase {
         try await openRealPicker()
         XCTAssertEqual(store.engineNotice?.kind, .copy)
         XCTAssertEqual(store.engineNotice?.text, PickerPasteFeedback.reason(IbisCopyOnly))
-        XCTAssertEqual(store.height(grid), heightWithoutNotice + grid.status, accuracy: 1)
+        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
 
         decision = IbisCopied
         try await openRealPicker()
         XCTAssertTrue(offerIsVisible)
-        XCTAssertEqual(store.height(grid), heightWithoutNotice + grid.status, accuracy: 1)
+        XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
         store.type("lantern")
         try await eventually { store.query == "lantern" && store.settled }
         XCTAssertTrue(offerIsVisible)

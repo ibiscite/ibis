@@ -52,7 +52,7 @@ final class EngineClientTests: XCTestCase {
                                         reload: nil, resume: nil, site: nil)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
-        let practice = try await picker.practice(.open(language: .enUS))
+        let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "lantern"))
         XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
@@ -161,7 +161,7 @@ final class EngineClientTests: XCTestCase {
         case "$request" in
           *shortcut*)
             echo write >> "$(dirname "$0")/calls"
-            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
+            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
             reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"version":"fixture"}}' ;;
@@ -218,7 +218,7 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var textResets: [Bool] = []
-        let preferences = NativePreferences(engine: fixture.client(binary: helper)) { _, resetText in
+        let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _, resetText in
             textResets.append(resetText)
         }
         preferences.read()

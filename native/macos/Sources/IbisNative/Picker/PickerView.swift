@@ -62,7 +62,7 @@ struct PickerView: View {
                 if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
                     EmptyStateView(state: empty, store: store, grid: grid)
-                        .frame(height: store.emptyViewport(empty.kind, in: geometry.size, grid: grid))
+                        .frame(height: store.emptyViewport(in: geometry.size, grid: grid))
                         .anchor(.results)
                 } else if store.showsList {
                     Divider().frame(height: 1)
@@ -364,28 +364,23 @@ struct ResultRow: View {
 
     func titleLine(hovered: Bool) -> some View {
         let actionCount = (actions.toggle == nil ? 0 : 1) + (actions.peek == nil ? 0 : 1)
-        let showsActions = hovered && actionCount > 0
         let actionWidth = CGFloat(actionCount) * HoverButton.width(grid) + CGFloat(max(0, actionCount - 1)) * actionGap
-        return Text(row.title ?? PickerWords.text(.untitled))
-            .pickerText(.title, grid, selected: emphasized)
-            .lineLimit(1)
-            .anchor(.rowTitle, if: marksColumns)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: 18 * grid.s)
-            .mask {
-                HStack(spacing: 0) {
-                    Rectangle().fill(.white)
-                    if showsActions {
-                        LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: 16 * grid.s)
-                        Color.clear.frame(width: actionWidth)
-                    }
-                }
+        // The buttons keep their own room beside the title, so they never cover its words and
+        // the title does not move when they appear. The tooltip holds the whole title.
+        return HStack(spacing: actionGap) {
+            Text(row.title)
+                .pickerText(.title, grid, selected: emphasized)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .anchor(.rowTitle, if: marksColumns)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if hovered, actionCount > 0 {
+                hoverButtons.fixedSize()
+            } else if actionCount > 0 {
+                Color.clear.frame(width: actionWidth, height: 1)
             }
-            // The actions sit over the already-sized title line.
-            .overlay(alignment: .trailing) {
-                if showsActions { hoverButtons }
-            }
+        }
+        .frame(height: 18 * grid.s)
     }
 
     private var actionGap: CGFloat { 6 * grid.s }
@@ -406,7 +401,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -424,7 +419,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
+        var parts = [row.title] + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }
@@ -582,7 +577,7 @@ private struct EmptyStateView: View {
 
     @ViewBuilder private var actions: some View {
         if let primary = state.primary {
-            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .link) {
+            PickerTextAction(primary.label, grid: grid, style: store.isKey ? .prominent : .bordered) {
                 store.run(primary.id)
             }
             .disabled(!primary.enabled)
@@ -653,13 +648,13 @@ private struct Footer: View {
             .layoutPriority(1)
             .anchor(.delivery)
 
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K",
+            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
                              perform: store.openActionsMenu)
             .disabled(store.isOpening)
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerWords.text(.actionsTitle))
+            .help(PickerWords.text(.actionsTitle) + "  ⌘K")
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
@@ -675,9 +670,9 @@ private struct Footer: View {
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon,
-                         perform: deliver)
+        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
         .fixedSize()
+        .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
         .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
@@ -803,31 +798,6 @@ private struct DetailsPopover: View {
             let example = store.formExamples.first { $0.form == option.form }
             return example.map { $0.reason == nil && !($0.example ?? "").isEmpty } ?? false
         }
-    }
-}
-
-struct KeyCap: View {
-    let key: String
-    let grid: PickerGrid
-    let selected: Bool
-    let enabled: Bool
-
-    init(_ key: String, grid: PickerGrid, selected: Bool = false, enabled: Bool = true) {
-        self.key = key
-        self.grid = grid
-        self.selected = selected
-        self.enabled = enabled
-    }
-
-    var body: some View {
-        Text(key)
-            .font(grid.textFont(.key))
-            .foregroundStyle(grid.textColor(enabled ? .key : .quiet, selected: selected))
-            .padding(.horizontal, 5 * grid.s)
-            .padding(.vertical, 2 * grid.s)
-            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous)
-                .fill(Color.primary.opacity(enabled ? 0.07 : 0)))
-            .accessibilityHidden(true)
     }
 }
 

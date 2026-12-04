@@ -324,3 +324,225 @@ fn a_reply_crosses_the_daemon() {
     let back: crate::Reply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
     assert!(matches!(back, crate::Reply::Fields(FieldsResult::Refreshed(answer)) if answer.edits.len() == 1));
 }
+
+#[test]
+fn a_kept_copy_gets_its_own_id_and_custom_text_stays() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.fields[0].code = request.fields[0]
+        .code
+        .replace(r#""noteIndex":0"#, r#""noteIndex":0,"dontUpdate":true"#);
+    let mut copy = request.fields[0].clone();
+    copy.id = "copy".into();
+    request.fields.insert(1, copy);
+    request.fields[2].code = request.fields[2]
+        .code
+        .replace(r#""noteIndex":1"#, r#""noteIndex":1,"custom":"Ostrander, as I put it""#);
+    let answer = answer(&engine, &request);
+    let kept: Vec<_> = answer.kept.iter().map(|kept| (kept.id.as_str(), kept.reason)).collect();
+    assert_eq!(
+        kept,
+        [
+            ("c1", KeptReason::DontUpdate),
+            ("copy", KeptReason::DontUpdate),
+            ("c2", KeptReason::Edited)
+        ]
+    );
+    let copy = answer.edits.iter().find(|edit| edit.id == "copy").unwrap();
+    assert!(copy.code_only && copy.paragraphs.is_empty());
+    assert_ne!(code_json(&copy.code)["citationID"], "IbisCit1");
+    assert!(answer.edits.iter().all(|edit| edit.id == "copy" || edit.id == "bib"));
+}
+
+#[test]
+fn a_new_citation_writes_every_citation_of_its_work_with_the_library_record() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    // The document's copy is older than the library's.
+    let stale = request.fields[0]
+        .code
+        .replace("[[2024]]", "[[2023]]")
+        .replace("(Vale, 2024)", "(Vale, 2023)");
+    request.fields[0].code = stale;
+    request.fields[0].text = "(Vale, 2023)".into();
+    request
+        .fields
+        .push(field("new", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)]))));
+    let answer = answer(&engine, &request);
+    let texts: Vec<_> = answer
+        .edits
+        .iter()
+        .map(|edit| (edit.id.as_str(), edit.text.as_str()))
+        .collect();
+    assert_eq!(texts, [("old", "(Vale, 2024)"), ("new", "(Vale, 2024)")]);
+    let old = code_json(&answer.edits[0].code);
+    assert_eq!(
+        old["citationItems"][0]["itemData"]["issued"],
+        json!({"date-parts": [[2024]]})
+    );
+}
+
+#[test]
+fn an_unsorted_citation_keeps_its_order() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field(
+            "c1",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", None), cite("fen2023", None)])),
+        )],
+    };
+    let first = answer(&engine, &request);
+    assert_eq!(first.edits[0].text, "(Fen, 2023; Vale, 2024)");
+    apply(&mut request, &first);
+    request.fields[0].code = request.fields[0]
+        .code
+        .replace(r#""noteIndex":0"#, r#""noteIndex":0,"unsorted":true"#);
+    assert_eq!(answer(&engine, &request).edits[0].text, "(Vale, 2024; Fen, 2023)");
+}
+
+#[test]
+fn citations_do_not_move_between_text_and_notes_and_prefs_must_be_zoteros() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.style = Some("chicago-notes-bibliography".into());
+    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+    // With no citation yet, the preferences follow the style.
+    request.fields.retain(|field| field.id == "bib");
+    let notes = answer(&engine, &request);
+    assert!(notes.notes && notes.prefs.contains(r#"<pref name="noteType" value="1"/>"#));
+    request.prefs = Some(notes.prefs);
+    request.style = Some("apa".into());
+    assert!(!answer(&engine, &request).prefs.contains("noteType"));
+
+    let fixture = word_fixture("apa").prefs.unwrap();
+    for prefs in [
+        fixture.replace(r#"data-version="3""#, r#"data-version="999""#),
+        fixture.trim_end_matches("</data>").into(),
+    ] {
+        let mut request = word_fixture("apa");
+        request.prefs = Some(prefs);
+        assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadablePrefs);
+    }
+}
+
+#[test]
+fn too_many_new_references_are_refused_before_any_is_looked_up() {
+    let (engine, _folder) = open(None);
+    let request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: (0..2)
+            .map(|index| {
+                let cites = (0..501).map(|_| cite("absent", None)).collect();
+                field(&format!("c{index}"), 0, Some(FieldSet::Citation(cites)))
+            })
+            .collect(),
+    };
+    let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
+    assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
+}
+
+#[test]
+fn a_kept_citation_carries_the_newest_record_too() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    // An older copy of the work, reworded by hand.
+    request.fields[0].code = request.fields[0]
+        .code
+        .replace("[[2024]]", "[[2023]]")
+        .replace("(Vale, 2024)", "(Vale, 2023)");
+    request.fields[0].text = "Vale's (2023) lanterns".into();
+    request
+        .fields
+        .push(field("new", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)]))));
+    let second = answer(&engine, &request);
+    assert_eq!(second.kept[0].id, "old");
+    let old = second.edits.iter().find(|edit| edit.id == "old").unwrap();
+    assert!(old.code_only);
+    assert_eq!(
+        code_json(&old.code)["citationItems"][0]["itemData"]["issued"],
+        json!({"date-parts": [[2024]]})
+    );
+    // So the next refresh, with the library gone, keeps the newer record.
+    apply(&mut request, &second);
+    request.fields[0].text = "Vale's (2023) lanterns".into();
+    let (offline, _folder) = open(None);
+    let third = answer(&offline, &request);
+    assert!(third.edits.is_empty(), "{:?}", third.edits);
+}
+
+#[test]
+fn note_placement_and_kind_survive_a_restyle_and_prefs_must_parse() {
+    let (engine, _folder) = open(None);
+    // A style Ibis does not know, whose citations Zotero put in notes.
+    let mut request = word_fixture("notes");
+    let prefs = request.prefs.clone().unwrap();
+    request.prefs = Some(prefs.replace("styles/chicago-notes-bibliography", "styles/invented-house-notes"));
+    request.style = Some("apa".into());
+    assert_eq!(refused(&engine, &request), FieldsRefusal::NotesChange);
+
+    // Endnotes stay endnotes from one note style to another.
+    let mut request = word_fixture("notes");
+    request.prefs = Some(prefs.replace(r#""noteType" value="1""#, r#""noteType" value="2""#));
+    request.style = Some("china-national-standard-gb-t-7714-2025-note".into());
+    let restyled = answer(&engine, &request);
+    assert!(
+        restyled.prefs.contains(r#"<pref name="noteType" value="2"/>"#),
+        "{}",
+        restyled.prefs
+    );
+
+    for broken in [
+        prefs.replace("</prefs>", "</pref>"),
+        prefs.replace(r#"<style id"#, r#"<prefs><style id"#),
+        format!("{prefs}<data/>"),
+    ] {
+        let mut request = word_fixture("notes");
+        request.prefs = Some(broken);
+        assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadablePrefs);
+    }
+}
+
+#[test]
+fn the_item_limit_counts_the_citations_already_there() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field("old", 0, Some(FieldSet::Citation(vec![cite("vale2024", None)])))],
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    let one = request.fields[0].clone();
+    request.fields = (0..1000)
+        .map(|index| Field {
+            id: format!("c{index}"),
+            ..one.clone()
+        })
+        .collect();
+    request
+        .fields
+        .push(field("new", 0, Some(FieldSet::Citation(vec![cite("absent", None)]))));
+    let failure = engine.document_fields(&request, &Cancellation::default()).unwrap_err();
+    assert_eq!(failure.citation_error, Some(CitationError::TooManyItems));
+}

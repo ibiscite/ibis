@@ -1407,7 +1407,7 @@
             "delimiter": null,
             "exclusive": false,
             "global": false,
-            "help": "The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst; it is never changed",
+            "help": "The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed",
             "hidden": false,
             "ignoreCase": false,
             "index": 1,
