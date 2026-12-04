@@ -97,10 +97,18 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
             reloadLibrary: { [weak self] in self?.store.reload() },
             openPicker: { [weak self] in
-                // Once the welcome has closed and Ibis has stepped back, the picker opens over that app.
-                Task { @MainActor in
-                    await Task.yield()
-                    self?.toggle()
+                // The welcome has closed. Once Ibis has stepped back, the picker opens over that app,
+                // as the shortcut does; with another Ibis window open, Ibis stays in front.
+                Task { @MainActor [weak self] in
+                    let ibis = ProcessInfo.processInfo.processIdentifier
+                    var waited = 0
+                    while waited < 50, self?.ibisWindowOpen == false,
+                          NSWorkspace.shared.frontmostApplication?.processIdentifier == ibis {
+                        try? await Task.sleep(for: .milliseconds(20))
+                        waited += 1
+                    }
+                    guard let self, !panel.pickerIsOpen else { return }
+                    toggle()
                 }
             },
             applied: { [weak self] saved, resetText in
@@ -227,7 +235,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if hasVisibleWindows, settingsWindow?.window?.isMainWindow == true { return true }
+        if hasVisibleWindows, settingsWindow?.window?.isMainWindow == true || welcomeWindow?.window?.isMainWindow == true {
+            return true
+        }
         showPicker(for: .reopen)
         return false
     }

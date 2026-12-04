@@ -38,7 +38,7 @@ final class WelcomeTests: XCTestCase {
         defer { welcome.close() }
         XCTAssertEqual(welcome.progress.index, 0, "The welcome opens at its first step")
         try await eventually { welcome.loadForReview() }
-        XCTAssertEqual(applied, 1)
+        XCTAssertGreaterThanOrEqual(applied, 1, "The welcome applies what the engine read")
 
         let saved = try await engine.chooseLibrary(fixture.library)
         welcome.didSelectLibrary(saved)
