@@ -276,12 +276,19 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
   settles. VoiceOver reads the result count after typing, new notices and
   changes to the citation, including Undo and Start Over. ⇧↩ reads the
   reference it added; Tab moves focus.
-- **Updates apply when nobody is using Ibis.** Sparkle downloads and verifies
-  an update in the background. Ibis installs it and relaunches, quietly, once
-  the picker is hidden with no citation in progress and no Settings, Library or
-  About window, shortcut recording or permission guide is open. **Restart to
-  Update** in the menu bar applies it at once when the picker is closed and no
-  citation is in progress. If macOS dropped the paste permission during the
+- **Updates apply when nobody is using Ibis, and say what they are doing.**
+  Sparkle downloads and verifies an update in the background. Ibis installs it
+  and relaunches, quietly, once the picker is hidden with no citation in
+  progress and no Settings, Library or About window, shortcut recording or
+  permission guide is open. No update window ever opens. Settings › Updates
+  shows the engine's words for each phase (not checked, last checked, checking,
+  available, downloading with a progress bar, ready, couldn't check) with its
+  one button: Check Now, Install and Relaunch, or Restart to Update. Keep Ibis
+  up to date turns automatic downloads off; a found update then waits for
+  Install and Relaunch. The Ibis menu and the menu bar menu carry the same
+  item, Check for Updates… until an update is found. A staged update offers
+  one picker notice. **Restart to Update** applies it at once when the picker
+  is closed and no citation is in progress. If macOS dropped the paste permission during the
   update, the permission alert opens after the relaunch, but only when the build
   it updated from had recorded the permission as on; otherwise the person turns
   Ibis on again in Accessibility. See [0019](../decisions/0019-updates.md).

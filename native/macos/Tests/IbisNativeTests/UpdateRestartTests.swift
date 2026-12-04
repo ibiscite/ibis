@@ -86,7 +86,7 @@ final class UpdateRestartTests: XCTestCase {
 
     #if canImport(Sparkle)
     @MainActor
-    func testStagedRestartRechecksTheDraftAndHasNoKeyEquivalent() async throws {
+    func testStagedRestartRechecksTheDraft() async throws {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
@@ -118,7 +118,7 @@ final class UpdateRestartTests: XCTestCase {
             bundle: bundle, staged: StagedUpdate(canRestart: { store.canRestartForUpdate },
                                                  isIdle: { false }, defaults: TestDefaults())))
         let sparkle = SPUUpdater(hostBundle: bundle, applicationBundle: bundle, userDriver: subject, delegate: subject)
-        XCTAssertNil(subject.restartItem)
+        XCTAssertFalse(subject.status.isReady)
         XCTAssertEqual(subject.releaseNotes?.string, "Library access is easier to find.\nThe picker restores a saved shortcut.")
 
         var installs = 0
@@ -126,11 +126,7 @@ final class UpdateRestartTests: XCTestCase {
             XCTAssertTrue(subject.restarting)
             installs += 1
         })
-        let item = try XCTUnwrap(subject.restartItem)
-        let action = try XCTUnwrap(item.action)
-        XCTAssertEqual(item.title, "Restart to Update")
-        XCTAssertTrue(item.keyEquivalent.isEmpty)
-        XCTAssertTrue(item.isEnabled)
+        XCTAssertEqual(subject.status.menuEntry, .init(title: "Restart to Update", isEnabled: true, action: .restartToUpdate))
 
         store.present(app: nil)
         try await eventually { store.settled && store.libraryReady }
@@ -140,9 +136,9 @@ final class UpdateRestartTests: XCTestCase {
         store.dismiss()
         try await store.waitForDismissal()
         XCTAssertFalse(subject.canTerminate)
-        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        subject.status.performMenuEntry()
         XCTAssertEqual(installs, 0)
-        XCTAssertFalse(try XCTUnwrap(subject.restartItem).isEnabled)
+        XCTAssertFalse(subject.status.menuEntry.isEnabled)
 
         store.present(app: nil)
         try await eventually { store.settled && store.resumed != nil && store.added.count == 1 }
@@ -151,14 +147,14 @@ final class UpdateRestartTests: XCTestCase {
         store.dismiss()
         try await store.waitForDismissal()
         XCTAssertTrue(subject.canTerminate)
-        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        subject.status.performMenuEntry()
         XCTAssertTrue(subject.restarting)
-        XCTAssertNil(subject.restartItem)
-        XCTAssertTrue(NSApp.sendAction(action, to: item.target, from: item))
+        XCTAssertFalse(subject.status.menuEntry.isEnabled)
+        subject.status.performMenuEntry()
         XCTAssertEqual(installs, 1)
         subject.updater(sparkle, didFinishUpdateCycleFor: .updatesInBackground, error: CocoaError(.userCancelled))
         XCTAssertFalse(subject.restarting)
-        XCTAssertNil(subject.restartItem)
+        XCTAssertFalse(subject.status.isReady)
     }
     #endif
 

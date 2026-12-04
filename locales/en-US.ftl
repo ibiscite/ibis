@@ -513,9 +513,15 @@ settings-updates-checked = Last checked { $value }
 settings-updates-never = Not checked yet
 settings-updates-checking = Checking…
 # $value is the new version, such as 0.5.
+settings-updates-available = Ibis { $value } is available
+# $value is the new version, such as 0.5.
+settings-updates-downloading = Downloading Ibis { $value }…
+settings-updates-failed = Couldn’t check. Ibis tries again later.
+# $value is the new version, such as 0.5.
 settings-updates-ready = Ibis { $value } is ready
 settings-updates-check-now = Check Now
 settings-updates-restart = Restart to Update
+settings-updates-install = Install and Relaunch
 settings-updates-automatic = Keep Ibis up to date
 settings-updates-automatic-line = Installs a new version while you are not using Ibis.
 settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.

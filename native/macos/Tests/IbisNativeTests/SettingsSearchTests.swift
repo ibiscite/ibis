@@ -18,9 +18,10 @@ final class SettingsSearchTests: XCTestCase {
     }
 
     func testEveryDeclaredRowIsFoundByItsOwnLabel() {
+        let everything = SettingsCapabilities(updates: true)
         for page in SettingsDeclaration.pages {
-            for row in page.groups.flatMap(\.rows) where row.isSupported {
-                let found = SettingsMatch.search(SettingsDeclaration.text(row.label))
+            for row in page.groups.flatMap(\.rows) where everything.supports(row) {
+                let found = SettingsMatch.search(SettingsDeclaration.text(row.label), in: everything)
                 XCTAssertEqual(found.first?.row.id, row.id, "A row's own label finds it first")
                 XCTAssertEqual(found.first?.pane, page.id)
             }
