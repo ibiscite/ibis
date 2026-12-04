@@ -735,7 +735,21 @@ fn a_pasted_list_cites_every_key_in_order() {
         json!({"intent":"type","query":"fen2023, vale2024"}),
     );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
-    assert_eq!(cited, [fen, vale]);
+    assert_eq!(cited, [fen.clone(), vale.clone()]);
+    // Keys separated only by spaces are a list too, when every word is a key.
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 fen2023"}),
+    );
+    let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
+    assert_eq!(cited, [vale, fen]);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 harbour"}),
+    );
+    assert!(state.citation.len() < 2, "a word that is not a key keeps the search");
     let state = act(
         &mut picker,
         &engine,
@@ -759,7 +773,8 @@ fn picker_screen_distinguishes_an_empty_library_from_first_run() {
     );
     let empty = state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::NewLibrary));
-    assert!(empty.primary.is_none());
+    assert!(empty.title.starts_with("No references in"), "an empty library says so");
+    assert!(!empty.return_runs_primary);
 
     let state = picker.open(
         &engine,
@@ -939,8 +954,13 @@ fn picker_open_names_the_library_and_offers_its_fix() {
 
     let zotero = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
     let sharing_off = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSharingOff);
-    let empty = open(Some(&zotero), Some(sharing_off)).state.screen.empty.unwrap();
+    let opened = open(Some(&zotero), Some(sharing_off));
+    assert!(opened.status[0].fix == Some(PickerFix::OpenZotero));
+    let empty = opened.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    let primary = empty.primary.as_ref().unwrap();
+    assert!(matches!(primary.id, PickerActionId::OpenSource) && primary.enabled);
+    assert_eq!(primary.label, "Open Zotero");
     assert_eq!(
         empty.detail.as_deref(),
         Some(
@@ -1043,5 +1063,35 @@ fn picker_words_reject_transport_diagnostics() {
     );
     for language in Language::ALL {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
+    }
+}
+
+#[test]
+fn a_format_owner_is_named_by_its_app_never_its_id() {
+    let (_dir, engine) = two_books();
+    for (id, named) in [
+        ("org.example.inventededitor", None),
+        ("winword.exe", Some("Microsoft Word")),
+    ] {
+        let mut picker = PickerSession::default();
+        let state = picker.open(
+            &engine,
+            ready_library(),
+            PickerFormatScope {
+                from: FormatFrom::Suggestion,
+                remembers_for: Some(id.into()),
+                ..scope("apa")
+            },
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        let context = state.screen.format_context.unwrap();
+        assert!(!context.contains(id), "{context}");
+        assert_eq!(
+            named.is_some_and(|name| context.contains(name)),
+            named.is_some(),
+            "{context}"
+        );
     }
 }

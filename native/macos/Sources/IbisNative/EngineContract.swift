@@ -580,6 +580,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case openZotero = "open-zotero"
     case allowPaste = "allow-paste"
 }
 

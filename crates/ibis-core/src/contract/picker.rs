@@ -170,6 +170,8 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+    /// Zotero runs without sharing: open it to turn sharing on.
+    OpenZotero,
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
 }
@@ -184,6 +186,7 @@ impl PickerFix {
             Self::ChooseFormat => "picker-change-format",
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
+            Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
         }
     }

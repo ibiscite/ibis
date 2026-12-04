@@ -218,6 +218,7 @@ cause-tex-command = it uses a TeX command Ibis does not understand, kept as writ
 cause-unknown-field = a field is not one the format has, so it is left out
     .field = { $field } is not a field the format has, so it is left out
 cause-value = a value cannot be read as written
+cause-keys-not-moved = Better BibTeX has not yet moved its keys into Zotero; open Zotero once so it can finish
     .field = { $field } cannot be read as written
 
 ## The command line’s own sentences about a refusal.
@@ -1084,11 +1085,13 @@ onboarding-done = Done
 onboarding-paste-title =
     { $platform ->
         [macos] Let Ibis paste for you
+        [windows] Ibis pastes for you
        *[other] You paste with Ctrl+V
     }
 onboarding-paste-line =
     { $platform ->
         [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
+        [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
        *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
     }
 onboarding-shortcut-title = Open Ibis from any app
@@ -2312,7 +2315,7 @@ picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-library-missing = { $name } can’t be found
+picker-native-library-missing = { $name } was moved or deleted. Choose it again.
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
@@ -2329,7 +2332,6 @@ picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.
 picker-native-no-search = The search is already clear.
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
-picker-native-missing-hint = It may have moved or been renamed.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
 picker-native-untitled = Untitled
