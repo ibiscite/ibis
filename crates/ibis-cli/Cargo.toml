@@ -15,6 +15,8 @@ ibis-engine = { path = "../ibis-engine" }
 # The built-in EndNote source adapter, served as `ibis __source endnote`.
 ibis-sources = { path = "../ibis-sources", features = ["documents", "endnote", "pdf-reader"] }
 serde_json = "1.0.154"
+# The digest of the skill it serves.
+sha2 = "0.11.1"
 serde = { version = "1.0.229", features = ["derive"] }
 jiff = "0.2.38"
 console = { version = "0.16.6", default-features = false, features = ["std"] }

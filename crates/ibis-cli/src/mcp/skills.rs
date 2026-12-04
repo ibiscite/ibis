@@ -1,0 +1,80 @@
+//! The `ibis-cite` skill, served with MCP's Skills extension. It is the
+//! plugin's own `SKILL.md`, so an agent reads the same instructions whether it
+//! came through the plugin or only through this server.
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+pub(super) const EXTENSION: &str = "io.modelcontextprotocol/skills";
+const URI: &str = "skill://ibis-cite/SKILL.md";
+const SKILL: &str = include_str!("../../../../plugins/ibis/skills/ibis-cite/SKILL.md");
+/// The skill changes only with the binary.
+const TTL_MS: u64 = 3_600_000;
+
+/// The methods [`answer`] serves.
+pub(super) const METHODS: [&str; 4] = ["skills/list", "skills/get", "resources/list", "resources/read"];
+
+/// The answer to one of [`METHODS`], or why a URI was refused.
+pub(super) fn answer(method: &str, params: &Value) -> Result<Value, &'static str> {
+    let known = params.get("uri").and_then(Value::as_str) == Some(URI);
+    let mut result = match method {
+        "skills/list" => json!({"skills": [entry()]}),
+        "resources/list" => json!({"resources": [{
+            "uri": URI, "name": "SKILL.md", "title": "Cite with Ibis", "mimeType": "text/markdown", "size": SKILL.len(),
+        }]}),
+        "skills/get" if known => json!({"skill": entry()}),
+        "resources/read" if known => json!({"contents": [{"uri": URI, "mimeType": "text/markdown", "text": SKILL}]}),
+        _ => return Err("Invalid params: unknown skill or resource"),
+    };
+    result["ttlMs"] = json!(TTL_MS);
+    result["cacheScope"] = json!("public");
+    Ok(result)
+}
+
+fn entry() -> Value {
+    json!({
+        "uri": URI,
+        "frontmatter": frontmatter(SKILL),
+        "resources": [{
+            "uri": URI,
+            "digest": format!("sha256:{}", hex(&Sha256::digest(SKILL.as_bytes()))),
+            "size": SKILL.len(),
+        }],
+    })
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The YAML frontmatter as JSON. It covers what `SKILL.md` holds: `key: value`
+/// lines and one level of nested keys; a test keeps the two in step.
+fn frontmatter(skill: &str) -> Value {
+    let mut fields = Map::new();
+    let mut nested: Option<(String, Map<String, Value>)> = None;
+    let body = skill.strip_prefix("---\n").and_then(|rest| rest.split_once("\n---\n"));
+    for line in body.map_or("", |(yaml, _)| yaml).lines() {
+        let indented = line.starts_with("  ");
+        let Some((key, value)) = line.trim().split_once(':') else {
+            continue;
+        };
+        let (key, value) = (key.trim().to_owned(), value.trim());
+        if indented {
+            if let Some((_, map)) = nested.as_mut() {
+                map.insert(key, json!(value));
+            }
+            continue;
+        }
+        if let Some((name, map)) = nested.take() {
+            fields.insert(name, Value::Object(map));
+        }
+        if value.is_empty() {
+            nested = Some((key, Map::new()));
+        } else {
+            fields.insert(key, json!(value));
+        }
+    }
+    if let Some((name, map)) = nested {
+        fields.insert(name, Value::Object(map));
+    }
+    Value::Object(fields)
+}

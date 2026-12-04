@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, mpsc};
 mod cancellation_tests;
 
 mod errors;
+mod skills;
 mod summary;
 mod tools;
 mod view;
@@ -480,7 +481,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
     let mut result = match method {
         "server/discover" => json!({
             "supportedVersions": supported_versions(),
-            "capabilities": {"tools": {}},
+            "capabilities": capabilities(),
             "instructions": instructions(session),
             "ttlMs": LIST_TTL_MS,
             "cacheScope": "public",
@@ -511,7 +512,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                     .into_iter()
                     .find(|version| Some(*version) == requested)
                     .unwrap_or(INITIALIZE_VERSIONS[0]),
-                "capabilities": {"tools": {}},
+                "capabilities": capabilities(),
                 "serverInfo": server_info(),
                 "instructions": instructions(session),
             })
@@ -548,6 +549,10 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 None => return Some(error(id, -32602, "Unknown tool")),
             }
         }
+        method if skills::METHODS.contains(&method) => match skills::answer(method, &params) {
+            Ok(result) => result,
+            Err(message) => return Some(error(id, -32602, message)),
+        },
         _ => return Some(error(id, -32601, "Method not found")),
     };
     if modern || method == "server/discover" {
@@ -555,6 +560,11 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
     }
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+/// Tools, and the `ibis-cite` skill served as a resource.
+fn capabilities() -> Value {
+    json!({"tools": {}, "resources": {}, "extensions": {skills::EXTENSION: {}}})
 }
 
 fn supported_versions() -> Vec<&'static str> {

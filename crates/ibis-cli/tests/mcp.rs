@@ -560,3 +560,63 @@ fn citing_a_doi_row_returns_choices_and_accepts_one_record() {
     assert_eq!(chosen["isError"], false);
     assert_eq!(chosen["structuredContent"]["text"], "[@ValeMarsh21]");
 }
+
+#[test]
+fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
+    use sha2::{Digest, Sha256};
+    let (_dir, engine) = engine();
+    let skill = include_str!("../../../plugins/ibis/skills/ibis-cite/SKILL.md");
+    let discover = handle(&engine, &modern(1, "server/discover", json!({}))).unwrap();
+    let capabilities = &discover["result"]["capabilities"];
+    assert!(capabilities["resources"].is_object());
+    assert!(capabilities["extensions"]["io.modelcontextprotocol/skills"].is_object());
+
+    let listed = handle(&engine, &modern(2, "skills/list", json!({}))).unwrap();
+    let entry = &listed["result"]["skills"][0];
+    assert_eq!(listed["result"]["resultType"], "complete");
+    assert!(listed["result"]["ttlMs"].is_u64() && listed["result"]["cacheScope"] == "public");
+    let uri = entry["uri"].as_str().unwrap();
+    assert_eq!(uri, "skill://ibis-cite/SKILL.md");
+    let digest: String = Sha256::digest(skill.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(
+        entry["resources"],
+        json!([{"uri": uri, "digest": format!("sha256:{digest}"), "size": skill.len()}])
+    );
+    // Every frontmatter field, nested ones included, as the YAML holds it.
+    let frontmatter = &entry["frontmatter"];
+    assert_eq!(frontmatter["name"], "ibis-cite");
+    assert_eq!(frontmatter["license"], "MIT");
+    assert_eq!(frontmatter["metadata"]["author"], "ibiscite");
+    let yaml = skill.split("\n---\n").next().unwrap();
+    let top: Vec<&str> = yaml
+        .lines()
+        .skip(1)
+        .filter(|line| !line.starts_with(' '))
+        .map(|line| line.split(':').next().unwrap())
+        .collect();
+    let mut keys: Vec<&str> = frontmatter.as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    let mut expected = top.clone();
+    expected.sort_unstable();
+    assert_eq!(keys, expected);
+    for line in yaml.lines().skip(1) {
+        let value = line.split_once(':').unwrap().1.trim();
+        assert!(
+            !value.starts_with(['"', '\'', '[', '{', '|', '>']),
+            "plain YAML only: {line}"
+        );
+    }
+
+    let got = handle(&engine, &modern(3, "skills/get", json!({"uri": uri}))).unwrap();
+    assert_eq!(&got["result"]["skill"], entry);
+    let read = handle(&engine, &modern(4, "resources/read", json!({"uri": uri}))).unwrap();
+    assert_eq!(read["result"]["contents"][0]["text"], skill);
+    assert_eq!(read["result"]["contents"][0]["mimeType"], "text/markdown");
+    for (id, method) in [(5, "skills/get"), (6, "resources/read")] {
+        let unknown = handle(&engine, &modern(id, method, json!({"uri": "skill://other/SKILL.md"}))).unwrap();
+        assert_eq!(unknown["error"]["code"], -32602);
+    }
+}

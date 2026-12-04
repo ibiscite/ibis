@@ -972,7 +972,11 @@ MCP configuration and a citation skill for Claude Code/Codex. Its server entry
 is the one `ibis agents setup` writes. It requires `ibis` on PATH and does not
 install the executable. It reads app libraries,
 stops if MCP is unavailable and requires confirmation of partial/typo matches.
-The skill directory can also be copied to a client's skill folder. Marketplace
+The skill directory can also be copied to a client's skill folder. The server
+serves the same `SKILL.md` itself with the MCP Skills extension
+(`skills/list`, `skills/get` and `resources/read` of
+`skill://ibis-cite/SKILL.md`), so a client that supports it, such as Claude
+Code in a terminal, offers `/ibis:ibis-cite` without the plugin. Marketplace
 or directory approval is not established by the repository configuration.
 
 Settings backup/restore instructions live in
