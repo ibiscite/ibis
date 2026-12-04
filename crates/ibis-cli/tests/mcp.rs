@@ -560,3 +560,68 @@ fn citing_a_doi_row_returns_choices_and_accepts_one_record() {
     assert_eq!(chosen["isError"], false);
     assert_eq!(chosen["structuredContent"]["text"], "[@ValeMarsh21]");
 }
+
+#[test]
+fn a_client_with_forms_asks_the_person_which_library_to_cite_from() {
+    let (dir, engine) = library(
+        "one.bib",
+        "@article{vale2021,title={Invented Marsh Lanterns},doi={10.1234/vale.2021}}",
+    );
+    let other = dir.path().join("two.bib");
+    std::fs::write(
+        &other,
+        "@article{ValeMarsh21,title={Invented Marsh Lanterns},doi={10.1234/vale.2021}}",
+    )
+    .unwrap();
+    engine.open_file_id(&other, &Cancellation::default()).unwrap();
+    let search = tool(&engine, "search", json!({"query": "vale2021"}));
+    let reference = search["structuredContent"]["hits"][0]["ref"].clone();
+    let cite = |id, extra: Value| {
+        let mut params = json!({"name": "cite", "arguments": {"format": "pandoc", "items": [{"ref": reference}]}});
+        for (key, value) in extra.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        let mut message = modern(id, "tools/call", params);
+        message["params"]["_meta"]["io.modelcontextprotocol/clientCapabilities"] = json!({"elicitation": {"form": {}}});
+        handle(&engine, &message).unwrap()["result"].clone()
+    };
+
+    let asked = cite(1, json!({}));
+    assert_eq!(asked["resultType"], "input_required", "{asked}");
+    let question = &asked["inputRequests"]["library-0"];
+    assert_eq!(question["method"], "elicitation/create");
+    let options = question["params"]["requestedSchema"]["properties"]["record"]["oneOf"]
+        .as_array()
+        .unwrap();
+    let chosen = options
+        .iter()
+        .find(|option| option["title"].as_str().unwrap().ends_with("[@ValeMarsh21]"))
+        .unwrap();
+    let state = asked["requestState"].clone();
+
+    let answered = cite(
+        2,
+        json!({"requestState": state, "inputResponses": {"library-0": {"action": "accept", "content": {"record": chosen["const"]}}}}),
+    );
+    assert_eq!(answered["resultType"], "complete");
+    assert_eq!(answered["structuredContent"]["text"], "[@ValeMarsh21]");
+
+    // A retry answers only the question it was asked.
+    let other = cite(
+        4,
+        json!({"requestState": state, "inputResponses": {"library-0": {"action": "accept", "content": {"record": "id:invented"}}}}),
+    );
+    assert!(other.is_null());
+    // A declined question, or a client without forms, gets the choices to relay.
+    let declined = cite(
+        3,
+        json!({"requestState": state, "inputResponses": {"library-0": {"action": "decline"}}}),
+    );
+    assert_eq!(declined["structuredContent"]["outcome"], "choose-library");
+    let without = tool(
+        &engine,
+        "cite",
+        json!({"format": "pandoc", "items": [{"ref": reference}]}),
+    );
+    assert_eq!(without["structuredContent"]["outcome"], "choose-library");
+}

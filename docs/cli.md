@@ -948,6 +948,12 @@ Receipt, bibliography and delivery advice are named in that summary too.
 The common styles are accepted as
 `format` too, but the schema lists only key syntaxes; `styles` finds the rest.
 
+When a reference is in several libraries, `cite` answers `choose-library`
+with each library's citation. A 2026-07-28 client that can show forms is asked
+instead, with `resultType: input_required` and one `elicitation/create` form
+per reference; its retry with the person's choice is cited, and a declined form
+gets the `choose-library` answer.
+
 Refs contain identity and a short content check; changed records are refused.
 When a key is missing or shared, the ref uses an opaque digest. It contains no
 native record key and remains usable with `show` and `cite` in the open snapshot.
