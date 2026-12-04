@@ -22,6 +22,7 @@ use std::sync::{Arc, Mutex, mpsc};
 mod cancellation_tests;
 
 mod errors;
+mod prompts;
 mod resources;
 mod summary;
 mod tools;
@@ -171,8 +172,10 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                 }
                                 continue;
                             }
+                            // Tool calls and completions read the engine off this thread, so
+                            // a cancellation or another request is read while they run.
                             if message["jsonrpc"] == "2.0"
-                                && message["method"] == "tools/call"
+                                && (message["method"] == "tools/call" || message["method"] == "completion/complete")
                                 && let Some(key) = message.get("id").and_then(request_key)
                             {
                                 let mut transport = transport.recover_lock();
@@ -188,8 +191,8 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                         key: key.clone(),
                                         cancel: cancel.clone(),
                                         session: session.clone(),
-                                        citation: if message.pointer("/params/name").and_then(Value::as_str)
-                                            == Some("cite")
+                                        citation: if message["method"] == "tools/call"
+                                            && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
                                         {
                                             Some(
                                                 engine
@@ -213,6 +216,10 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                     };
                                     match send.try_send(job) {
                                         Ok(()) => None,
+                                        Err(mpsc::TrySendError::Full(job)) if job.message["method"] != "tools/call" => {
+                                            transport.requests.remove(&key);
+                                            Some(error(job.message["id"].clone(), -32603, "Server busy"))
+                                        }
                                         Err(mpsc::TrySendError::Full(job)) => {
                                             transport.requests.remove(&key);
                                             let mut result =
@@ -363,7 +370,7 @@ const CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
 /// One message in, at most one message out. Notifications get no answer.
 pub fn handle(engine: &Engine, session: &mut Session, message: &Value) -> Option<Value> {
     let cancel = Cancellation::default();
-    if message.pointer("/params/name").and_then(Value::as_str) == Some("cite") {
+    if message["method"] == "tools/call" && message.pointer("/params/name").and_then(Value::as_str) == Some("cite") {
         if let Err(failure) = session.ensure_citations(engine) {
             return Some(error(message["id"].clone(), -32603, &failure.to_string()));
         }
@@ -554,6 +561,10 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
             Ok(result) => result,
             Err(message) => return Some(error(id, -32602, message)),
         },
+        method if prompts::METHODS.contains(&method) => match prompts::answer(engine, method, &params) {
+            Ok(result) => result,
+            Err(message) => return Some(error(id, -32602, message)),
+        },
         _ => return Some(error(id, -32601, "Method not found")),
     };
     if modern || method == "server/discover" {
@@ -565,9 +576,9 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-/// Tools, and the `ibis-cite` skill served as a resource.
+/// Tools, prompts with completion, and the skill and card served as resources.
 fn capabilities() -> Value {
-    json!({"tools": {}, "resources": {}, "extensions": resources::extensions()})
+    json!({"tools": {}, "prompts": {}, "completions": {}, "resources": {}, "extensions": resources::extensions()})
 }
 
 fn supported_versions() -> Vec<&'static str> {
