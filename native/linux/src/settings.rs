@@ -210,8 +210,10 @@ impl Settings {
         self.choose.set_sensitive(true);
     }
 
-    pub fn reject(&self) {
-        show_problem(&self.problem, "settings-choice-failed");
+    /// The engine refused the chosen library, in its own words.
+    pub fn reject(&self, text: &str) {
+        self.problem.set_title(text);
+        self.problem.set_visible(true);
         self.choose.set_sensitive(true);
         self.choose.grab_focus();
     }

@@ -281,7 +281,8 @@ enum Input {
     Move(i32),
     Highlight(ItemRef),
     UseFormat(String),
-    Copy,
+    /// Copy the citation; from a row, only while the engine still highlights that row.
+    Copy(Option<ItemRef>),
 }
 
 struct Picker {
@@ -304,6 +305,8 @@ struct Picker {
     ticket: RefCell<Option<Preview>>,
     accept_row_input: Cell<bool>,
     closed: Cell<bool>,
+    /// The row the engine last highlighted.
+    highlighted: RefCell<Option<ItemRef>>,
     /// A lost connection was started again and has not opened yet.
     restarted: Cell<bool>,
     presentation: Cell<u64>,
@@ -429,6 +432,7 @@ impl Picker {
             ticket: RefCell::new(None),
             accept_row_input: Cell::new(false),
             closed: Cell::new(false),
+            highlighted: RefCell::default(),
             restarted: Cell::new(false),
             presentation: Cell::new(0),
         });
@@ -459,6 +463,11 @@ impl Picker {
     /// checks the library for changes and resumes the search. A connection
     /// that ended while hidden starts again and resumes there.
     fn summoned(self: &Rc<Self>) {
+        // A copy granted before the window was hidden or minimized never lands now.
+        self.presentation.set(self.presentation.get().wrapping_add(1));
+        self.pending
+            .borrow_mut()
+            .retain(|input| !matches!(input, Input::Copy(_)));
         if self.process.borrow().is_none() {
             self.start(true);
             return;
@@ -474,6 +483,7 @@ impl Picker {
     /// The connection ended: start once more when a summon found it gone,
     /// never replaying a copy or a settings change.
     fn connection_lost(self: &Rc<Self>, summoned: bool) {
+        let summoned = summoned || self.pending.borrow().iter().any(|input| matches!(input, Input::Open));
         self.disconnected();
         if summoned && !self.restarted.replace(true) {
             self.start(true);
@@ -502,7 +512,8 @@ impl Picker {
                         picker,
                         move |choice| match choice {
                             settings::FileChoice::Selected(path) => picker.choose_source(path),
-                            settings::FileChoice::Unavailable => picker.show_library_problem(),
+                            settings::FileChoice::Unavailable =>
+                                picker.show_library_problem(&word("picker-native-request-failed")),
                             settings::FileChoice::Dismissed => {
                                 picker.choose_library.grab_focus();
                             }
@@ -523,12 +534,12 @@ impl Picker {
         self.search.connect_activate(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy)
+            move |_| picker.enqueue(Input::Copy(None))
         ));
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Copy)
+            move |_| picker.enqueue(Input::Copy(None))
         ));
         self.results.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
@@ -544,8 +555,8 @@ impl Picker {
             self,
             move |_, row| {
                 if let Some(item) = picker.row_id(row) {
-                    picker.enqueue(Input::Highlight(item));
-                    picker.enqueue(Input::Copy);
+                    picker.enqueue(Input::Highlight(item.clone()));
+                    picker.enqueue(Input::Copy(Some(item)));
                 }
             }
         ));
@@ -622,10 +633,10 @@ impl Picker {
         }
     }
 
-    fn show_library_problem(&self) {
+    fn show_library_problem(&self, text: &str) {
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
-        self.set_status(&word("picker-native-request-failed"));
+        self.set_status(text);
     }
 
     fn close(&self) {
@@ -639,7 +650,9 @@ impl Picker {
     fn hide(&self) {
         self.format.dismiss();
         self.presentation.set(self.presentation.get().wrapping_add(1));
-        self.pending.borrow_mut().retain(|input| !matches!(input, Input::Copy));
+        self.pending
+            .borrow_mut()
+            .retain(|input| !matches!(input, Input::Copy(_)));
     }
 
     fn row_id(&self, row: &gtk::ListBoxRow) -> Option<ItemRef> {
@@ -691,8 +704,10 @@ impl Picker {
                 Input::Move(step) => Turn::Move(step),
                 Input::Highlight(item) => Turn::Highlight(item),
                 Input::UseFormat(id) => Turn::UseFormat(id),
-                Input::Copy => {
-                    let Some(ticket) = self.ticket.take() else {
+                Input::Copy(row) => {
+                    // A summon's reply can replace the rows a double-click chose from.
+                    let moved = row.is_some_and(|row| self.highlighted.borrow().as_ref() != Some(&row));
+                    let Some(ticket) = self.ticket.take().filter(|_| !moved) else {
                         self.announce_status();
                         continue;
                     };
@@ -770,7 +785,7 @@ impl Picker {
                         picker.stream.set(Some(stream));
                         picker.next();
                     } else {
-                        picker.disconnected();
+                        picker.connection_lost(false);
                     }
                 }
                 Ok(Reply::Settings(saved)) => {
@@ -815,7 +830,12 @@ impl Picker {
                         }
                     }
                     // A new connection resumes without the typed search: send it again.
-                    if summoning && picker.search.text() != opened.state.query {
+                    let searching = picker
+                        .pending
+                        .borrow()
+                        .iter()
+                        .any(|input| matches!(input, Input::Search(_)));
+                    if summoning && !searching && picker.search.text() != opened.state.query {
                         picker.search_changed();
                     }
                     picker.present_reply(opened.state, stream);
@@ -834,9 +854,9 @@ impl Picker {
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
                         if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
-                            view.reject();
+                            view.reject(&error.to_string());
                         } else {
-                            picker.show_library_problem();
+                            picker.show_library_problem(&error.to_string());
                         }
                     } else if picker.search.text() == submitted_query {
                         // The engine's own words for what it refused.
@@ -858,6 +878,7 @@ impl Picker {
 
         self.format.confirm(state.format.as_deref(), &state.screen);
         let notice = state.notice.map(|notice| notice.text);
+        self.highlighted.replace(state.highlight.clone());
         let rows: Vec<_> = state.sections.into_iter().flat_map(|section| section.rows).collect();
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
