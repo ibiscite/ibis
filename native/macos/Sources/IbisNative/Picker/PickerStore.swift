@@ -18,6 +18,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var catalog: PickerOpenResult?
     @Published private(set) var state: PickerState?
     @Published private(set) var formExamples: [FormOption] = []
+    @Published private(set) var whyFormat: PickerWhyFormat?
 
     // The shell's own.
     @Published private(set) var query = ""
@@ -121,6 +122,7 @@ final class PickerStore: ObservableObject {
     private var hasTemporaryTextSize = false
     private let announcer = PickerAnnouncer()
     private var formsTask: Task<Void, Never>?
+    private var whyFormatTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
 
     init(engine: EngineClient, file: URL? = nil, loginOffer: LoginOffer? = nil,
@@ -358,6 +360,7 @@ final class PickerStore: ObservableObject {
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
+        closeWhyFormat(refocus: false)
         opening = request
         openingTask?.cancel()
         let dismissal = dismissal
@@ -474,6 +477,7 @@ final class PickerStore: ObservableObject {
         chosenKind = [:]
         isChangingFormat = false
         closeEditing(refocus: false)
+        closeWhyFormat(refocus: false)
         peek = nil
         showNumbers(false)
         resetResultsScroll()
@@ -731,6 +735,9 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
         let previous = state
+        if previous?.revision != next.revision || previous?.preview?.ticket != next.preview?.ticket {
+            closeWhyFormat(refocus: false)
+        }
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
@@ -838,6 +845,7 @@ final class PickerStore: ObservableObject {
 
     /// Escape closes an open detail first, then returns to search or clears it.
     func escape(returningToSearch: Bool = false) -> Bool {
+        if whyFormat != nil { closeWhyFormat(); return true }
         if editing != nil { closeEditing(); return true }
         if peek != nil { peek = nil; return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
@@ -987,19 +995,51 @@ final class PickerStore: ObservableObject {
 
     // MARK: Formats
 
+    func explainFormat() {
+        guard canRun(.whyFormat), let state, let preview = state.preview else { return }
+        closeEditing(refocus: false)
+        whyFormatTask?.cancel()
+        let request = PickerWhyFormatRequest(contentHash: preview.contentHash, ticket: preview.ticket)
+        let generation = openingGeneration
+        whyFormatTask = Task {
+            do {
+                let reply = try await engine.whyFormat(request)
+                guard !Task.isCancelled, openingGeneration == generation, canRun(.whyFormat),
+                      self.state?.revision == state.revision, self.state?.preview?.ticket == request.ticket else { return }
+                whyFormat = reply
+            } catch {
+                if !Task.isCancelled, openingGeneration == generation, canRun(.whyFormat) {
+                    failure = .operation(error)
+                }
+            }
+        }
+    }
+
+    func closeWhyFormat(refocus: Bool = true) {
+        whyFormatTask?.cancel()
+        whyFormatTask = nil
+        guard whyFormat != nil else { return }
+        whyFormat = nil
+        if refocus { restoreSearchFocus() }
+    }
+
     func useFormatOnce(_ id: String?) {
         guard canRun(.format) else { return }
         send(.useFormat(id: id))
     }
 
-    func rememberFormat(_ id: String) { changeFormat { .remember(expected: $0, format: id) } }
-    func forgetFormat() { changeFormat { .forget(expected: $0) } }
+    func rememberFormat(_ id: String) {
+        if let scope = formatScope { changeFormat(.remember(expected: scope, format: id)) }
+    }
 
-    private func changeFormat(_ change: (PickerFormatScope) -> PickerChangeFormatRequest) {
+    func forgetFormat() {
+        if let scope = formatScope { changeFormat(.forget(expected: scope)) }
+    }
+
+    func changeFormat(_ request: PickerChangeFormatRequest) {
         guard canRun(.format), let opening, let scope = formatScope, scope.project == nil,
               scope.remembersFor != nil else { return }
         isChangingFormat = true
-        let request = change(scope)
         Task {
             do {
                 let next = try await engine.changeFormat(request, for: opening)
@@ -1072,6 +1112,7 @@ final class PickerStore: ObservableObject {
     func edit(_ item: ItemRef? = nil) {
         guard let item = item ?? citation.last?.row.id else { return }
         if editing == item { closeEditing(); return }
+        closeWhyFormat(refocus: false)
         peek = nil
         editing = item
         formExamples = []

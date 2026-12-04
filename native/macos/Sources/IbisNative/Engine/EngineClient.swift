@@ -144,6 +144,10 @@ final class EngineClient: @unchecked Sendable {
         try await onQueue { try self.read(PickerFormsMethod.self, request) }
     }
 
+    func whyFormat(_ request: PickerWhyFormatRequest) async throws -> PickerWhyFormat {
+        try await onQueue { try self.read(PickerWhyFormatMethod.self, request) }
+    }
+
     /// The engine's diagnostics report with this app's facts, as plain text.
     /// When no engine answers, the app's facts alone, so there is always a report.
     func diagnostics(_ facts: ShellFacts) async -> String {

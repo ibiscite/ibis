@@ -26,6 +26,7 @@ pub(super) struct ScreenInput<'a> {
     pub scope: Option<&'a PickerFormatScope>,
     pub format: Option<&'a str>,
     pub held: bool,
+    pub prepared: bool,
     pub can_deliver: bool,
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
@@ -49,11 +50,11 @@ impl ScreenInput<'_> {
         let format_owner = self
             .scope
             .and_then(|scope| scope.remembers_for.as_deref())
-            .and_then(|id| self.owner_name(id));
+            .and_then(|id| owner_name(self.target_app, self.presentation.target_name.as_deref(), id));
         let remembered_format_owner = self
             .scope
             .and_then(|scope| scope.remembered_for.as_deref())
-            .and_then(|id| self.owner_name(id));
+            .and_then(|id| owner_name(self.target_app, self.presentation.target_name.as_deref(), id));
         let format_context = self.format_context(
             &format_name,
             format_owner.as_deref(),
@@ -105,6 +106,7 @@ impl ScreenInput<'_> {
             (Page, w("picker-native-edit-page"), "palette-citation", !self.entries.is_empty(), Select),
             (Peek, w("palette-peek"), "palette-citation", selected, Select),
             (Format, w(PickerFix::ChooseFormat.label_id()), "palette-citation", can_format, LibraryRequired),
+            (WhyFormat, w(crate::keys::label_id(WhyFormat)), "palette-citation", can_format && self.prepared, NoCitation),
             (KeepOrder, w("picker-keep-my-order"), "palette-citation", can_order, Order),
             (Undo, w("picker-undo"), "palette-citation", self.can_undo, NothingToUndo),
             (StartOver, w("picker-native-start-over"), "palette-citation", self.resumed, NoDraft),
@@ -273,7 +275,7 @@ impl ScreenInput<'_> {
     fn refusal(&self, id: PickerActionId, reason: Refusal) -> PickerStatus {
         if matches!(
             id,
-            PickerActionId::Deliver | PickerActionId::Copy | PickerActionId::Format
+            PickerActionId::Deliver | PickerActionId::Copy | PickerActionId::Format | PickerActionId::WhyFormat
         ) && let Some(problem) = self.citation_problem
         {
             return problem.clone();
@@ -323,18 +325,18 @@ impl ScreenInput<'_> {
             FormatFrom::Writing => None,
         }
     }
+}
 
-    /// An app's readable name: the shell's for the app in front, else the
-    /// destination table's. An ID alone, such as a bundle ID, is never shown.
-    fn owner_name(&self, id: &str) -> Option<String> {
-        if self.target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
-            && let Some(name) = &self.presentation.target_name
-        {
-            return Some(name.clone());
-        }
-        ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
-            .map(|app| app.name.to_owned())
+/// An app's readable name: the shell's for the app in front, else the
+/// destination table's. An ID alone, such as a bundle ID, is never shown.
+pub(super) fn owner_name(target_app: Option<&str>, target_name: Option<&str>, id: &str) -> Option<String> {
+    if target_app.is_some_and(|app| app.eq_ignore_ascii_case(id))
+        && let Some(name) = target_name
+    {
+        return Some(name.to_owned());
     }
+    ibis_core::destination::lookup(&ibis_core::destination::AppId::named(id, crate::SYSTEM))
+        .map(|app| app.name.to_owned())
 }
 
 enum Refusal {

@@ -42,6 +42,9 @@ internal static class EngineMethods
     /// <summary>The citation forms of one reference in a preview.</summary>
     internal static EngineMethod<PickerFormsRequest, FormDetails> PickerForms { get; } =
         new("picker/forms", true, EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
+    /// <summary>Why the current citation uses its format, and what the alternative would write.</summary>
+    internal static EngineMethod<PickerWhyFormatRequest, PickerWhyFormat> PickerWhyFormat { get; } =
+        new("picker/why-format", true, EngineContractJson.Default.PickerWhyFormatRequest, EngineContractJson.Default.PickerWhyFormat);
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
         new("picker/deliver", false, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
@@ -58,7 +61,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/why-format", "picker/deliver", "settings/read", "settings/change", "settings/search", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -80,6 +83,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
+[JsonSerializable(typeof(PickerWhyFormat))]
+[JsonSerializable(typeof(PickerWhyFormatRequest))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
@@ -703,6 +708,32 @@ internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(FormatKindConverter))]
+public enum FormatKind { Documents, Keys }
+
+internal sealed class FormatKindConverter : JsonConverter<FormatKind>
+{
+    internal static FormatKind? Parse(string? wire) => wire switch
+    {
+        "documents" => FormatKind.Documents,
+        "keys" => FormatKind.Keys,
+        _ => null,
+    };
+
+    internal static string Wire(FormatKind value) => value switch
+    {
+        FormatKind.Documents => "documents",
+        FormatKind.Keys => "keys",
+        _ => throw new JsonException($"Unknown FormatKind {value}"),
+    };
+
+    public override FormatKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown FormatKind");
+
+    public override void Write(Utf8JsonWriter writer, FormatKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record ItemRef(
     [property: JsonPropertyName("key"), JsonRequired] string Key,
     [property: JsonPropertyName("library"), JsonRequired] string Library);
@@ -916,7 +947,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, WhyFormat, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -928,6 +959,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "page" => PickerActionId.Page,
         "peek" => PickerActionId.Peek,
         "format" => PickerActionId.Format,
+        "why-format" => PickerActionId.WhyFormat,
         "keep-order" => PickerActionId.KeepOrder,
         "undo" => PickerActionId.Undo,
         "start-over" => PickerActionId.StartOver,
@@ -958,6 +990,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Page => "page",
         PickerActionId.Peek => "peek",
         PickerActionId.Format => "format",
+        PickerActionId.WhyFormat => "why-format",
         PickerActionId.KeepOrder => "keep-order",
         PickerActionId.Undo => "undo",
         PickerActionId.StartOver => "start-over",
@@ -1124,7 +1157,9 @@ public sealed partial record PickerFormatRequest;
 
 public sealed partial record PickerFormatScope(
     [property: JsonPropertyName("from"), JsonRequired] FormatFrom From,
+    [property: JsonPropertyName("kind"), JsonRequired] FormatKind Kind,
     [property: JsonPropertyName("requires_bibliography"), JsonRequired] bool RequiresBibliography,
+    [property: JsonPropertyName("usual_suggested"), JsonRequired] bool UsualSuggested,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("remembered_for")] string? RememberedFor = null,
@@ -1660,6 +1695,26 @@ internal sealed class PickerStatusKindConverter : JsonConverter<PickerStatusKind
 public sealed partial record PickerWarning(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("item")] ulong? Item = null);
+
+public sealed partial record PickerWhyFormat(
+    [property: JsonPropertyName("make_default_label"), JsonRequired] string MakeDefaultLabel,
+    [property: JsonPropertyName("options"), JsonRequired] PickerWhyOption[] Options,
+    [property: JsonPropertyName("reason"), JsonRequired] string Reason,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("use_once_label"), JsonRequired] string UseOnceLabel);
+
+public sealed partial record PickerWhyFormatRequest(
+    [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
+    [property: JsonPropertyName("ticket"), JsonRequired] string Ticket);
+
+public sealed partial record PickerWhyOption(
+    [property: JsonPropertyName("current"), JsonRequired] bool Current,
+    [property: JsonPropertyName("format"), JsonRequired] string Format,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("make_default")] PickerChangeFormatRequest? MakeDefault = null,
+    [property: JsonPropertyName("text")] string? Text = null,
+    [property: JsonPropertyName("use_once")] string? UseOnce = null);
 
 [JsonConverter(typeof(PreferenceValueConverter))]
 public abstract partial record PreferenceValue;

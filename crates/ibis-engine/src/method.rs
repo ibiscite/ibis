@@ -436,6 +436,8 @@ rows! {
         ChangeFormat "picker/change-format": PickerChangeFormatRequest => PickerState { turn: Change }
         /// The citation forms of one reference in a preview.
         Forms "picker/forms": PickerFormsRequest => FormDetails { turn: Read }
+        /// Why the current citation uses its format, and what the alternative would write.
+        WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { turn: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
         /// The settings, or the libraries Ibis can find.

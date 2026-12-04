@@ -19,7 +19,9 @@ pub(super) fn scope(format: &str) -> PickerFormatScope {
     PickerFormatScope {
         format: Some(format.into()),
         from: FormatFrom::Yours,
+        kind: crate::format::FormatKind::Documents,
         usual_format: Some(format.into()),
+        usual_suggested: false,
         remembers_for: None,
         remembered_for: None,
         project: None,

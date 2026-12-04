@@ -626,6 +626,12 @@ private struct Footer: View {
                 .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? formatName)
                 .accessibilityHint(store.screen?.formatContext ?? "")
                 .anchor(.format)
+                .popover(isPresented: Binding(
+                    get: { store.whyFormat != nil },
+                    set: { if !$0 { store.closeWhyFormat() } }
+                ), arrowEdge: .bottom) {
+                    if let why = store.whyFormat { WhyFormatPopover(store: store, why: why) }
+                }
 
             CitationPreview(store: store, grid: grid, focus: focus)
                 .frame(maxWidth: .infinity, alignment: .leading)

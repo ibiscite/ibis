@@ -13,6 +13,7 @@ use super::PickerOpening;
 use super::actions::ScreenInput;
 
 mod notice;
+mod why_format;
 pub use notice::NoticeMemory;
 use notice::{NoticeCandidates, NoticeOpening};
 
@@ -820,6 +821,7 @@ impl PickerSession {
             scope: self.scope.as_ref(),
             format: format.as_deref(),
             held: self.held.is_some(),
+            prepared: preview.as_ref().is_some_and(|preview| !preview.ticket.is_empty()),
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),

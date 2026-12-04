@@ -65,6 +65,13 @@ enum PickerFormsMethod: ReconnectableRPC {
     typealias Reply = FormDetails
 }
 
+/// Why the current citation uses its format, and what the alternative would write.
+enum PickerWhyFormatMethod: ReconnectableRPC {
+    static let name = "picker/why-format"
+    typealias Parameters = PickerWhyFormatRequest
+    typealias Reply = PickerWhyFormat
+}
+
 /// Copy or paste the previewed citation; held open until the shell's native write ends.
 enum PickerDeliverMethod: PickerRPC {
     static let name = "picker/deliver"
@@ -361,6 +368,11 @@ enum FormatFrom: String, Codable, Hashable, Sendable {
     case suggestion = "suggestion"
 }
 
+enum FormatKind: String, Codable, Hashable, Sendable {
+    case documents = "documents"
+    case keys = "keys"
+}
+
 struct ItemRef: Codable, Hashable, Sendable {
     let key: RecordId
     let library: LibraryId
@@ -450,6 +462,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case page = "page"
     case peek = "peek"
     case format = "format"
+    case whyFormat = "why-format"
     case keepOrder = "keep-order"
     case undo = "undo"
     case startOver = "start-over"
@@ -602,20 +615,24 @@ struct PickerFormatRequest: Codable, Hashable, Sendable {
 struct PickerFormatScope: Codable, Hashable, Sendable {
     let format: String?
     let from: FormatFrom
+    let kind: FormatKind
     let project: String?
     let rememberedFor: String?
     let remembersFor: String?
     let requiresBibliography: Bool
     let usualFormat: String?
+    let usualSuggested: Bool
 
     enum CodingKeys: String, CodingKey {
         case format = "format"
         case from = "from"
+        case kind = "kind"
         case project = "project"
         case rememberedFor = "remembered_for"
         case remembersFor = "remembers_for"
         case requiresBibliography = "requires_bibliography"
         case usualFormat = "usual_format"
+        case usualSuggested = "usual_suggested"
     }
 }
 
@@ -1108,6 +1125,52 @@ enum PickerStatusKind: String, Codable, Hashable, Sendable {
 struct PickerWarning: Codable, Hashable, Sendable {
     let item: UInt64?
     let text: String
+}
+
+struct PickerWhyFormat: Codable, Hashable, Sendable {
+    let makeDefaultLabel: String
+    let options: [PickerWhyOption]
+    let reason: String
+    let title: String
+    let useOnceLabel: String
+
+    enum CodingKeys: String, CodingKey {
+        case makeDefaultLabel = "make_default_label"
+        case options = "options"
+        case reason = "reason"
+        case title = "title"
+        case useOnceLabel = "use_once_label"
+    }
+}
+
+struct PickerWhyFormatRequest: Codable, Hashable, Sendable {
+    let contentHash: String
+    let ticket: String
+
+    enum CodingKeys: String, CodingKey {
+        case contentHash = "content_hash"
+        case ticket = "ticket"
+    }
+}
+
+struct PickerWhyOption: Codable, Hashable, Sendable {
+    let current: Bool
+    let format: String
+    let label: String
+    let makeDefault: PickerChangeFormatRequest?
+    let name: String
+    let text: String?
+    let useOnce: String?
+
+    enum CodingKeys: String, CodingKey {
+        case current = "current"
+        case format = "format"
+        case label = "label"
+        case makeDefault = "make_default"
+        case name = "name"
+        case text = "text"
+        case useOnce = "use_once"
+    }
 }
 
 enum PreferenceValue: Codable, Hashable, Sendable {

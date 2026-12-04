@@ -1,5 +1,6 @@
 //! A native picker can remember a format only for its captured destination.
 use crate::format::{self, FormatFrom};
+use crate::outputs::{self, OutputInfo};
 use crate::settings::{Owner, Settings, SettingsError};
 use ibis_core::contract::picker::{PickerChangeFormatRequest, PickerFormatScope};
 use ibis_core::contract::{EngineError, ErrorCode};
@@ -21,6 +22,7 @@ pub fn scope_is_current(
 
 pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> PickerFormatScope {
     let choice = format::choose_at(saved, app, site);
+    let usual = format::usual_at(saved, app, site);
     let project = choice.writing.map(|writing| writing.name);
     let requires_bibliography = project.as_ref().is_some_and(|name| {
         saved
@@ -32,7 +34,9 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
     PickerFormatScope {
         format: choice.id,
         from: choice.from,
-        usual_format: format::usual_at(saved, app, site).id,
+        kind: choice.kind,
+        usual_format: usual.id,
+        usual_suggested: usual.from == FormatFrom::Suggestion,
         remembers_for: format::remembers_for(app, site).map(|owner| owner.id),
         remembered_for: (choice.from == FormatFrom::App)
             .then(|| format::remembered_for(saved, app, site).map(|owner| owner.id.clone()))
@@ -40,6 +44,10 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
         project,
         requires_bibliography,
     }
+}
+
+pub(super) fn can_remember(output: &OutputInfo) -> bool {
+    !output.exports_records && !output.zotero_items
 }
 
 /// The format scope the captured destination has now.
@@ -64,9 +72,9 @@ pub fn change_format(
     let target = format::remembers_for(app, site).ok_or(ErrorCode::BadInput)?;
     let (expected, remember) = match request {
         PickerChangeFormatRequest::Remember { expected, format } => {
-            crate::outputs::find(&format)
-                .filter(|entry| !entry.exports_records && !entry.zotero_items)
-                .ok_or(ErrorCode::BadInput)?;
+            if !outputs::find(&format).is_some_and(can_remember) {
+                return Err(ErrorCode::BadInput.into());
+            }
             (expected, Some(format))
         }
         PickerChangeFormatRequest::Forget { expected } => (expected, None),
