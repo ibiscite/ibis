@@ -396,9 +396,10 @@ pub(crate) fn serve(
             Format => |_| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = picker::read_format(&owner, picker.target.as_ref(), picker.site.as_ref())?;
-                let read = owner.read();
-                let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
-                let state = picker.session.set_scope(&picker.engine, scope, saved);
+                if picker.session.scope() != Some(&scope) {
+                    picker.engine.citations().invalidate(SessionId::PICKER);
+                }
+                let state = picker.session.set_scope(&picker.engine, scope);
                 picker.keep();
                 Ok(state)
             },
