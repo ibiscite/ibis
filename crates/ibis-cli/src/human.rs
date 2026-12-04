@@ -194,7 +194,7 @@ fn summary_reply(
             Some(lines.join("\n"))
         }
         // `ibis share` writes its own report, naming the keys it was given.
-        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) => None,
+        Reply::Citation(_) | Reply::Schema(_) | Reply::Share(_) | Reply::Fields(_) => None,
     }
 }
 
@@ -668,7 +668,7 @@ pub(super) fn search_notes(
                 .ok()
                 .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
                 .map(|time| {
-                    time.to_zoned(jiff::tz::TimeZone::system())
+                    time.to_zoned_datetime(jiff::tz::TimeZone::system())
                         .strftime("%-I:%M %p")
                         .to_string()
                 });
