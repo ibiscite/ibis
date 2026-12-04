@@ -2,9 +2,9 @@
 
 Formats and projects live in `settings.json`, resolved by
 [0042](0042-formats-apps-and-writings.md). `apps.json` holds at most 200 app
-entries: operating system, normalized app ID, delivery choice, identity binding
-and whether the plugin note was shown. Least recently chosen entries leave
-first. No document title, URL, text or citation is saved there.
+entries with operating system, normalized app ID, Copy Only flag and whether
+the plugin note was shown. The oldest plugin-note entries can leave when
+the store fills. Copy Only rules stay until the person removes them.
 
 A format chosen while a browser shows a website in the destination table is
 kept in `settings.json` for that table entry's site name alone (`overleaf.com`,
@@ -13,22 +13,17 @@ site identity and use the browser's per-app format; none of their host labels
 are kept (maintainer, 2026-11-25). The native layer reads the front tab's address
 only for browsers the destination table lists, with permissions Ibis already
 has, and reduces it to that name before anything else sees it: no path, query,
-title or full address is kept, logged or sent. Paste choices, identity bindings
-and projects stay keyed to the browser.
+title or full address is kept, logged or sent. Copy Only rules and projects stay keyed to the browser.
 
-Unlisted-app Paste approval binds the OS app ID, platform and exact OS-reported
-app location with SHA-256. Only that fingerprint persists or crosses IPC; the
-raw path stays transient. No canonicalization, signing or executable-content
-read is needed. Missing or changed binding requires approval again; Copy only
-and format remain keyed by app ID. An update at the same location retains
-approval; a replacement at that exact location is indistinguishable.
+Once paste permission is on, eligible apps paste by default. Copy Only is
+the sole per-app delivery rule (maintainer, 2026-12-04).
 
 Atomic saves preserve durable choices on failure. Unreadable `apps.json` blocks
 automatic paste: losing Copy only cannot grant permission. So does a missing
 `apps.json` once the store has been saved, which the remaining
 `apps.json.lock` shows (2026-11-28); a new profile starts empty. A durable recovery
-flag remains until an explicit delivery choice resolves that app alone. A
-format save cannot clear it, and a delayed save cannot authorize an earlier copy.
+flag remains until setting or clearing a Copy Only rule resolves that app.
+A delayed save cannot authorize an earlier copy.
 
 The engine owns recent citations in a bounded store: at most 20 apps, 30 opaque
 reference identities per app and 256 KiB on disk. Unknown destinations and

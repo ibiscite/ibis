@@ -12,7 +12,7 @@ enum Diagnostics {
         static let limit = 20
         private(set) var entries: [DeliveryFact] = []
 
-        mutating func record(app: String?, result: IbisDelivery?) {
+        mutating func record(app: String?, result: DeliveryEffect?) {
             entries.insert(DeliveryFact(app: app ?? "none", appVersion: nil, outcome: Diagnostics.outcome(result)), at: 0)
             entries = Array(entries.prefix(Self.limit))
         }
@@ -27,22 +27,13 @@ enum Diagnostics {
         }
     }
 
-    static func outcome(_ result: IbisDelivery?) -> DeliveryOutcome {
+    static func outcome(_ result: DeliveryEffect?) -> DeliveryOutcome {
         switch result {
-        case IbisPasted: .pasted
-        case IbisCopied: .copied
-        case IbisPasteOff: .pasteOff
-        case IbisNoTarget: .noTarget
-        case IbisCopyOnly: .copyOnly
-        case IbisTargetChanged: .targetChanged
-        case IbisSecureField: .secureField
-        case IbisSecureInput: .secureInput
-        case IbisPasteUnavailable: .pasteUnavailable
-        case IbisNoPermission: .noPermission
-        case IbisAccessibilityRequired: .accessibilityRequired
-        case IbisSelectionNotShown: .selectionNotShown
-        case IbisClipboardChanged: .clipboardChanged
-        default: .failed
+        case .pasteSent: .pasted
+        case .copied(nil): .copied
+        case let .copied(reason?): DeliveryOutcome(rawValue: reason.rawValue) ?? .failed
+        case .unknown: .unknown
+        case nil: .failed
         }
     }
 

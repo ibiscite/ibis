@@ -242,7 +242,7 @@ enum ReviewState: String, CaseIterable {
         let decision = switch self {
         case .copyReason: IbisCopyOnly
         case .refusedPaste: IbisSecureField
-        default: IbisPasted
+        default: IbisPasteSent
         }
         store.pinnedDestination = (name, app.map { NSWorkspace.shared.icon(forFile: $0.path) }, decision)
         panel.pinned = (id, name, screen)

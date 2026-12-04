@@ -2,13 +2,13 @@
 //! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{
-    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeCopyReason,
-    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
-    ShellError,
+    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeSurface,
+    PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState, ShellError,
 };
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, SettingsChangeRequest, SettingsReadRequest, SettingsResult,
 };
+use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -133,6 +133,9 @@ impl Stream {
                     ticket: preview.ticket,
                     content_hash: preview.content_hash,
                     paste: false,
+                    shown: Some(ibis_core::contract::picker::DeliveryAction::Copy),
+                    shown_reason: None,
+                    current_reason: None,
                     delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
                 })?;
                 Ok(Reply::Copy(grant.text))
@@ -144,16 +147,15 @@ impl Stream {
         let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
             file,
             app: None,
-            identity: None,
             site: None,
             language: catalogue::language(),
             reload: false,
             resume,
         })?;
         let copy = if opened.paste_enabled {
-            PickerNoticeCopyReason::CopyOnly
+            CopyReason::CopyOnly
         } else {
-            PickerNoticeCopyReason::PasteOff
+            CopyReason::PasteOff
         };
         opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
             presentation: PickerPresentation {
@@ -216,7 +218,7 @@ mod tests {
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
         use ibis_core::contract::Language;
-        use ibis_core::contract::picker::{PickerIntent, PickerNoticeCopyReason, PickerPresentation};
+        use ibis_core::contract::picker::{PickerIntent, PickerPresentation};
         use ibis_engine::picker::{PickerSession, open_result};
         use ibis_engine::{Cancellation, Engine};
 
@@ -240,7 +242,7 @@ mod tests {
                 &engine,
                 PickerIntent::Presentation {
                     presentation: PickerPresentation {
-                        copy: Some(PickerNoticeCopyReason::CopyOnly),
+                        copy: Some(CopyReason::CopyOnly),
                         notice_surface: PickerNoticeSurface::CopyOnlyStatus,
                         ..PickerPresentation::default()
                     },

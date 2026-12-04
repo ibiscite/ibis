@@ -213,6 +213,9 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         ticket: preview.ticket,
         content_hash: preview.content_hash,
         paste: false,
+        shown: None,
+        shown_reason: None,
+        current_reason: None,
         delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
     };
     let old = act(&mut picker, &engine, json!({"intent":"type","query":"bridge"}));
@@ -222,8 +225,12 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         &engine,
         &settings,
         request(old.preview.unwrap()),
-        false,
-        None,
+        DeliveryContext {
+            paste_at_opening: false,
+            target: None,
+            target_label: None,
+            language: Language::English,
+        },
         |_| true,
         |_| panic!("missing file must withhold the grant"),
     );
@@ -234,8 +241,12 @@ fn only_the_cited_file_can_withhold_picker_delivery() {
         &engine,
         &settings,
         request(current.preview.unwrap()),
-        false,
-        None,
+        DeliveryContext {
+            paste_at_opening: false,
+            target: None,
+            target_label: None,
+            language: Language::English,
+        },
         |_| true,
         |grant| grant.text,
     )
@@ -796,7 +807,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         &engine,
         json!({
             "intent":"presentation",
-            "presentation": {"target_name":"TextEdit","text_percent":100}
+            "presentation": {"target_name":"TextEdit","paste_available":true,"text_percent":100}
         }),
     );
     let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
@@ -962,7 +973,14 @@ fn picker_notice_order_follows_the_shell_surface() {
         (
             "delivery",
             "copy",
-            word(Language::English, "picker-native-paste-copy-only", &[]),
+            format!(
+                "Copy Only is set for this app. Press {} to paste.",
+                if crate::SYSTEM == ibis_core::destination::System::Macos {
+                    "⌘V"
+                } else {
+                    "Ctrl+V"
+                }
+            ),
         ),
         ("copy-only-status", "problem", "1 entry to check".to_owned()),
     ] {

@@ -92,10 +92,10 @@ yourself in the app. It has no account or crash-upload service. This page descri
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps
-  app paste choices, including an app-location fingerprint for unknown-app
-  approval, with an empty `apps.json.lock` that serializes changes between Ibis
+  per-app Copy Only rules and whether the plugin note was shown. An empty
+  `apps.json.lock` serializes changes between Ibis
   processes and shows the choices were once saved: if `apps.json` is then
-  missing, Ibis pastes into no app until it is chosen again. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
+  missing, each app needs its Copy Only rule set or cleared before Ibis can paste there. [Backups](docs/moving-to-a-new-computer.md) exclude device-local
   choices and do not grant paste permission.
 - **Library identity:** `library-ids.key` contains a random private key that
   makes opaque IDs repeatable on one computer. Deleting it changes those IDs.
@@ -115,9 +115,10 @@ yourself in the app. It has no account or crash-upload service. This page descri
   ignored after ten minutes. When the picker hides, its warm engine can
   resume the draft, search and highlighted row for ten minutes. The search
   and highlighted row stay in that connection’s memory.
-- **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
-  Returns, none older than an hour, so a Return pastes at most once. It holds
-  nothing about the citation, the app or the document.
+- **Deliveries:** `deliveries.json` holds random IDs for claimed deliveries
+  and timestamps for paste grants. Claims stay for the life of the profile
+  so an ID can only grant a paste on its first delivery.
+  It holds no citation, app or document data.
 - **Start at login:** enabling it creates a macOS login item, Windows startup
   value or Linux autostart file. Disabling it removes the launch entry.
 

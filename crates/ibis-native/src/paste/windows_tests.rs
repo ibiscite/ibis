@@ -104,7 +104,11 @@ impl Fake {
         }
     }
 
-    fn post_when_ready(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
+    fn keys_unreleased(&self) -> bool {
+        self.keys.borrow().pending()
+    }
+
+    fn post_when_ready(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> super::keys::PasteKeysResult {
         self.posts.borrow_mut().push((pid, key));
         if let Some(change) = self.before_post {
             change(self);
@@ -131,9 +135,7 @@ impl TicketDesk for Fake {
             || self.release_warning(),
         )
     }
-    fn keys_unreleased(&self) -> bool {
-        self.keys.borrow().pending()
-    }
+
     fn may_post(&self) -> bool {
         self.may_post
     }
@@ -143,7 +145,6 @@ impl TicketDesk for Fake {
     fn frontmost(&self) -> Option<Front> {
         self.front_queries.set(self.front_queries.get() + 1);
         let front = self.fronts.borrow().first().map(|&pid| Front {
-            app_identity: None,
             id: Some(self.front_id.get().into()),
             pid,
             window: None,
@@ -197,7 +198,13 @@ impl TicketDesk for Fake {
     fn clipboard_sequence(&self) -> Option<u32> {
         self.sequence.get()
     }
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+    fn post_if(
+        &self,
+        pid: i32,
+        key: u16,
+        ready: impl Fn() -> bool,
+        last: impl Fn() -> bool,
+    ) -> super::keys::PasteKeysResult {
         self.post_when_ready(pid, key, || ready() && last())
     }
 }
@@ -236,7 +243,6 @@ fn writer(id: &str) -> Captured {
     capture::captured(
         System::Windows,
         Some(Front {
-            app_identity: None,
             id: Some(id.into()),
             pid: 42,
             window: None,
@@ -271,7 +277,7 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
             PastePermission {
                 enabled: true,
                 granted: true,
-                app: None,
+                copy_only: false,
             }
         ));
         assert_eq!(
@@ -294,14 +300,14 @@ fn nothing_is_posted_when_the_paste_is_unsafe_or_unproven() {
             Fake::new("[@synthetic]"),
             writer("org.example.other"),
             true,
-            copied("unknown-app"),
+            copied("target-changed"),
         ),
         // A macOS bundle ID does not describe a known Windows executable.
         (
             Fake::new("[@synthetic]"),
             writer("com.microsoft.word"),
             true,
-            copied("unknown-app"),
+            copied("target-changed"),
         ),
         // Another app replaced the clipboard.
         (
@@ -488,11 +494,15 @@ fn partial_send_input_releases_every_key_left_down_by_the_inserted_prefix() {
         let desk = Fake::new("[@synthetic]");
         desk.input_results.borrow_mut().push_back(inserted);
         let delivered = deliver_ticket(&desk, &ticket(), consent(true));
-        // V went down with Ctrl from two events on: the app has the paste.
-        if inserted >= 2 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {inserted}");
-        } else {
-            assert_eq!(delivered, copied("paste-unavailable"), "prefix {inserted}");
+        match inserted {
+            0 => assert_eq!(delivered, copied("paste-unavailable")),
+            4 => assert!(matches!(delivered, Delivered::Pasted { .. })),
+            _ => assert_eq!(
+                delivered,
+                Delivered::Unknown {
+                    reason: DeliveryFailure::PartialInput
+                }
+            ),
         }
         assert_eq!(*desk.events.borrow(), expected, "prefix {inserted}");
         assert!(!desk.control_down.get(), "Control left down by prefix {inserted}");
@@ -510,13 +520,12 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
             .borrow_mut()
             .extend(std::iter::repeat_n(0, 3 * releases));
         let delivered = deliver_ticket(&desk, &ticket(), consent(true));
-        // Once V went down the app has the paste: it is reported as pasted, never
-        // as copied with a prompt to paste again, and the keys stay pending.
-        if prefix >= 2 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {prefix}");
-        } else {
-            assert_eq!(delivered, copied("key-release-failed"));
-        }
+        assert_eq!(
+            delivered,
+            Delivered::Unknown {
+                reason: DeliveryFailure::KeyReleaseFailed
+            }
+        );
         assert!(desk.control_down.get());
         assert_eq!(desk.v_down.get(), prefix == 2);
         assert!(desk.keys_unreleased());
@@ -530,7 +539,9 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
             .extend(std::iter::repeat_n(0, 3 * releases));
         assert_eq!(
             deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("key-release-failed")
+            Delivered::Unknown {
+                reason: DeliveryFailure::KeyReleaseFailed
+            }
         );
         assert_eq!(desk.posts.borrow().len(), 1);
         assert_eq!(desk.input_requests.borrow().len() - requests, 3 * releases);

@@ -178,20 +178,20 @@ public sealed partial class PickerWindow : Window
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
             opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity);
+                app: target?.App);
             if (closing.IsCancellationRequested)
                 return;
 
             // Return pastes into the app captured for this showing, or the notice says why it copies.
-            PickerNoticeCopyReason? reason =
-                !opened.PasteEnabled || choice?.Enabled == false ? PickerNoticeCopyReason.PasteOff
-                : target is null ? PickerNoticeCopyReason.NoTarget
-                : choice is null ? PickerNoticeCopyReason.Unavailable
-                : choice.Preference == AppPaste.CopyOnly ? PickerNoticeCopyReason.CopyOnly
+            CopyReason? reason =
+                !opened.PasteEnabled || choice?.Enabled == false ? CopyReason.PasteOff
+                : target is null ? CopyReason.NoTarget
+                : choice is null ? CopyReason.PasteUnavailable
+                : choice.CopyOnly ? CopyReason.CopyOnly
                 : null;
             pasteReady = reason is null;
             state = opened.Libraries.FirstOrDefault()?.Condition == PickerLibraryCondition.Ready
-                ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name ?? target?.App)
+                ? await client.SetCopyPresentationAsync(reason, closing.Token, target?.Name)
                 : opened.State;
         }
         catch (PickerRequestException refusal)
@@ -250,7 +250,7 @@ public sealed partial class PickerWindow : Window
             return null;
         try
         {
-            return await client.CapturePolicyAsync(target.App, target.Identity, closing.Token);
+            return await client.CapturePolicyAsync(target.App, closing.Token);
         }
         catch (PickerRequestException)
         {
@@ -572,6 +572,7 @@ public sealed partial class PickerWindow : Window
                 Delivery.PastedCtrlHeld => "pasteCtrlHeld",
                 Delivery.PastedVHeld => "pasteVHeld",
                 Delivery.PastedCtrlAndVHeld => "pasteCtrlAndVHeld",
+                Delivery.Unknown => "pasteUnknown",
                 _ => null,
             };
             if (held is not null)

@@ -5317,6 +5317,7 @@
                   "unsupported-system",
                   "no-target",
                   "copy-only",
+                  "zotero",
                   "target-changed",
                   "clipboard-changed",
                   "paste-expired",
@@ -5328,11 +5329,6 @@
                   "nonstandard-shortcut",
                   "no-permission"
                 ],
-                "type": "string"
-              },
-              {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
                 "type": "string"
               },
               {
@@ -7497,6 +7493,7 @@
                   "unsupported-system",
                   "no-target",
                   "copy-only",
+                  "zotero",
                   "target-changed",
                   "clipboard-changed",
                   "paste-expired",
@@ -7508,11 +7505,6 @@
                   "nonstandard-shortcut",
                   "no-permission"
                 ],
-                "type": "string"
-              },
-              {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
                 "type": "string"
               },
               {
@@ -18659,6 +18651,7 @@
                   "unsupported-system",
                   "no-target",
                   "copy-only",
+                  "zotero",
                   "target-changed",
                   "clipboard-changed",
                   "paste-expired",
@@ -18670,11 +18663,6 @@
                   "nonstandard-shortcut",
                   "no-permission"
                 ],
-                "type": "string"
-              },
-              {
-                "const": "unknown-app",
-                "description": "An unrecognised app has no explicit paste approval.",
                 "type": "string"
               },
               {

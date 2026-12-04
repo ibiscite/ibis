@@ -13,7 +13,7 @@ final class LibrarySourcesTests: XCTestCase {
         let chosen = try await engine.chooseLibrary(fixture.library)
         state.choseLibrary(chosen)
 
-        let request = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
+        let request = PickerOpenRequest(app: nil, file: nil, language: .enUS,
                                         reload: true, resume: nil, site: nil)
         state.opened(try await engine.open(request))
         XCTAssertEqual(libraries.savedCondition, .ready)
@@ -39,7 +39,7 @@ final class LibrarySourcesTests: XCTestCase {
         var state = StatusItemMenu.State(libraries: libraries)
         state.choseLibrary(try await engine.chooseLibrary(fixture.library))
 
-        let request = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
+        let request = PickerOpenRequest(app: nil, file: nil, language: .enUS,
                                         reload: true, resume: nil, site: nil)
         state.opened(try await engine.open(request))
         XCTAssertEqual(libraries.savedCondition, .ready)

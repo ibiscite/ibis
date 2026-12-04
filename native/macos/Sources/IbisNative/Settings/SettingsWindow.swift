@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import CIbisNative
 import SwiftUI
@@ -240,6 +241,30 @@ final class SettingsModel: ObservableObject {
         guard saved != nil else { return }
         send(resettingText: key == .largerText, confirming: { $0.preferences.value(key) == value }) { [engine] in
             try await engine.setPreference(key, value)
+        }
+    }
+
+    func setCopyOnly(_ app: String, _ copyOnly: Bool) {
+        let app = app.lowercased()
+        send(confirming: { $0.copyOnlyApps.contains(app) == copyOnly }) { [engine] in
+            try await engine.setCopyOnly(app, copyOnly)
+        }
+    }
+
+    func chooseCopyOnlyApp() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.applicationBundle]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = FileManager.default.urls(for: .applicationDirectory, in: .localDomainMask).first
+        let selected: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard response == .OK, let url = panel.url, let id = Bundle(url: url)?.bundleIdentifier else { return }
+            self?.setCopyOnly(id, true)
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: selected)
+        } else {
+            panel.begin(completionHandler: selected)
         }
     }
 

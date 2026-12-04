@@ -78,21 +78,21 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload), cancellation);
+        string? app = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Reload: reload), cancellation);
 
     /// <summary>Whether Settings let Ibis paste into this app.</summary>
-    public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
-        CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app, identity), cancellation);
+    public Task<PasteChoice> CapturePolicyAsync(string app, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app), cancellation);
 
     public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
     /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
-    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
-        ActAsync(new PickerIntentPresentation(copy is null
-            ? new PickerPresentation(TextPercent: 100, NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
-            : new PickerPresentation(TextPercent: 100, Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+    public Task<PickerState> SetCopyPresentationAsync(CopyReason? copy, CancellationToken cancellation, string? target = null) =>
+        ActAsync(new PickerIntentPresentation(new PickerPresentation(
+            TextPercent: 100, Copy: copy, PasteAvailable: copy is null, TargetName: target,
+            NoticeSurface: copy is null ? PickerNoticeSurface.Delivery : PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);

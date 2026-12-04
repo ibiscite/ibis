@@ -83,6 +83,7 @@ public sealed partial class SettingsWindow : Window
                     },
                     onStatus: _ => { },
                     onText: _ => { },
+                    onAppRules: _ => { },
                     onAction: _ => { });
             }
         }

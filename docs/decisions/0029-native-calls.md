@@ -86,7 +86,7 @@ and never recapture. No title, role, value, description, attribute enumeration
 or tree traversal is allowed for this proof.
 
 Selected-text search separately permits `AXSubrole`, `AXSelectedTextRange` and
-`AXSelectedText`, only for an eligible approved app with secure input off.
+`AXSelectedText`, only for an eligible app with secure input off.
 An unproved or secure subrole stops before text reads. Bounds apply before text
 crosses IPC: 30 ms at opening and 60 ms before paste, including sleep. The
 picker receives text once; native code retains only a digest with redacted
@@ -97,7 +97,7 @@ authorize paste.
 Eligible Electron/Chromium apps missing focused-window or top-level evidence
 with -25205/-25212 may receive `AXManualAccessibility=true` once per retained
 live app instance per run. The process must still be that original instance
-immediately before writing. No refused, unapproved, Copy only or paste-off app
+immediately before writing. No refused, Copy Only or paste-off app
 is touched. A successful write restarts full capture within the same budget;
 delivery never performs this write. Support stays enabled for other assistive
 apps. This is the only foreign attribute write; `AXEnhancedUserInterface` is

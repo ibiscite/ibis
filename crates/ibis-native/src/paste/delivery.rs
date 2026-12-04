@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use ibis_core::destination::{AppPaste, CopyReason, Decision, PastePermission};
+use ibis_core::destination::{CopyReason, Decision, PastePermission};
 
 use super::capture::Front;
 use super::destination::delivery_decision;
@@ -45,7 +45,7 @@ pub(super) trait Desk {
     /// The person's paste choice for the captured app as saved now, reread
     /// just before the final post. A system that keeps no per-app choices
     /// returns the one frozen with the copy.
-    fn app_choice(&self, captured: &Captured) -> Result<Option<AppPaste>, CopyReason> {
+    fn app_choice(&self, captured: &Captured) -> Result<bool, CopyReason> {
         captured.paste
     }
     /// Restore only a proven target before waiting for it to come forward.
@@ -98,7 +98,7 @@ pub(super) fn deliver<D: Desk>(
     let permission = PastePermission {
         enabled,
         granted: enabled && desk.may_post(),
-        app: captured.paste.unwrap_or(None),
+        copy_only: captured.paste.unwrap_or(false),
     };
     let copied = Delivered::copied;
     if proof.is_some_and(|proof| !proof.policy_current()) {
@@ -171,8 +171,10 @@ pub(super) fn deliver<D: Desk>(
                     }
                     // The app's choice may have changed, or become unreadable,
                     // in another process while the target came back.
-                    if desk.app_choice(captured) != captured.paste {
-                        return copied(CopyReason::PasteUnavailable);
+                    match desk.app_choice(captured) {
+                        Ok(false) => {}
+                        Ok(true) => return copied(CopyReason::CopyOnly),
+                        Err(reason) => return copied(reason),
                     }
                     desk.stage("post.queue");
                     let result = desk.finish(
@@ -220,6 +222,10 @@ pub(super) fn deliver<D: Desk>(
                 PostResult::SecureField => copied(CopyReason::SecureField),
                 #[cfg(any(target_os = "windows", test))]
                 PostResult::KeyReleaseFailed => key_release_failed(),
+                #[cfg(any(target_os = "windows", test))]
+                PostResult::PartialInput => Delivered::Unknown {
+                    reason: super::DeliveryFailure::PartialInput,
+                },
                 PostResult::Refused => copied(CopyReason::PasteUnavailable),
             }
         }
@@ -227,7 +233,7 @@ pub(super) fn deliver<D: Desk>(
 }
 
 pub fn key_release_failed() -> Delivered {
-    Delivered::Copied {
-        reason: super::CopiedReason::Delivery(super::DeliveryFailure::KeyReleaseFailed),
+    Delivered::Unknown {
+        reason: super::DeliveryFailure::KeyReleaseFailed,
     }
 }

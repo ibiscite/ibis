@@ -72,8 +72,8 @@ final class PickerStore: ObservableObject {
     var needsPasteAccess: (() -> Void)?
     /// A citation reached the app: the menu bar item nods.
     var didDeliver: (() -> Void)?
-    /// The citation was copied rather than pasted; the text says what to do next.
-    var didCopy: ((String) -> Void)?
+    /// The receipt is already worded by the engine.
+    var showDeliveryReceipt: ((String) -> Void)?
     /// Review shots name an invented app instead of the one in front.
     var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
@@ -104,7 +104,7 @@ final class PickerStore: ObservableObject {
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on and the highlight on screen for that query, if any. It runs
     /// once, when that query settles; any new input drops it.
-    private var pendingReturn: (copyOnly: Bool, query: String, shown: IbisDelivery?, seen: ItemRef?)?
+    private var pendingReturn: (copyOnly: Bool, query: String, shown: DeliveryPlan?, seen: ItemRef?)?
     /// Each reference's details as last sent, until that intent's own reply
     /// arrives, so an older reply never overwrites what is being typed.
     private var sentDetails: [ItemRef: PickerDetails] = [:]
@@ -173,15 +173,15 @@ final class PickerStore: ObservableObject {
     var formatScope: PickerFormatScope? { state?.formatScope }
 
     private var showsPaste: Bool {
-        !optionHeld && screen?.paste == true && (pinnedDestination?.decision ?? pasteDecision) == IbisPasted
+        !optionHeld && screen?.deliveryPlan.action == .paste
     }
 
     var deliveryTitle: String {
-        (showsPaste ? screen?.barTitle : action(.copy)?.label) ?? ""
+        (optionHeld ? action(.copy)?.label : screen?.deliveryPlan.title) ?? ""
     }
 
     var deliveryShortTitle: String {
-        (showsPaste ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
+        (optionHeld ? screen?.copyShortTitle : screen?.deliveryPlan.shortTitle) ?? ""
     }
 
     var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
@@ -317,7 +317,7 @@ final class PickerStore: ObservableObject {
 
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
-    func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
+    func present(app: String?, name: String? = nil, pid: Int32? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
         let (site, selection) = capture()
@@ -334,13 +334,13 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
+        open(PickerOpenRequest(app: app, file: file?.path, language: PickerWords.language,
                                reload: nil, resume: nil, site: site))
     }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: file?.path, language: opening.language,
                                reload: true, resume: true, site: opening.site))
     }
 
@@ -351,7 +351,7 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
+        open(PickerOpenRequest(app: opening.app, file: nil, language: opening.language,
                                reload: nil, resume: true, site: opening.site))
     }
 
@@ -494,8 +494,10 @@ final class PickerStore: ObservableObject {
     }
 
     private func presentation(textPercent: Int) -> PickerPresentation {
-        PickerPresentation(copy: PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision),
+        let native = pinnedDestination?.decision ?? pasteDecision
+        return PickerPresentation(copy: native?.engineEffect?.copyReason,
                            hasPreviousZotero: hasPreviousZotero, noticeSurface: .delivery,
+                           pasteAvailable: native == IbisPasteSent,
                            targetName: pinnedDestination?.name ?? targetName,
                            textPercent: UInt64(textPercent), zoteroPresence: discoveredZotero)
     }
@@ -706,7 +708,7 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+                    open(PickerOpenRequest(app: opening.app, file: opening.file,
                                            language: opening.language, reload: nil, resume: true, site: opening.site))
                     return
                 }
@@ -887,12 +889,10 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false) {
-        // A footer still waiting for the engine says Copy, so this Return copies.
-        let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
-        deliver(copyOnly: copyOnly, shown: shown)
+        deliver(copyOnly: copyOnly, shown: screen?.deliveryPlan)
     }
 
-    private func deliver(copyOnly: Bool, shown: IbisDelivery?) {
+    private func deliver(copyOnly: Bool, shown: DeliveryPlan?) {
         guard opening != nil, !isDelivering else { return }
         if !settled {
             if pump == nil, !isOpening { send(.type(query: query)) }
@@ -903,19 +903,19 @@ final class PickerStore: ObservableObject {
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
         let footer = pasteDecision
         refreshPasteDecision(updateNotice: false)
-        let current = pasteDecision
-        let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
+        let current = (pinnedDestination?.decision ?? pasteDecision)?.engineEffect?.copyReason
         guard let writeCitation = beginCitationWrite() else { return }
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
         // The engine pastes only on the first claim of this id, in any process.
-        let request = PickerDeliverRequest(contentHash: preview.contentHash,
+        let request = PickerDeliverRequest(contentHash: preview.contentHash, currentReason: current,
                                            delivery: attempt.uuidString.replacingOccurrences(of: "-", with: "").lowercased(),
-                                           paste: !copyOnly && decision == IbisPasted && targetName != nil, ticket: preview.ticket)
+                                           paste: !copyOnly, shown: shown?.action ?? .copy,
+                                           shownReason: shown?.reason, ticket: preview.ticket)
         Task { [self] in
             do {
-                let result = try await engine.deliver(request) { [weak self] grant in
+                let result = try await engine.deliver(request, targetLabel: shown?.targetLabel) { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil,
                           self.state?.preview?.ticket == request.ticket else { return 0 }
                     let receipt = writeCitation(grant)
@@ -923,24 +923,18 @@ final class PickerStore: ObservableObject {
                     return receipt
                 }
                 guard delivery == attempt else { return }
-                loginOffer?.recordCitationDelivery(result, copyOnly: copyOnly, shown: shown, decision: decision)
-                switch result {
-                case IbisPasted: didDeliver?()
-                case nil:
-                    failure = .copy
-                    // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
-                    await refreshState(attempt)
-                case let result?:
-                    let reason = result == IbisCopied && !copyOnly && current != IbisPasted
-                        ? current ?? result : result
-                    didCopy?(PickerPasteFeedback.copied(reason))
-                    // Only a paste that macOS refused asks for access. A Return under Copy copies and
-                    // says so; the notice's Turn On Pasting… opens the guide.
-                    if request.paste, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                if let result {
+                    loginOffer?.recordCitationDelivery(result.countsForLogin)
+                    showDeliveryReceipt?(result.text)
+                    if result.fix == .allowPaste {
                         needsPasteAccess?()
                     } else {
                         didDeliver?()
                     }
+                } else {
+                    failure = .copy
+                    // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
+                    await refreshState(attempt)
                 }
                 if result != nil {
                     query = ""

@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn zotero_finds_and_copies_even_when_an_old_rule_approves_paste() {
+fn zotero_finds_and_copies() {
     for (system, id) in [(System::Macos, "org.zotero.zotero"), (System::Windows, "zotero.exe")] {
         let app = AppId { system, id: id.into() };
         assert!(finds_in_app(&app));
@@ -17,10 +17,10 @@ fn zotero_finds_and_copies_even_when_an_old_rule_approves_paste() {
                 PastePermission {
                     enabled: true,
                     granted: true,
-                    app: Some(AppPaste::Paste)
+                    copy_only: false
                 }
             ),
-            Decision::Copy(CopyReason::CopyOnly)
+            Decision::Copy(CopyReason::Zotero)
         );
     }
 }
@@ -51,47 +51,40 @@ fn target(app: AppId) -> Target {
 const ON: PastePermission = PastePermission {
     enabled: true,
     granted: true,
-    app: None,
+    copy_only: false,
 };
 
 #[test]
-fn an_unrecognised_app_never_gets_a_blind_paste() {
-    for app in [mac("org.example.remote"), windows("unknown-viewer.exe")] {
-        for granted in [true, false] {
-            let decision = decide(&target(app.clone()), PastePermission { granted, ..ON });
-            assert_eq!(
-                serde_json::to_value(decision).unwrap_or_default(),
-                serde_json::json!({ "action": "copy", "reason": "unknown-app" })
-            );
-        }
+fn unlisted_apps_paste_with_permission() {
+    for app in [mac("org.example.writer"), windows("invented-editor.exe")] {
+        assert_eq!(decide(&target(app.clone()), ON), Decision::Paste);
+        assert_eq!(
+            decide(&target(app), PastePermission { granted: false, ..ON }),
+            Decision::Copy(CopyReason::NoPermission)
+        );
     }
 }
 
 #[test]
-fn an_explicit_app_paste_choice_allows_only_ordinary_targets() {
-    let permission = serde_json::from_value::<PastePermission>(serde_json::json!({
-        "enabled": true, "granted": true, "app": "paste"
-    }));
-    assert!(permission.is_ok(), "per-app paste approval is a separate permission");
-    let permission = permission.unwrap_or(ON);
-    assert_eq!(decide(&target(mac("org.example.writer")), permission), Decision::Paste);
+fn ineligible_apps_copy_with_their_own_reason() {
     for app in APPS.iter().filter(|app| app.safety != PasteSafety::Normal) {
+        let reason = match app.safety {
+            PasteSafety::Normal => unreachable!(),
+            PasteSafety::Terminal => CopyReason::Terminal,
+            PasteSafety::RemoteDesktop => CopyReason::RemoteDesktop,
+            PasteSafety::VirtualMachine => CopyReason::VirtualMachine,
+            PasteSafety::NonstandardShortcut => CopyReason::NonstandardShortcut,
+        };
         let target = target(AppId {
             system: app.system,
             id: app.id.into(),
         });
-        assert!(matches!(decide(&target, permission), Decision::Copy(_)), "{}", app.name);
+        assert_eq!(decide(&target, ON), Decision::Copy(reason), "{}", app.name);
+        assert_eq!(
+            decide(&target, PastePermission { copy_only: true, ..ON }),
+            Decision::Copy(CopyReason::CopyOnly)
+        );
     }
-    assert_eq!(
-        decide(
-            &target(mac("org.example.writer")),
-            PastePermission {
-                granted: false,
-                ..permission
-            }
-        ),
-        Decision::Copy(CopyReason::NoPermission)
-    );
 }
 
 #[test]
@@ -102,13 +95,7 @@ fn copy_only_is_separate_from_format_and_the_global_paste_switch() {
         windows("obsidian.exe"),
     ] {
         assert_eq!(
-            decide(
-                &target(app),
-                PastePermission {
-                    app: Some(AppPaste::CopyOnly),
-                    ..ON
-                }
-            ),
+            decide(&target(app), PastePermission { copy_only: true, ..ON }),
             Decision::Copy(CopyReason::CopyOnly)
         );
     }
@@ -117,7 +104,7 @@ fn copy_only_is_separate_from_format_and_the_global_paste_switch() {
             &target(mac("org.example.writer")),
             PastePermission {
                 enabled: false,
-                app: Some(AppPaste::Paste),
+                copy_only: true,
                 ..ON
             }
         ),
@@ -152,25 +139,13 @@ fn verified_writing_apps_paste_and_verified_viewers_and_editors_refuse() {
         windows("vmware-view.exe"),
     ] {
         assert_eq!(
-            decide(
-                &target(app),
-                PastePermission {
-                    app: Some(AppPaste::Paste),
-                    ..ON
-                }
-            ),
+            decide(&target(app), PastePermission { copy_only: false, ..ON }),
             Decision::Copy(CopyReason::RemoteDesktop)
         );
     }
     for id in ["emacs.exe", "gvim.exe", "neovide.exe"] {
         assert_eq!(
-            decide(
-                &target(windows(id)),
-                PastePermission {
-                    app: Some(AppPaste::Paste),
-                    ..ON
-                }
-            ),
+            decide(&target(windows(id)), PastePermission { copy_only: false, ..ON }),
             Decision::Copy(CopyReason::NonstandardShortcut)
         );
     }
@@ -229,7 +204,7 @@ fn a_destination_says_what_the_app_gets_and_how() -> Result<(), serde_json::Erro
     for running in [System::Macos, System::Windows] {
         let unknown = at("com.example.unknown", running);
         assert_eq!(unknown.name, None);
-        assert_eq!(unknown.delivery, Decision::Copy(CopyReason::UnknownApp));
+        assert_eq!(unknown.delivery, Decision::Paste);
     }
     let linux = at("com.example.unknown", System::Linux);
     assert_eq!(linux.delivery, Decision::Copy(CopyReason::UnsupportedSystem));

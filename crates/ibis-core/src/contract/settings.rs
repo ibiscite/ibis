@@ -180,6 +180,10 @@ pub enum SettingsChangeRequest {
         command: super::picker::PickerActionId,
         binding: Option<String>,
     },
+    SetCopyOnly {
+        app: String,
+        copy_only: bool,
+    },
     ChooseFile {
         file: String,
     },
@@ -196,6 +200,7 @@ pub enum PreviousNightlyZotero {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    pub copy_only_apps: Vec<String>,
     pub preferences: Preferences,
     pub shortcut: Option<String>,
     /// Each picker command's keys on this system, primary first: a custom

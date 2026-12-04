@@ -10,9 +10,9 @@
 //! new app an answer meant for the old one.
 
 use ibis_core::contract::ClipboardContent;
-use ibis_core::destination::{AppPaste, CopyReason, System};
+use ibis_core::destination::{CopyReason, System};
 use ibis_native::paste::windows::{self, Host};
-use ibis_native::paste::{CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
+use ibis_native::paste::{CopyAttempt, Delivered, LastTarget, capture};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -27,7 +27,7 @@ static PICKER: AtomicUsize = AtomicUsize::new(0);
 /// The generation of the latest capture.
 static CAPTURED: AtomicU64 = AtomicU64::new(0);
 /// The engine's paste choice and the capture it answered, read again before the paste.
-static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((0, Err(CopyReason::PasteUnavailable)));
+static CHOICE: Mutex<(u64, Result<bool, CopyReason>)> = Mutex::new((0, Err(CopyReason::PasteUnavailable)));
 /// The delivery begun before the engine's grant: its request token and, when
 /// it was begun for the capture still in front of the picker, its attempt.
 static PENDING: Mutex<Option<(u32, Option<CopyAttempt>)>> = Mutex::new(None);
@@ -40,7 +40,7 @@ fn write_token() -> Result<u32, String> {
     Ok(token)
 }
 
-fn choice_for(generation: u64) -> Result<Option<AppPaste>, CopyReason> {
+fn choice_for(generation: u64) -> Result<bool, CopyReason> {
     match CHOICE.lock().as_deref() {
         Ok((answered, choice)) if *answered == generation => *choice,
         _ => Err(CopyReason::PasteUnavailable),
@@ -65,7 +65,7 @@ impl Host for Picker {
         &TARGET
     }
 
-    fn app_choice(&self, _captured: &ibis_native::paste::Captured) -> Result<Option<AppPaste>, CopyReason> {
+    fn app_choice(&self, _captured: &ibis_native::paste::Captured) -> Result<bool, CopyReason> {
         choice_for(CAPTURED.load(Ordering::Acquire))
     }
 
@@ -148,7 +148,6 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
             && let Some(app) = &captured.target.app
         {
             described["app"] = app.id.clone().into();
-            described["identity"] = captured.app_identity.clone().into();
             described["name"] = captured.name.clone().into();
         }
     });
@@ -157,16 +156,15 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
 }
 
 /// The engine's answer to `picker/capture-policy` for the capture of
-/// `generation`: 0 unknown, 1 paste off, 2 the usual choice, 3 copy only,
-/// 4 paste. An answer for an earlier capture is dropped.
+/// `generation`: 0 unknown, 1 paste off, 2 default, 3 copy only.
+/// An answer for an earlier capture is dropped.
 // SAFETY: This unique symbol only changes process-local state.
 #[unsafe(no_mangle)]
 pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
     let value = match choice {
         1 => Err(CopyReason::PasteOff),
-        2 => Ok(None),
-        3 => Ok(Some(AppPaste::CopyOnly)),
-        4 => Ok(Some(AppPaste::Paste)),
+        2 => Ok(false),
+        3 => Ok(true),
         _ => Err(CopyReason::PasteUnavailable),
     };
     if let Ok(mut current) = CHOICE.lock()
@@ -276,6 +274,7 @@ pub enum IbisDelivery {
     PastedCtrlHeld = 14,
     PastedVHeld = 15,
     PastedCtrlAndVHeld = 16,
+    Unknown = 17,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -283,8 +282,8 @@ impl From<CopyReason> for IbisDelivery {
         match reason {
             CopyReason::PasteOff => Self::PasteOff,
             CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::UnknownApp
-            | CopyReason::CopyOnly
+            CopyReason::CopyOnly
+            | CopyReason::Zotero
             | CopyReason::Terminal
             | CopyReason::RemoteDesktop
             | CopyReason::VirtualMachine
@@ -318,18 +317,14 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         peer: peer_open.map(|open| (open, context)),
     };
     match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
-        Delivered::Pasted { .. } => match windows::keys_pending() {
-            (false, false) => IbisDelivery::Pasted,
+        Delivered::Pasted { .. } => IbisDelivery::Pasted,
+        Delivered::Copied { reason } => reason.into(),
+        Delivered::Unknown { .. } => match windows::keys_pending() {
+            (false, false) => IbisDelivery::Unknown,
             (true, false) => IbisDelivery::PastedCtrlHeld,
             (false, true) => IbisDelivery::PastedVHeld,
             (true, true) => IbisDelivery::PastedCtrlAndVHeld,
         },
-        Delivered::Copied {
-            reason: CopiedReason::Decided(reason),
-        } => reason.into(),
-        Delivered::Copied {
-            reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PasteUnavailable,
     }
 }
 
@@ -363,9 +358,8 @@ mod tests {
         for (wire, expected) in [
             (0, Err(CopyReason::PasteUnavailable)),
             (1, Err(CopyReason::PasteOff)),
-            (2, Ok(None)),
-            (3, Ok(Some(AppPaste::CopyOnly))),
-            (4, Ok(Some(AppPaste::Paste))),
+            (2, Ok(false)),
+            (3, Ok(true)),
             (9, Err(CopyReason::PasteUnavailable)),
         ] {
             ibis_native_capture_choice(first, wire);

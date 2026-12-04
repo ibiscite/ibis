@@ -226,10 +226,10 @@ final class UpdateRestartTests: XCTestCase {
             let typed = try await engine.typed(query)
             let preview = try XCTUnwrap(typed.preview)
             let delivery = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-            let request = PickerDeliverRequest(contentHash: preview.contentHash, delivery: delivery,
-                                               paste: false, ticket: preview.ticket)
+            let request = PickerDeliverRequest(contentHash: preview.contentHash, currentReason: nil, delivery: delivery,
+                                               paste: false, shown: nil, shownReason: nil, ticket: preview.ticket)
             let result = try await engine.deliver(request) { _ in 1 }
-            XCTAssertEqual(result, IbisCopied)
+            XCTAssertEqual(result?.effect, .copied(reason: nil))
         }
         let store = PickerStore(engine: engine, file: fixture.library, nativePasteDecision: { _, _, _ in IbisCopied })
         store.present(app: fixture.opening.app)

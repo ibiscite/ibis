@@ -13,7 +13,7 @@
 //! that is gone may have held a Copy only choice.
 
 use ibis_core::contract::picker::PasteChoice;
-use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, has_citation_plugins, lookup};
+use ibis_core::destination::{AppId, CopyReason, allows_copy_rule, has_citation_plugins};
 use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -34,10 +34,7 @@ const VERSION: u32 = 1;
 struct Remembered {
     app: AppId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    paste: Option<AppPaste>,
-    /// Only unlisted apps approved for Paste need a location binding.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    identity: Option<String>,
+    copy_only: Option<bool>,
     /// The one-time note about reference manager plugins has been shown.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     noted: bool,
@@ -69,15 +66,15 @@ pub struct Grants {
 /// Keeps the checked choice stable while the native client writes and posts.
 pub(crate) struct PasteLease {
     _lock: fs::File,
-    pub(crate) preference: Option<AppPaste>,
+    pub(crate) copy_only: bool,
 }
 
 /// Read the profile's saved grant and primary Paste setting together. A
 /// refused store or settings recovery supplies no consent.
-pub fn paste_choice(settings: &Path, app: &AppId, identity: Option<&str>) -> Option<PasteChoice> {
-    let preference = Grants::beside(settings).paste_for(app, identity).ok()?;
+pub fn paste_choice(settings: &Path, app: &AppId) -> Option<PasteChoice> {
+    let copy_only = Grants::beside(settings).copy_only(app).ok()?;
     let enabled = paste_consent(&crate::settings::load(settings))?;
-    Some(PasteChoice { enabled, preference })
+    Some(PasteChoice { enabled, copy_only })
 }
 
 /// Only settings that can govern native effects may authorize Paste.
@@ -95,34 +92,40 @@ impl Grants {
         Self::open(settings.with_file_name("apps.json"))
     }
 
-    /// The remembered delivery for `app`. An approval to paste into an app
-    /// Ibis does not list holds only for the program it was given to, named by
-    /// `identity`. While the file needs recovery, an app with no choice is
-    /// refused rather than asked.
-    pub fn paste_for(&self, app: &AppId, identity: Option<&str>) -> Result<Option<AppPaste>, CopyReason> {
+    /// A lost store has no answer until the person sets or clears this rule.
+    pub fn copy_only(&self, app: &AppId) -> Result<bool, CopyReason> {
         let app = normalized(app);
         let file = self.current().map_err(|_| CopyReason::PasteUnavailable)?;
-        let entry = file.apps.iter().find(|entry| entry.app == app);
-        let paste = entry.and_then(|entry| entry.paste).filter(|paste| {
-            *paste != AppPaste::Paste
-                || lookup(&app).is_some()
-                || identity.is_some() && entry.and_then(|entry| entry.identity.as_deref()) == identity
-        });
-        if file.recovery && paste.is_none() {
-            return Err(CopyReason::PasteUnavailable);
+        match file
+            .apps
+            .iter()
+            .find(|entry| entry.app == app)
+            .and_then(|entry| entry.copy_only)
+        {
+            Some(copy_only) => Ok(copy_only),
+            None if file.recovery => Err(CopyReason::PasteUnavailable),
+            None => Ok(false),
         }
-        Ok(paste)
     }
 
-    pub(crate) fn paste_lease(&self, app: &AppId, identity: Option<&str>) -> Result<PasteLease, CopyReason> {
+    pub(crate) fn copy_only_apps(&self, system: ibis_core::destination::System) -> io::Result<Vec<String>> {
+        let mut apps: Vec<_> = self
+            .current()?
+            .apps
+            .into_iter()
+            .filter(|entry| entry.copy_only == Some(true) && entry.app.system == system && allows_copy_rule(&entry.app))
+            .map(|entry| entry.app.id)
+            .collect();
+        apps.sort_unstable();
+        Ok(apps)
+    }
+
+    pub(crate) fn paste_lease(&self, app: &AppId) -> Result<PasteLease, CopyReason> {
         let lock = self
             .delivery_lock(Duration::ZERO)
             .map_err(|_| CopyReason::PasteUnavailable)?;
-        let preference = self.paste_for(app, identity)?;
-        Ok(PasteLease {
-            _lock: lock,
-            preference,
-        })
+        let copy_only = self.copy_only(app)?;
+        Ok(PasteLease { _lock: lock, copy_only })
     }
 
     fn delivery_lock(&self, wait: Duration) -> io::Result<fs::File> {
@@ -133,34 +136,27 @@ impl Grants {
         Ok(lock)
     }
 
-    /// Remember how to deliver into `app`. An unlisted app approved for Paste
-    /// must name the program, and an app Ibis refuses cannot be approved.
-    pub fn set_choice(&self, app: &AppId, paste: AppPaste, identity: Option<String>) -> io::Result<()> {
+    /// Set or remove the one per-app delivery rule.
+    pub fn set_copy_only(&self, app: &AppId, copy_only: bool) -> io::Result<()> {
         let app = normalized(app);
-        if paste == AppPaste::Paste && lookup(&app).is_some_and(|entry| entry.safety != PasteSafety::Normal) {
-            return Err(io::Error::other("this app cannot be approved for automatic paste"));
-        }
-        if paste == AppPaste::Paste && lookup(&app).is_none() && identity.is_none() {
-            return Err(io::Error::other("this app has no proven identity to approve"));
-        }
-        let identity = (paste == AppPaste::Paste && lookup(&app).is_none())
-            .then_some(identity)
-            .flatten();
-        if !valid_app(&app) || !identity.as_deref().is_none_or(valid_identity) {
+        if !valid_app(&app) || !allows_copy_rule(&app) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "not an app Ibis can remember",
+                "this app needs no delivery rule",
             ));
         }
-        self.change(|apps| {
-            let noted = apps.iter().any(|entry| entry.app == app && entry.noted);
-            apps.retain(|entry| entry.app != app);
-            apps.push(Remembered {
-                app,
-                paste: Some(paste),
-                identity,
-                noted,
-            });
+        self.change(|file| {
+            let noted = file.apps.iter().any(|entry| entry.app == app && entry.noted);
+            file.apps.retain(|entry| entry.app != app);
+            // In recovery, an explicit removal also resolves the lost choice for this app.
+            let rule = (copy_only || file.recovery).then_some(copy_only);
+            if rule.is_some() || noted {
+                file.apps.push(Remembered {
+                    app,
+                    copy_only: rule,
+                    noted,
+                });
+            }
             Ok(())
         })
     }
@@ -176,17 +172,16 @@ impl Grants {
         if !valid_app(&app) {
             return false;
         }
-        self.change(|apps| match apps.iter_mut().find(|entry| entry.app == app) {
+        self.change(|file| match file.apps.iter_mut().find(|entry| entry.app == app) {
             Some(entry) if entry.noted => Err(io::ErrorKind::AlreadyExists.into()),
             Some(entry) => {
                 entry.noted = true;
                 Ok(())
             }
             None => {
-                apps.push(Remembered {
+                file.apps.push(Remembered {
                     app,
-                    paste: None,
-                    identity: None,
+                    copy_only: None,
                     noted: true,
                 });
                 Ok(())
@@ -223,7 +218,7 @@ impl Grants {
 
     /// Read, change and replace the file while holding its lock, so two
     /// processes changing different apps both keep their change.
-    fn change(&self, change: impl FnOnce(&mut Vec<Remembered>) -> io::Result<()>) -> io::Result<()> {
+    fn change(&self, change: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<()> {
         if let Some(directory) = self.path.parent().filter(|directory| !directory.as_os_str().is_empty()) {
             fs::create_dir_all(directory)?;
         }
@@ -244,9 +239,18 @@ impl Grants {
         let lock = open_private(&self.lock_path())?;
         lock_within(&lock, LOCK_WAIT)?;
         let mut file = self.current_after(written)?;
-        change(&mut file.apps)?;
-        let excess = file.apps.len().saturating_sub(MAX_APPS);
-        file.apps.drain(..excess);
+        change(&mut file)?;
+        if file.apps.len() > MAX_APPS {
+            let disposable = file
+                .apps
+                .iter()
+                .position(|entry| entry.copy_only.is_none())
+                .ok_or_else(|| io::Error::other("too many app rules"))?;
+            if disposable == file.apps.len() - 1 {
+                return Err(io::Error::other("the app rule store is full"));
+            }
+            file.apps.remove(disposable);
+        }
         write(&self.path, &file)
     }
 
@@ -262,11 +266,6 @@ impl Grants {
 /// An app ID Ibis can store: what the reader accepts, checked before writing.
 fn valid_app(app: &AppId) -> bool {
     !app.id.is_empty() && !app.id.chars().any(char::is_control)
-}
-
-/// A program location digest, as the desktop's capture makes one.
-fn valid_identity(identity: &str) -> bool {
-    identity.len() == 64 && identity.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn read(path: &Path) -> io::Result<File> {
@@ -285,10 +284,7 @@ fn read(path: &Path) -> io::Result<File> {
     let mut ids = std::collections::HashSet::new();
     for entry in &mut file.apps {
         entry.app = normalized(&entry.app);
-        if !valid_app(&entry.app)
-            || !ids.insert(entry.app.clone())
-            || !entry.identity.as_deref().is_none_or(valid_identity)
-        {
+        if !valid_app(&entry.app) || !ids.insert(entry.app.clone()) {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
     }

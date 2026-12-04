@@ -20,7 +20,6 @@ pub trait TicketDesk {
         Instant::now()
     }
     fn release_keys(&self) -> bool;
-    fn keys_unreleased(&self) -> bool;
     fn may_post(&self) -> bool;
     fn ask_to_post(&self);
     fn frontmost(&self) -> Option<Front>;
@@ -40,9 +39,15 @@ pub trait TicketDesk {
     /// before sending fresh key-downs. Releasing old keys needs no ticket.
     /// `last` runs after every other check and probe, as the very last step:
     /// the ticket's own clipboard sequence and window, nothing that waits.
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool;
+    fn post_if(
+        &self,
+        pid: i32,
+        key: u16,
+        ready: impl Fn() -> bool,
+        last: impl Fn() -> bool,
+    ) -> super::keys::PasteKeysResult;
     /// The saved per-app choice, read again just before the paste posts.
-    fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
+    fn app_choice(&self, captured: &super::Captured) -> Result<bool, CopyReason> {
         captured.paste
     }
 }
@@ -131,7 +136,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     fn may_post(&self) -> bool {
         self.desk.may_post()
     }
-    fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
+    fn app_choice(&self, captured: &super::Captured) -> Result<bool, CopyReason> {
         self.desk.app_choice(captured)
     }
     fn ask_to_post(&self) {
@@ -190,7 +195,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
             refused.set(result.or(refused.get()));
             result.is_none()
         };
-        if self.desk.post_if(
+        match self.desk.post_if(
             request.pid,
             key,
             || match self.checked(&request) {
@@ -202,11 +207,10 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
             },
             last,
         ) {
-            PostResult::Pasted
-        } else if self.desk.keys_unreleased() {
-            PostResult::KeyReleaseFailed
-        } else {
-            refused.get().unwrap_or(PostResult::Refused)
+            super::keys::PasteKeysResult::Sent => PostResult::Pasted,
+            super::keys::PasteKeysResult::KeyReleaseFailed => PostResult::KeyReleaseFailed,
+            super::keys::PasteKeysResult::PartialInput => PostResult::PartialInput,
+            super::keys::PasteKeysResult::Refused => refused.get().unwrap_or(PostResult::Refused),
         }
     }
 

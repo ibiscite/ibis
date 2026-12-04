@@ -438,6 +438,8 @@ rows! {
         Forms "picker/forms": PickerFormsRequest => FormDetails { turn: Read }
         /// Copy or paste the previewed citation; held open until the shell's native write ends.
         Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult { turn: Held }
+        /// Word a completed native paste attempt. This turn has no native effects.
+        DeliveryReceipt "picker/delivery-receipt": PickerDeliveryReceiptRequest => ibis_core::contract::picker::DeliveryReceipt { turn: Read }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
         /// Change one setting or the library.

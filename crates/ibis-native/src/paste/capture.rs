@@ -5,7 +5,7 @@
 //! document text only as the selection decision 0029 allows, once per opening.
 
 use ibis_core::contract::Fingerprint;
-use ibis_core::destination::{AppId, AppPaste, CopyReason, System, Target};
+use ibis_core::destination::{AppId, CopyReason, System, Target};
 
 /// The most text, in UTF-16 units as AX counts it, that can become the search.
 #[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
@@ -147,8 +147,6 @@ impl std::fmt::Debug for SelectedText {
 pub struct Front {
     /// macOS bundle ID or Windows executable file name; `None` for an app without one.
     pub id: Option<String>,
-    /// Digest of app ID and its OS-reported location; never the raw path.
-    pub app_identity: Option<String>,
     pub pid: i32,
     /// Opaque macOS document/surface identity token; no title or contents.
     pub window: Option<u32>,
@@ -168,9 +166,8 @@ pub struct Front {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Captured {
     pub target: Target,
-    pub app_identity: Option<String>,
     /// Frozen before the clipboard write; a later chooser answer cannot authorize it.
-    pub paste: Result<Option<AppPaste>, CopyReason>,
+    pub paste: Result<bool, CopyReason>,
     pub pid: Option<i32>,
     pub window: Option<u32>,
     pub focus_failure: Option<CopyReason>,
@@ -191,8 +188,8 @@ impl Captured {
                 secure_field: false,
                 elevated: false,
             },
-            paste: Ok(None),
-            app_identity: None,
+            paste: Ok(false),
+
             pid: None,
             window: None,
             focus_failure: None,
@@ -225,8 +222,8 @@ pub fn captured(system: System, front: Option<Front>, own: i32) -> Option<Captur
             secure_field: false,
             elevated: front.elevated,
         },
-        paste: Ok(None),
-        app_identity: front.app_identity,
+        paste: Ok(false),
+
         pid: Some(front.pid),
         window: front.window,
         focus_failure: front.focus_failure,
@@ -237,25 +234,12 @@ pub fn captured(system: System, front: Option<Front>, own: i32) -> Option<Captur
     })
 }
 
-/// No filesystem reads or path canonicalisation: compare exactly the location
-/// the OS already reports, including case on case-sensitive volumes.
-#[cfg(any(target_os = "macos", target_os = "windows", test, feature = "fixtures"))]
-pub fn app_identity(system: System, id: &str, path: &str) -> Option<String> {
-    if path.is_empty() || path.chars().any(char::is_control) {
-        return None;
-    }
-    let app = AppId { system, id: id.into() };
-    let bytes = serde_json::to_vec(&(system, app.normalized(), path)).ok()?;
-    Some(ibis_core::contract::Fingerprint::of_bytes(&bytes).as_str().to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn front(pid: i32) -> Front {
         Front {
-            app_identity: None,
             id: Some("org.example.Writer".into()),
             pid,
             window: Some(100),
@@ -327,7 +311,6 @@ mod tests {
     #[test]
     fn an_app_with_more_rights_than_ibis_is_captured_as_elevated() {
         let admin = Front {
-            app_identity: None,
             elevated: true,
             ..front(42)
         };

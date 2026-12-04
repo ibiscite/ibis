@@ -2,8 +2,8 @@ use crate::clipboard::{self, GIVE_BACK_AFTER, Marked, Saver};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use ibis_core::contract::{ClipboardContent, PICKER_DRAFT_RETENTION_SECONDS};
-use ibis_core::destination::{AppId, AppPaste, CopyReason, Decision, PastePermission, System, lookup};
-use ibis_native::paste::{self, Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture, macos};
+use ibis_core::destination::{AppId, CopyReason, Decision, PastePermission, System, lookup};
+use ibis_native::paste::{self, Captured, CopyAttempt, Delivered, LastTarget, capture, macos};
 use ibis_native::site::{self, Front};
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -75,9 +75,8 @@ thread_local! {
 #[derive(Clone)]
 struct OpeningPolicy {
     app: AppId,
-    identity: Option<String>,
     enabled: bool,
-    preference: Option<AppPaste>,
+    copy_only: bool,
 }
 
 type PeerOpen = extern "C" fn(*mut std::ffi::c_void) -> bool;
@@ -113,9 +112,9 @@ impl macos::Host for Host {
             .is_none_or(|(context, peer_open)| peer_open(std::ptr::with_exposed_provenance_mut(context)))
     }
 
-    fn paste_choice(&self, id: &AppId, identity: Option<&str>) -> Option<(Option<AppPaste>, bool)> {
+    fn paste_choice(&self, id: &AppId) -> Option<(bool, bool)> {
         let policy = self.opening.as_ref()?;
-        (policy.app == *id && policy.identity.as_deref() == identity).then_some((policy.preference, policy.enabled))
+        (policy.app == *id).then_some((policy.copy_only, policy.enabled))
     }
 }
 
@@ -126,23 +125,6 @@ extern "C" fn ibis_native_opening_focus(expected_pid: i32) -> u32 {
         return 0;
     }
     macos::opening_focus(expected_pid).unwrap_or(0)
-}
-
-// SAFETY: The caller owns the writable output buffer for this call.
-#[unsafe(no_mangle)]
-unsafe extern "C" fn ibis_native_capture_identity(expected_pid: i32, out: *mut u8, capacity: usize) -> usize {
-    if MainThreadMarker::new().is_none() || out.is_null() {
-        return 0;
-    }
-    let Some(identity) = macos::active_app_identity(expected_pid) else {
-        return 0;
-    };
-    if identity.len() > capacity {
-        return 0;
-    }
-    // SAFETY: The caller owns a buffer large enough for the checked length.
-    unsafe { std::ptr::copy_nonoverlapping(identity.as_ptr(), out, identity.len()) };
-    identity.len()
 }
 
 fn command_key(preferred: u16, letter: u8) -> Option<u16> {
@@ -174,7 +156,6 @@ unsafe extern "C" fn ibis_native_capture(
     expected_pid: i32,
     opening: u32,
     app_id: IbisUtf8,
-    identity: IbisUtf8,
     choice: u32,
 ) -> IbisUtf8 {
     let empty = IbisUtf8 {
@@ -190,19 +171,14 @@ unsafe extern "C" fn ibis_native_capture(
     let own = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
     // SAFETY: The buffers are borrowed for this call only.
     let host = Host {
-        opening: match (unsafe { app_id.borrow() }, unsafe { identity.borrow() }, choice) {
-            (Ok(Some(id)), Ok(identity), 1..=4) => Some(OpeningPolicy {
+        opening: match (unsafe { app_id.borrow() }, choice) {
+            (Ok(Some(id)), 1..=3) => Some(OpeningPolicy {
                 app: AppId {
                     system: System::Macos,
                     id: id.into(),
                 },
-                identity: identity.map(str::to_owned),
                 enabled: choice != 1,
-                preference: match choice {
-                    3 => Some(AppPaste::CopyOnly),
-                    4 => Some(AppPaste::Paste),
-                    _ => None,
-                },
+                copy_only: choice == 3,
             }),
             _ => None,
         },
@@ -222,7 +198,7 @@ unsafe extern "C" fn ibis_native_capture(
             .target
             .app
             .as_ref()
-            .and_then(|app| macos::Host::paste_choice(&host, app, captured.app_identity.as_deref()))
+            .and_then(|app| macos::Host::paste_choice(&host, app))
             .ok_or(CopyReason::PasteUnavailable)
             .and_then(|(choice, enabled)| if enabled { Ok(choice) } else { Err(CopyReason::PasteOff) });
         TARGET.begin_presentation(Some(captured));
@@ -459,11 +435,41 @@ fn settle_clipboard(receipt: u32, pasted: bool) {
     });
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-enum IbisDelivery {
-    Pasted = 0,
-    Copied = 1,
+use ibis_core::contract::picker::{DeliveryEffect, PasteUncertainty};
+
+macro_rules! delivery_codes {
+    ($($reason:ident = $number:literal),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(C)]
+        enum IbisDelivery {
+            PasteSent = 0,
+            Copied = 1,
+            $($reason = $number,)+
+            KeyReleaseFailed = 22,
+            PartialInput = 23,
+        }
+
+        impl From<CopyReason> for IbisDelivery {
+            fn from(reason: CopyReason) -> Self {
+                match reason { $(CopyReason::$reason => Self::$reason,)+ }
+            }
+        }
+
+        impl IbisDelivery {
+            fn effect(self) -> DeliveryEffect {
+                match self {
+                    Self::PasteSent => DeliveryEffect::PasteSent {},
+                    Self::Copied => DeliveryEffect::Copied { reason: None },
+                    $(Self::$reason => DeliveryEffect::Copied { reason: Some(CopyReason::$reason) },)+
+                    Self::KeyReleaseFailed => DeliveryEffect::Unknown { uncertainty: PasteUncertainty::KeyReleaseFailed },
+                    Self::PartialInput => DeliveryEffect::Unknown { uncertainty: PasteUncertainty::PartialInput },
+                }
+            }
+        }
+    };
+}
+
+delivery_codes! {
     PasteOff = 2,
     NoTarget = 3,
     CopyOnly = 4,
@@ -475,32 +481,29 @@ enum IbisDelivery {
     AccessibilityRequired = 10,
     SelectionNotShown = 11,
     ClipboardChanged = 12,
+    UnsupportedSystem = 13,
+    PasteExpired = 14,
+    ElevatedApp = 15,
+    Terminal = 16,
+    RemoteDesktop = 17,
+    VirtualMachine = 18,
+    NonstandardShortcut = 19,
+    CitationNotSelected = 20,
+    Zotero = 21,
 }
 
-impl From<CopyReason> for IbisDelivery {
-    fn from(reason: CopyReason) -> Self {
-        match reason {
-            CopyReason::PasteOff => Self::PasteOff,
-            CopyReason::NoTarget => Self::NoTarget,
-            CopyReason::UnknownApp
-            | CopyReason::CopyOnly
-            | CopyReason::Terminal
-            | CopyReason::RemoteDesktop
-            | CopyReason::VirtualMachine
-            | CopyReason::NonstandardShortcut => Self::CopyOnly,
-            CopyReason::TargetChanged => Self::TargetChanged,
-            CopyReason::SecureField => Self::SecureField,
-            CopyReason::SecureInput => Self::SecureInput,
-            CopyReason::NoPermission => Self::NoPermission,
-            CopyReason::AccessibilityRequired => Self::AccessibilityRequired,
-            CopyReason::SelectionNotShown | CopyReason::CitationNotSelected => Self::SelectionNotShown,
-            CopyReason::ClipboardChanged => Self::ClipboardChanged,
-            CopyReason::UnsupportedSystem
-            | CopyReason::PasteExpired
-            | CopyReason::ElevatedApp
-            | CopyReason::PasteUnavailable => Self::PasteUnavailable,
-        }
+// SAFETY: The caller owns the writable buffer for this call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_delivery_effect(delivery: IbisDelivery, out: *mut u8, capacity: usize) -> usize {
+    let Ok(json) = serde_json::to_vec(&delivery.effect()) else {
+        return 0;
+    };
+    if out.is_null() || json.len() > capacity {
+        return 0;
     }
+    // SAFETY: The caller provided at least capacity writable bytes.
+    unsafe { std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len()) };
+    json.len()
 }
 
 // SAFETY: The caller keeps the callback and context live for this call. A
@@ -514,7 +517,7 @@ extern "C" fn ibis_native_paste(
 ) -> IbisDelivery {
     let delivery = paste_receipt(token, context, peer_open);
     if token != 0 {
-        let pasted = delivery == IbisDelivery::Pasted;
+        let pasted = delivery == IbisDelivery::PasteSent;
         if MainThreadMarker::new().is_some() {
             settled(token, pasted);
         } else {
@@ -525,11 +528,14 @@ extern "C" fn ibis_native_paste(
 }
 
 fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<PeerOpen>) -> IbisDelivery {
-    if token == 0 || MainThreadMarker::new().is_some() {
+    if token == 0 {
         return IbisDelivery::Copied;
     }
+    if MainThreadMarker::new().is_some() {
+        return IbisDelivery::PasteUnavailable;
+    }
     let Some(peer_open) = peer_open else {
-        return IbisDelivery::Copied;
+        return IbisDelivery::PasteUnavailable;
     };
     let host = Host {
         peer: Some((context.expose_provenance(), peer_open)),
@@ -540,13 +546,14 @@ fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<P
         || macos::Host::delivery_active(&host).then_some(true),
         Some(token),
     ) {
-        Delivered::Pasted { .. } => IbisDelivery::Pasted,
-        Delivered::Copied {
-            reason: CopiedReason::Decided(reason),
-        } => reason.into(),
-        Delivered::Copied {
-            reason: CopiedReason::Delivery(_),
-        } => IbisDelivery::PasteUnavailable,
+        Delivered::Pasted { .. } => IbisDelivery::PasteSent,
+        Delivered::Copied { reason } => reason.into(),
+        Delivered::Unknown {
+            reason: paste::DeliveryFailure::KeyReleaseFailed,
+        } => IbisDelivery::KeyReleaseFailed,
+        Delivered::Unknown {
+            reason: paste::DeliveryFailure::PartialInput,
+        } => IbisDelivery::PartialInput,
     }
 }
 
@@ -581,7 +588,7 @@ fn paste_decision(
     if captured.pid != Some(expected_pid) {
         return IbisDelivery::TargetChanged;
     }
-    permission.app = captured.paste.ok().flatten();
+    permission.copy_only = captured.paste.unwrap_or(false);
     match paste::delivery_decision(captured, permission) {
         Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::AccessibilityRequired)
             if secure_input =>
@@ -589,7 +596,7 @@ fn paste_decision(
             IbisDelivery::SecureInput
         }
         Decision::Paste if preserving_selection => IbisDelivery::SelectionNotShown,
-        Decision::Paste => IbisDelivery::Pasted,
+        Decision::Paste => IbisDelivery::PasteSent,
         Decision::Copy(reason) => reason.into(),
     }
 }
@@ -600,7 +607,7 @@ extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool, prese
     let permission = PastePermission {
         enabled,
         granted: enabled && ibis_native_paste_granted(),
-        app: None,
+        copy_only: false,
     };
     let secure_input = macos::secure_input_enabled();
     TARGET
@@ -679,32 +686,27 @@ mod tests {
     }
 
     #[test]
-    fn native_opening_policy_is_bound_to_the_captured_app_and_location() {
+    fn opening_policy_belongs_to_the_captured_app() {
         let app = AppId {
             system: System::Macos,
-            id: "org.example.InventedEditor".into(),
+            id: "org.example.writer".into(),
         };
-        let identity = "a".repeat(64);
-        let policy = Host {
+        let host = Host {
             opening: Some(OpeningPolicy {
                 app: app.clone(),
-                identity: Some(identity.clone()),
                 enabled: true,
-                preference: Some(AppPaste::Paste),
+                copy_only: true,
             }),
             ..Host::default()
         };
+        assert_eq!(host.paste_choice(&app), Some((true, true)));
         assert_eq!(
-            policy.paste_choice(&app, Some(&identity)),
-            Some((Some(AppPaste::Paste), true))
+            host.paste_choice(&AppId {
+                id: "org.example.other".into(),
+                ..app
+            }),
+            None
         );
-        assert_eq!(policy.paste_choice(&app, Some(&"b".repeat(64))), None);
-        assert_eq!(policy.paste_choice(&app, None), None);
-        let other = AppId {
-            system: System::Macos,
-            id: "org.example.OtherEditor".into(),
-        };
-        assert_eq!(policy.paste_choice(&other, Some(&identity)), None);
     }
 
     #[test]
@@ -719,7 +721,7 @@ mod tests {
         let permission = PastePermission {
             enabled: true,
             granted: false,
-            app: None,
+            copy_only: false,
         };
         assert_eq!(
             paste_decision(Some(&capture), 42, permission, false, false),
@@ -751,10 +753,10 @@ mod tests {
         );
         assert_eq!(
             paste_decision(Some(&capture), 42, granted, false, false),
-            IbisDelivery::Pasted
+            IbisDelivery::PasteSent
         );
 
-        capture.paste = Ok(Some(AppPaste::CopyOnly));
+        capture.paste = Ok(true);
         assert_eq!(
             paste_decision(Some(&capture), 42, granted, false, false),
             IbisDelivery::CopyOnly
@@ -764,16 +766,16 @@ mod tests {
             paste_decision(Some(&capture), 42, granted, false, false),
             IbisDelivery::PasteOff
         );
-        capture.paste = Ok(None);
+        capture.paste = Ok(false);
 
-        for id in ["com.apple.Finder", "com.apple.Preview"] {
+        for (id, expected) in [
+            ("com.apple.Terminal", IbisDelivery::Terminal),
+            ("com.apple.Preview", IbisDelivery::PasteSent),
+        ] {
             if let Some(app) = &mut capture.target.app {
                 app.id = id.into();
             }
-            assert_eq!(
-                paste_decision(Some(&capture), 42, granted, false, false),
-                IbisDelivery::CopyOnly
-            );
+            assert_eq!(paste_decision(Some(&capture), 42, granted, false, false), expected);
         }
     }
 }

@@ -7,11 +7,11 @@ use std::time::Duration;
 use winsafe::{self as w, co};
 
 use super::capture::{Front, Selection};
-use super::keys::{PasteEvent, PasteKeys};
+use super::keys::{PasteEvent, PasteKeys, PasteKeysResult};
 use super::queries::{PasswordQueries, QueryWorker, display_name};
 use super::tickets::{TicketDesk, deliver_ticket};
 use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
-use ibis_core::destination::{AppPaste, CopyReason};
+use ibis_core::destination::CopyReason;
 
 pub use super::windows_clipboard::{sequence, write};
 
@@ -47,9 +47,6 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
     let process = w::HPROCESS::OpenProcess(co::PROCESS::QUERY_LIMITED_INFORMATION, false, pid).ok()?;
     let path = process.QueryFullProcessImageName(co::PROCESS_NAME::WIN32).ok()?;
     let id = path.rsplit(['\\', '/']).next().map(str::to_owned);
-    let app_identity = id
-        .as_deref()
-        .and_then(|id| super::capture::app_identity(super::System::Windows, id, &path));
     let name = if capture {
         let executable = id.clone().unwrap_or_default();
         // Version resources can live on an unavailable share. Only the
@@ -60,7 +57,6 @@ fn front(window: &w::HWND, capture: bool) -> Option<Front> {
     };
     Some(Front {
         id,
-        app_identity,
         pid: i32::try_from(pid).ok()?,
         window: None,
         focus_failure: None,
@@ -154,10 +150,10 @@ fn password_focused(pid: i32) -> Option<bool> {
 
 /// Ctrl+V to whatever has the keyboard, in one call, so no other input lands
 /// between the four events.
-fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> bool {
+fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> PasteKeysResult {
     let Ok(mut keys) = KEYS.lock() else {
         warn_key_release();
-        return false;
+        return PasteKeysResult::KeyReleaseFailed;
     };
     keys.paste(send_inputs, std::thread::sleep, warn_key_release, ready)
 }
@@ -193,7 +189,7 @@ fn send_inputs(events: &[PasteEvent]) -> u32 {
 pub trait Host {
     fn picker_hwnd(&self) -> Option<usize>;
     fn last_target(&self) -> &LastTarget;
-    fn app_choice(&self, captured: &Captured) -> Result<Option<AppPaste>, CopyReason>;
+    fn app_choice(&self, captured: &Captured) -> Result<bool, CopyReason>;
     fn generation(&self) -> u64;
     fn warn_key_release(&self);
     /// The engine still holds this delivery's grant, read as the keys go out:
@@ -261,10 +257,7 @@ fn picker_window(known: usize) -> Option<w::HWND> {
 impl<H: Host> TicketDesk for Win<'_, H> {
     type Window = Window;
 
-    fn app_choice(
-        &self,
-        captured: &super::Captured,
-    ) -> Result<Option<ibis_core::destination::AppPaste>, ibis_core::destination::CopyReason> {
+    fn app_choice(&self, captured: &super::Captured) -> Result<bool, ibis_core::destination::CopyReason> {
         self.host.app_choice(captured)
     }
 
@@ -309,22 +302,25 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         sequence()
     }
 
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> PasteKeysResult {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
-        self.host.last_target().post_if_ready(|| {
-            send_paste(
-                || {
-                    key == co::VK::CHAR_V.raw()
-                        && !keys_held()
-                        && foreground_pid() == Some(pid)
-                        && ready()
-                        && clipboard_still_free()
-                        && self.host.delivery_active()
-                        && last()
-                },
-                || self.host.warn_key_release(),
-            )
-        })
+        self.host
+            .last_target()
+            .post_if_ready(|| {
+                send_paste(
+                    || {
+                        key == co::VK::CHAR_V.raw()
+                            && !keys_held()
+                            && foreground_pid() == Some(pid)
+                            && ready()
+                            && clipboard_still_free()
+                            && self.host.delivery_active()
+                            && last()
+                    },
+                    || self.host.warn_key_release(),
+                )
+            })
+            .unwrap_or(PasteKeysResult::Refused)
     }
     fn release_keys(&self) -> bool {
         let warn_key_release = || self.host.warn_key_release();
@@ -333,10 +329,6 @@ impl<H: Host> TicketDesk for Win<'_, H> {
             return false;
         };
         keys.release(send_inputs, std::thread::sleep, warn_key_release)
-    }
-
-    fn keys_unreleased(&self) -> bool {
-        KEYS.lock().map_or(true, |keys| keys.pending())
     }
 
     /// Windows asks no permission to send keys; elevated apps are refused by the capture.
@@ -1125,7 +1117,7 @@ mod tests {
                 );
                 sent_at.set(Some(started.elapsed()));
                 seq_at_send.set(sequence());
-                sent
+                sent == PasteKeysResult::Sent
             },
         );
         if let Err(failure) = result {

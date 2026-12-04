@@ -195,6 +195,16 @@ pub enum DeliveryOutcome {
     AccessibilityRequired,
     SelectionNotShown,
     ClipboardChanged,
+    UnsupportedSystem,
+    PasteExpired,
+    ElevatedApp,
+    Terminal,
+    RemoteDesktop,
+    VirtualMachine,
+    NonstandardShortcut,
+    CitationNotSelected,
+    Zotero,
+    Unknown,
     Failed,
 }
 

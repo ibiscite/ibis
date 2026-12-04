@@ -24,7 +24,7 @@ final class PickerNoticeTests: XCTestCase {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             let store = PickerStore(engine: fixture.client(), file: fixture.library)
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("Invented Writer", nil, IbisPasteSent)
             var accepted: [NoticePrompt] = []
             store.performNoticeOffer = { accepted.append($0) }
             defer { store.dismiss() }
@@ -70,7 +70,7 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
 
         // Access arrives after the footer said Copy; every clipboard write then fails.
-        decision = IbisPasted
+        decision = IbisPasteSent
         store.deliver()
         try await eventually { grants.count == 1 }
         // Return again the moment the first finishes, while the footer is still catching up.
@@ -104,7 +104,7 @@ final class PickerNoticeTests: XCTestCase {
             var response = reply.makeAsyncIterator()
             _ = await response.next()
             throw DaemonError.changed
-        }, nativePasteDecision: { _, _, _ in IbisPasted })
+        }, nativePasteDecision: { _, _, _ in IbisPasteSent })
         defer {
             releaseReply.finish()
             store.dismiss()
@@ -143,7 +143,7 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        store.pinnedDestination = ("Invented Writer", nil, IbisPasteSent)
         defer { store.dismiss() }
         store.offerUpdate(true)
         store.present(app: "com.example.invented-writer")
@@ -162,7 +162,7 @@ final class PickerNoticeTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        store.pinnedDestination = ("Invented Writer", nil, IbisPasteSent)
         store.offerNotices([.openAtLogin], completedDeliveries: 3)
         var accepted: [NoticePrompt] = []
         store.performNoticeOffer = { accepted.append($0) }

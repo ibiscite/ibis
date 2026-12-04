@@ -40,21 +40,7 @@ pub trait Host: Clone + Send + Sync + 'static {
     }
     /// The person's paste choice for `id` and whether paste is on, or `None`
     /// when either cannot be read.
-    fn paste_choice(
-        &self,
-        id: &ibis_core::destination::AppId,
-        identity: Option<&str>,
-    ) -> Option<(Option<ibis_core::destination::AppPaste>, bool)>;
-    /// The saved per-app choice, read again just before a paste posts.
-    /// `None` for a host that keeps no per-app choices, so the one frozen
-    /// with the copy stands.
-    fn current_paste(
-        &self,
-        _id: &ibis_core::destination::AppId,
-        _identity: Option<&str>,
-    ) -> Option<Result<Option<ibis_core::destination::AppPaste>, CopyReason>> {
-        None
-    }
+    fn paste_choice(&self, id: &ibis_core::destination::AppId) -> Option<(bool, bool)>;
 }
 
 pub(super) mod diagnostics;
@@ -106,10 +92,6 @@ fn active_application() -> Option<Retained<NSRunningApplication>> {
 fn app_front(app: &NSRunningApplication) -> Front {
     Front {
         id: app.bundleIdentifier().map(|id| id.to_string()),
-        app_identity: app.bundleIdentifier().and_then(|id| {
-            let path = app.bundleURL()?.path()?;
-            super::capture::app_identity(super::System::Macos, &id.to_string(), &path.to_string())
-        }),
         pid: app.processIdentifier(),
         window: None,
         focus_failure: None,
@@ -122,12 +104,6 @@ fn app_front(app: &NSRunningApplication) -> Front {
 
 fn active_app() -> Option<Front> {
     active_application().as_deref().map(app_front)
-}
-
-/// The location binding to send with a policy lookup, without reading focus.
-pub fn active_app_identity(expected_pid: i32) -> Option<String> {
-    let active = active_app()?;
-    (active.pid == expected_pid).then_some(active.app_identity).flatten()
 }
 
 /// Prove the original document and input surface without reading text.
@@ -162,7 +138,7 @@ pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<F
         && active
             .as_ref()
             .is_some_and(|front| front.pid != own && manual_accessibility_allowed(host, front));
-    // Reading follows paste policy too: copy-only, refused and unapproved apps
+    // Reading follows paste policy too: Copy only and refused apps
     // are never asked for text, and paste off turns the whole feature off.
     capture_front(active, own, own_window_key, |pid| {
         let trace = diagnostics::Trace::new(None);
@@ -190,21 +166,20 @@ fn manual_accessibility_allowed(host: &impl Host, front: &Front) -> bool {
         system: System::Macos,
         id: id.clone(),
     };
-    let Some((preference, enabled)) = host.paste_choice(&id, front.app_identity.as_deref()) else {
+    let Some((copy_only, enabled)) = host.paste_choice(&id) else {
         return false;
     };
-    manual_accessibility_policy(front, id, preference, enabled)
+    manual_accessibility_policy(front, id, copy_only, enabled)
 }
 
 fn manual_accessibility_policy(
     front: &Front,
     id: ibis_core::destination::AppId,
-    preference: Option<ibis_core::destination::AppPaste>,
+    copy_only: bool,
     enabled: bool,
 ) -> bool {
     use ibis_core::destination::{Decision, PastePermission, System, Target, decide};
-    // Activation follows paste policy, including explicit approval of unknown
-    // apps. Refused classes, Copy only and paste-off never enable a provider.
+    // Refused classes, Copy only and paste-off never enable a provider.
     decide(
         &Target {
             system: System::Macos,
@@ -215,7 +190,7 @@ fn manual_accessibility_policy(
         PastePermission {
             enabled,
             granted: true,
-            app: preference,
+            copy_only,
         },
     ) == Decision::Paste
 }
@@ -232,7 +207,7 @@ pub(super) fn capture_front(
         // without reserving/clearing a new AX identity for our own picker.
         return Some(Front {
             id: None,
-            app_identity: None,
+
             pid: own,
             window: None,
             focus_failure: None,
@@ -295,12 +270,8 @@ impl<H: Host> Mac<H> {
         match outcome {
             Delivered::Pasted { .. } => self.trace.stage("posted"),
             // A delivery failure keeps its own lifecycle stage.
-            Delivered::Copied {
-                reason: super::CopiedReason::Delivery(_),
-            } => {}
-            Delivered::Copied {
-                reason: super::CopiedReason::Decided(reason),
-            } => {
+            Delivered::Unknown { .. } => {}
+            Delivered::Copied { reason } => {
                 let stage = match reason {
                     CopyReason::AccessibilityRequired => Some("permission.accessibility"),
                     CopyReason::NoPermission => Some("permission.post_event"),
@@ -310,7 +281,6 @@ impl<H: Host> Mac<H> {
                     CopyReason::RemoteDesktop => Some("policy.remote_desktop"),
                     CopyReason::VirtualMachine => Some("policy.virtual_machine"),
                     CopyReason::NonstandardShortcut => Some("policy.nonstandard_shortcut"),
-                    CopyReason::UnknownApp => Some("policy.unknown_app"),
                     CopyReason::NoTarget => Some("policy.no_target"),
                     CopyReason::SecureInput => Some("secure_input"),
                     CopyReason::SelectionNotShown | CopyReason::CitationNotSelected => Some("selection"),
@@ -360,15 +330,6 @@ impl<H: Host> Desk for Mac<H> {
             diagnostics::stage("lifecycle");
             safety::stamp()
         })
-    }
-
-    fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
-        let Some(id) = &captured.target.app else {
-            return captured.paste;
-        };
-        self.host
-            .current_paste(id, captured.app_identity.as_deref())
-            .unwrap_or(captured.paste)
     }
 
     fn may_post(&self) -> bool {
@@ -635,7 +596,6 @@ mod tests {
     #[test]
     fn repeated_show_while_the_ibis_panel_is_key_preserves_the_external_capture_and_identity_bank() {
         let external = Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
             window: Some(100),
@@ -662,7 +622,6 @@ mod tests {
     #[test]
     fn a_failed_capture_cannot_claim_an_unproven_target_changed() {
         let active = || Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
             window: None,
@@ -687,9 +646,8 @@ mod tests {
 
     #[test]
     fn manual_accessibility_runs_by_default_only_for_apps_allowed_to_paste() {
-        use ibis_core::destination::{AppId, AppPaste, System};
+        use ibis_core::destination::{AppId, System};
         let front = Front {
-            app_identity: None,
             id: None,
             pid: 42,
             window: None,
@@ -710,7 +668,7 @@ mod tests {
                     system: System::Macos,
                     id: id.into()
                 },
-                Some(AppPaste::Paste),
+                false,
                 true
             ));
         }
@@ -724,27 +682,16 @@ mod tests {
                 system: System::Macos,
                 id: "com.anthropic.claudefordesktop".into()
             },
-            None,
+            false,
             true
         ));
         let unknown = || AppId {
             system: System::Macos,
             id: "org.example.unknown".into(),
         };
-        assert!(manual_accessibility_policy(
-            &front,
-            unknown(),
-            Some(AppPaste::Paste),
-            true
-        ));
-        assert!(!manual_accessibility_policy(&front, unknown(), None, true));
-        assert!(manual_accessibility_policy(&front, chrome(), None, true));
-        assert!(!manual_accessibility_policy(
-            &front,
-            chrome(),
-            Some(AppPaste::CopyOnly),
-            true
-        ));
-        assert!(!manual_accessibility_policy(&front, chrome(), None, false));
+        assert!(manual_accessibility_policy(&front, unknown(), false, true));
+        assert!(manual_accessibility_policy(&front, chrome(), false, true));
+        assert!(!manual_accessibility_policy(&front, chrome(), true, true));
+        assert!(!manual_accessibility_policy(&front, chrome(), false, false));
     }
 }

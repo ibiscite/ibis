@@ -79,6 +79,10 @@ pub enum Control {
     Text {
         placeholder: Option<&'static str>,
     },
+    /// The saved Copy Only rules, each with a button to remove it.
+    AppRules {
+        remove: &'static str,
+    },
     /// A button that runs the row's action.
     Action {
         button: &'static str,
@@ -232,6 +236,8 @@ pub enum RowId {
     Paste,
     GiveBackClipboard,
     PasteAccess,
+    CopyOnlyApps,
+    AddCopyOnlyApp,
     LoginItem,
     Library,
     Updates,
@@ -313,6 +319,7 @@ pub enum Capability {
 pub enum Native {
     OpeningShortcut,
     PasteAccess,
+    CopyOnlyApps,
     LoginItem,
     // The updater's phase; its action checks now, installs a found update or restarts into a staged one.
     Updates,
@@ -324,6 +331,7 @@ pub enum Native {
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
+    AddCopyOnlyApp,
     ChooseLibrary,
     AllowPaste,
     CheckForUpdates,
@@ -625,23 +633,63 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 group("picker-keys", Some("settings-picker-keys"), commands.collect()),
             ]
         }
-        PageId::Permissions => vec![group(
-            "paste",
-            None,
-            vec![
-                Fact {
-                    id: RowId::PasteAccess,
-                    label: "picker-native-settings-paste-access",
-                    help_line: "settings-paste-access-line",
-                    help: "general-paste-guide-why",
-                    search_words: &["settings-paste-words", "settings-permission-words"],
-                    control: Control::Status { states: PASTE_ACCESS },
-                    key: Native::PasteAccess,
-                    capability: Capability::NativePaste,
-                }
-                .into(),
-            ],
-        )],
+        PageId::Permissions => {
+            let mut groups = vec![group(
+                "paste",
+                None,
+                vec![
+                    Fact {
+                        id: RowId::PasteAccess,
+                        label: "picker-native-settings-paste-access",
+                        help_line: "settings-paste-access-line",
+                        help: "general-paste-guide-why",
+                        search_words: &["settings-paste-words", "settings-permission-words"],
+                        control: Control::Status { states: PASTE_ACCESS },
+                        key: Native::PasteAccess,
+                        capability: Capability::NativePaste,
+                    }
+                    .into(),
+                ],
+            )];
+            if matches!(platform, Platform::MacOS) {
+                groups.push(group(
+                    "copy-only-apps",
+                    Some("settings-copy-only-apps"),
+                    vec![
+                        Fact {
+                            id: RowId::CopyOnlyApps,
+                            label: "settings-copy-only-apps",
+                            help_line: "settings-copy-only-apps-help",
+                            help: "settings-copy-only-apps-help",
+                            search_words: &["settings-copy-only-apps-words", "settings-copy-only-app-remove"],
+                            control: Control::AppRules {
+                                remove: "settings-copy-only-app-remove",
+                            },
+                            key: Native::CopyOnlyApps,
+                            capability: Capability::Always,
+                        }
+                        .into(),
+                        Row {
+                            id: RowId::AddCopyOnlyApp,
+                            label: "settings-copy-only-app-add-label",
+                            help_line: "settings-copy-only-app-add-help",
+                            help: "settings-copy-only-app-add-help",
+                            search_words: &["settings-copy-only-apps-words", "settings-copy-only-app-add"],
+                            control: Control::Action {
+                                button: "settings-copy-only-app-add",
+                            },
+                            binding: Binding::Action {
+                                key: Action::AddCopyOnlyApp,
+                            },
+                            enabled_when: None,
+                            capability: Capability::Always,
+                        },
+                    ],
+                ));
+            }
+            groups
+        }
+
         PageId::Updates => vec![group(
             "updates",
             None,
@@ -762,6 +810,7 @@ impl Control {
             Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
             Self::Text { placeholder } => placeholder.iter().copied().collect(),
             Self::Action { button } => vec![button],
+            Self::AppRules { remove } => vec![remove],
             Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
@@ -909,6 +958,41 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
 mod tests {
     use super::*;
 
+    #[test]
+    fn permissions_lists_copy_only_rules_and_search_finds_their_controls() {
+        let declaration = compile(Platform::MacOS, Language::English).unwrap();
+        let page = declaration
+            .pages
+            .iter()
+            .find(|page| page.id == PageId::Permissions)
+            .unwrap();
+        let group = page.groups.iter().find(|group| group.id == "copy-only-apps").unwrap();
+        assert!(matches!(group.rows[0].control, Control::AppRules { .. }));
+        assert_eq!(group.rows[1].id, RowId::AddCopyOnlyApp);
+        assert_eq!(declaration.words["settings-copy-only-app-add"], "Add App…");
+        assert!(
+            declaration
+                .search("Add App")
+                .iter()
+                .any(|hit| hit.row == RowId::AddCopyOnlyApp)
+        );
+        assert!(
+            declaration
+                .search("Use Paste")
+                .iter()
+                .any(|hit| hit.row == RowId::CopyOnlyApps)
+        );
+        let hits = declaration.search("per app automatic paste");
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == PageId::Permissions && hit.row == RowId::CopyOnlyApps)
+        );
+        assert!(
+            hits.iter()
+                .any(|hit| hit.page == PageId::Permissions && hit.row == RowId::AddCopyOnlyApp)
+        );
+    }
+
     fn rows(declaration: &Declaration) -> impl Iterator<Item = &Row> {
         declaration
             .pages
@@ -946,7 +1030,10 @@ mod tests {
                     Control::Shortcut { .. } | Control::Library => true,
                     // Both draw a switch or a menu for any saved preference.
                     Control::Toggle { .. } | Control::Choice { .. } => preference,
-                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                    Control::Status { .. }
+                    | Control::Text { .. }
+                    | Control::Action { .. }
+                    | Control::AppRules { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.

@@ -128,15 +128,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
                 ? nil : app
         }
         guard let app, let id = app.bundleIdentifier else {
-            present(app, focus: 0, identity: nil, choice: nil)
+            present(app, focus: 0, choice: nil)
             return
         }
         let pid = app.processIdentifier
         let focus = ibis_native_opening_focus(pid)
-        var bytes = [UInt8](repeating: 0, count: 64)
-        let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
-        let identity = length > 0 ? String(decoding: bytes.prefix(length), as: UTF8.self) : nil
-        let request = PickerCapturePolicyRequest(app: id, identity: identity)
+        let request = PickerCapturePolicyRequest(app: id)
         opening = Task { [weak self] in
             guard let self else { return }
             let choice = await store.capturePolicy(request)
@@ -144,27 +141,21 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             opening = nil
             let current = NSWorkspace.shared.frontmostApplication
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
-            present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil, choice: sameApp ? choice : nil)
+            present(sameApp ? app : nil, focus: focus, choice: sameApp ? choice : nil)
         }
     }
 
-    private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?) {
+    private func present(_ app: NSRunningApplication?, focus: UInt32, choice: PasteChoice?) {
         place(on: PickerPlacement.targetScreen(for: app))
         let appID = app?.bundleIdentifier
         let policy: IbisCaptureChoice = switch choice {
         case .none: IbisCaptureUnavailable
         case .some(let value) where !value.enabled: IbisCaptureOff
-        case .some(let value): switch value.preference {
-            case .copyOnly: IbisCaptureCopyOnly
-            case .paste: IbisCapturePaste
-            case .none: IbisCaptureDefault
+        case .some(let value): value.copyOnly ? IbisCaptureCopyOnly : IbisCaptureDefault
         }
-        }
-        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier, identity: identity) {
+        store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier) {
             let site = withUtf8(appID) { id in
-                withUtf8(identity) { identity in
-                    ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
-                }
+                ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, policy)
             }
             var bytes = [UInt8](repeating: 0, count: 1024)
             let length = ibis_native_take_selection(&bytes, bytes.count)

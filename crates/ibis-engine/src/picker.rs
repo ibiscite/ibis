@@ -4,7 +4,7 @@ use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
-use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
+use ibis_core::destination::{AppId, CopyReason, Decision, PastePermission, Target, decide};
 use ibis_core::model::strip_markup;
 use ibis_core::summary::{Author, full_date_text, website_host};
 use std::collections::HashSet;
@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 
 mod actions;
 pub mod connection;
+mod delivery;
 mod draft;
 mod format_scope;
 mod practice;
@@ -30,15 +31,13 @@ fn native_destination(id: &str) -> AppId {
     }
 }
 
-/// Read policy before the shell takes focus. Only the app identifier
-/// and a digest of the verified program location travel to the daemon.
+/// Read policy for the captured app before the shell takes focus.
 pub fn capture_policy(request: &PickerCapturePolicyRequest, settings: &Path) -> Result<PasteChoice, EngineError> {
     if request.app.is_empty() || request.app.chars().any(char::is_control) {
         return Err(ErrorCode::BadInput.into());
     }
     let app = native_destination(&request.app);
-    crate::grants::paste_choice(settings, &app, request.identity.as_deref())
-        .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+    crate::grants::paste_choice(settings, &app).ok_or_else(|| ErrorCode::SourceUnavailable.into())
 }
 
 /// The library an opening reads: the file it names, else the saved one.
@@ -227,10 +226,8 @@ pub fn open_result(
             })
             .collect(),
         paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
-        copy_confirmation: word(language, words::COPIED, &[]).replace(
-            "⌘V",
-            &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
-        ),
+        copy_confirmation: delivery::receipt(language, crate::SYSTEM, None, DeliveryEffect::Copied { reason: None })
+            .text,
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
@@ -826,22 +823,54 @@ pub fn forms(engine: &Engine, request: PickerFormsRequest, cancel: Cancellation)
         .run()
 }
 
+pub struct DeliveryContext<'a> {
+    pub paste_at_opening: bool,
+    pub target: Option<&'a AppId>,
+    pub target_label: Option<&'a str>,
+    pub language: Language,
+}
+
 /// The transport keeps this turn until the native writer finishes. The
 /// publication lock orders library reloads, the checked content orders
 /// previews, and the settings lease keeps the format and paste consent current.
-/// A paste is granted only after the delivery's claim is on disk.
+/// The delivery ID is spent on disk before any clipboard write is granted.
 pub fn deliver<T>(
     engine: &Engine,
     settings_path: &Path,
     request: PickerDeliverRequest,
-    paste_at_opening: bool,
-    target: Option<(&AppId, Option<&str>)>,
+    context: DeliveryContext<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
     write: impl FnOnce(PickerDeliverResult) -> T,
 ) -> Result<(T, Vec<ItemRef>), SessionError> {
-    let checked = engine
+    use crate::delivered::{Claim, Deliveries};
+    let claims = Deliveries::beside(settings_path);
+    let system = context.target.map_or(crate::SYSTEM, |app| app.system);
+    let receipt_for = |effect| delivery::receipt(context.language, system, context.target_label, effect);
+    let repeated = DeliveryEffect::Unknown {
+        uncertainty: PasteUncertainty::AlreadyGranted,
+    };
+    let checked = match engine
         .citations()
-        .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
+        .commit(SessionId::PICKER, &request.ticket, &request.content_hash)
+    {
+        Ok(checked) => checked,
+        Err(_) if matches!(claims.claim(&request.delivery, None), Ok(Claim::AlreadyGranted)) => {
+            // A spent preview cannot authorize another write. Its earlier paste
+            // grant is still enough to report uncertainty.
+            return Ok((
+                write(PickerDeliverResult {
+                    text: String::new(),
+                    html: None,
+                    rtf: None,
+                    paste: false,
+                    give_back: false,
+                    receipt: Some(receipt_for(repeated)),
+                }),
+                Vec::new(),
+            ));
+        }
+        Err(error) => return Err(error),
+    };
     let items = checked.citation().items();
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
@@ -852,37 +881,74 @@ pub fn deliver<T>(
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
-        let lease = target
-            .filter(|(app, _)| app.system != System::Web && request.paste && paste_at_opening && enabled)
-            .and_then(|(app, identity)| {
-                crate::grants::Grants::beside(settings_path)
-                    .paste_lease(app, identity)
-                    .ok()
-                    .map(|lease| (app, lease))
-            });
-        let paste = lease.as_ref().is_some_and(|(app, lease)| {
-            decide(
-                &Target {
-                    system: app.system,
-                    app: Some((*app).clone()),
-                    secure_field: false,
-                    elevated: false,
+        let lease = context
+            .target
+            .filter(|_| request.paste && enabled && context.paste_at_opening)
+            .map(|app| crate::grants::Grants::beside(settings_path).paste_lease(app));
+        let reason = if !request.paste {
+            None
+        } else if !enabled {
+            Some(CopyReason::PasteOff)
+        } else if matches!(&lease, Some(Ok(lease)) if lease.copy_only) {
+            Some(CopyReason::CopyOnly)
+        } else if request.shown == Some(DeliveryAction::Copy) {
+            request.shown_reason.or(request.current_reason)
+        } else if let Some(reason) = request.current_reason {
+            Some(reason)
+        } else if !context.paste_at_opening {
+            Some(CopyReason::PasteUnavailable)
+        } else {
+            match &lease {
+                Some(Err(reason)) => Some(*reason),
+                _ => match decide(
+                    &Target {
+                        system,
+                        app: context.target.cloned(),
+                        secure_field: false,
+                        elevated: false,
+                    },
+                    PastePermission {
+                        enabled,
+                        granted: true,
+                        copy_only: matches!(&lease, Some(Ok(lease)) if lease.copy_only),
+                    },
+                ) {
+                    Decision::Paste => None,
+                    Decision::Copy(reason) => Some(reason),
                 },
-                PastePermission {
-                    enabled: true,
-                    granted: true,
-                    app: lease.preference,
-                },
-            ) == Decision::Paste
-        }) && crate::delivered::Deliveries::beside(settings_path)
-            .claim(&request.delivery)
-            .unwrap_or(false);
+            }
+        };
+        let allow = request.paste && request.shown != Some(DeliveryAction::Copy) && reason.is_none();
+        let action = if allow {
+            DeliveryAction::Paste
+        } else {
+            DeliveryAction::Copy
+        };
+        let (paste, effect) = match claims.claim(&request.delivery, Some(action)) {
+            Ok(Claim::Granted) => (true, None),
+            Ok(Claim::AlreadyGranted) => (false, Some(repeated)),
+            Ok(Claim::NotGranted) => (false, Some(DeliveryEffect::Copied { reason })),
+            Err(_) => (
+                false,
+                Some(DeliveryEffect::Unknown {
+                    uncertainty: PasteUncertainty::ClaimUnavailable,
+                }),
+            ),
+        };
+        let receipt = effect.map(|effect| {
+            let mut receipt = receipt_for(effect);
+            if request.paste && request.shown == Some(DeliveryAction::Paste) {
+                receipt.counts_for_login = false;
+            }
+            receipt
+        });
         let result = write(PickerDeliverResult {
             text: content.text.to_owned(),
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
             give_back: paste && give_back,
+            receipt,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
@@ -897,25 +963,19 @@ mod tests;
 #[cfg(test)]
 #[test]
 fn delivery_uses_the_destination_platform() {
-    use ibis_core::destination::AppPaste;
+    use ibis_core::destination::System;
     use serde_json::json;
 
-    for (system, id, explicit_approval, expected_paste) in [
-        (System::Macos, "com.apple.TextEdit", false, true),
-        (System::Windows, "winword.exe", false, true),
-        (System::Windows, "cmd.exe", false, false),
-        (System::Linux, "org.example.InventedEditor", true, false),
-        (System::Web, "docs.google.com", false, false),
+    for (system, id, expected_paste) in [
+        (System::Macos, "com.apple.TextEdit", true),
+        (System::Macos, "org.example.InventedEditor", true),
+        (System::Windows, "winword.exe", true),
+        (System::Windows, "cmd.exe", false),
+        (System::Linux, "org.example.InventedEditor", false),
+        (System::Web, "docs.google.com", false),
     ] {
         let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
         let app = AppId { system, id: id.into() };
-        let identity = explicit_approval.then(|| "1".repeat(64));
-        if let Some(identity) = &identity {
-            crate::grants::Grants::beside(&settings_path)
-                .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
-                .unwrap();
-        }
         let mut session = tests::session(&engine, "apa");
         let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
             .preview
@@ -924,14 +984,21 @@ fn delivery_uses_the_destination_platform() {
             ticket: preview.ticket,
             content_hash: preview.content_hash,
             paste: true,
+            shown: Some(DeliveryAction::Paste),
+            shown_reason: None,
+            current_reason: None,
             delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
         };
         let (grant, _) = deliver(
             &engine,
-            &settings_path,
+            &dir.path().join("settings.json"),
             request,
-            true,
-            Some((&app, identity.as_deref())),
+            DeliveryContext {
+                paste_at_opening: true,
+                target: Some(&app),
+                target_label: None,
+                language: Language::English,
+            },
             |_| true,
             |grant| grant,
         )
@@ -943,45 +1010,68 @@ fn delivery_uses_the_destination_platform() {
 
 #[cfg(test)]
 #[test]
-fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
+fn only_a_granted_paste_gives_back_the_clipboard_and_a_replay_is_unknown() {
+    use ibis_core::destination::System;
     use serde_json::json;
 
-    for (setting, paste, expected) in [
-        (None, true, false),
-        (Some(true), true, true),
-        (Some(true), false, false),
-        (Some(false), true, false),
-    ] {
-        let (dir, engine) = tests::two_books();
-        let settings_path = dir.path().join("settings.json");
-        if let Some(on) = setting {
-            std::fs::write(&settings_path, json!({ "give_back_clipboard": on }).to_string()).unwrap();
-        }
-        let app = AppId {
-            system: System::Macos,
-            id: "com.apple.TextEdit".into(),
-        };
+    let (dir, engine) = tests::two_books();
+    let settings_path = dir.path().join("settings.json");
+    std::fs::write(&settings_path, json!({ "give_back_clipboard": true }).to_string()).unwrap();
+    let app = AppId {
+        system: System::Macos,
+        id: "com.apple.TextEdit".into(),
+    };
+    let send = |id: char, shown, shown_reason| {
         let mut session = tests::session(&engine, "apa");
         let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
             .preview
             .unwrap();
-        let request = PickerDeliverRequest {
-            ticket: preview.ticket,
-            content_hash: preview.content_hash,
-            paste,
-            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
-        };
-        let (grant, _) = deliver(
+        deliver(
             &engine,
             &settings_path,
-            request,
-            true,
-            Some((&app, None)),
+            PickerDeliverRequest {
+                ticket: preview.ticket,
+                content_hash: preview.content_hash,
+                paste: true,
+                shown: Some(shown),
+                shown_reason,
+                current_reason: None,
+                delivery: id.to_string().repeat(32).try_into().unwrap(),
+            },
+            DeliveryContext {
+                paste_at_opening: true,
+                target: Some(&app),
+                target_label: Some("TextEdit"),
+                language: Language::English,
+            },
             |_| true,
             |grant| grant,
         )
-        .unwrap();
-        assert_eq!(grant.paste, paste, "{setting:?}");
-        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
-    }
+        .unwrap()
+        .0
+    };
+    let copied = send('a', DeliveryAction::Copy, Some(CopyReason::SecureInput));
+    assert!(!copied.paste && !copied.give_back);
+    assert_eq!(
+        copied.receipt.unwrap().effect,
+        DeliveryEffect::Copied {
+            reason: Some(CopyReason::SecureInput)
+        }
+    );
+    let sent = send('b', DeliveryAction::Paste, None);
+    assert!(sent.paste && sent.give_back && sent.receipt.is_none());
+    let repeated = send('b', DeliveryAction::Paste, None);
+    assert!(!repeated.paste && !repeated.give_back);
+    let receipt = repeated.receipt.unwrap();
+    assert_eq!(
+        receipt.effect,
+        DeliveryEffect::Unknown {
+            uncertainty: PasteUncertainty::AlreadyGranted
+        }
+    );
+    assert!(
+        receipt
+            .text
+            .contains("Check TextEdit. Press ⌘V there only if the citation is missing.")
+    );
 }

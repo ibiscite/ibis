@@ -519,6 +519,14 @@ settings-library-unreadable = Can’t read this library
 settings-library-sharing-off = Zotero isn’t sharing it
 settings-library-not-opened = Opens with the picker
 settings-permissions = Permissions
+settings-copy-only-apps = Copy Only in These Apps
+settings-copy-only-apps-help = Press Return to copy in these apps.
+settings-copy-only-app-remove = Use Paste
+settings-copy-only-app-add-label = Copy in another app
+settings-copy-only-app-add-help = Choose an app where Ibis should copy citations.
+settings-copy-only-app-add = Add App…
+settings-copy-only-apps-words = copy only per app automatic paste application exclude disable
+
 settings-permission-words = permission accessibility privacy security allow access
 settings-ai = AI & Integrations
 settings-updates = Updates
@@ -1572,33 +1580,43 @@ row-item-type =
         [webpage] Web page
        *[other] {""}
     }
-copied-notice-pasted-into = Pasted into { $app }
-copied-notice-pasted = Pasted
-# Every "copied, not pasted" sentence says why and ends with its fix, written
-# with ⌘V; other systems show Ctrl+V.
-copied-notice-reason =
+copied-notice-paste-sent = Paste sent.
+copied-notice-paste-sent-into = Paste sent to { $app }.
+copied-notice-reason = Copied. { picker-native-paste-recovery }
+copied-notice-unknown =
+    { $uncertainty ->
+        [key-release-failed] Ibis couldn’t release the paste keys. Press and release Ctrl and V.
+        [partial-input] The system accepted only some of the paste keys.
+        [already-granted] Ibis may have sent this paste already.
+       *[claim-unavailable] Ibis couldn’t confirm an earlier paste.
+    } { picker-native-paste-check }
+picker-native-paste-check =
+    { $named ->
+        [yes] Check { $app }. Press { $key } there only if the citation is missing.
+       *[no] Check the app. Press { $key } only if the citation is missing.
+    }
+picker-native-paste-recovery =
     { $reason ->
-        [paste-off] Copied. Pasting is off in Settings. Press ⌘V to paste.
-        [unsupported-system] Copied. Ibis can’t paste on this system yet. Press ⌘V to paste.
-        [no-target] Copied. There was no app to paste into. Press ⌘V to paste.
-        [unknown-app] Copied. Automatic paste is not approved for this app. Press ⌘V to paste.
-        [copy-only] Copied. Copy Only is set for this app. Press ⌘V to paste.
-        [nonstandard-shortcut] Copied. This app’s paste key does something else. Use its own paste command.
-        [target-changed] Copied. The target app or window changed. Press ⌘V to paste.
-        [clipboard-changed] Copied. The clipboard changed since. Copy the citation again.
-        [paste-expired] Copied. The paste expired. Press ⌘V to paste.
-        [no-permission] Copied. Ibis needs your OK to paste. Press ⌘V to paste.
-        [accessibility-required] Copied. Ibis needs Accessibility access to paste safely. Press ⌘V to paste.
-        [terminal] Copied. Not pasted into a terminal. Press ⌘V to paste.
-        [remote-desktop] Copied. Not pasted into a remote desktop. Press ⌘V to paste.
-        [virtual-machine] Copied. Not pasted into a virtual machine. Press ⌘V to paste.
-        [secure-field] Copied. This field hides what you type. Press ⌘V to paste.
-        [secure-input] Copied. Secure typing is on, possibly in another app. Press ⌘V to paste.
-        [elevated-app] Copied. Not pasted into an administrator app. Press ⌘V to paste.
-        [key-release-failed] Copied. Ibis couldn’t release the keys it pressed. Press and release Ctrl and V to paste.
-        [selection-not-shown] Copied. Ibis replaces only text it showed you. Press ⌘V to replace it.
-        [citation-not-selected] Copied. Ibis replaces a citation only when it is selected. Select it, then press ⌘V.
-       *[paste-unavailable] Copied. Ibis couldn’t confirm where the text would go. Press ⌘V to paste.
+        [paste-off] { picker-native-paste-off }
+        [unsupported-system] { picker-native-paste-unsupported-system }
+        [no-target] { picker-native-paste-no-target }
+        [copy-only] { picker-native-paste-copy-only }
+        [zotero] { picker-native-paste-zotero }
+        [nonstandard-shortcut] { picker-native-paste-nonstandard-shortcut }
+        [target-changed] { picker-native-paste-target-changed }
+        [clipboard-changed] { picker-native-paste-clipboard-changed }
+        [paste-expired] { picker-native-paste-expired }
+        [no-permission] { picker-native-paste-no-permission }
+        [accessibility-required] { picker-native-paste-accessibility-required }
+        [terminal] { picker-native-paste-terminal }
+        [remote-desktop] { picker-native-paste-remote-desktop }
+        [virtual-machine] { picker-native-paste-virtual-machine }
+        [secure-field] { picker-native-paste-secure-field }
+        [secure-input] { picker-native-paste-secure-input }
+        [elevated-app] { picker-native-paste-elevated-app }
+        [selection-not-shown] { picker-native-paste-selection-not-shown }
+        [citation-not-selected] { picker-native-paste-citation-not-selected }
+       *[paste-unavailable] { picker-native-paste-unavailable }
     }
 update-title = Updating Ibis
 app-newer-installed = A newer Ibis is installed. Quit and reopen to use it.
@@ -1628,7 +1646,7 @@ settings-file-description = Edits to settings.json apply while Ibis is running.
 picker-use-usual = Use { $format } in { $app } again
 picker-stop-writing = Stop using { $name } in { $app }
 
-copied-notice-suggested = Pasted in { $format }
+copied-notice-suggested = Paste sent in { $format }
 copied-notice-suggestion = Suggested { $format }
 copied-notice-change = Change
 
@@ -2136,7 +2154,6 @@ cli-project-helper = it belongs to an @xdata entry, which cannot be cited
 cli-project-commented = it is inside @comment, which some tools still read
 cli-project-key-doubt = Key may name another reference (line { $line }): { $reason }
 cli-destination-paste = note: Ibis pastes into { $name }.
-cli-destination-unknown = note: Ibis does not know this app, so it asks before pasting.
 cli-destination-unsupported = note: Ibis copies here, because it cannot paste on this system yet.
 cli-destination-terminal = note: Ibis copies for { $name }, because a paste runs there as typed input.
 cli-destination-remote = note: Ibis copies for { $name }, because keystrokes reach another system there.
@@ -2317,25 +2334,105 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row density
-picker-native-copied = Copied. Press ⌘V to paste.
-picker-native-paste-off = Pasting is off in Settings.
-picker-native-paste-no-target = There’s no app to paste into.
-picker-native-paste-copy-only = Automatic paste is unavailable in this app.
-picker-native-paste-target-changed = The target app or window changed.
-picker-native-paste-secure-field = This field hides what you type.
-picker-native-paste-secure-input = Secure Keyboard Entry is on.
-picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
-# Windows: the paste reached the app, but a key Ibis pressed stayed down.
-# Each names the keys still down and never asks for a second paste.
-picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
-picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
-picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
-picker-native-paste-no-permission = Ibis needs your OK to paste.
-picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
+picker-native-copied = Copied. { picker-native-paste-plain }
+picker-native-paste-instruction =
+    { $named ->
+        [yes] Press { $key } there to paste.
+       *[no] Press { $key } to paste.
+    }
+picker-native-paste-plain =
+    { $named ->
+        [yes] Press { $key } in { $app } to paste.
+       *[no] Press { $key } to paste.
+    }
+picker-native-paste-citation = Paste Citation
+picker-native-paste-off = Pasting is off in Settings. { picker-native-paste-plain }
+picker-native-paste-unsupported-system = Ibis can’t paste on this system yet. { picker-native-paste-plain }
+picker-native-paste-no-target = There was no app to paste into. { picker-native-paste-plain }
+picker-native-paste-copy-only =
+    { $named ->
+        [yes] Copy Only is set for { $app }. { picker-native-paste-instruction }
+       *[no] Copy Only is set for this app. { picker-native-paste-plain }
+    }
+picker-native-paste-zotero =
+    { $named ->
+        [yes] { $app } opens or finds references. { picker-native-paste-instruction }
+       *[no] This app opens or finds references. { picker-native-paste-plain }
+    }
+picker-native-paste-nonstandard-shortcut =
+    { $named ->
+        [yes] { $key } does something else in { $app }. Use the app’s Paste command.
+       *[no] { $key } does something else in this app. Use the app’s Paste command.
+    }
+picker-native-paste-target-changed = The app or window changed. { picker-native-paste-plain }
+picker-native-paste-clipboard-changed =
+    { $named ->
+        [yes] The clipboard changed before Ibis could paste in { $app }. Copy the citation again, then press { $key } there.
+       *[no] The clipboard changed before Ibis could paste. Copy the citation again, then press { $key }.
+    }
+picker-native-paste-expired =
+    { $named ->
+        [yes] The paste into { $app } expired. { picker-native-paste-instruction }
+       *[no] The paste expired. { picker-native-paste-plain }
+    }
+picker-native-paste-no-permission =
+    { $named ->
+        [yes] Ibis needs your OK to paste into { $app }. { picker-native-paste-instruction }
+       *[no] Ibis needs your OK to paste. { picker-native-paste-plain }
+    }
+picker-native-paste-accessibility-required =
+    { $named ->
+        [yes] Ibis needs Accessibility access to paste into { $app }. { picker-native-paste-instruction }
+       *[no] Ibis needs Accessibility access to paste safely. { picker-native-paste-plain }
+    }
+picker-native-paste-terminal =
+    { $named ->
+        [yes] { $app } runs typed text as commands; press { $key } there.
+       *[no] This terminal runs typed text as commands. { picker-native-paste-plain }
+    }
+picker-native-paste-remote-desktop =
+    { $named ->
+        [yes] { $app } sends keys to a remote computer. { picker-native-paste-instruction }
+       *[no] This app sends keys to a remote computer. { picker-native-paste-plain }
+    }
+picker-native-paste-virtual-machine =
+    { $named ->
+        [yes] { $app } sends keys to a virtual machine. { picker-native-paste-instruction }
+       *[no] This app sends keys to a virtual machine. { picker-native-paste-plain }
+    }
+picker-native-paste-secure-field =
+    { $named ->
+        [yes] The field in { $app } hides what you type. { picker-native-paste-instruction }
+       *[no] This field hides what you type. { picker-native-paste-plain }
+    }
+picker-native-paste-secure-input = Secure typing is on, possibly in another app. { picker-native-paste-plain }
+picker-native-paste-elevated-app =
+    { $named ->
+        [yes] { $app } runs as administrator; press { $key } there.
+       *[no] The app runs as administrator. { picker-native-paste-plain }
+    }
+picker-native-paste-selection-not-shown =
+    { $named ->
+        [yes] Ibis only replaces text it showed you in { $app }. { picker-native-paste-instruction }
+       *[no] Ibis only replaces text it showed you. { picker-native-paste-plain }
+    }
+picker-native-paste-citation-not-selected =
+    { $named ->
+        [yes] Select the old citation in { $app }, then press { $key }.
+       *[no] Select the old citation, then press { $key }.
+    }
+picker-native-paste-unavailable =
+    { $named ->
+        [yes] Ibis couldn’t confirm where the text would go in { $app }. { picker-native-paste-instruction }
+       *[no] Ibis couldn’t confirm where the text would go. { picker-native-paste-plain }
+    }
+# Windows key-release instructions while WinUI adopts delivery receipts.
+picker-native-paste-ctrl-held = Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
+picker-native-paste-v-held = Ibis couldn’t release V. Press and release V, then delete the v it types.
+picker-native-paste-ctrl-and-v-held = Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-allow-paste = Turn On Pasting…
-picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
-picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
+picker-native-copied-with-reason = Copied. { $reason }
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
 picker-native-access-turn-on = Turn on { $app } in the list

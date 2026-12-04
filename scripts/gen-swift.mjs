@@ -28,13 +28,13 @@ function type(shape) {
   }
 }
 
-function declaration(name, shape) {
+function declaration(name, shape, isReply) {
   switch (shape.kind) {
     case "enum": {
       const cases = shape.values.map((wire) => `    case ${fieldName(wire)} = ${JSON.stringify(wire)}`);
       return `enum ${name}: String, Codable, Hashable, Sendable {\n${cases.join("\n")}\n}`;
     }
-    case "union": return taggedUnion(name, shape);
+    case "union": return taggedUnion(name, shape, isReply);
     case "record": {
       const fields = shape.fields.map(({ wire, type: field }) =>
         ({ wire, name: fieldName(wire), line: `    let ${fieldName(wire)}: ${type(field)}` }));
@@ -77,8 +77,8 @@ function scalarCases(name, kinds) {
   ].join("\n");
 }
 
-// An internally tagged enum: requests only, so encode.
-function taggedUnion(name, { tag, variants }) {
+// An internally tagged enum. Replies also decode their discriminant.
+function taggedUnion(name, { tag, variants }, isReply) {
   const keys = new Map([[tag, fieldName(tag)]]);
   const cases = variants.map(({ wire, fields }) => {
     for (const field of fields) keys.set(field.wire, fieldName(field.wire));
@@ -94,14 +94,33 @@ function taggedUnion(name, { tag, variants }) {
       ? `            try container.encodeIfPresent(${field.name}, forKey: .${field.name})`
       : `            try container.encode(${field.name}, forKey: .${field.name})`),
   ].join("\n"));
+  const decodes = cases.map(({ wire, name, fields }) => {
+    const args = fields.map((field) => {
+      const optional = field.type.endsWith("?");
+      const decode = optional ? "decodeIfPresent" : "decode";
+      const type = optional ? field.type.slice(0, -1) : field.type;
+      return `${field.name}: try container.${decode}(${type}.self, forKey: .${field.name})`;
+    });
+    return `        case ${JSON.stringify(wire)}: self = .${name}${args.length ? `(${args.join(", ")})` : ""}`;
+  });
   return [
-    `enum ${name}: Encodable, Hashable, Sendable {`,
+    `enum ${name}: ${isReply ? "Codable" : "Encodable"}, Hashable, Sendable {`,
     ...lines,
     "",
     "    private enum CodingKeys: String, CodingKey {",
     ...[...keys].map(([wire, key]) => `        case ${key} = ${JSON.stringify(wire)}`),
     "    }",
     "",
+    ...(isReply ? [
+      "    init(from decoder: Decoder) throws {",
+      "        let container = try decoder.container(keyedBy: CodingKeys.self)",
+      `        switch try container.decode(String.self, forKey: .${fieldName(tag)}) {`,
+      ...decodes,
+      `        default: throw DecodingError.dataCorruptedError(forKey: .${fieldName(tag)}, in: container, debugDescription: "Unknown ${name}")`,
+      "        }",
+      "    }",
+      "",
+    ] : []),
     "    func encode(to encoder: Encoder) throws {",
     "        var container = encoder.container(keyedBy: CodingKeys.self)",
     "        switch self {",
@@ -114,6 +133,7 @@ function taggedUnion(name, { tag, variants }) {
 
 export function swiftBindings(schemas) {
   const { methods, types } = contractShapes(schemas);
+  const replyTypes = new Set(schemas.flatMap(({ result }) => [result.title, ...Object.keys(result.$defs ?? {})]));
   const calls = methods.map(({ method, turn, docs, params, result }) => {
     // Named for the method, so a request type can be named for what it holds.
     const name = `${method.split("/").map((part) => camel(part[0].toUpperCase() + part.slice(1))).join("")}Method`;
@@ -131,7 +151,7 @@ export function swiftBindings(schemas) {
     "protocol PickerRPC {\n    static var name: String { get }\n    associatedtype Parameters: Encodable\n    associatedtype Reply: Decodable\n}",
     "/// A method that only reads, or opens again: safe to send again after a reconnect.\nprotocol ReconnectableRPC: PickerRPC {}",
     ...calls,
-    ...types.map(({ name, shape }) => declaration(name, shape)),
+    ...types.map(({ name, shape }) => declaration(name, shape, replyTypes.has(name))),
     "",
   ].join("\n\n");
 }

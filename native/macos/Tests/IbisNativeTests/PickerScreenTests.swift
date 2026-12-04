@@ -9,7 +9,7 @@ final class PickerScreenTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisPasted })
+                                nativePasteDecision: { _, _, _ in IbisPasteSent })
         store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
         defer { store.dismiss() }
 
@@ -33,7 +33,7 @@ final class PickerScreenTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library,
-                                nativePasteDecision: { _, _, _ in IbisPasted })
+                                nativePasteDecision: { _, _, _ in IbisPasteSent })
         store.performNoticeOffer = { _ in }
         store.present(app: "com.example.invented-writer", name: "Invented Writer", pid: 42)
         defer { store.dismiss() }

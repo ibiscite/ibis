@@ -10,6 +10,15 @@ pub enum PasteEvent {
     ControlUp,
 }
 
+#[cfg(any(target_os = "windows", test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteKeysResult {
+    Sent,
+    Refused,
+    PartialInput,
+    KeyReleaseFailed,
+}
+
 /// Keys left down by Ibis's own injection. Windows keeps one process-wide
 /// instance under a mutex, serializing injections and retaining failed key-ups.
 #[cfg(any(target_os = "windows", test))]
@@ -50,24 +59,27 @@ impl PasteKeys {
         wait: impl Fn(Duration),
         warn: impl Fn(),
         ready: impl Fn() -> bool,
-    ) -> bool {
-        if !self.release(&send, &wait, &warn) || !ready() {
-            return false;
-        }
+    ) -> PasteKeysResult {
         use PasteEvent::*;
+        use PasteKeysResult::*;
+        if !self.release(&send, &wait, &warn) {
+            return KeyReleaseFailed;
+        }
+        if !ready() {
+            return Refused;
+        }
         match send(&[ControlDown, VDown, VUp, ControlUp]) {
-            4 => true,
+            4 => Sent,
             count @ 1..=3 => {
                 self.control = true;
                 self.v = count == 2;
-                self.release(send, wait, warn);
-                // Once V went down with Ctrl, the app has the paste, whether or
-                // not the keys came back up: saying it only copied would invite
-                // a second paste by hand. Keys still down stay pending, for the
-                // caller to report and the next delivery to release first.
-                count >= 2
+                if self.release(send, wait, warn) {
+                    PartialInput
+                } else {
+                    KeyReleaseFailed
+                }
             }
-            _ => false,
+            _ => Refused,
         }
     }
 }

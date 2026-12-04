@@ -27,10 +27,7 @@ pub fn delivery_decision(captured: &Captured, permission: PastePermission) -> De
 pub fn policy_decision(captured: &Captured, permission: PastePermission) -> Decision {
     let decision = decide(&captured.target, permission);
     if let Err(reason) = captured.paste
-        && matches!(
-            decision,
-            Decision::Paste | Decision::Copy(CopyReason::NoPermission | CopyReason::UnknownApp)
-        )
+        && matches!(decision, Decision::Paste | Decision::Copy(CopyReason::NoPermission))
     {
         return Decision::Copy(reason);
     }

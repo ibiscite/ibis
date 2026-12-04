@@ -6,7 +6,7 @@ final class DiagnosticsTests: XCTestCase {
     func testTheDeliveryLogKeepsTheLatestDeliveriesNewestFirst() {
         var log = Diagnostics.DeliveryLog()
         for index in 0..<25 {
-            log.record(app: "com.example.app\(index % 3)", result: IbisPasted)
+            log.record(app: "com.example.app\(index % 3)", result: .pasteSent)
         }
         log.record(app: nil, result: nil)
         XCTAssertEqual(log.entries.count, Diagnostics.DeliveryLog.limit)
@@ -25,14 +25,14 @@ final class DiagnosticsTests: XCTestCase {
 
     func testEveryNativeOutcomeHasItsOwnCode() {
         let outcomes: [(IbisDelivery?, DeliveryOutcome)] = [
-            (IbisPasted, .pasted), (IbisCopied, .copied), (IbisPasteOff, .pasteOff), (IbisNoTarget, .noTarget),
+            (IbisPasteSent, .pasted), (IbisCopied, .copied), (IbisPasteOff, .pasteOff), (IbisNoTarget, .noTarget),
             (IbisCopyOnly, .copyOnly), (IbisTargetChanged, .targetChanged), (IbisSecureField, .secureField),
             (IbisSecureInput, .secureInput), (IbisPasteUnavailable, .pasteUnavailable),
             (IbisNoPermission, .noPermission), (IbisAccessibilityRequired, .accessibilityRequired),
             (IbisSelectionNotShown, .selectionNotShown), (IbisClipboardChanged, .clipboardChanged), (nil, .failed),
         ]
         for (result, outcome) in outcomes {
-            XCTAssertEqual(Diagnostics.outcome(result), outcome)
+            XCTAssertEqual(Diagnostics.outcome(result?.engineEffect), outcome)
         }
     }
 
@@ -45,7 +45,7 @@ final class DiagnosticsTests: XCTestCase {
 
     func testTheShellSendsOnlyItsFactsAndAReportWithoutAnEngineStillHasThem() throws {
         var log = Diagnostics.DeliveryLog()
-        log.record(app: "com.example.writer", result: IbisSecureInput)
+        log.record(app: "com.example.writer", result: .copied(reason: .secureInput))
         let facts = ShellFacts(appBuild: "7", appVersion: "0.0.1", deliveries: nil, lastConnectionError: nil,
                                osVersion: "26.1", pastePermission: true, secureInput: false,
                                shortcutRegistered: true, system: .macos, updates: nil)

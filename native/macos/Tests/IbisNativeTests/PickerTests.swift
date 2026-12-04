@@ -102,9 +102,9 @@ final class PickerTests: XCTestCase {
         book,One cell too many,"Doe, Jane",2026,extra
         """.utf8).write(to: partial)
         for (decision, reason) in [
-            (IbisCopyOnly, PickerWord.pasteCopyOnly),
-            (IbisSecureField, .pasteSecureField),
-            (IbisAccessibilityRequired, .pasteAccessibilityRequired),
+            (IbisCopyOnly, "Copy Only is set for Preview. Press ⌘V there to paste."),
+            (IbisSecureField, "The field in Preview hides what you type. Press ⌘V there to paste."),
+            (IbisAccessibilityRequired, "Ibis needs Accessibility access to paste into Preview. Press ⌘V there to paste."),
         ] {
             let library = decision == IbisCopyOnly ? partial : fixture.library
             let store = PickerStore(engine: fixture.client(), file: library) { pid, _, _ in
@@ -120,11 +120,11 @@ final class PickerTests: XCTestCase {
             if decision == IbisCopyOnly {
                 XCTAssertTrue(store.state?.status.contains { $0.kind == .library } == true)
             }
-            XCTAssertEqual(store.engineNotice?.text, PickerWords.text(reason))
+            XCTAssertEqual(store.engineNotice?.text, reason)
             store.dismiss()
         }
 
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, _ in IbisPasteSent }
         store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -136,14 +136,12 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.deliveryTitle, PickerWords.text(.paste, "TextEdit"))
         let settledCitation = store.state?.preview?.text
         store.pasteTargetActivated(43)
-        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
         try await eventually { store.settled }
-        XCTAssertEqual(store.engineNotice?.text, PickerWords.text(.pasteTargetChanged))
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+        XCTAssertEqual(store.engineNotice?.text, "The app or window changed. Press ⌘V in TextEdit to paste.")
         XCTAssertEqual(store.state?.preview?.text, settledCitation)
-        XCTAssertTrue(PickerPasteFeedback.copied(IbisTargetChanged).contains(PickerWords.text(.pasteTargetChanged)))
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisSecureInput, current: IbisPasted), IbisSecureInput)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisTargetChanged), IbisTargetChanged)
-        XCTAssertEqual(PickerPasteFeedback.decisionAtReturn(shown: IbisPasted, current: IbisPasted), IbisPasted)
+        XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
+        XCTAssertEqual(store.screen?.deliveryPlan.action, .copy)
     }
 
     @MainActor
@@ -427,7 +425,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _, preserving in
-            preserving ? IbisSelectionNotShown : IbisPasted
+            preserving ? IbisSelectionNotShown : IbisPasteSent
         }
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
@@ -668,7 +666,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -760,7 +758,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -810,7 +808,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -855,7 +853,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", nil, IbisPasted)
+        store.pinnedDestination = ("TextEdit", nil, IbisPasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -899,7 +897,7 @@ final class PickerTests: XCTestCase {
                 deliveries += 1
                 return 1
             })
-            store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+            store.pinnedDestination = ("Invented Writer", nil, IbisPasteSent)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.openAtLogin], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())

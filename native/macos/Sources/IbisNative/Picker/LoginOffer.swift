@@ -1,4 +1,3 @@
-import CIbisNative
 import Foundation
 
 /// Reports native delivery results and the system's registration capability to the picker.
@@ -17,20 +16,8 @@ final class LoginOffer {
         completedDeliveries = UInt64(max(0, defaults.integer(forKey: Self.deliveryCountKey)))
     }
 
-    func recordCitationDelivery(_ result: IbisDelivery?, copyOnly: Bool, shown: IbisDelivery?, decision: IbisDelivery) {
-        // A revoked or failed paste may still return Copied after writing the clipboard.
-        if result != IbisPasted {
-            guard result == IbisCopied,
-                  copyOnly || (Self.isCopy(shown ?? IbisCopied) && Self.isCopy(decision)) else { return }
-        }
-        if completedDeliveries < UInt64(Int.max) { completedDeliveries += 1 }
-    }
-
-    private static func isCopy(_ decision: IbisDelivery) -> Bool {
-        switch decision {
-        case IbisCopied, IbisPasteOff, IbisNoTarget, IbisCopyOnly: true
-        default: false
-        }
+    func recordCitationDelivery(_ counts: Bool) {
+        if counts, completedDeliveries < UInt64(Int.max) { completedDeliveries += 1 }
     }
 
     func canRegister() -> Bool {

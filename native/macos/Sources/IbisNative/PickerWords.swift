@@ -33,9 +33,6 @@ enum PickerWord {
     case closest
     case comfortable
     case compact
-    case copied
-    case copiedClipboardChanged
-    case copiedWithReason
     case copyCitation
     case copyDiagnostics
     case copyFailed
@@ -92,21 +89,8 @@ enum PickerWord {
     case page
     case panel
     case paste
-    case pasteAccessibilityRequired
-    case pasteCopyOnly
-    case pasteCtrlAndVHeld
-    case pasteCtrlHeld
     case pasteNeedsAccess
-    case pasteNoPermission
-    case pasteNoTarget
-    case pasteOff
-    case pasteSecureField
-    case pasteSecureInput
-    case pasteSelectionNotShown
-    case pasteTargetChanged
     case pasteTryAgain
-    case pasteUnavailable
-    case pasteVHeld
     case pasted
     case peek
     case practiceConfirm
@@ -210,6 +194,13 @@ enum PickerWord {
     case pickerReloadLibrary
     case pickerUndo
     case settingsAppearanceWords
+    case settingsCopyOnlyAppAdd
+    case settingsCopyOnlyAppAddHelp
+    case settingsCopyOnlyAppAddLabel
+    case settingsCopyOnlyAppRemove
+    case settingsCopyOnlyApps
+    case settingsCopyOnlyAppsHelp
+    case settingsCopyOnlyAppsWords
     case settingsDensityWords
     case settingsGeneral
     case settingsKeyHelp
@@ -294,9 +285,6 @@ enum PickerWords {
             .closest: "Closest matches",
             .comfortable: "Comfortable",
             .compact: "Compact",
-            .copied: "Copied. Press ⌘V to paste.",
-            .copiedClipboardChanged: "Copied. The clipboard changed since. Copy the citation again.",
-            .copiedWithReason: "Copied. {IBIS_VALUE} Press ⌘V to paste.",
             .copyCitation: "Copy Citation",
             .copyDiagnostics: "Copy Diagnostics",
             .copyFailed: "The clipboard changed or could not be written.",
@@ -353,21 +341,8 @@ enum PickerWords {
             .page: "Page",
             .panel: "Ibis, citation picker",
             .paste: "Paste into {IBIS_VALUE}",
-            .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
-            .pasteCopyOnly: "Automatic paste is unavailable in this app.",
-            .pasteCtrlAndVHeld: "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
-            .pasteCtrlHeld: "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
-            .pasteNoPermission: "Ibis needs your OK to paste.",
-            .pasteNoTarget: "There’s no app to paste into.",
-            .pasteOff: "Pasting is off in Settings.",
-            .pasteSecureField: "This field hides what you type.",
-            .pasteSecureInput: "Secure Keyboard Entry is on.",
-            .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
-            .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
-            .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
-            .pasteVHeld: "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .practiceConfirm: "Practice Citation",
@@ -471,6 +446,13 @@ enum PickerWords {
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
             .settingsAppearanceWords: "dark mode light theme system",
+            .settingsCopyOnlyAppAdd: "Add App…",
+            .settingsCopyOnlyAppAddHelp: "Choose an app where Ibis should copy citations.",
+            .settingsCopyOnlyAppAddLabel: "Copy in another app",
+            .settingsCopyOnlyAppRemove: "Use Paste",
+            .settingsCopyOnlyApps: "Copy Only in These Apps",
+            .settingsCopyOnlyAppsHelp: "Press Return to copy in these apps.",
+            .settingsCopyOnlyAppsWords: "copy only per app automatic paste application exclude disable",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsGeneral: "General",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",

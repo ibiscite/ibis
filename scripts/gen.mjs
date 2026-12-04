@@ -41,7 +41,7 @@ const END = "<!-- End of generated options. -->";
 /** The picker words Windows shows outside Settings: the notification-area menu, and what became of a paste or copy. */
 export const WINDOWS_PICKER_WORDS = ["open", "choose", "settings", "quit", "paste", "copied", "copiedWithReason",
   "copiedClipboardChanged", "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField",
-  "pasteUnavailable", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld"];
+  "pasteUnavailable", "pasteUnknown", "pasteCtrlHeld", "pasteVHeld", "pasteCtrlAndVHeld"];
 
 /** What each derived file should hold, from the folder the writers filled. */
 export function derived(folder, read = (path) => readFileSync(join(root, path), "utf8"), target = "all") {
@@ -66,6 +66,12 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       const label = pickerWords[language][id];
       if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker word for ${language}: ${id}`);
       words[id] = label;
+    }
+  }
+  const sharedPickerWords = new Set(["open", "choose", "settings", "quit", "paste"]);
+  for (const words of Object.values(pickerWords)) {
+    for (const id of WINDOWS_PICKER_WORDS) {
+      if (!sharedPickerWords.has(id)) delete words[id];
     }
   }
   const pickerSchema = JSON.parse(made("picker-schema.json"));

@@ -216,6 +216,10 @@ impl PickerSession {
         self.held.as_deref()
     }
 
+    pub(super) fn target_label(&self) -> Option<&str> {
+        self.presentation.target_name.as_deref()
+    }
+
     pub(super) fn language(&self) -> Language {
         self.language
     }
@@ -726,11 +730,17 @@ impl PickerSession {
                 && !preview.content_hash.is_empty()
                 && !preview.text.is_empty()
         });
-        let copy = self
-            .presentation
-            .copy
+        let delivery_reason = self.presentation.copy.or_else(|| {
+            let app = self
+                .opening
+                .target_app
+                .as_deref()
+                .filter(|_| self.presentation.paste_available)?;
+            super::delivery::app_refusal(super::native_destination(app))
+        });
+        let copy = delivery_reason
             .filter(|_| can_deliver)
-            .map(|reason| notice::copy_notice(reason, language));
+            .map(|reason| notice::copy_notice(reason, language, self.target_label()));
         let reload = status
             .iter()
             .find(|status| status.fix == Some(PickerFix::ReloadLibrary))
@@ -801,8 +811,10 @@ impl PickerSession {
             library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
             presentation: &self.presentation,
-            paste_allowed: self.presentation.notice_surface == PickerNoticeSurface::Delivery
-                && self.presentation.copy.is_none(),
+            paste_allowed: self.presentation.paste_available
+                && self.presentation.notice_surface == PickerNoticeSurface::Delivery
+                && delivery_reason.is_none(),
+            delivery_reason,
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),

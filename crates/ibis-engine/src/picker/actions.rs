@@ -3,7 +3,7 @@ use crate::outputs;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::ZoteroPresence;
 use ibis_core::contract::{ItemRef, Language};
-use ibis_core::destination::FormatFrom;
+use ibis_core::destination::{CopyReason, FormatFrom};
 
 pub(super) struct ScreenInput<'a> {
     pub language: Language,
@@ -13,6 +13,7 @@ pub(super) struct ScreenInput<'a> {
     pub practice: bool,
     pub presentation: &'a PickerPresentation,
     pub paste_allowed: bool,
+    pub delivery_reason: Option<CopyReason>,
     pub target_app: Option<&'a str>,
     pub query: &'a str,
     pub has_rows: bool,
@@ -57,19 +58,17 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let paste_target = self
+        let target_label = self
             .presentation
             .target_name
             .as_deref()
-            .filter(|_| self.can_deliver && self.paste_allowed);
-        let copy = w("picker-native-copy-citation");
-        let bar_title =
-            paste_target.map_or_else(|| copy.clone(), |app| word(lang, "picker-bar-paste", &[("app", app)]));
-        let bar_short_title = w(if paste_target.is_some() {
-            "picker-native-paste-short"
-        } else {
-            "key-copy"
-        });
+            .filter(|app| !app.trim().is_empty());
+        let delivery_plan = super::delivery::plan(
+            lang,
+            target_label,
+            self.can_deliver && self.paste_allowed && (target_label.is_some() || self.target_app.is_some()),
+            self.delivery_reason,
+        );
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
         let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
@@ -117,8 +116,8 @@ impl ScreenInput<'_> {
             (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", text_percent != 100, TextSize),
             (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired),
             (Actions, w("palette-actions-title"), "", true, LibraryRequired),
-            (Copy, copy, "", self.can_deliver, NoCitation),
-            (Deliver, bar_title.clone(), "", self.can_deliver, NoCitation),
+            (Copy, w("picker-native-copy-citation"), "", self.can_deliver, NoCitation),
+            (Deliver, delivery_plan.title.clone(), "", self.can_deliver, NoCitation),
             (Practice, w("setup-samples"), "", can_practice, LibraryRequired),
         ];
         let actions = commands
@@ -245,10 +244,11 @@ impl ScreenInput<'_> {
             remembered_format_owner,
             format_name,
             format_accessibility_label,
-            bar_title,
-            bar_short_title,
+            bar_title: delivery_plan.title.clone(),
+            bar_short_title: delivery_plan.short_title.clone(),
             copy_short_title: w("key-copy"),
-            paste: paste_target.is_some(),
+            paste: delivery_plan.action == DeliveryAction::Paste,
+            delivery_plan,
         }
     }
 

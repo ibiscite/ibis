@@ -840,7 +840,6 @@ fn destination_note(destination: &Destination) -> String {
     let name = destination.name.as_deref().unwrap_or("this app");
     let id = match destination.delivery {
         Decision::Paste => "cli-destination-paste",
-        Decision::Copy(CopyReason::UnknownApp) => "cli-destination-unknown",
         Decision::Copy(CopyReason::UnsupportedSystem) => "cli-destination-unsupported",
         Decision::Copy(CopyReason::Terminal) => "cli-destination-terminal",
         Decision::Copy(CopyReason::RemoteDesktop | CopyReason::VirtualMachine) => "cli-destination-remote",

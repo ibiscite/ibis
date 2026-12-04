@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 use ibis_core::destination::PastePermission;
-use ibis_core::destination::{AppPaste, CopyReason, PASTE_DEADLINE_MS, System};
+use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS, System};
 use serde::{Deserialize, Serialize};
 
 /// How old a clipboard write may be when its paste is posted.
@@ -248,7 +248,7 @@ impl LastTarget {
         &self,
         presentation: impl FnOnce() -> u64,
         replaces: &[String],
-        paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
+        paste_for: impl FnOnce(&Captured) -> Result<bool, CopyReason>,
     ) -> CopyAttempt {
         #[cfg(target_os = "macos")]
         let (stamp, diagnostic) = macos::observe_write_stamp();
@@ -269,7 +269,7 @@ impl LastTarget {
         presentation: impl FnOnce() -> u64,
         replaces: &[String],
         stamp: SafetyStamp,
-        paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
+        paste_for: impl FnOnce(&Captured) -> Result<bool, CopyReason>,
         #[cfg(target_os = "macos")] diagnostic: Option<macos::diagnostics::Snapshot>,
     ) -> CopyAttempt {
         let written = Instant::now();
@@ -403,8 +403,8 @@ impl LastTarget {
 
     /// Final native checks must never dispatch to the UI thread while this
     /// guard is held. Contention refuses instead of queuing input behind IPC.
-    pub fn post_if_ready(&self, post: impl FnOnce() -> bool) -> bool {
-        self.0.try_lock().is_ok_and(|_policy| post())
+    pub fn post_if_ready<T>(&self, post: impl FnOnce() -> T) -> Option<T> {
+        self.0.try_lock().ok().map(|_policy| post())
     }
 }
 
@@ -477,7 +477,7 @@ impl LastTarget {
     fn begin_copy_at(
         &self,
         stamp: SafetyStamp,
-        paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
+        paste_for: impl FnOnce(&Captured) -> Result<bool, CopyReason>,
     ) -> CopyAttempt {
         self.begin_copy_observed(
             || 0,
@@ -553,35 +553,26 @@ pub enum Delivered {
     },
     Copied {
         /// Why Ibis did not paste. Every copy says why (docs/design/delivery.md).
-        reason: CopiedReason,
+        reason: CopyReason,
+    },
+    Unknown {
+        reason: DeliveryFailure,
     },
 }
 
-/// Why a citation was copied: the engine's decision before pasting, or a
-/// paste that failed once it began.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
-#[serde(untagged)]
-pub enum CopiedReason {
-    Decided(CopyReason),
-    Delivery(DeliveryFailure),
-}
-
-/// A paste that began and could not finish.
+/// A paste attempt with an uncertain result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum DeliveryFailure {
-    /// The paste keys went down but could not be released.
     KeyReleaseFailed,
+    PartialInput,
 }
 
 impl Delivered {
     pub fn copied(reason: CopyReason) -> Self {
-        Self::Copied {
-            reason: CopiedReason::Decided(reason),
-        }
+        Self::Copied { reason }
     }
 }
-
 /// The window a Windows ticket returns to. macOS proves its window inside
 /// `Captured`, and Linux captures none.
 #[cfg(target_os = "windows")]

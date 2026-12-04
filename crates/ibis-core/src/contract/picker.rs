@@ -3,7 +3,7 @@
 //! them. Each type reads back what it writes.
 use super::settings::{Appearance, Density, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
-use crate::destination::{AppPaste, FormatFrom};
+use crate::destination::{CopyReason, FormatFrom};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,7 +11,6 @@ use serde::{Deserialize, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct PickerCapturePolicyRequest {
     pub app: String,
-    pub identity: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -19,8 +18,6 @@ pub struct PickerCapturePolicyRequest {
 pub struct PickerOpenRequest {
     pub file: Option<String>,
     pub app: Option<String>,
-    /// A digest of the program proved by the native capture.
-    pub identity: Option<String>,
     pub site: Option<String>,
     pub language: Language,
     #[serde(default)]
@@ -160,7 +157,7 @@ pub enum PickerStatusKind {
     Citation,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerFix {
     ChooseLibrary,
@@ -257,6 +254,11 @@ pub struct PickerDeliverRequest {
     pub ticket: String,
     pub content_hash: String,
     pub paste: bool,
+    /// The action drawn when Return was pressed, including a queued Return.
+    pub shown: Option<DeliveryAction>,
+    /// The reason on the shown plan and the native recheck at Return.
+    pub shown_reason: Option<CopyReason>,
+    pub current_reason: Option<CopyReason>,
     /// New for each Return and kept when the shell asks again after a lost
     /// reply: only its first claim may paste ([`crate::delivered`]).
     pub delivery: DeliveryId,
@@ -264,12 +266,66 @@ pub struct PickerDeliverRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerDeliverResult {
+    /// Empty for a repeated paste grant whose preview can no longer be written.
     pub text: String,
     pub html: Option<String>,
     pub rtf: Option<String>,
     pub paste: bool,
-    /// A paste puts back what the clipboard held before, once the paste lands.
+    /// Request clipboard give-back after the OS accepts the paste keys.
     pub give_back: bool,
+    /// Present when no paste was granted. A granted paste needs its native effect first.
+    pub receipt: Option<DeliveryReceipt>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeliveryAction {
+    Paste,
+    Copy,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeliveryPlan {
+    pub action: DeliveryAction,
+    pub target_label: Option<String>,
+    pub reason: Option<CopyReason>,
+    pub recovery: Option<String>,
+    pub title: String,
+    pub short_title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PasteUncertainty {
+    KeyReleaseFailed,
+    PartialInput,
+    AlreadyGranted,
+    ClaimUnavailable,
+}
+
+/// Native effects report facts. The engine supplies the receipt words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum DeliveryEffect {
+    Copied { reason: Option<CopyReason> },
+    PasteSent {},
+    Unknown { uncertainty: PasteUncertainty },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct DeliveryReceipt {
+    pub effect: DeliveryEffect,
+    pub text: String,
+    pub fix: Option<PickerFix>,
+    pub counts_for_login: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerDeliveryReceiptRequest {
+    pub effect: DeliveryEffect,
+    pub target_label: Option<String>,
+    pub language: Language,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -279,7 +335,9 @@ pub struct PickerPresentation {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(default)]
     pub has_previous_zotero: bool,
-    pub copy: Option<PickerNoticeCopyReason>,
+    pub copy: Option<CopyReason>,
+    #[serde(default)]
+    pub paste_available: bool,
     #[serde(default)]
     pub notice_surface: PickerNoticeSurface,
     pub text_percent: u16,
@@ -305,6 +363,7 @@ pub struct PickerScreen {
     pub remembered_format_owner: Option<String>,
     pub format_name: String,
     pub format_accessibility_label: String,
+    pub delivery_plan: DeliveryPlan,
     pub bar_title: String,
     pub bar_short_title: String,
     pub copy_short_title: String,
@@ -524,22 +583,6 @@ pub enum PickerNoticeAction {
     Respond,
 }
 
-/// The shell reports a capability; the engine chooses and localizes its message.
-#[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PickerNoticeCopyReason {
-    PasteOff,
-    NoTarget,
-    CopyOnly,
-    TargetChanged,
-    SecureField,
-    SecureInput,
-    NoPermission,
-    AccessibilityRequired,
-    SelectionNotShown,
-    Unavailable,
-}
-
 /// Prompts that can be retired on this computer without retaining citation data.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -634,7 +677,7 @@ pub struct ShellError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PasteChoice {
     pub enabled: bool,
-    pub preference: Option<AppPaste>,
+    pub copy_only: bool,
 }
 
 /// A shell's name for one Return: 32 lowercase hexadecimal digits, random.

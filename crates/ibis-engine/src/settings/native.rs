@@ -39,7 +39,7 @@ pub fn read_settings(
 ) -> Result<SettingsResult, EngineError> {
     let loaded = owner.read();
     let settings = loaded.cites().map_err(settings_code)?;
-    let mut result = result(&settings.portable, opened);
+    let mut result = result(&settings.portable, opened, owner.path());
     if let SettingsReadRequest::Discover {} = request {
         if result.libraries.is_empty() {
             result.previous_nightly_zotero = match previous_nightly_zotero(owner.path()) {
@@ -97,7 +97,7 @@ pub fn change_settings(
                         Ok(accepted) => Some(accepted),
                         // A refusal changes nothing and says why, in the reply.
                         Err(refusal) => {
-                            let mut result = result(&saved.portable, opened);
+                            let mut result = result(&saved.portable, opened, owner.path());
                             result.key_refusal = Some(key_refusal(refusal));
                             return Ok(result);
                         }
@@ -119,6 +119,24 @@ pub fn change_settings(
                 portable.shortcut.set_here(binding);
                 Ok(())
             });
+        }
+        SettingsChangeRequest::SetCopyOnly { app, copy_only } => {
+            let loaded = owner.read();
+            let settings = loaded.cites().map_err(settings_code)?;
+            let app = ibis_core::destination::AppId {
+                system: crate::SYSTEM,
+                id: app,
+            };
+            crate::grants::Grants::beside(owner.path())
+                .set_copy_only(&app, copy_only)
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::InvalidInput {
+                        ErrorCode::BadInput
+                    } else {
+                        ErrorCode::SourceUnavailable
+                    }
+                })?;
+            return Ok(result(&settings.portable, opened, owner.path()));
         }
         SettingsChangeRequest::ChooseFile { file } => {
             let path = PathBuf::from(file);
@@ -173,7 +191,7 @@ fn change(
     let (saved, ()) = owner
         .change(|settings| change(&mut settings.portable))
         .map_err(|problem| settings_code(&problem))?;
-    Ok(result(&saved.portable, opened))
+    Ok(result(&saved.portable, opened, owner.path()))
 }
 
 /// How a preference is kept in the saved file.
@@ -236,10 +254,13 @@ fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, Erro
     }
 }
 
-fn result(portable: &Portable, opened: Option<&Opened>) -> SettingsResult {
+fn result(portable: &Portable, opened: Option<&Opened>, path: &Path) -> SettingsResult {
     let custom = portable.keys_here();
     let mut effective = portable.effective_keys();
     SettingsResult {
+        copy_only_apps: crate::grants::Grants::beside(path)
+            .copy_only_apps(crate::SYSTEM)
+            .unwrap_or_default(),
         preferences: preferences(portable),
         shortcut: portable.shortcut.here().map(str::to_owned),
         keys: crate::keys::COMMANDS
@@ -536,7 +557,8 @@ mod tests {
             let expected_library = match &request {
                 SettingsChangeRequest::Set { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
-                | SettingsChangeRequest::SetKey { .. } => None,
+                | SettingsChangeRequest::SetKey { .. }
+                | SettingsChangeRequest::SetCopyOnly { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
                 SettingsChangeRequest::RestoreNightly {} => {

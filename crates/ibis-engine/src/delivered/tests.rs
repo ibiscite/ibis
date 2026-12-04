@@ -1,4 +1,5 @@
 use super::*;
+use DeliveryAction::{Copy, Paste};
 
 fn id(seed: char) -> DeliveryId {
     DeliveryId::try_from(seed.to_string().repeat(32)).unwrap_or_else(|error| panic!("{error}"))
@@ -11,13 +12,26 @@ fn deliveries_in(directory: &tempfile::TempDir) -> Deliveries {
 #[test]
 fn only_the_first_claim_of_a_delivery_may_paste() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
-    assert!(deliveries_in(&directory).claim(&id('a'))?);
+    assert_eq!(deliveries_in(&directory).claim(&id('a'), Some(Paste))?, Claim::Granted);
     // The reply was lost: the shell asks again, maybe of a restarted daemon.
     let restarted = deliveries_in(&directory);
-    assert!(!restarted.claim(&id('a'))?);
-    assert!(!restarted.claim(&id('a'))?);
+    assert_eq!(restarted.claim(&id('a'), Some(Paste))?, Claim::AlreadyGranted);
+    assert_eq!(restarted.claim(&id('a'), Some(Copy))?, Claim::AlreadyGranted);
     // The next Return is its own delivery.
-    assert!(restarted.claim(&id('b'))?);
+    assert_eq!(restarted.claim(&id('b'), Some(Paste))?, Claim::Granted);
+    Ok(())
+}
+
+#[test]
+fn an_id_used_for_copy_cannot_grant_a_paste_in_another_process() -> io::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let copied = id('a');
+    assert_eq!(deliveries_in(&directory).claim(&copied, Some(Copy))?, Claim::NotGranted);
+    assert_eq!(
+        deliveries_in(&directory).claim(&copied, Some(Paste))?,
+        Claim::NotGranted
+    );
+    assert_eq!(deliveries_in(&directory).claim(&copied, None)?, Claim::NotGranted);
     Ok(())
 }
 
@@ -27,12 +41,12 @@ fn only_one_of_many_racing_claims_may_paste() -> io::Result<()> {
     let claims: Vec<_> = (0..8)
         .map(|_| {
             let deliveries = deliveries_in(&directory);
-            std::thread::spawn(move || deliveries.claim(&id('c')))
+            std::thread::spawn(move || deliveries.claim(&id('c'), Some(Paste)))
         })
         .collect();
     let mut first = 0;
     for claim in claims {
-        if claim.join().map_err(|_| io::Error::other("a claim panicked"))?? {
+        if claim.join().map_err(|_| io::Error::other("a claim panicked"))?? == Claim::Granted {
             first += 1;
         }
     }
@@ -41,36 +55,27 @@ fn only_one_of_many_racing_claims_may_paste() -> io::Result<()> {
 }
 
 #[test]
-fn an_unreadable_file_lets_nothing_paste_until_it_is_replaced() -> io::Result<()> {
+fn an_unreadable_or_missing_ledger_cannot_grant_a_replay() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
-    assert!(deliveries.claim(&id('a'))?);
-    fs::write(directory.path().join("deliveries.json"), "not json")?;
-    assert!(!deliveries.claim(&id('a'))?, "the claim may have been in it");
-    assert!(deliveries.claim(&id('d'))?, "the file was replaced");
-    // A file that cannot be written refuses the claim, so nothing pastes.
-    let blocked = Deliveries::open(directory.path().join("blocked.json"));
-    fs::create_dir(directory.path().join("blocked.json"))?;
-    assert!(blocked.claim(&id('e')).is_err());
+    assert_eq!(deliveries.claim(&id('a'), Some(Paste))?, Claim::Granted);
+    let path = directory.path().join("deliveries.json");
+    fs::write(&path, "not json")?;
+    assert!(deliveries.claim(&id('a'), Some(Paste)).is_err());
+    fs::remove_file(path)?;
+    assert!(deliveries.claim(&id('a'), Some(Paste)).is_err());
     Ok(())
 }
 
 #[test]
-fn the_file_keeps_only_recent_ids() -> io::Result<()> {
+fn a_grant_survives_later_claims() -> io::Result<()> {
     let directory = tempfile::tempdir()?;
     let deliveries = deliveries_in(&directory);
-    for n in 0..=MAX_KEPT {
+    for n in 0..80 {
         let id = DeliveryId::try_from(format!("{n:032x}")).map_err(io::Error::other)?;
-        assert!(deliveries.claim(&id)?);
+        assert_eq!(deliveries.claim(&id, Some(Paste))?, Claim::Granted);
     }
-    let text = fs::read_to_string(directory.path().join("deliveries.json"))?;
-    let file: serde_json::Value = serde_json::from_str(&text)?;
-    assert_eq!(file["entries"].as_array().map(Vec::len), Some(MAX_KEPT));
-    assert_eq!(file["entries"][0]["id"], format!("{:032x}", 1));
-    // An hour-old claim is forgotten.
-    let old = format!(r#"{{"version":1,"entries":[{{"id":"{}","at_ms":1}}]}}"#, "f".repeat(32));
-    fs::write(directory.path().join("deliveries.json"), old)?;
-    assert!(deliveries.claim(&id('f'))?);
+    assert_eq!(deliveries.claim(&id('0'), Some(Paste))?, Claim::AlreadyGranted);
     Ok(())
 }
 

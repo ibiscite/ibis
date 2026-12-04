@@ -192,7 +192,6 @@ pub struct Connection<'a> {
     /// replacement Settings validated sets it; a successful open clears it.
     checked: Option<(settings::LibrarySetting, Result<usize, Option<ErrorReason>>)>,
     target: Option<AppId>,
-    target_identity: Option<String>,
     site: Option<AppId>,
     session: PickerSession,
     practice: Option<PickerPractice>,
@@ -231,7 +230,6 @@ impl<'a> Connection<'a> {
             source: None,
             checked: None,
             target: None,
-            target_identity: None,
             site: None,
             session: PickerSession::default(),
             practice: None,
@@ -449,6 +447,13 @@ impl<'a> Connection<'a> {
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
             }),
+            ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |request| {
+                Ok(super::delivery::native_receipt(
+                    request.language,
+                    request.target_label.as_deref(),
+                    request.effect,
+                ))
+            }),
             ShellMethod::Open => answer::<shell_methods::Open>(params, |request| self.open(request)),
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
@@ -551,7 +556,6 @@ impl<'a> Connection<'a> {
         self.paste_at_opening = false;
         self.site = super::open_site(&request);
         self.target = super::open_destination(&request);
-        self.target_identity = request.identity.clone();
         let source = super::open_library_setting(&request, &self.settings)?;
         let resume = if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
@@ -767,14 +771,18 @@ impl<'a> Connection<'a> {
             return refuse(self, ErrorCode::BadInput.into());
         };
         let mut pasting = false;
+        let mut receipt_only = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
         let delivered = super::deliver(
             &self.engine,
             &self.settings,
             request,
-            // A copy-only connection is never granted a paste, whatever it asks.
-            self.paste_at_opening && may_paste,
-            target.map(|app| (app, self.target_identity.as_deref())),
+            super::DeliveryContext {
+                paste_at_opening: self.paste_at_opening && may_paste,
+                target,
+                target_label: session.target_label(),
+                language: self.language,
+            },
             |saved| {
                 session
                     .scope()
@@ -782,6 +790,7 @@ impl<'a> Connection<'a> {
             },
             |result: PickerDeliverResult| {
                 pasting = result.paste;
+                receipt_only = result.text.is_empty();
                 // The shell keeps the restart fence until its last native effect.
                 grant(&result)
             },
@@ -794,7 +803,11 @@ impl<'a> Connection<'a> {
                     self.session.delivered();
                     self.keep();
                 }
-                if copied? {
+                let copied = copied?;
+                if receipt_only {
+                    return Ok(Turned::Delivered);
+                }
+                if copied {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
                     self.session.delivered();

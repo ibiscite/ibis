@@ -10,19 +10,11 @@ final class LoginOfferTests: XCTestCase {
         let item = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
         let offer = LoginOffer(loginItem: item, defaults: defaults)
 
-        offer.recordCitationDelivery(IbisPasted, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: true, shown: IbisPasted, decision: IbisPasted)
+        offer.recordCitationDelivery(true)
+        offer.recordCitationDelivery(true)
+        offer.recordCitationDelivery(false)
         XCTAssertEqual(offer.completedDeliveries, 2)
-
-        offer.recordCitationDelivery(nil, copyOnly: true, shown: IbisCopyOnly, decision: IbisCopyOnly)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisPasted, decision: IbisNoTarget)
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false,
-                                     shown: IbisAccessibilityRequired, decision: IbisAccessibilityRequired)
-        offer.recordCitationDelivery(IbisClipboardChanged, copyOnly: false, shown: IbisPasted, decision: IbisPasted)
-        XCTAssertEqual(offer.completedDeliveries, 2)
-
-        offer.recordCitationDelivery(IbisCopied, copyOnly: false, shown: IbisCopyOnly, decision: IbisCopyOnly)
+        offer.recordCitationDelivery(true)
         XCTAssertEqual(LoginOffer(loginItem: item, defaults: defaults).completedDeliveries, 3)
     }
 
@@ -101,7 +93,7 @@ final class LoginOfferTests: XCTestCase {
         decision = IbisCopyOnly
         try await openRealPicker()
         XCTAssertEqual(store.engineNotice?.kind, .copy)
-        XCTAssertEqual(store.engineNotice?.text, PickerPasteFeedback.reason(IbisCopyOnly))
+        XCTAssertEqual(store.engineNotice?.text, "Copy Only is set for this app. Press ⌘V to paste.")
         XCTAssertEqual(store.height(grid), heightWithoutNotice, "A notice takes room from the results")
 
         decision = IbisCopied

@@ -851,6 +851,7 @@
             "unsupported-system",
             "no-target",
             "copy-only",
+            "zotero",
             "target-changed",
             "clipboard-changed",
             "paste-expired",
@@ -862,11 +863,6 @@
             "nonstandard-shortcut",
             "no-permission"
           ]
-        },
-        {
-          "description": "An unrecognised app has no explicit paste approval.",
-          "type": "string",
-          "const": "unknown-app"
         },
         {
           "description": "System-wide secure typing is enabled, possibly by another app.",

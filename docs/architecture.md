@@ -120,7 +120,7 @@ The daemon owns CLI settings writes, watches settings files for hand edits
 and clears stored recents when the saved switch is off.
 When engines use the same profile, settings and recents use the settings
 file lock. A recents save rewrites only the apps that engine recorded and
-keeps every other app's list, so two engines never drop each other's history. Paste approvals in
+keeps every other app's list, so two engines never drop each other's history. Copy Only rules in
 `apps.json` belong to `ibis_engine::grants`, which keeps no copy in memory:
 every answer reads the file and every change rewrites it under
 `apps.json.lock`, so two processes never undo each other's choices. A writer
@@ -154,10 +154,10 @@ as they change. The Mac
 shell continues with `resume` after a reconnect, and the replacement engine
 reads each saved reference afresh.
 Every Return carries a new
-`DeliveryId`. Before granting the paste, `ibis_engine::delivered` claims it in
+`DeliveryId`. Before granting the clipboard write, `ibis_engine::delivered` claims it in
 `deliveries.json` under a lock all processes share. A Return asked for again
-with the same ID, of the same or another engine, can copy but never paste a
-second time.
+with the same ID after a paste grant produces an unknown receipt. An ID already
+used for Copy can only copy. Claims stay for the life of the profile.
 
 ## Data and identity
 
@@ -324,13 +324,13 @@ ambiguous keys and changed Zotero generations refuse it, including a changed
 record that would produce identical text. Checked content retains its session
 identity and the citable revision checked during commit; the app holds the engine's final freshness guard while writing the
 clipboard on the main thread. Clipboard and paste proof remain native-owned.
-The picker submits `deliver_citation` once for Enter, with its checked preview
-and native presentation. Rust re-cites, commits the copy and decides dismissal
-in one main-thread task, then pastes and publishes the receipt. It returns one
-typed outcome: pasted, copied-only with its native reason, retained in the
-picker, sent to an editor, refused with a `Problem`, or cancelled. Pins and
-warnings retain the picker; receipt
-tokens stay in Rust, and inline confirmations receive its display summary.
+The picker calls `picker/deliver` with the preview ticket, the shown
+action and the final native facts. Rust re-cites and grants a clipboard write.
+The shell writes on the main thread, then hides the picker and sends the paste
+keys if granted. The engine’s `DeliveryReceipt` describes copied, paste-sent
+or unknown. Other paths retain the citation, send it to an editor, return a
+`Problem`, or cancel. Pins and warnings retain the picker. Receipt tokens
+stay in Rust, and inline confirmations receive its display summary.
 Bibliographies name unrenderable records in `left_out` and retain the rest;
 their shown receipt pins the selected records, including those left out.
 
@@ -385,7 +385,7 @@ The engine chooses one output: the selected project, the app's remembered format
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.
 First run asks nothing; the first successful suggested paste remembers the
 app's format and reports it once per kind. Delayed delivery cannot overwrite
-newer choices. Formats per app live in `settings.json`; paste choices live in
+newer choices. Formats per app live in `settings.json`; Copy Only rules live in
 `apps.json`. Nothing polls while hidden. Storage and data flows are documented
 in [PRIVACY.md](../PRIVACY.md).
 
@@ -403,8 +403,12 @@ the target, picker presentation and clipboard generation:
   checks target identity, clipboard sequence and held keys.
 - **Linux:** copies and reports why; the person pastes.
 
-Paste refusals do not retry; permission recovery needs a fresh summon and
-Enter. Platform coverage is in [compatibility](compatibility.md).
+The picker screen carries a `DeliveryPlan` with the engine’s action label and
+recovery sentence. A shown Copy stays Copy at Return. The held delivery
+returns a receipt when it grants only a clipboard write. When it grants a
+paste, the shell reports the exact native effect to `picker/delivery-receipt`
+for the same engine-owned words. Only an accepted paste can restore the old
+clipboard. Permission recovery needs a fresh summon and Enter. Platform coverage is in [compatibility](compatibility.md).
 
 ## Native macOS shell
 

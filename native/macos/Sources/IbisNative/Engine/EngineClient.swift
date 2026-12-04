@@ -177,6 +177,11 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.setKey(binding: binding, command: command))
     }
 
+    func setCopyOnly(_ app: String, _ copyOnly: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setCopyOnly(app: app, copyOnly: copyOnly),
+                                 confirming: { $0.copyOnlyApps.contains(app) == copyOnly })
+    }
+
     func discoverZotero() async throws -> SettingsResult {
         try await readSettings(.discover)
     }
@@ -210,30 +215,36 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
-    /// A nonzero write receipt is reported to the daemon even when paste is
-    /// refused. The shell holds the daemon's grant through copy and paste.
+    /// The shell holds the daemon's grant through its final native effect.
     func deliver(
         _ request: PickerDeliverRequest,
+        targetLabel: String? = nil,
         write: @escaping @MainActor @Sendable (PickerDeliverResult) -> UInt32
-    ) async throws -> IbisDelivery? {
+    ) async throws -> DeliveryReceipt? {
         try await onQueue {
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
             let app = self.lastOpening?.app
+            let language = self.lastOpening?.language ?? PickerWords.language
             do {
-                let delivered = try socket.withDeliveryFence {
+                let (receipt, effect) = try socket.withDeliveryFence { () -> (DeliveryReceipt?, DeliveryEffect?) in
                     let grant = try self.exchange(PickerDeliverMethod.self, request, on: socket)
-                    let receipt = DispatchQueue.main.sync { socket.peerIsOpen ? write(grant) : 0 }
-                    let result: IbisDelivery? = receipt == 0 ? nil : (grant.paste ? Self.paste(receipt, on: socket) : IbisCopied)
+                    let written = DispatchQueue.main.sync { socket.peerIsOpen && !grant.text.isEmpty ? write(grant) : 0 }
+                    let effect = written != 0 && grant.paste ? Self.paste(written, on: socket).engineEffect : nil
                     do {
-                        try socket.send(Data((receipt != 0 ? "true" : "false").utf8))
+                        try socket.send(Data((written != 0 ? "true" : "false").utf8))
                     } catch {
-                        // The effect already happened. Reconnect on the next read.
+                        // The effect already happened. Only the words may be requested again.
                         self.socket = nil
                     }
-                    return result
+                    return (written == 0 && !grant.text.isEmpty ? nil : grant.receipt, effect)
                 }
-                self.deliveries.record(app: app, result: delivered)
-                return delivered
+                self.deliveries.record(app: app, result: effect ?? receipt?.effect)
+                if let effect {
+                    return try self.read(PickerDeliveryReceiptMethod.self,
+                                         PickerDeliveryReceiptRequest(effect: effect, language: language, targetLabel: targetLabel),
+                                         restoring: false)
+                }
+                return receipt
             } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
                 throw DaemonError.changed
@@ -310,7 +321,7 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
+            let continued = PickerOpenRequest(app: opening.app, file: opening.file,
                                               language: opening.language, reload: opening.reload, resume: true,
                                               site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
@@ -357,5 +368,21 @@ final class EngineClient: @unchecked Sendable {
         if let error = reply.error { throw error }
         guard let result = reply.result else { throw DaemonError.invalidFrame }
         return result
+    }
+}
+
+
+extension IbisDelivery {
+    var engineEffect: DeliveryEffect? {
+        var bytes = [UInt8](repeating: 0, count: 128)
+        let length = ibis_native_delivery_effect(self, &bytes, bytes.count)
+        return try? JSONDecoder().decode(DeliveryEffect.self, from: Data(bytes.prefix(length)))
+    }
+}
+
+extension DeliveryEffect {
+    var copyReason: CopyReason? {
+        if case let .copied(reason) = self { return reason }
+        return nil
     }
 }

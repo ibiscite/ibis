@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
+internal enum SettingsAction { AddCopyOnlyApp, ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -28,31 +28,34 @@ internal abstract record SettingsCondition {
     }
 }
 internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction);
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction);
     internal sealed record Toggle(bool Default) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onToggle(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onToggle(this);
     }
     internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onChoice(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onChoice(this);
     }
     internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onShortcut(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onShortcut(this);
     }
     internal sealed record Library : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onLibrary(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onLibrary(this);
     }
     internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onStatus(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onStatus(this);
     }
     internal sealed record Text(string? Placeholder) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onText(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onText(this);
+    }
+    internal sealed record AppRules(string Remove) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onAppRules(this);
     }
     internal sealed record Action(string Button) : SettingsControl {
-        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onAction(this);
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<AppRules> onAppRules, System.Action<Action> onAction) => onAction(this);
     }
 }
 internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates }
+internal enum SettingsNative { OpeningShortcut, PasteAccess, CopyOnlyApps, LoginItem, Updates, AutomaticUpdates }
 internal sealed record SettingsOption(string Id, string Label);
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
@@ -437,18 +440,19 @@ internal static partial class SettingsDeclaration {
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
             ["paste"] = "Paste into {IBIS_VALUE}",
-            ["copied"] = "Copied. Press ⌘V to paste.",
-            ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
-            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
-            ["pasteOff"] = "Pasting is off in Settings.",
-            ["pasteNoTarget"] = "There’s no app to paste into.",
-            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
-            ["pasteTargetChanged"] = "The target app or window changed.",
-            ["pasteSecureField"] = "This field hides what you type.",
-            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
-            ["pasteCtrlHeld"] = "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
-            ["pasteVHeld"] = "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
-            ["pasteCtrlAndVHeld"] = "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
+            ["copied"] = "Copied. Press Ctrl+V to paste.",
+            ["copiedWithReason"] = "Copied. {IBIS_VALUE}",
+            ["copiedClipboardChanged"] = "Copied. The clipboard changed before Ibis could paste. Copy the citation again, then press Ctrl+V.",
+            ["pasteOff"] = "Pasting is off in Settings. Press Ctrl+V to paste.",
+            ["pasteNoTarget"] = "There was no app to paste into. Press Ctrl+V to paste.",
+            ["pasteCopyOnly"] = "Copy Only is set for this app. Press Ctrl+V to paste.",
+            ["pasteTargetChanged"] = "The app or window changed. Press Ctrl+V to paste.",
+            ["pasteSecureField"] = "This field hides what you type. Press Ctrl+V to paste.",
+            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go. Press Ctrl+V to paste.",
+            ["pasteUnknown"] = "The system accepted only some of the paste keys. Check the app. Press Ctrl+V only if the citation is missing.",
+            ["pasteCtrlHeld"] = "Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
+            ["pasteVHeld"] = "Ibis couldn’t release V. Press and release V, then delete the v it types.",
+            ["pasteCtrlAndVHeld"] = "Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
         },
     };
 }

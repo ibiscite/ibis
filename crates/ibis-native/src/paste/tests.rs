@@ -51,7 +51,7 @@ struct Fake {
     /// What the final selection read finds, or why it fails.
     selection_now: RefCell<Option<Result<Selection, CopyReason>>>,
     /// The app's saved choice when the final check rereads it; `None` keeps the frozen one.
-    choice_now: Cell<Option<Result<Option<AppPaste>, CopyReason>>>,
+    choice_now: Cell<Option<Result<bool, CopyReason>>>,
 }
 
 impl Fake {
@@ -105,7 +105,6 @@ impl Fake {
 
     fn front(&self) -> Option<Front> {
         self.fronts.borrow().first().map(|&pid| Front {
-            app_identity: None,
             id: Some(self.app_id.into()),
             pid,
             window: self.window.get(),
@@ -150,7 +149,7 @@ impl Desk for Fake {
         Ok(self.front())
     }
     fn settle(&self) {}
-    fn app_choice(&self, captured: &Captured) -> Result<Option<AppPaste>, CopyReason> {
+    fn app_choice(&self, captured: &Captured) -> Result<bool, CopyReason> {
         self.choice_now.get().unwrap_or(captured.paste)
     }
     fn ready(&self, request: &DeliveryRequest, proof: &DeliveryTicket) -> Result<bool, CopyReason> {
@@ -307,8 +306,7 @@ impl PostDesk for Fake {
 // This fake exercises macOS capture and PostEvent on every test host.
 fn writer(id: &str) -> Captured {
     Captured {
-        app_identity: capture::app_identity(System::Macos, id, "/invented/Writer.app"),
-        paste: Ok(None),
+        paste: Ok(false),
         target: Target {
             system: System::Macos,
             app: Some(AppId {
@@ -333,7 +331,7 @@ fn the_footer_uses_delivery_policy_without_asking_for_permission_or_posting() {
     let permission = PastePermission {
         enabled: true,
         granted: true,
-        app: None,
+        copy_only: false,
     };
     let writer = writer("com.microsoft.word");
     assert!(intended_paste(Some(&writer), permission));
@@ -369,7 +367,7 @@ fn the_footer_uses_delivery_policy_without_asking_for_permission_or_posting() {
         });
         assert_eq!(intended_paste(Some(&target), permission), system != System::Linux);
         target.target.elevated = true;
-        assert!(!intended_paste(Some(&target), permission));
+        assert_eq!(intended_paste(Some(&target), permission), system == System::Macos);
         target.target.elevated = false;
         target.target.secure_field = true;
         assert!(!intended_paste(Some(&target), permission));
@@ -387,7 +385,7 @@ impl LastTarget {
     fn copy_at(
         &self,
         stamp: SafetyStamp,
-        paste_for: impl FnOnce(&Captured) -> Result<Option<AppPaste>, CopyReason>,
+        paste_for: impl FnOnce(&Captured) -> Result<bool, CopyReason>,
         write: impl FnOnce() -> Result<Option<i64>, String>,
     ) -> Result<u32, String> {
         self.write_copy(Some(self.begin_copy_at(stamp, paste_for)), write)
@@ -546,7 +544,6 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
         let desk = Fake::new(); // both authorizations are now present
         let last = LastTarget::default();
         let external = || Front {
-            app_identity: None,
             id: Some("com.microsoft.word".into()),
             pid: 42,
             window: None,
@@ -560,7 +557,7 @@ fn granting_access_cannot_repair_a_failed_capture_without_a_fresh_external_activ
         last.begin_presentation(capture::captured(System::Macos, failed, 7));
         let copy = || {
             let token = last
-                .copy_at(desk.stamp.get(), |_| Ok(None), || Ok(Some(COUNT)))
+                .copy_at(desk.stamp.get(), |_| Ok(false), || Ok(Some(COUNT)))
                 .unwrap_or_else(|error| panic!("{error}"));
             last.take_ticket(Some(token)).unwrap_or_else(|| panic!("proof"))
         };
@@ -616,7 +613,7 @@ fn a_superseded_claimed_worker_cannot_post_even_if_citation_and_counter_match() 
     last.begin_presentation(Some(writer("com.microsoft.word")));
     let copy = || {
         let token = last
-            .copy_at(SafetyStamp::now(), |_| Ok(None), || Ok(Some(COUNT)))
+            .copy_at(SafetyStamp::now(), |_| Ok(false), || Ok(Some(COUNT)))
             .unwrap_or_else(|e| panic!("{e}"));
         last.take_ticket(Some(token)).unwrap_or_else(|| panic!("proof"))
     };
@@ -674,7 +671,7 @@ fn a_concurrent_destination_holder_cannot_block_windows_paste_or_queue_key_downs
     worker.join().unwrap_or_else(|e| panic!("{e:?}"));
     assert_eq!(
         result.ok(),
-        Some(false),
+        Some(None),
         "paste must refuse while the UI owns destination state"
     );
     assert!(
@@ -757,7 +754,7 @@ fn overlapping_copy_deliveries_leave_the_newer_proof_available() {
     let desk = Fake::new();
     last.begin_presentation(Some(writer("com.microsoft.word")));
     let token_a = last
-        .copy_at(desk.stamp.get(), |_| Ok(None), || Ok(Some(COUNT)))
+        .copy_at(desk.stamp.get(), |_| Ok(false), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     // A's worker is queued but has not taken its proof yet.
     let delivery_a = || {
@@ -766,7 +763,7 @@ fn overlapping_copy_deliveries_leave_the_newer_proof_available() {
     };
     last.begin_presentation(None);
     let token_b = last
-        .copy_at(desk.stamp.get(), |_| Ok(None), || Ok(Some(COUNT + 1)))
+        .copy_at(desk.stamp.get(), |_| Ok(false), || Ok(Some(COUNT + 1)))
         .unwrap_or_else(|e| panic!("{e}"));
     assert_ne!(token_a, token_b);
     desk.presentation.set(2);
@@ -792,7 +789,7 @@ fn only_our_write_supplies_a_snapshot_and_the_proof_is_consumed_once() {
         state.captured = Some(writer("com.microsoft.word"));
     }
     let token = last
-        .copy_at(SafetyStamp::now(), |_| Ok(None), || Ok(Some(COUNT)))
+        .copy_at(SafetyStamp::now(), |_| Ok(false), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let ticket = last.take_ticket(Some(token)).unwrap_or_else(|| panic!("copy proof"));
     assert_eq!(ticket.clipboard, COUNT);
@@ -800,16 +797,16 @@ fn only_our_write_supplies_a_snapshot_and_the_proof_is_consumed_once() {
     assert_eq!(ticket.target.captured, Some(writer("com.microsoft.word")));
     assert!(last.take_ticket(Some(token)).is_none());
     let token = last
-        .copy_at(SafetyStamp::now(), |_| Ok(None), || Ok(Some(COUNT)))
+        .copy_at(SafetyStamp::now(), |_| Ok(false), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     assert!(last.take_ticket(None).is_none());
     assert!(last.take_ticket(Some(token)).is_some());
     // A failed write or a concurrent replacement cannot reuse an old proof.
     for result in [Err("write failed".into()), Ok(None)] {
         let token = last
-            .copy_at(SafetyStamp::now(), |_| Ok(None), || Ok(Some(COUNT)))
+            .copy_at(SafetyStamp::now(), |_| Ok(false), || Ok(Some(COUNT)))
             .unwrap_or_else(|e| panic!("{e}"));
-        let _ = last.copy_at(SafetyStamp::now(), |_| Ok(None), || result);
+        let _ = last.copy_at(SafetyStamp::now(), |_| Ok(false), || result);
         assert!(last.take_ticket(Some(token)).is_none());
     }
 }
@@ -819,7 +816,7 @@ fn a_plain_copy_retires_the_citations_ticket_on_every_system() {
     let last = LastTarget::default();
     last.begin_presentation(Some(writer("com.microsoft.word")));
     let citation = last
-        .copy_at(SafetyStamp::now(), |_| Ok(None), || Ok(Some(COUNT)))
+        .copy_at(SafetyStamp::now(), |_| Ok(false), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let plain = last
         .write_copy(None, || Ok(Some(COUNT + 1)))
@@ -834,7 +831,7 @@ fn linux_writes_keep_ordered_receipts_and_never_a_ticket_or_a_paste() {
     let last = LastTarget::default();
     last.begin_presentation(Some(writer("com.microsoft.word")));
     let copy = |write: Result<Option<i64>, String>| {
-        let attempt = last.begin_copy(|| 0, &[], |_| Ok(Some(AppPaste::Paste)));
+        let attempt = last.begin_copy(|| 0, &[], |_| Ok(false));
         last.write_copy(Some(attempt), || write)
     };
     // Linux keeps no clipboard count, so its writes prove nothing.
@@ -846,7 +843,7 @@ fn linux_writes_keep_ordered_receipts_and_never_a_ticket_or_a_paste() {
     assert!(last.take_ticket(Some(b)).is_none());
     // Even handed a ticket for a known app with Paste on, Linux only copies.
     let mut captured = writer("com.microsoft.word");
-    captured.paste = Ok(Some(AppPaste::Paste));
+    captured.paste = Ok(false);
     let ticket = proof_for(Some(captured));
     for ticket in [None, Some(&ticket)] {
         assert!(matches!(
@@ -864,7 +861,6 @@ fn unsafe_unproven_and_disabled_targets_only_copy() {
         "no-target"
     };
     for (captured, enabled, reason) in [
-        (Some(writer("org.example.other")), true, "unknown-app"),
         (Some(writer("com.microsoft.word")), false, "paste-off"),
         (None, true, no_target),
     ] {
@@ -876,9 +872,9 @@ fn unsafe_unproven_and_disabled_targets_only_copy() {
 }
 
 #[test]
-fn unknown_app_approval_is_frozen_before_io_and_each_fresh_enter_pastes_once() {
+fn copy_only_is_frozen_before_io_and_a_fresh_enter_uses_the_new_rule() {
     let last = LastTarget::default();
-    let approved = Cell::new(None);
+    let copy_only = Cell::new(true);
     let desk = Fake {
         app_id: "org.example.writer",
         ..Fake::new()
@@ -887,19 +883,19 @@ fn unknown_app_approval_is_frozen_before_io_and_each_fresh_enter_pastes_once() {
     let token = last
         .copy_at(
             desk.stamp.get(),
-            |_| Ok(approved.get()),
+            |_| Ok(copy_only.get()),
             || {
-                // Even an approval arriving during the write cannot release this copy.
-                approved.set(Some(AppPaste::Paste));
+                // Removing the rule during the write cannot release this copy.
+                copy_only.set(false);
                 Ok(Some(COUNT))
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
     let before = last.take_ticket(Some(token)).unwrap_or_else(|| panic!("copy proof"));
-    assert_eq!(deliver(&desk, Some(&before), consent(true)), copied("unknown-app"));
+    assert_eq!(deliver(&desk, Some(&before), consent(true)), copied("copy-only"));
     assert!(desk.posts.borrow().is_empty());
     let token = last
-        .copy_at(desk.stamp.get(), |_| Ok(approved.get()), || Ok(Some(COUNT)))
+        .copy_at(desk.stamp.get(), |_| Ok(copy_only.get()), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let after = last
         .take_ticket(Some(token))
@@ -917,7 +913,7 @@ fn a_remembered_copy_only_choice_never_posts() {
         ..Fake::new()
     };
     let mut captured = writer(desk.app_id);
-    captured.paste = Ok(Some(AppPaste::CopyOnly));
+    captured.paste = Ok(true);
     let proof = proof_for(Some(captured));
     assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied("copy-only"));
     assert!(desk.posts.borrow().is_empty());
@@ -932,7 +928,7 @@ fn a_saved_delivery_change_revokes_a_detached_proof_without_touching_the_clipboa
     };
     last.begin_presentation(Some(writer(desk.app_id)));
     let token = last
-        .copy_at(desk.stamp.get(), |_| Ok(Some(AppPaste::Paste)), || Ok(Some(COUNT)))
+        .copy_at(desk.stamp.get(), |_| Ok(false), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let proof = last.take_ticket(Some(token)).unwrap_or_else(|| panic!("copy proof"));
     // The worker already took its proof; removing the pending slot alone cannot revoke it.
@@ -941,7 +937,7 @@ fn a_saved_delivery_change_revokes_a_detached_proof_without_touching_the_clipboa
     assert!(desk.posts.borrow().is_empty());
     assert_eq!(desk.change_count.get(), COUNT);
     let fresh = last
-        .copy_at(desk.stamp.get(), |_| Ok(Some(AppPaste::CopyOnly)), || Ok(Some(COUNT)))
+        .copy_at(desk.stamp.get(), |_| Ok(true), || Ok(Some(COUNT)))
         .unwrap_or_else(|e| panic!("{e}"));
     let fresh = last.take_ticket(Some(fresh)).unwrap_or_else(|| panic!("fresh proof"));
     assert_eq!(deliver(&desk, Some(&fresh), consent(true)), copied("copy-only"));
@@ -1051,12 +1047,11 @@ fn a_changed_citation_never_pastes_when_the_old_one_is_not_selected() {
 #[test]
 fn a_choice_changed_while_the_app_comes_back_stops_the_paste() {
     let mut captured = writer("org.example.writer");
-    captured.paste = Ok(Some(AppPaste::Paste));
+    captured.paste = Ok(false);
     // The store became unreadable, or the app was set to Copy only, elsewhere.
-    for now in [
-        Err(CopyReason::PasteUnavailable),
-        Ok(Some(AppPaste::CopyOnly)),
-        Ok(None),
+    for (now, reason) in [
+        (Err(CopyReason::PasteUnavailable), "paste-unavailable"),
+        (Ok(true), "copy-only"),
     ] {
         let desk = Fake {
             app_id: "org.example.writer",
@@ -1064,18 +1059,14 @@ fn a_choice_changed_while_the_app_comes_back_stops_the_paste() {
         };
         desk.choice_now.set(Some(now));
         let proof = proof_for(Some(captured.clone()));
-        assert_eq!(
-            deliver(&desk, Some(&proof), consent(true)),
-            copied("paste-unavailable"),
-            "{now:?}"
-        );
+        assert_eq!(deliver(&desk, Some(&proof), consent(true)), copied(reason), "{now:?}");
         assert!(desk.posts.borrow().is_empty());
     }
     let desk = Fake {
         app_id: "org.example.writer",
         ..Fake::new()
     };
-    desk.choice_now.set(Some(Ok(Some(AppPaste::Paste))));
+    desk.choice_now.set(Some(Ok(false)));
     assert_eq!(
         deliver(&desk, Some(&proof_for(Some(captured))), consent(true)),
         pasted()

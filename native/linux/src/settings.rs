@@ -107,7 +107,10 @@ impl Settings {
                                 preferences.push(preference);
                             }
                         }
-                        Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => (),
+                        Control::Status { .. }
+                        | Control::Text { .. }
+                        | Control::AppRules { .. }
+                        | Control::Action { .. } => (),
                     }
                 }
                 shown.add(&section);
@@ -496,7 +499,8 @@ impl PreferenceRow {
             | Control::Library
             | Control::Status { .. }
             | Control::Text { .. }
-            | Control::Action { .. } => return None,
+            | Control::Action { .. }
+            | Control::AppRules { .. } => return None,
         };
         let preference = Rc::new(Self {
             key,

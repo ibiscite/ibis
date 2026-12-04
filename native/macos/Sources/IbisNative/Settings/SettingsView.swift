@@ -241,6 +241,17 @@ private struct SettingsRowView: View {
             library
         case let .status(states):
             if let state = statusState(states) { status(state) }
+        case let .appRules(remove):
+            if let apps = model.saved?.copyOnlyApps, !apps.isEmpty {
+                ForEach(apps, id: \.self) { id in
+                    let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
+                    LabeledContent(app.map { FileManager.default.displayName(atPath: $0.path) } ?? id) {
+                        Button(SettingsDeclaration.text(remove)) { model.setCopyOnly(id, false) }
+                    }
+                }
+            } else {
+                Text(helpLine).foregroundStyle(NativeInk.quietText)
+            }
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
@@ -358,6 +369,7 @@ private struct SettingsRowView: View {
     private func perform(_ action: SettingsAction) {
         switch action {
         case .allowPaste: model.openPasteAccess()
+        case .addCopyOnlyApp: model.chooseCopyOnlyApp()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         }

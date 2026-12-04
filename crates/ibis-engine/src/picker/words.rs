@@ -1,5 +1,7 @@
 //! Swift renders these short, catalogue-owned labels before the daemon opens.
 use ibis_core::contract::Language;
+use ibis_core::contract::picker::{DeliveryEffect, PasteUncertainty};
+use ibis_core::destination::{CopyReason, System};
 use std::collections::BTreeMap;
 
 pub(super) const COPIED: &str = "picker-native-copied";
@@ -113,26 +115,12 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("system", "look-system"),
         ("light", "look-light"),
         ("dark", "look-dark"),
-        ("copied", COPIED),
         ("moveEarlier", "picker-native-move-earlier"),
         ("moveLater", "picker-native-move-later"),
         ("copyFailed", "picker-native-copy-failed"),
-        ("pasteOff", "picker-native-paste-off"),
-        ("pasteNoTarget", "picker-native-paste-no-target"),
-        ("pasteCopyOnly", "picker-native-paste-copy-only"),
-        ("pasteTargetChanged", "picker-native-paste-target-changed"),
-        ("pasteSecureField", "picker-native-paste-secure-field"),
-        ("pasteSecureInput", "picker-native-paste-secure-input"),
-        ("pasteUnavailable", "picker-native-paste-unavailable"),
         ("pasteCtrlHeld", "picker-native-paste-ctrl-held"),
         ("pasteVHeld", "picker-native-paste-v-held"),
         ("pasteCtrlAndVHeld", "picker-native-paste-ctrl-and-v-held"),
-        ("pasteNoPermission", "picker-native-paste-no-permission"),
-        (
-            "pasteAccessibilityRequired",
-            "picker-native-paste-accessibility-required",
-        ),
-        ("pasteSelectionNotShown", "picker-native-paste-selection-not-shown"),
         ("secureInputShortcut", "picker-native-secure-input-shortcut"),
         ("disconnected", "picker-native-engine-disconnected"),
         ("invalidFrame", "picker-native-engine-invalid"),
@@ -146,12 +134,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
     const VALUE: &str = "{IBIS_VALUE}";
     let with_args = [
         ("copiedWithReason", "picker-native-copied-with-reason", "reason", VALUE),
-        (
-            "copiedClipboardChanged",
-            "copied-notice-reason",
-            "reason",
-            "clipboard-changed",
-        ),
         ("citedHere", "picker-recent-heading", "state", "cited"),
         ("recentlyAdded", "picker-recent-heading", "state", "added"),
         ("paste", "picker-bar-paste", "app", VALUE),
@@ -176,6 +158,29 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("loginItemRefused", "general-login-refused"),
         ("loginItemUnavailable", "general-login-unreadable"),
     ];
+    let windows_copy_reasons = [
+        ("pasteOff", CopyReason::PasteOff),
+        ("pasteNoTarget", CopyReason::NoTarget),
+        ("pasteCopyOnly", CopyReason::CopyOnly),
+        ("pasteTargetChanged", CopyReason::TargetChanged),
+        ("pasteSecureField", CopyReason::SecureField),
+        ("pasteUnavailable", CopyReason::PasteUnavailable),
+    ];
+    let windows_receipts = [
+        ("copied", DeliveryEffect::Copied { reason: None }),
+        (
+            "copiedClipboardChanged",
+            DeliveryEffect::Copied {
+                reason: Some(CopyReason::ClipboardChanged),
+            },
+        ),
+        (
+            "pasteUnknown",
+            DeliveryEffect::Unknown {
+                uncertainty: PasteUncertainty::PartialInput,
+            },
+        ),
+    ];
     fixed
         .into_iter()
         .map(|(key, id)| (key, super::word(language, id, &[])))
@@ -184,6 +189,17 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
                 .into_iter()
                 .map(|(key, id, name, value)| (key, super::word(language, id, &[(name, value)]))),
         )
+        .chain(
+            windows_copy_reasons
+                .into_iter()
+                .map(|(key, reason)| (key, super::delivery::recovery(language, System::Windows, None, reason))),
+        )
+        .chain(windows_receipts.into_iter().map(|(key, effect)| {
+            (
+                key,
+                super::delivery::receipt(language, System::Windows, None, effect).text,
+            )
+        }))
         .chain(login_item.into_iter().map(|(key, id)| {
             (
                 key,

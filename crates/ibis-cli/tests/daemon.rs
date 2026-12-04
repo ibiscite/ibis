@@ -913,6 +913,46 @@ fn shell_replies_are_captured_for_the_shells() {
     let preview = reply(&typed)["result"]["preview"].clone();
     assert!(preview["ticket"].is_string(), "{typed:?}");
     transcripts.push(("picker-act", typed));
+    let plan = shell_turn(
+        engine,
+        "picker/act",
+        json!({
+            "intent":"presentation",
+            "presentation":{"target_name":"Invented Writer","copy":"copy-only","text_percent":100}
+        }),
+    );
+    let shown = &reply(&plan)["result"]["screen"]["delivery_plan"];
+    assert_eq!(shown["action"], "copy");
+    assert_eq!(shown["reason"], "copy-only");
+    assert_eq!(shown["target_label"], "Invented Writer");
+    transcripts.push(("picker-act.delivery-plan", plan));
+    for (name, effect) in [
+        (
+            "picker-delivery-receipt.copied",
+            json!({"outcome":"copied","reason":"elevated-app"}),
+        ),
+        ("picker-delivery-receipt.paste-sent", json!({"outcome":"paste-sent"})),
+        (
+            "picker-delivery-receipt.unknown",
+            json!({"outcome":"unknown","uncertainty":"key-release-failed"}),
+        ),
+    ] {
+        let frames = shell_turn(
+            engine,
+            "picker/delivery-receipt",
+            json!({
+                "effect":effect,"target_label":"Invented Writer","language":"en-US"
+            }),
+        );
+        assert_eq!(reply(&frames)["result"]["effect"], effect);
+        assert!(
+            reply(&frames)["result"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("Invented Writer")
+        );
+        transcripts.push((name, frames));
+    }
     let forms = json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
@@ -1090,8 +1130,7 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 /// a private engine; on Windows it pastes, holding the delivery fence.
 #[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
-    use ibis_core::destination::{AppId, AppPaste, System};
-    use ibis_engine::grants::Grants;
+    use ibis_core::destination::System;
 
     let system = ibis_engine::SYSTEM;
     let id = match system {
@@ -1099,7 +1138,6 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         System::Windows => "winword.exe",
         _ => "org.example.InventedEditor",
     };
-    let identity = "1".repeat(64);
     let deliver = |preview: &Value, delivery: char| {
         json!({
             "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
@@ -1135,12 +1173,6 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             json!({"schema_version":2,"paste":true,"recent_citations":true}).to_string(),
         )
         .unwrap();
-        let app = AppId { system, id: id.into() };
-        Grants::beside(&settings)
-            .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
-            .unwrap();
-        let paste_lock = profile.join("apps.json.delivery.lock");
-        std::fs::remove_file(&paste_lock).unwrap();
         let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
         let _held = if relay && !warm {
             (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
@@ -1148,7 +1180,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             Vec::new()
         };
         let pid = warm.then(|| home.connect(Path::new(IBIS)).status().pid);
-        let open = json!({"app":id,"identity":identity,"file":library,"language":"en-US"});
+        let open = json!({"app":id,"file":library,"language":"en-US"});
         let search = |query: &str| json!({"intent":"type","query":query});
 
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
@@ -1216,10 +1248,12 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["paste"].as_bool().unwrap());
         if copy_only {
             assert_eq!(pasted, [false; 4], "a copy-only connection was granted a paste");
-            assert!(!profile.join("deliveries.json").exists());
             // Even where native paste is unavailable, a copy-only delivery
             // must leave the app's paste permission alone.
-            assert!(!paste_lock.exists(), "a copy-only delivery leased paste permission");
+            assert!(
+                !profile.join("apps.json.delivery.lock").exists(),
+                "a copy-only delivery leased paste permission"
+            );
         } else {
             // The same requests paste on the private engine wherever the
             // system can, so the warm refusal above is not vacuous.
@@ -1521,9 +1555,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 }
 
 #[test]
-fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
-    use ibis_core::destination::{AppId, AppPaste, System};
-    use ibis_engine::grants::Grants;
+fn picker_capture_policy_reads_current_settings_and_copy_only_rules() {
     use std::fs;
 
     let home = Home::new();
@@ -1532,43 +1564,26 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     let settings = profile.join("settings.json");
     let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
     save(true);
-    let grants = Grants::beside(&settings);
-    let app = |id: &str| AppId {
-        system: ibis_engine::SYSTEM,
-        id: id.into(),
-    };
-    let editor = app(match ibis_engine::SYSTEM {
-        System::Macos => "com.apple.TextEdit",
-        System::Windows => "winword.exe",
-        _ => "org.example.OtherEditor",
-    });
-    let unlisted = app("org.example.InventedEditor");
-    let identity = "1".repeat(64);
-    let other_identity = "2".repeat(64);
+    let app = "org.example.InventedEditor";
+    let app_key = app.to_ascii_lowercase();
     let mut engine = PrivateEngine::start(&home);
-    let mut policy = |app: &AppId, identity: Option<&str>| {
-        engine.call("picker/capture-policy", json!({"app":app.id,"identity":identity}))
-    };
+    let policy = |engine: &mut PrivateEngine| engine.call("picker/capture-policy", json!({"app":app}));
 
-    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":null}));
-    grants.set_choice(&editor, AppPaste::CopyOnly, None).unwrap();
-    assert_eq!(policy(&editor, None), json!({"enabled":true,"preference":"copy-only"}));
-    grants
-        .set_choice(&unlisted, AppPaste::Paste, Some(identity.clone()))
-        .unwrap();
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":true,"preference":"paste"})
-    );
-    assert_eq!(
-        policy(&unlisted, Some(&other_identity)),
-        json!({"enabled":true,"preference":null})
-    );
+    assert_eq!(policy(&mut engine), json!({"enabled":true,"copy_only":false}));
+    if ibis_engine::SYSTEM != ibis_core::destination::System::Linux {
+        let set = |engine: &mut PrivateEngine, on| {
+            engine.call(
+                "settings/change",
+                json!({"operation":"set-copy-only","app":app,"copy_only":on}),
+            )
+        };
+        assert_eq!(set(&mut engine, true)["copy_only_apps"], json!([app_key]));
+        assert_eq!(policy(&mut engine), json!({"enabled":true,"copy_only":true}));
+        assert_eq!(set(&mut engine, false)["copy_only_apps"], json!([]));
+        assert_eq!(policy(&mut engine), json!({"enabled":true,"copy_only":false}));
+    }
     save(false);
-    assert_eq!(
-        policy(&unlisted, Some(&identity)),
-        json!({"enabled":false,"preference":"paste"})
-    );
+    assert_eq!(policy(&mut engine), json!({"enabled":false,"copy_only":false}));
 
     fs::write(
         settings.with_extension("json.bak"),
@@ -1576,18 +1591,18 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     )
     .unwrap();
     fs::write(&settings, b"broken settings").unwrap();
-    let result = engine.reply("picker/capture-policy", json!({"app":unlisted.id,"identity":identity}));
+    let result = engine.reply("picker/capture-policy", json!({"app":app}));
     assert!(result["error"].is_object(), "{result}");
     save(true);
     fs::write(profile.join("apps.json"), b"broken grants").unwrap();
-    let result = engine.reply("picker/capture-policy", json!({"app":editor.id}));
+    let result = engine.reply("picker/capture-policy", json!({"app":app}));
     assert!(result["error"].is_object(), "{result}");
     engine.close();
 }
 
 #[test]
 fn picker_capture_and_delivery_use_the_native_destination() {
-    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_core::destination::{AppId, System};
     use ibis_engine::grants::Grants;
     use ibis_engine::settings::{Owner, SettingsError};
 
@@ -1600,7 +1615,6 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         _ => "org.example.InventedEditor",
     };
     let app = AppId { system, id: id.into() };
-    let identity = "1".repeat(64);
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let grants = Grants::beside(&settings);
     Owner::open(settings)
@@ -1610,21 +1624,20 @@ fn picker_capture_and_delivery_use_the_native_destination() {
         })
         .unwrap();
     let mut engine = PrivateEngine::start(&home);
-    for (choice, paste, delivery) in [
-        (
-            AppPaste::Paste,
-            system != System::Linux,
-            "0123456789abcdef0123456789abcdef",
-        ),
-        (AppPaste::CopyOnly, false, "fedcba9876543210fedcba9876543210"),
+    for (copy_only, delivery) in [
+        (false, "0123456789abcdef0123456789abcdef"),
+        (true, "fedcba9876543210fedcba9876543210"),
     ] {
-        grants.set_choice(&app, choice, Some(identity.clone())).unwrap();
-        let policy = engine.call("picker/capture-policy", json!({"app":id,"identity":identity}));
-        assert_eq!(policy, json!({"enabled":true,"preference":choice}));
-        let opening = engine.call(
-            "picker/open",
-            json!({"app":id,"identity":identity,"file":library,"language":"en-US"}),
-        );
+        if copy_only && system == System::Linux {
+            continue;
+        }
+        if copy_only {
+            grants.set_copy_only(&app, true).unwrap();
+        }
+        let paste = system != System::Linux && !copy_only;
+        let policy = engine.call("picker/capture-policy", json!({"app":id}));
+        assert_eq!(policy, json!({"enabled":true,"copy_only":copy_only}));
+        let opening = engine.call("picker/open", json!({"app":id,"file":library,"language":"en-US"}));
         assert_eq!(opening["format_scope"]["from"], "app");
         let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
         let preview = &state["preview"];
@@ -1636,7 +1649,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
             }),
         );
         assert_eq!(grant["text"], "(Vale, 2026)");
-        assert_eq!(grant["paste"], paste, "{system:?}: {choice:?}");
+        assert_eq!(grant["paste"], paste, "{system:?}: copy_only={copy_only}");
         write_frame(&mut engine.input, &json!(true)).unwrap();
     }
     engine.close();
@@ -1811,9 +1824,12 @@ fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
         deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
         true
     );
+    let repeated = deliver_from_a_private_engine(&home, &library, once, || {});
+    assert_eq!(repeated["paste"], false);
+    assert_eq!(repeated["give_back"], false);
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, once, || {})["paste"],
-        false
+        repeated["receipt"]["effect"],
+        json!({"outcome":"unknown","uncertainty":"already-granted"})
     );
     let next = "fedcba9876543210fedcba9876543210";
     assert_eq!(
@@ -1824,8 +1840,37 @@ fn a_delivery_asked_for_again_of_another_engine_never_pastes_twice() {
 
 #[test]
 #[cfg(any(target_os = "macos", windows))]
+fn replaying_the_same_paste_ticket_has_an_unknown_receipt_without_a_second_write() {
+    let home = Home::new();
+    let library = home.library();
+    let mut engine = PrivateEngine::start(&home);
+    engine.call(
+        "picker/open",
+        json!({"app":PASTE_TARGET,"file":library,"language":"en-US"}),
+    );
+    let preview = engine.call("picker/act", json!({"intent":"type","query":"lantern"}))["preview"].clone();
+    let request = json!({
+        "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+        "delivery":"0123456789abcdef0123456789abcdef"
+    });
+    assert_eq!(engine.call("picker/deliver", request.clone())["paste"], true);
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    let repeated = engine.call("picker/deliver", request);
+    assert_eq!(repeated["text"], "");
+    assert_eq!(repeated["paste"], false);
+    assert_eq!(repeated["give_back"], false);
+    assert_eq!(
+        repeated["receipt"]["effect"],
+        json!({"outcome":"unknown","uncertainty":"already-granted"})
+    );
+    write_frame(&mut engine.input, &json!(false)).unwrap();
+    engine.close();
+}
+
+#[test]
+#[cfg(any(target_os = "macos", windows))]
 fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
-    use ibis_core::destination::{AppId, AppPaste};
+    use ibis_core::destination::AppId;
     use ibis_engine::grants::Grants;
 
     let home = Home::new();
@@ -1838,13 +1883,17 @@ fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
     };
     let grants = Grants::beside(&settings);
     let answer = deliver_from_a_private_engine(&home, &library, delivery, || {
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+        grants.set_copy_only(&app, true).unwrap();
     });
     assert_eq!(answer["paste"], false);
     assert!(!answer["text"].as_str().unwrap().is_empty());
-    grants.set_choice(&app, AppPaste::Paste, None).unwrap();
+    grants.set_copy_only(&app, false).unwrap();
+    let repeated = deliver_from_a_private_engine(&home, &library, delivery, || {});
+    assert_eq!(repeated["paste"], false);
+    assert_eq!(repeated["give_back"], false);
+    assert_eq!(repeated["receipt"]["effect"]["outcome"], "copied");
     assert_eq!(
-        deliver_from_a_private_engine(&home, &library, delivery, || {})["paste"],
+        deliver_from_a_private_engine(&home, &library, "fedcba9876543210fedcba9876543210", || {})["paste"],
         true
     );
 }
@@ -1852,7 +1901,7 @@ fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
 #[test]
 #[cfg(any(target_os = "macos", windows))]
 fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
-    use ibis_core::destination::{AppId, AppPaste};
+    use ibis_core::destination::AppId;
     use ibis_engine::grants::Grants;
 
     let home = Home::new();
@@ -1876,7 +1925,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
         }),
     );
     assert_eq!(grant["paste"], true);
-    assert_eq!(grants.paste_for(&app, None), Ok(None));
+    assert_eq!(grants.copy_only(&app), Ok(false));
     assert!(
         !profile.join("apps.json.lock").exists(),
         "an unopened grants store is still fresh"
@@ -1891,7 +1940,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
     let (started, running) = std::sync::mpsc::channel();
     let writer = std::thread::spawn(move || {
         started.send(()).unwrap();
-        grants.set_choice(&app, AppPaste::CopyOnly, None).unwrap();
+        grants.set_copy_only(&app, true).unwrap();
     });
     running
         .recv_timeout(READINESS_TIMEOUT)

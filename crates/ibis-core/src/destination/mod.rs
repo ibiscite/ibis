@@ -5,7 +5,7 @@
 //! Both are pure decisions on data the platform layer captures, so the app,
 //! the command line and agents agree (docs/architecture.md, "Pasting into the
 //! previous app"). Every refusal still leaves the citation on the clipboard,
-//! with a [`CopyReason`] the front end words for people.
+//! with a [`CopyReason`] the engine words for people.
 
 mod site;
 mod table;
@@ -104,14 +104,6 @@ pub enum PasteSafety {
     NonstandardShortcut,
 }
 
-/// A deliberate delivery choice for one captured app, independent of its format.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum AppPaste {
-    Paste,
-    CopyOnly,
-}
-
 /// The app the picker was opened from, as captured before the panel showed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -138,9 +130,9 @@ pub struct PastePermission {
     pub enabled: bool,
     /// The system lets Ibis send the paste keystroke (macOS PostEvent).
     pub granted: bool,
-    /// Explicit app approval or refusal. A format choice never supplies this.
+    /// The person chose Copy only for this app.
     #[serde(default)]
-    pub app: Option<AppPaste>,
+    pub copy_only: bool,
 }
 
 /// Why a citation was copied instead of pasted.
@@ -150,9 +142,8 @@ pub enum CopyReason {
     PasteOff,
     UnsupportedSystem,
     NoTarget,
-    /// An unrecognised app has no explicit paste approval.
-    UnknownApp,
     CopyOnly,
+    Zotero,
     TargetChanged,
     ClipboardChanged,
     PasteExpired,
@@ -197,8 +188,7 @@ pub fn is_browser(app: &AppId) -> bool {
     lookup(app).is_some_and(|entry| entry.browser)
 }
 
-/// Zotero's default action finds a reference. An explicit citation copy must
-/// remain copied, including when an older app rule approved automatic paste.
+/// Zotero's default action finds a reference.
 pub fn finds_in_app(app: &AppId) -> bool {
     matches!(
         (app.system, app.normalized().as_str()),
@@ -206,6 +196,23 @@ pub fn finds_in_app(app: &AppId) -> bool {
             | (System::Windows, "zotero.exe")
             | (System::Linux, "zotero" | "zotero.desktop")
     )
+}
+
+/// Whether choosing Copy only can change delivery for this app.
+pub fn allows_copy_rule(app: &AppId) -> bool {
+    decide(
+        &Target {
+            system: app.system,
+            app: Some(app.clone()),
+            secure_field: false,
+            elevated: false,
+        },
+        PastePermission {
+            enabled: true,
+            granted: true,
+            copy_only: false,
+        },
+    ) == Decision::Paste
 }
 
 /// A word processor whose documents can hold live citations from a reference
@@ -221,24 +228,24 @@ pub fn has_citation_plugins(app: &AppId) -> bool {
 pub fn decide(target: &Target, permission: PastePermission) -> Decision {
     let reason = if !permission.enabled {
         CopyReason::PasteOff
-    } else if target.system == System::Linux {
+    } else if permission.copy_only {
+        CopyReason::CopyOnly
+    } else if matches!(target.system, System::Linux | System::Web) {
         CopyReason::UnsupportedSystem
     } else if target.app.as_ref().is_none_or(|app| app.system != target.system) {
         CopyReason::NoTarget
     } else if target.secure_field {
         CopyReason::SecureField
-    } else if target.elevated {
+    } else if target.system == System::Windows && target.elevated {
         CopyReason::ElevatedApp
     } else if target.app.as_ref().is_some_and(finds_in_app) {
-        CopyReason::CopyOnly
+        CopyReason::Zotero
     } else {
         match target.app.as_ref().and_then(lookup).map(|app| app.safety) {
             Some(PasteSafety::Terminal) => CopyReason::Terminal,
             Some(PasteSafety::RemoteDesktop) => CopyReason::RemoteDesktop,
             Some(PasteSafety::VirtualMachine) => CopyReason::VirtualMachine,
             Some(PasteSafety::NonstandardShortcut) => CopyReason::NonstandardShortcut,
-            _ if permission.app == Some(AppPaste::CopyOnly) => CopyReason::CopyOnly,
-            None if permission.app != Some(AppPaste::Paste) => CopyReason::UnknownApp,
             _ if !permission.granted => CopyReason::NoPermission,
             _ => return Decision::Paste,
         }
@@ -330,7 +337,7 @@ pub fn destination(id: &str, running: System, choose: impl FnOnce(&AppId) -> For
         PastePermission {
             enabled: true,
             granted: true,
-            app: None,
+            copy_only: false,
         },
     );
     Destination {
