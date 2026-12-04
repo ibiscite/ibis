@@ -458,6 +458,16 @@ pub(crate) fn serve(
                         return Err(ErrorCode::SourceUnavailable.into());
                     }
                 }
+                if let PickerIntent::NoticeContext { offers, .. } = &intent
+                    && picker.session.notice_memory().clone().offered(offers)
+                {
+                    // Saved for the next opening; this one forgets the answer either way.
+                    let owner = host.settings_for(picker.settings.clone(), |_| {});
+                    let _ = owner.change(|saved| {
+                        saved.device.picker_notices.offered(offers);
+                        Ok::<_, settings::SettingsError>(())
+                    });
+                }
                 let state = picker.session.act(&picker.engine, intent)?;
                 picker.keep();
                 Ok(state)

@@ -16,7 +16,7 @@ struct SettingsSearchRow: Hashable, Identifiable {
     let groupTitle: String?
 
     var id: SettingsRowId { row.id }
-    var isPickerKey: Bool { if case .key = row.binding { true } else { false } }
+    var isPickerKey: Bool { if case .pickerKey = row.binding { true } else { false } }
     var title: String { SettingsDeclaration.text(row.label) }
 
     fileprivate var aliases: String {

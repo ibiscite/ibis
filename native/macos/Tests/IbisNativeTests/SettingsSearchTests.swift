@@ -213,7 +213,7 @@ final class SettingsSearchTests: XCTestCase {
                     }
                     if case .shortcut = row.control {
                         try pressSpace(in: window)
-                        if case .key(let command) = row.binding {
+                        if case .pickerKey(let command) = row.binding {
                             try await settings.waitForFocus("Space on \(label) starts recording") { settings.recordingKey == command }
                             settings.cancelKeyRecording()
                         } else {

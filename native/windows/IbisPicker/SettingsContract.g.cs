@@ -5,18 +5,18 @@ namespace IbisPicker;
 
 internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, RestartToUpdate }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Key> onKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Key> onKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Key> onKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onNative(this);
     }
     internal sealed record Action(SettingsAction Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Key> onKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onAction(this);
     }
-    internal sealed record Key(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Key> onKey) => onKey(this);
+    internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
 internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates }
@@ -115,7 +115,7 @@ internal static partial class SettingsDeclaration {
                     "picker-keys",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Page),
+                            new SettingsBinding.PickerKey(PickerActionId.Page),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -126,7 +126,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Peek),
+                            new SettingsBinding.PickerKey(PickerActionId.Peek),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -137,7 +137,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Format),
+                            new SettingsBinding.PickerKey(PickerActionId.Format),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -148,7 +148,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.KeepOrder),
+                            new SettingsBinding.PickerKey(PickerActionId.KeepOrder),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -159,7 +159,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Undo),
+                            new SettingsBinding.PickerKey(PickerActionId.Undo),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -170,7 +170,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.StartOver),
+                            new SettingsBinding.PickerKey(PickerActionId.StartOver),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -181,7 +181,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.ClearSearch),
+                            new SettingsBinding.PickerKey(PickerActionId.ClearSearch),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -192,7 +192,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.RespondToNotice),
+                            new SettingsBinding.PickerKey(PickerActionId.RespondToNotice),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -203,7 +203,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.DismissNotice),
+                            new SettingsBinding.PickerKey(PickerActionId.DismissNotice),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -214,7 +214,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Library),
+                            new SettingsBinding.PickerKey(PickerActionId.Library),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -225,7 +225,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.OpenSource),
+                            new SettingsBinding.PickerKey(PickerActionId.OpenSource),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -236,7 +236,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.LocateLibrary),
+                            new SettingsBinding.PickerKey(PickerActionId.LocateLibrary),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -247,7 +247,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.ChooseLibrary),
+                            new SettingsBinding.PickerKey(PickerActionId.ChooseLibrary),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -258,7 +258,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Reload),
+                            new SettingsBinding.PickerKey(PickerActionId.Reload),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -269,7 +269,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.LargerText),
+                            new SettingsBinding.PickerKey(PickerActionId.LargerText),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -280,7 +280,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.SmallerText),
+                            new SettingsBinding.PickerKey(PickerActionId.SmallerText),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -291,7 +291,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Settings),
+                            new SettingsBinding.PickerKey(PickerActionId.Settings),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -302,7 +302,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Copy),
+                            new SettingsBinding.PickerKey(PickerActionId.Copy),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -313,7 +313,7 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
-                            new SettingsBinding.Key(PickerActionId.Practice),
+                            new SettingsBinding.PickerKey(PickerActionId.Practice),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,

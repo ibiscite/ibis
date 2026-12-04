@@ -700,7 +700,7 @@ private struct NativeSettingsForm: View {
             if saved != nil { libraryRow(row).disabled(locked) }
         case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
             EmptyView() // Status buttons; no row binds them yet.
-        case .key(let command):
+        case .pickerKey(let command):
             if let saved { keyRow(row, command, saved: saved).disabled(locked) }
         case .preference(let preference):
             if let saved {

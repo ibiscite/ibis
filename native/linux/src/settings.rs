@@ -83,7 +83,7 @@ impl Settings {
                 for row in &group.rows {
                     let label = text(row.label);
                     match row.control {
-                        Control::Shortcut { .. } if let Binding::Key { command } = row.binding => {
+                        Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
                             let key = KeyRow::new(row, &declaration.words, command);
                             section.add(&key.row);
                             keys.push(key);
@@ -717,7 +717,7 @@ mod tests {
         for page in declaration.pages {
             for row in page.groups.into_iter().flat_map(|group| group.rows) {
                 let title = match row.control {
-                    Control::Shortcut { .. } if let Binding::Key { command } = row.binding => {
+                    Control::Shortcut { .. } if let Binding::PickerKey { command } = row.binding => {
                         let key = settings.keys.rows.iter().find(|key| key.command == command).unwrap();
                         key.row.title()
                     }

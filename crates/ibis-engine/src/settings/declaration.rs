@@ -127,7 +127,7 @@ pub enum Binding {
         key: Action,
     },
     /// One picker command's key; `settings/change` `set-key` saves it.
-    Key {
+    PickerKey {
         command: PickerActionId,
     },
 }
@@ -572,7 +572,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                         recordable: true,
                         unavailable: None,
                     },
-                    binding: Binding::Key { command },
+                    binding: Binding::PickerKey { command },
                     enabled_when: None,
                     capability: Capability::Always,
                 })
@@ -810,7 +810,7 @@ impl Declaration {
                         }
                         3
                     };
-                    let rank = if matches!(row.binding, Binding::Key { .. }) {
+                    let rank = if matches!(row.binding, Binding::PickerKey { .. }) {
                         rank + 4
                     } else {
                         rank
@@ -987,7 +987,7 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::Key { .. } => None,
+                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } => None,
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));

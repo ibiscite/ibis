@@ -202,6 +202,13 @@ impl NoticeMemory {
         !self.previous_opening_offered && self.retired.is_empty()
     }
 
+    /// A restart is answered for one update only. Once the app stops offering
+    /// one, Ibis runs that update, and the next update may offer a restart
+    /// again. True when this forgets an answer, so the caller saves it.
+    pub fn offered(&mut self, offers: &[NoticePrompt]) -> bool {
+        !offers.contains(&NoticePrompt::RestartToUpdate) && self.retired.remove(&NoticePrompt::RestartToUpdate)
+    }
+
     pub fn record(&mut self, prompt: NoticePrompt, feedback: NoticeFeedback) {
         if prompt != NoticePrompt::ShorthandTip {
             self.previous_opening_offered = true;
@@ -270,6 +277,29 @@ mod tests {
         assert_eq!(second.choose(restart(), "", &memory), None);
         let mut third = NoticeOpening::begin(&mut memory);
         assert_eq!(third.choose(restart(), "", &memory), Some("restart"));
+    }
+
+    #[test]
+    fn a_dismissed_restart_returns_for_the_next_update() {
+        let mut memory = NoticeMemory::default();
+        memory.record(RestartToUpdate, NoticeFeedback::Dismissed);
+        memory.record(OpenAtLogin, NoticeFeedback::Dismissed);
+        // While the same update waits, the answer stands.
+        assert!(!memory.offered(&[RestartToUpdate, OpenAtLogin]));
+        let restart = || NoticeCandidates {
+            offers: vec![(RestartToUpdate, "restart")],
+            ..Default::default()
+        };
+        memory.previous_opening_offered = false;
+        assert_eq!(NoticeOpening::begin(&mut memory).choose(restart(), "", &memory), None);
+        // Ibis restarted into it: the app offers no restart, so the next update may.
+        assert!(memory.offered(&[OpenAtLogin]));
+        assert!(!memory.offered(&[]));
+        assert_eq!(memory.retired, BTreeSet::from([OpenAtLogin]));
+        assert_eq!(
+            NoticeOpening::begin(&mut memory).choose(restart(), "", &memory),
+            Some("restart")
+        );
     }
 
     #[test]

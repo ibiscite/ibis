@@ -137,6 +137,11 @@ impl PickerSession {
         self.refresh(engine)
     }
 
+    /// What this opening remembers of answered notices.
+    pub fn notice_memory(&self) -> &NoticeMemory {
+        &self.notice_memory
+    }
+
     /// Only a fresh summon consumes the previous opening's offer cooldown.
     pub fn begin_notices(&mut self, mut memory: NoticeMemory) {
         self.notice_opening = NoticeOpening::begin(&mut memory);
@@ -268,6 +273,7 @@ impl PickerSession {
                 tip,
                 completed_deliveries,
             } => {
+                self.notice_memory.offered(&offers);
                 self.notice_offers = offers;
                 self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;

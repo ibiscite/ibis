@@ -10,7 +10,7 @@ enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
-    case key(command: PickerActionId)
+    case pickerKey(command: PickerActionId)
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
@@ -189,7 +189,7 @@ enum SettingsDeclaration {
                     id: "picker-keys",
                     rows: [
                         SettingsRow(
-                            binding: .key(command: .page),
+                            binding: .pickerKey(command: .page),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -200,7 +200,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .peek),
+                            binding: .pickerKey(command: .peek),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -211,7 +211,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .format),
+                            binding: .pickerKey(command: .format),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -222,7 +222,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .keepOrder),
+                            binding: .pickerKey(command: .keepOrder),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -233,7 +233,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .undo),
+                            binding: .pickerKey(command: .undo),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -244,7 +244,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .startOver),
+                            binding: .pickerKey(command: .startOver),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -255,7 +255,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .clearSearch),
+                            binding: .pickerKey(command: .clearSearch),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -266,7 +266,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .respondToNotice),
+                            binding: .pickerKey(command: .respondToNotice),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -277,7 +277,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .dismissNotice),
+                            binding: .pickerKey(command: .dismissNotice),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -288,7 +288,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .library),
+                            binding: .pickerKey(command: .library),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -299,7 +299,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .openSource),
+                            binding: .pickerKey(command: .openSource),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -310,7 +310,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .locateLibrary),
+                            binding: .pickerKey(command: .locateLibrary),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -321,7 +321,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .chooseLibrary),
+                            binding: .pickerKey(command: .chooseLibrary),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -332,7 +332,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .reload),
+                            binding: .pickerKey(command: .reload),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -343,7 +343,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .largerText),
+                            binding: .pickerKey(command: .largerText),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -354,7 +354,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .smallerText),
+                            binding: .pickerKey(command: .smallerText),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -365,7 +365,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .settings),
+                            binding: .pickerKey(command: .settings),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -376,7 +376,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .copy),
+                            binding: .pickerKey(command: .copy),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -387,7 +387,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
-                            binding: .key(command: .practice),
+                            binding: .pickerKey(command: .practice),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
