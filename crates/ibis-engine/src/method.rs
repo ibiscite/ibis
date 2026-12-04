@@ -3,8 +3,9 @@ use crate::health::Checked;
 use crate::outputs::OutputsResult;
 use crate::request::*;
 use crate::service::{
-    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FindInResult, LibrariesResult,
-    OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult, StylesResult, answers, parameters,
+    Cancellation, CheckRequest, CheckResult, DispatchResult, Engine, EntryResult, FieldsRequest, FieldsResult,
+    FindInResult, LibrariesResult, OutlineResult, ProjectResult, ReadResult, Reply, SearchResult, ShareResult,
+    StylesResult, answers, parameters,
 };
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
@@ -309,6 +310,14 @@ rows! {
         needs: Records,
         network: Offline,
         palette: [Reference, References],
+    }
+    /// A Word or LibreOffice document's citation fields, in Zotero's format: what to write in each to insert, change or refresh its citations and bibliography.
+    Fields "fields": FieldsRequest => FieldsResult {
+        answer: answers::fields,
+        reply: Reply::Fields,
+        needs: Nothing,
+        network: Offline,
+        palette: [],
     }
     /// A page of the CSL styles Ibis carries: the curated ones first, then the rest by id.
     Styles "styles": StylesRequest => StylesResult {

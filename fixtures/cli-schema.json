@@ -16221,6 +16221,782 @@
     },
     {
       "contract": 1,
+      "method": "fields",
+      "needs": "nothing",
+      "network": "offline",
+      "palette": [],
+      "params": {
+        "$defs": {
+          "Field": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "default": "",
+                "description": "The field's code as stored; empty for a field just inserted.",
+                "type": "string"
+              },
+              "id": {
+                "description": "The client's name for the field, echoed in its edit.",
+                "type": "string"
+              },
+              "note": {
+                "default": 0,
+                "description": "The number of the footnote or endnote holding the field; 0 in the text.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "set": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "What the field is to become: a citation of these references, or the\nbibliography. Absent, it stays what it is and is refreshed."
+              },
+              "text": {
+                "default": "",
+                "description": "The text the field shows.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "type": "object"
+          },
+          "FieldCite": {
+            "additionalProperties": false,
+            "description": "One reference in a citation, from the open libraries.",
+            "properties": {
+              "item": {
+                "$ref": "#/$defs/ItemSelector"
+              },
+              "locator": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Locator"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "prefix": {
+                "default": "",
+                "type": "string"
+              },
+              "suffix": {
+                "default": "",
+                "type": "string"
+              },
+              "suppress_author": {
+                "default": false,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "item"
+            ],
+            "type": "object"
+          },
+          "FieldSet": {
+            "oneOf": [
+              {
+                "enum": [
+                  "bibliography"
+                ],
+                "type": "string"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "citation": {
+                    "items": {
+                      "$ref": "#/$defs/FieldCite"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "citation"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "FieldsApp": {
+            "description": "Which program holds the document: it decides how codes are written.",
+            "oneOf": [
+              {
+                "const": "word",
+                "description": "Fields (Word for Mac and Windows).",
+                "type": "string"
+              },
+              {
+                "const": "libreoffice",
+                "description": "Reference marks (LibreOffice).",
+                "type": "string"
+              }
+            ]
+          },
+          "ItemRef": {
+            "additionalProperties": false,
+            "description": "Identity inside one library; citation keys are intentionally separate.\nNon-item kinds use source-namespaced keys (for example `tag:...`) so\nsource tags and collections cannot collide with native item keys.",
+            "properties": {
+              "key": {
+                "$ref": "#/$defs/RecordId"
+              },
+              "library": {
+                "$ref": "#/$defs/LibraryId"
+              }
+            },
+            "required": [
+              "library",
+              "key"
+            ],
+            "type": "object"
+          },
+          "ItemSelector": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "id",
+                    "type": "string"
+                  },
+                  "value": {
+                    "$ref": "#/$defs/ItemRef"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "by": {
+                    "const": "key",
+                    "type": "string"
+                  },
+                  "value": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "by",
+                  "value"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "LibraryId": {
+            "description": "A library's opaque token. It says nothing about the library: its kind and\ncapabilities are fields of its description, and nothing may read them from\nhere. Sources mint one with [`LibraryId::digest`] over a private key and the\nsource's identity, so a seen id confirms no guessed location.",
+            "pattern": "^[A-Za-z0-9_-]{1,64}$",
+            "type": "string"
+          },
+          "Locator": {
+            "additionalProperties": false,
+            "properties": {
+              "term": {
+                "$ref": "#/$defs/LocatorTerm"
+              },
+              "value": {
+                "description": "Literal range or pinpointer, never interpreted as markup.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "term",
+              "value"
+            ],
+            "type": "object"
+          },
+          "LocatorTerm": {
+            "description": "CSL 1.0.2 input locator vocabulary, including the disambiguating `-locator` names.\nhttps://github.com/citation-style-language/schema/blob/v1.0.2/schemas/input/csl-citation.json",
+            "enum": [
+              "act",
+              "appendix",
+              "article-locator",
+              "book",
+              "canon",
+              "chapter",
+              "column",
+              "elocation",
+              "equation",
+              "figure",
+              "folio",
+              "issue",
+              "line",
+              "note",
+              "opus",
+              "page",
+              "paragraph",
+              "part",
+              "rule",
+              "scene",
+              "section",
+              "sub-verbo",
+              "supplement",
+              "table",
+              "timestamp",
+              "title-locator",
+              "verse",
+              "version",
+              "volume"
+            ],
+            "type": "string"
+          },
+          "RecordId": {
+            "type": "string",
+            "x-ibis-opaque": "RecordId"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "description": "A document's citation and bibliography fields, in document order.",
+        "properties": {
+          "app": {
+            "$ref": "#/$defs/FieldsApp"
+          },
+          "fields": {
+            "description": "Every Zotero field, a note's where its reference mark is.",
+            "items": {
+              "$ref": "#/$defs/Field"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "prefs": {
+            "default": null,
+            "description": "The document's Zotero preferences as stored (in Word the custom\nproperties `ZOTERO_PREF_1`, `ZOTERO_PREF_2`, … joined); absent when\nthe document has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "style": {
+            "default": null,
+            "description": "A CSL style id from `styles` to write the document in. Needed when the\ndocument has no preferences; otherwise it changes the document's style.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "app",
+          "fields"
+        ],
+        "title": "FieldsRequest",
+        "type": "object"
+      },
+      "result": {
+        "$defs": {
+          "CitationError": {
+            "description": "Fixed diagnostics never contain source data, paths or request text.",
+            "oneOf": [
+              {
+                "enum": [
+                  "empty-selection",
+                  "too-many-items",
+                  "too-many-keys",
+                  "too-many-records",
+                  "too-many-record-items",
+                  "invalid-too-many-items",
+                  "invalid-locator",
+                  "invalid-rich-text",
+                  "output-too-large",
+                  "unsupported-form",
+                  "missing-item",
+                  "changed-item",
+                  "missing-key",
+                  "missing-details",
+                  "missing-doi",
+                  "ambiguous-key",
+                  "conflicting-key",
+                  "invalid-key",
+                  "unsupported-output",
+                  "unsupported-timestamp",
+                  "invalid-locale",
+                  "cancelled",
+                  "formatter-unavailable",
+                  "annotation-mismatch",
+                  "not-citable",
+                  "not-from-zotero"
+                ],
+                "type": "string"
+              }
+            ]
+          },
+          "DisplayRun": {
+            "description": "Output-only passive presentation. The smaller request TextRun contract stays\nindependent of the additional styles a citation processor may produce.",
+            "properties": {
+              "bold": {
+                "default": false,
+                "type": "boolean"
+              },
+              "italic": {
+                "default": false,
+                "type": "boolean"
+              },
+              "script": {
+                "$ref": "#/$defs/Script",
+                "default": "normal"
+              },
+              "small_caps": {
+                "type": "boolean"
+              },
+              "text": {
+                "type": "string"
+              },
+              "underline": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          },
+          "FieldEdit": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "expect": {
+                "description": "The code the field had when read: write only if it still has it.",
+                "type": "string"
+              },
+              "hanging_indent": {
+                "description": "Hang each bibliography paragraph's later lines.",
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "paragraphs": {
+                "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
+                "items": {
+                  "items": {
+                    "$ref": "#/$defs/DisplayRun"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The same text, plain, paragraphs ended by `\\n`. A citation's must be\nexactly what the field then shows, or Zotero calls it edited by hand.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "expect",
+              "code",
+              "paragraphs",
+              "text"
+            ],
+            "type": "object"
+          },
+          "FieldsAnswer": {
+            "properties": {
+              "edits": {
+                "description": "What to write into each field that changes, in document order.",
+                "items": {
+                  "$ref": "#/$defs/FieldEdit"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "Fields left as they are, and why.",
+                "items": {
+                  "$ref": "#/$defs/KeptField"
+                },
+                "type": "array"
+              },
+              "notes": {
+                "description": "The style writes notes: put a new citation in the text into a new footnote.",
+                "type": "boolean"
+              },
+              "prefs": {
+                "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "prefs",
+              "notes",
+              "edits",
+              "kept"
+            ],
+            "type": "object"
+          },
+          "FieldsRefusal": {
+            "oneOf": [
+              {
+                "description": "The document has no style yet: name one.",
+                "properties": {
+                  "reason": {
+                    "const": "no-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Ibis does not carry the document's style.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "unknown-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document's preferences could not be read.",
+                "properties": {
+                  "reason": {
+                    "const": "unreadable-prefs",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A field's code could not be read.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "unreadable-field",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Two fields share one id.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "same-id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A reference the libraries cannot give.",
+                "properties": {
+                  "detail": {
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "problem": {
+                        "$ref": "#/$defs/Problem"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "problem"
+                    ],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style cannot cite this field's reference this way.",
+                "properties": {
+                  "detail": {
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "problem": {
+                        "$ref": "#/$defs/CitationError"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "problem"
+                    ],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "const": "citation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style printed this field's citation without its locator.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "locator-not-printed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style could not write the document's citations as a whole.",
+                "properties": {
+                  "reason": {
+                    "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "KeptField": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/$defs/KeptReason"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "KeptReason": {
+            "oneOf": [
+              {
+                "const": "edited",
+                "description": "Its text was changed by hand since it was written.",
+                "type": "string"
+              },
+              {
+                "const": "dont-update",
+                "description": "Zotero was told to leave it as it is.",
+                "type": "string"
+              },
+              {
+                "const": "custom-bibliography",
+                "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              }
+            ]
+          },
+          "Problem": {
+            "oneOf": [
+              {
+                "const": "unclosed",
+                "description": "A citation opened and never closed; the rest of its paragraph is unread.",
+                "type": "string"
+              },
+              {
+                "const": "without-key",
+                "description": "A citation part with no key.",
+                "type": "string"
+              },
+              {
+                "const": "two-keys",
+                "description": "Two keys with no `;` between them.",
+                "type": "string"
+              },
+              {
+                "const": "locator",
+                "description": "A braced locator that is not one.",
+                "type": "string"
+              },
+              {
+                "const": "too-long",
+                "description": "Reading stopped here: the text is too large or too tangled to read whole.",
+                "type": "string"
+              },
+              {
+                "const": "missing",
+                "description": "No open library has this key.",
+                "type": "string"
+              },
+              {
+                "const": "ambiguous",
+                "description": "Several references answer to it.",
+                "type": "string"
+              },
+              {
+                "const": "duplicate",
+                "description": "Its library holds the key twice and Ibis reads neither.",
+                "type": "string"
+              },
+              {
+                "const": "damaged",
+                "description": "Its library entry could not be read.",
+                "type": "string"
+              },
+              {
+                "const": "cut-short",
+                "description": "A library was too large to read whole, so the key may be there.",
+                "type": "string"
+              },
+              {
+                "const": "invalid",
+                "description": "Not a key Ibis can look up.",
+                "type": "string"
+              },
+              {
+                "const": "not-in-set",
+                "description": "The reference set has no record for this key.",
+                "type": "string"
+              },
+              {
+                "const": "changed",
+                "description": "The record changed since the reference set was written.",
+                "type": "string"
+              },
+              {
+                "const": "twice-in-set",
+                "description": "The reference set holds this key twice, as a merge can leave it.",
+                "type": "string"
+              },
+              {
+                "const": "uncompared",
+                "description": "The record could not be written out to compare it with the set.",
+                "type": "string"
+              },
+              {
+                "const": "renamed",
+                "description": "The key is an old name: the library now calls the reference `current`.",
+                "type": "string"
+              },
+              {
+                "const": "cites-everything",
+                "description": "`\\nocite{*}`: the export holds what is cited by key, not the whole bibliography.",
+                "type": "string"
+              },
+              {
+                "const": "quote-not-found",
+                "description": "The quotation's words are not in the cited reference's attachments.",
+                "type": "string"
+              },
+              {
+                "const": "quote-on-other-page",
+                "description": "The quotation is in the reference, but not on the cited page.",
+                "type": "string"
+              },
+              {
+                "const": "quote-page-unknown",
+                "description": "The quotation is in the reference, whose printed pages are not known,\nso the cited page could not be checked.",
+                "type": "string"
+              },
+              {
+                "const": "quote-unchecked",
+                "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              }
+            ]
+          },
+          "Script": {
+            "enum": [
+              "normal",
+              "subscript",
+              "superscript"
+            ],
+            "type": "string"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "$ref": "#/$defs/FieldsAnswer",
+            "properties": {
+              "outcome": {
+                "const": "refreshed",
+                "type": "string"
+              }
+            },
+            "required": [
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "$ref": "#/$defs/FieldsRefusal",
+            "properties": {
+              "outcome": {
+                "const": "refused",
+                "type": "string"
+              }
+            },
+            "required": [
+              "outcome"
+            ],
+            "type": "object"
+          }
+        ],
+        "title": "FieldsResult"
+      }
+    },
+    {
+      "contract": 1,
       "method": "styles",
       "needs": "nothing",
       "network": "offline",
@@ -16609,6 +17385,7 @@
               "read",
               "find-in",
               "share",
+              "fields",
               "styles",
               "outputs",
               "schema",
@@ -16651,6 +17428,7 @@
               "read",
               "find-in",
               "share",
+              "fields",
               "styles",
               "outputs",
               "schema",
@@ -16808,6 +17586,7 @@
               "read",
               "find-in",
               "share",
+              "fields",
               "styles",
               "outputs",
               "schema",
@@ -18445,6 +19224,278 @@
               }
             ]
           },
+          "FieldEdit": {
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "expect": {
+                "description": "The code the field had when read: write only if it still has it.",
+                "type": "string"
+              },
+              "hanging_indent": {
+                "description": "Hang each bibliography paragraph's later lines.",
+                "type": "boolean"
+              },
+              "id": {
+                "type": "string"
+              },
+              "paragraphs": {
+                "description": "The text to show, as paragraphs of runs; a citation is one paragraph.",
+                "items": {
+                  "items": {
+                    "$ref": "#/$defs/DisplayRun"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "text": {
+                "description": "The same text, plain, paragraphs ended by `\\n`. A citation's must be\nexactly what the field then shows, or Zotero calls it edited by hand.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "expect",
+              "code",
+              "paragraphs",
+              "text"
+            ],
+            "type": "object"
+          },
+          "FieldsAnswer": {
+            "properties": {
+              "edits": {
+                "description": "What to write into each field that changes, in document order.",
+                "items": {
+                  "$ref": "#/$defs/FieldEdit"
+                },
+                "type": "array"
+              },
+              "kept": {
+                "description": "Fields left as they are, and why.",
+                "items": {
+                  "$ref": "#/$defs/KeptField"
+                },
+                "type": "array"
+              },
+              "notes": {
+                "description": "The style writes notes: put a new citation in the text into a new footnote.",
+                "type": "boolean"
+              },
+              "prefs": {
+                "description": "The preferences to store; in Word, in 255-character pieces\n`ZOTERO_PREF_1`, `ZOTERO_PREF_2`, …, with any later pieces removed.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "prefs",
+              "notes",
+              "edits",
+              "kept"
+            ],
+            "type": "object"
+          },
+          "FieldsRefusal": {
+            "oneOf": [
+              {
+                "description": "The document has no style yet: name one.",
+                "properties": {
+                  "reason": {
+                    "const": "no-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Ibis does not carry the document's style.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "unknown-style",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The document's preferences could not be read.",
+                "properties": {
+                  "reason": {
+                    "const": "unreadable-prefs",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A field's code could not be read.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "unreadable-field",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "Two fields share one id.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "same-id",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "A reference the libraries cannot give.",
+                "properties": {
+                  "detail": {
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "problem": {
+                        "$ref": "#/$defs/Problem"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "problem"
+                    ],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "const": "reference",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style cannot cite this field's reference this way.",
+                "properties": {
+                  "detail": {
+                    "properties": {
+                      "field": {
+                        "type": "string"
+                      },
+                      "problem": {
+                        "$ref": "#/$defs/CitationError"
+                      }
+                    },
+                    "required": [
+                      "field",
+                      "problem"
+                    ],
+                    "type": "object"
+                  },
+                  "reason": {
+                    "const": "citation",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style printed this field's citation without its locator.",
+                "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "const": "locator-not-printed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason",
+                  "detail"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The style could not write the document's citations as a whole.",
+                "properties": {
+                  "reason": {
+                    "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "FieldsResult": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/FieldsAnswer",
+                "properties": {
+                  "outcome": {
+                    "const": "refreshed",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome"
+                ],
+                "type": "object"
+              },
+              {
+                "$ref": "#/$defs/FieldsRefusal",
+                "properties": {
+                  "outcome": {
+                    "const": "refused",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "outcome"
+                ],
+                "type": "object"
+              }
+            ]
+          },
           "Finding": {
             "description": "One problem, where it is.",
             "properties": {
@@ -18725,6 +19776,40 @@
               "key"
             ],
             "type": "object"
+          },
+          "KeptField": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/$defs/KeptReason"
+              }
+            },
+            "required": [
+              "id",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "KeptReason": {
+            "oneOf": [
+              {
+                "const": "edited",
+                "description": "Its text was changed by hand since it was written.",
+                "type": "string"
+              },
+              {
+                "const": "dont-update",
+                "description": "Zotero was told to leave it as it is.",
+                "type": "string"
+              },
+              {
+                "const": "custom-bibliography",
+                "description": "The bibliography was edited in Zotero (entries added, left out or rewritten).",
+                "type": "string"
+              }
+            ]
           },
           "KeyCheck": {
             "description": "One emitted key against one bibliography.",
@@ -19274,6 +20359,7 @@
               "read",
               "find-in",
               "share",
+              "fields",
               "styles",
               "outputs",
               "schema",
@@ -21424,6 +22510,9 @@
           },
           {
             "$ref": "#/$defs/Checked11"
+          },
+          {
+            "$ref": "#/$defs/FieldsResult"
           },
           {
             "$ref": "#/$defs/StylesResult"

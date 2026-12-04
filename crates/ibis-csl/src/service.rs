@@ -353,6 +353,7 @@ mod tests {
             let mut prepared = prepared(1, false);
             let mut body: serde_json::Value = serde_json::from_str(&prepared.json).unwrap();
             body["clusters"] = json!([[0]]);
+            body["notes"] = json!([0]);
             prepared.json = body.to_string();
             prepared.kind = RenderKind::Document;
             prepared

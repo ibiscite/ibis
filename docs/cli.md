@@ -625,6 +625,28 @@ Input is one UTF-8 JSON value, read to EOF with a 1 MiB limit. stdout holds
 the citation or `--json` envelope; reasons go to stderr. RPC cancellation
 answers `cancelled` without affecting the next request.
 
+### Citations in Word and LibreOffice
+
+Word and LibreOffice documents keep citations in Zotero's own format: each
+citation a field (a reference mark in LibreOffice) holding the CSL citation JSON
+and its reference data, the bibliography a field of its own, and the style in
+the document's `ZOTERO_PREF_` properties. A document Zotero made refreshes in
+Ibis, and one Ibis made refreshes in Zotero.
+
+The `fields` method (`ibis call fields --stdin` or RPC) is what a client calls.
+It takes the document's preferences and its Zotero fields in document order,
+each with its code, visible text and note number (`0` in the text), and a field
+may name references to cite (`set`). It answers the preferences to store and an
+edit for each field that changed, with the code, the text and its styling, and
+the code it was read with. A client writes an edit only into a field that still
+has that code. A citation whose text was changed by hand, or that Zotero marked
+not to update, is kept as it is and named. `notes` says that the style writes
+footnotes, where a client puts a new citation. `ibis schema fields` lists the
+fields.
+
+[`plugins/word/mac.mjs`](../plugins/word/mac.mjs) drives Word for Mac this way
+through Apple Events, as Zotero does.
+
 ### Checking a manuscript
 
 ```sh
