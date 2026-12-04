@@ -9,15 +9,7 @@ impl Home {
         Self(TestHome::new().unwrap())
     }
     fn settings(&self) -> PathBuf {
-        let root = self.0.path();
-        let folder = if cfg!(target_os = "macos") {
-            root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            root.join("AppData")
-        } else {
-            root.join("config")
-        };
-        folder.join("com.ibiscite.ibis/settings.json")
+        self.0.config_dir().join("com.ibiscite.ibis/settings.json")
     }
     /// What a person at a terminal reads.
     fn plain(&self, args: &[&str]) -> String {
