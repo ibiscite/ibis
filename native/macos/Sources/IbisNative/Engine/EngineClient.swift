@@ -189,6 +189,11 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
     }
 
+    /// A refused key comes back with `keyRefusal` and changes nothing.
+    func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setKey(binding: binding, command: command))
+    }
+
     func discoverZotero() async throws -> SettingsResult {
         try await readSettings(.discover)
     }

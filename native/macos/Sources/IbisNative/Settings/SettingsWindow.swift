@@ -29,6 +29,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         }
         self.model = model
         let window = SettingsHostWindow(shortcuts: shortcuts)
+        window.recordPickerKey = { [weak model] event in model?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
         let host = NSHostingController(rootView: SettingsRoot(
@@ -68,7 +69,10 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         model.refreshPasteAccess()
         loginItem.refresh()
     }
-    func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
+    func windowDidResignKey(_ notification: Notification) {
+        shortcuts.cancelRecording()
+        model.cancelKeyRecording()
+    }
 
     func show(_ pane: SettingsPane) {
         model.pane = pane
@@ -100,6 +104,8 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 private final class SettingsHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
     var find: (() -> Void)?
+    /// Takes a key for the picker command being recorded; true when it did.
+    var recordPickerKey: ((NSEvent) -> Bool)?
     /// Up or down in the search field; true when it moved a result.
     var arrow: ((Int) -> Bool)?
 
@@ -118,7 +124,7 @@ private final class SettingsHostWindow: NSWindow {
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if shortcuts.recordKey(event) { return true }
+        if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.charactersIgnoringModifiers?.lowercased() == "f",
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
@@ -130,7 +136,7 @@ private final class SettingsHostWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
-        if shortcuts.recordKey(event) { return }
+        if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return }
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            let step = [125: 1, 126: -1][event.keyCode],
            let editor = firstResponder as? NSTextView, editor.delegate is NSSearchField,
@@ -240,6 +246,37 @@ final class SettingsModel: ObservableObject {
     func setEditorEndpoint(_ on: Bool) {
         guard saved != nil else { return }
         send(confirming: { $0.editorEndpoint.on == on }) { [engine] in try await engine.setEditorEndpoint(on) }
+    }
+
+    /// The picker command whose new key is being recorded.
+    @Published private(set) var recordingKey: PickerActionId?
+    /// The command whose key was asked for last, where its refusal shows.
+    @Published private(set) var askedKey: PickerActionId?
+
+    func recordKey(for command: PickerActionId) {
+        recordingKey = recordingKey == command ? nil : command
+    }
+
+    func cancelKeyRecording() { recordingKey = nil }
+
+    /// The pressed key becomes the command's key; Escape alone cancels.
+    func recordKey(_ event: NSEvent) -> Bool {
+        guard let command = recordingKey, event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, flags.isEmpty {
+            recordingKey = nil
+            return true
+        }
+        guard let binding = PickerActionKey.binding(for: event) else { return true }
+        recordingKey = nil
+        setKey(command, binding)
+        return true
+    }
+
+    func setKey(_ command: PickerActionId, _ binding: String?) {
+        guard saved != nil else { return }
+        askedKey = command
+        send { [engine] in try await engine.setKey(command, binding) }
     }
 
     func confirmLibrary(_ reply: SettingsResult) {

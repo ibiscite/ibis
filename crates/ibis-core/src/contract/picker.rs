@@ -348,7 +348,7 @@ pub struct PickerScreen {
     pub paste: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerActionId {
     RespondToNotice,
@@ -367,7 +367,9 @@ pub enum PickerActionId {
     Reload,
     LargerText,
     SmallerText,
+    ResetTextSize,
     Settings,
+    Actions,
     Copy,
     Deliver,
     ClearSearch,
@@ -383,7 +385,8 @@ pub struct PickerAction {
     pub group: Option<String>,
     pub enabled: bool,
     pub refusal: Option<PickerStatus>,
-    pub macos_key: Option<String>,
+    /// Every key for this command on the running system, the one to show first.
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -554,7 +557,7 @@ pub enum PickerNoticeKind {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeAction {
     Fix,
-    StartOver,
+    Undo,
     Respond,
 }
 

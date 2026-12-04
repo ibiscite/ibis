@@ -151,8 +151,8 @@ declared_choice! {
 
 declared_choice! {
     Density,
-    Compact => ("compact", "general-density-compact"),
     Comfortable => ("comfortable", "general-density-comfortable"),
+    Compact => ("compact", "general-density-compact"),
 }
 
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
@@ -172,6 +172,12 @@ pub enum SettingsChangeRequest {
     },
     /// Save the opening shortcut here; none returns to the default.
     SetShortcut {
+        binding: Option<String>,
+    },
+    /// Save one picker command's key here; none returns to the default.
+    /// The engine refuses a key the system or another Ibis key uses.
+    SetKey {
+        command: super::picker::PickerActionId,
         binding: Option<String>,
     },
     ChooseFile {
@@ -197,6 +203,12 @@ pub enum PreviousNightlyZotero {
 pub struct SettingsResult {
     pub preferences: Preferences,
     pub shortcut: Option<String>,
+    /// Each picker command's keys on this system, primary first: a custom
+    /// key or the default, then fixed aliases. Empty means menu only.
+    pub keys: Vec<SettingsKey>,
+    /// Why the key just asked for was not saved; nothing changed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_refusal: Option<String>,
     /// The saved libraries: one today, or none before one is chosen.
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
@@ -239,6 +251,14 @@ pub struct SettingsLibrary {
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fix: Option<SettingsFix>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct SettingsKey {
+    pub command: super::picker::PickerActionId,
+    pub keys: Vec<String>,
+    /// The primary key is a custom one; Reset returns to the default.
+    pub custom: bool,
 }
 
 /// The one action that repairs a library row, with the words for its button.

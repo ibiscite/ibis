@@ -1,5 +1,6 @@
 mod engine;
 mod format;
+mod keys;
 mod settings;
 mod shortcut;
 
@@ -147,7 +148,35 @@ impl PickerApplication {
             }
         ));
         app.add_action(&settings);
-        app.set_accels_for_action("app.settings", &["<Primary>comma"]);
+
+        // Buttons the engine gives keys; each reply sets them (see `keys::ACTIONS`).
+        let copy = gio::SimpleAction::new("copy", None);
+        copy.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && window.picker.copy.is_sensitive()
+                {
+                    window.picker.copy.emit_clicked();
+                }
+            }
+        ));
+        app.add_action(&copy);
+        let choose = gio::SimpleAction::new("choose-library", None);
+        choose.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref() {
+                    let button = &window.picker.choose_library;
+                    if button.is_visible() && button.is_sensitive() {
+                        button.emit_clicked();
+                    }
+                }
+            }
+        ));
+        app.add_action(&choose);
 
         if !shortcut::is_wayland() {
             return;
@@ -276,6 +305,7 @@ enum Input {
     Open,
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetKey(PickerActionId, Option<String>),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -601,6 +631,11 @@ impl Picker {
                     self,
                     move |key, value| picker.enqueue(Input::SetPreference(key, value))
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |command, binding| picker.enqueue(Input::SetKey(command, binding))
+                ),
             );
             view.connect_hidden(glib::clone!(
                 #[weak]
@@ -676,6 +711,7 @@ impl Picker {
                     | Input::UseFormat(_)
                     | Input::ChooseLibrary(_)
                     | Input::SetPreference(..)
+                    | Input::SetKey(..)
             )
         });
         self.enqueue(Input::Search(self.search.text().to_string()));
@@ -699,6 +735,7 @@ impl Picker {
                 Input::Open => Turn::Open(self.file.borrow().clone(), true),
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
+                Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
@@ -725,7 +762,7 @@ impl Picker {
         let summoning = matches!(turn, Turn::Open(_, true));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
-        let changing_preference = matches!(turn, Turn::SetPreference(..));
+        let changing_preference = matches!(turn, Turn::SetPreference(..) | Turn::SetKey(..));
         let presentation = self.presentation.get();
         if !choosing_library && !reading_settings && !changing_preference {
             self.ticket.take();
@@ -805,10 +842,12 @@ impl Picker {
                         .is_none_or(|library| library.condition != PickerLibraryCondition::Ready);
                     if let Some(saved) = saved {
                         picker.file.take();
-                        picker
-                            .pending
-                            .borrow_mut()
-                            .retain(|input| matches!(input, Input::ReadSettings | Input::SetPreference(..)));
+                        picker.pending.borrow_mut().retain(|input| {
+                            matches!(
+                                input,
+                                Input::ReadSettings | Input::SetPreference(..) | Input::SetKey(..)
+                            )
+                        });
                         picker.search.set_text("");
                         if let Some(view) = picker.settings.get() {
                             view.saved(&saved);
@@ -919,6 +958,15 @@ impl Picker {
         }
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
+        if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
+            for (id, name) in keys::ACTIONS {
+                let accels: Vec<String> = action(&state.screen, id)
+                    .map(|action| action.keys.iter().filter_map(|key| keys::accelerator(key)).collect())
+                    .unwrap_or_default();
+                let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
+                app.set_accels_for_action(name, &accels);
+            }
+        }
         let copy = action(&state.screen, PickerActionId::Copy);
         if let Some(copy) = copy {
             self.copy.set_label(&copy.label);

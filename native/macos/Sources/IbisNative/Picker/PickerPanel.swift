@@ -398,10 +398,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             }
             if key == .delete, store.deleteInEmptyField() { return true }
         }
-        if modifiers == [.command], character == "k" {
-            if !event.isARepeat { store.openActionsMenu() }
-            return true
-        }
         if modifiers == [.command], let character, let number = Int(character), (1...9).contains(number) {
             if !event.isARepeat, store.selectNumber(number) { submit() }
             return true

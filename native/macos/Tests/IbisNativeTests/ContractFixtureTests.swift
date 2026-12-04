@@ -75,6 +75,7 @@ final class ContractFixtureTests: XCTestCase {
         case PickerEditorWaitMethod.name: return try reply(PickerEditorWaitMethod.self)
         case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
         case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
+        case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
         case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
         default: throw UnknownMethod()
         }

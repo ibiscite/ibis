@@ -887,8 +887,21 @@ fn shell_replies_are_captured_for_the_shells() {
         "settings-change.refused",
         shell_turn(engine, "settings/change", missing),
     ));
+    let notes = home.0.path().join("notes.txt");
+    std::fs::write(&notes, "just some invented words\n").unwrap();
+    let not_a_library = json!({"operation":"choose-file","file":notes});
+    transcripts.push((
+        "settings-change.not-a-library",
+        shell_turn(engine, "settings/change", not_a_library),
+    ));
     let dark = json!({"operation":"set","key":"appearance","value":"dark"});
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
+    let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
+    transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+    transcripts.push((
+        "settings-search",
+        shell_turn(engine, "settings/search", json!({"query":"library"})),
+    ));
     let app = json!({"app":"com.example.writer"});
     transcripts.push((
         "picker-capture-policy",
@@ -2080,4 +2093,35 @@ fn a_port_another_program_holds_forgets_the_address_and_says_why() {
     drop(holder);
     waiting.close();
     shell.close();
+}
+
+/// Settings refuses a file that is not a library with a reason the shell can word.
+#[test]
+fn choosing_a_file_that_is_not_a_library_says_why() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let cases: [(&str, &[u8]); 4] = [
+        ("notes.txt", b"just some invented words\n"),
+        ("data.json", b"{\"not\":\"csl\"}"),
+        ("picture.png", &[0x89, 0x50, 0x4e, 0x47, 0, 0, 0xff, 0xfe]),
+        ("folder", b""),
+    ];
+    for (name, bytes) in cases {
+        let file = home.0.path().join(name);
+        if name == "folder" {
+            std::fs::create_dir(&file).unwrap();
+        } else {
+            std::fs::write(&file, bytes).unwrap();
+        }
+        let reply = engine.reply("settings/change", json!({"operation":"choose-file","file":file}));
+        let error = &reply["error"]["data"];
+        assert_eq!(error["reason"], "unknown-format", "{name}: {reply}");
+        assert!(
+            error["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Choose another file")),
+            "{name}: {reply}"
+        );
+    }
+    engine.close();
 }

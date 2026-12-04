@@ -22,6 +22,11 @@ final class SettingsSearchTests: XCTestCase {
         for page in SettingsDeclaration.pages {
             for row in page.groups.flatMap(\.rows) where everything.supports(row) {
                 let found = SettingsMatch.search(SettingsDeclaration.text(row.label), in: everything)
+                if case .pickerKey = row.binding {
+                    // A key shares its command's name, so it follows the row that names it first.
+                    XCTAssertEqual(found.first { $0.row.id == row.id }?.pane, page.id, "A key's label finds it")
+                    continue
+                }
                 XCTAssertEqual(found.first?.row.id, row.id, "A row's own label finds it first")
                 XCTAssertEqual(found.first?.pane, page.id)
             }

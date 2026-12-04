@@ -236,7 +236,7 @@ private struct SettingsRowView: View {
                 }
             }
         case .shortcut:
-            shortcutRecorder
+            if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
         case .library:
             library
         case let .status(states):
@@ -271,7 +271,7 @@ private struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action:
+        case .native, .action, .pickerKey:
             nil
         }
     }
@@ -300,6 +300,34 @@ private struct SettingsRowView: View {
             Text(title).foregroundStyle(NativeInk.labelText)
             if let issue = shortcuts.issue {
                 Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
+            } else if !helpLine.isEmpty {
+                Text(helpLine).foregroundStyle(NativeInk.quietText)
+            }
+        }
+    }
+
+    /// A picker command's key: press the button and type the new key, or reset it.
+    private func keyRecorder(_ command: PickerActionId) -> some View {
+        let key = model.saved?.keys.first { $0.command == command }
+        let recording = model.recordingKey == command
+        let shown = key?.keys.first.flatMap { PickerActionKey($0)?.glyph } ?? PickerWords.text(.shortcutNotAssigned)
+        return LabeledContent {
+            HStack(spacing: 8) {
+                if key?.custom == true {
+                    Button(PickerWords.text(.restoreShortcut)) { model.setKey(command, nil) }
+                }
+                Button { model.recordKey(for: command) } label: {
+                    Text(recording ? PickerWords.text(.recordShortcut) : shown)
+                        .monospaced(!recording)
+                        .frame(minWidth: 96)
+                }
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(recording ? PickerWords.text(.recordShortcut) : shown))
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if model.askedKey == command, let refusal = model.saved?.keyRefusal {
+                Text(refusal).foregroundStyle(NativeInk.quietText)
             } else if !helpLine.isEmpty {
                 Text(helpLine).foregroundStyle(NativeInk.quietText)
             }

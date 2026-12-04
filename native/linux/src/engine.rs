@@ -67,6 +67,7 @@ pub enum Turn {
     Open(Option<String>, bool),
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetKey(PickerActionId, Option<String>),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -114,6 +115,9 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Reply::Settings),
+            Turn::SetKey(command, binding) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;

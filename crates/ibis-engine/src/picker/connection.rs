@@ -510,6 +510,9 @@ impl<'a> Connection<'a> {
                 if checked.is_some() {
                     self.checked = checked;
                 }
+                // A changed key reaches the open picker's next reply.
+                self.session
+                    .set_keys(saved.keys.iter().map(|key| (key.command, key.keys.clone())).collect());
                 let mut saved = saved;
                 if let Some(editors) = self.editors() {
                     // The listener follows the switch before Settings hears back.
@@ -518,6 +521,9 @@ impl<'a> Connection<'a> {
                 }
                 Ok(saved)
             }),
+            ShellMethod::SettingsSearch => {
+                answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
+            }
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
             }
@@ -658,6 +664,10 @@ impl<'a> Connection<'a> {
             self.start_check(source);
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
+        // Each opening reads the keys settings give the picker's commands.
+        if let Ok(saved) = settings::load(&self.settings).cites() {
+            self.session.set_keys(saved.portable.picker_keys());
+        }
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }

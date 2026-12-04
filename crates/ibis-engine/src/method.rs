@@ -445,6 +445,8 @@ rows! {
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { turn: Read }
         /// Change one setting or the library.
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change }
+        /// Settings rows matching typed words, ranked the same on every system.
+        SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
         /// The diagnostics report, with the shell's own facts.
         Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
     }
