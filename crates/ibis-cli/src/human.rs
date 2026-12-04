@@ -477,6 +477,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::QuoteOnOtherPage => cli("cli-check-quote-on-other-page", &[("pages", &pages)]),
         DocumentProblem::QuotePageUnknown => cli("cli-check-quote-page-unknown", &[]),
         DocumentProblem::QuoteUnchecked => cli("cli-check-quote-unchecked", &[]),
+        DocumentProblem::QuoteWithoutLocator => cli("cli-check-quote-without-locator", &[]),
     };
     let place = finding
         .place
@@ -960,6 +961,7 @@ pub(super) fn key_failure(
     error: EngineError,
     libraries_open: bool,
     warnings: &[ibis_engine::SourceWarning],
+    libraries: &[String],
 ) -> String {
     let shown = field(&key.chars().take(80).collect::<String>());
     let lines: Vec<usize> = warnings.iter().filter_map(|warning| warning.line).collect();
@@ -988,6 +990,13 @@ pub(super) fn key_failure(
             "cli-key-library-incomplete",
             &[("key", &shown), ("reason", &reason_sentence(reason))],
         ),
+        (_, Some(ErrorReason::AmbiguousKey)) if libraries.len() > 1 => {
+            let names: Vec<_> = libraries.iter().map(|name| field(name)).collect();
+            cli(
+                "cli-key-ambiguous-libraries",
+                &[("key", &shown), ("libraries", &names.join(", "))],
+            )
+        }
         (_, Some(ErrorReason::AmbiguousKey)) => cli("cli-key-ambiguous", &[("key", &shown)]),
         (ErrorCode::NotFound, _) if !libraries_open => cli("cli-key-without-library", &[("key", &shown)]),
         (ErrorCode::NotFound, _) => cli("cli-key-not-found-search", &[("key", &shown)]),

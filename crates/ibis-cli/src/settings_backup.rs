@@ -233,12 +233,6 @@ fn setting_label(setting: &str) -> String {
         "menu_bar" => "Menu bar item",
         "recent_citations" => "Recent citations",
         "small_surprises" => "Small surprises",
-        "search_glyph" => {
-            let id =
-                ibis_engine::settings::declaration::label_id(ibis_core::contract::settings::Preference::SearchGlyph);
-            return ibis_engine::catalogue::text_in(ibis_core::contract::Language::English, id, None, &[])
-                .unwrap_or_else(|| id.into());
-        }
         "appearance" => "Appearance",
         "accent" => "Accent colour",
         _ => {

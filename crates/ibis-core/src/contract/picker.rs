@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, SearchGlyph, ZoteroPresence};
+use super::settings::{Appearance, Density, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, FormatFrom};
 use schemars::JsonSchema;
@@ -46,7 +46,6 @@ pub struct PickerOpenResult {
     pub appearance: Appearance,
     pub density: Density,
     pub larger_text: bool,
-    pub search_glyph: SearchGlyph,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -136,6 +135,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoNotice,
+    /// Pasting needs the person's permission, which only they can give.
+    PasteNotAllowed,
 }
 
 impl PickerProblemKind {
@@ -169,6 +170,8 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+    /// Ask for the permission to paste: the system's own steps and a guide.
+    AllowPaste,
 }
 
 impl PickerFix {
@@ -181,6 +184,7 @@ impl PickerFix {
             Self::ChooseFormat => "picker-change-format",
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
+            Self::AllowPaste => "picker-allow-paste",
         }
     }
 }
@@ -332,6 +336,7 @@ pub enum PickerActionId {
     ClearSearch,
     Practice,
     FocusFooter,
+    AllowPaste,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

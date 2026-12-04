@@ -468,7 +468,7 @@ fn command() -> Command {
                         .value_name("MANUSCRIPT")
                         .required(true)
                         .value_parser(clap::value_parser!(PathBuf))
-                        .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst; it is never changed"),
+                        .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed"),
                 )
                 .arg(
                     Arg::new("set")
@@ -1225,16 +1225,23 @@ fn key_failure(
     libraries_open: bool,
 ) -> Failure {
     let suggest = error.code == ErrorCode::NotFound && error.reason.is_none() && libraries_open;
-    let KeyAdvice { warnings, suggestions } = if suggest
+    let KeyAdvice {
+        warnings,
+        suggestions,
+        libraries,
+    } = if suggest
         || matches!(
             error.reason,
-            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry)
+            Some(ErrorReason::DuplicateKey | ErrorReason::DamagedEntry | ErrorReason::AmbiguousKey)
         ) {
         engine.key_advice(key, error.reason)
     } else {
         KeyAdvice::default()
     };
-    let mut failure = Failure::explained(error, human::key_failure(key, error, libraries_open, &warnings));
+    let mut failure = Failure::explained(
+        error,
+        human::key_failure(key, error, libraries_open, &warnings, &libraries),
+    );
     if suggest {
         let unique = suggestions.first().filter(|key| {
             engine
@@ -2634,6 +2641,40 @@ mod tests {
         assert!(words.contains("start a new MCP session"), "{reply}");
         assert!(words.contains("timed out"), "{reply}");
         assert!(!words.contains("Try again shortly"), "{reply}");
+    }
+
+    /// With no library chosen, the agent learns that and what the person does,
+    /// never that its own arguments were wrong.
+    #[test]
+    fn a_session_without_a_chosen_library_says_so_to_the_agent() {
+        let failure = Failure::explained(
+            EngineError::because(ErrorCode::Usage, ErrorReason::NoLibraryChosen),
+            cli("cli-app-settings-missing", &[]),
+        );
+        let mut session = crate::mcp::Session::without_libraries(failure.refusal());
+        let engine = Engine::new().unwrap_or_else(|error| panic!("{error:?}"));
+        let reply = crate::mcp::handle(&engine, &mut session, &json!({
+            "jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{
+                "name":"search", "arguments":{"query":"invented"},
+                "_meta":{"io.modelcontextprotocol/protocolVersion":crate::mcp::PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities":{}}
+            }
+        })).unwrap_or_default();
+        assert_eq!(reply["result"]["isError"], true, "{reply}");
+        let problem = &reply["result"]["structuredContent"]["error"];
+        assert_eq!(problem["code"], "no-library-chosen", "{reply}");
+        assert_eq!(problem["recovery"]["action"], "choose-library", "{reply}");
+        let words = reply["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        assert!(words.starts_with("error: source-unavailable."), "{reply}");
+        assert!(words.contains("No library is chosen in Ibis"), "{reply}");
+        assert!(
+            words.contains("choose their Zotero library or a reference file"),
+            "{reply}"
+        );
+        assert!(words.contains("start a new MCP session"), "{reply}");
+        assert!(
+            !words.contains("not valid") && !words.contains("input schema"),
+            "{reply}"
+        );
     }
 
     #[test]

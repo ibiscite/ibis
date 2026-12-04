@@ -14,7 +14,15 @@ stderr|   Try: ibis search absent --file <tmp>/errors.bib
 
 $ ibis --file duplicate-one.bib --file duplicate-two.bib cite same
 exit 3
-stderr| ibis: several references use the citation key 'same'; give each one its own key in your library.
+stderr| ibis: different references use the citation key 'same' in these libraries: duplicate-one.bib, duplicate-two.bib. Open only the one to cite from.
+
+$ ibis --file work-one.json --file work-two.json cite work --format apa
+exit 0
+stdout| (Taylor, 2026)
+
+$ ibis --file work-one.json --file work-two.json cite work --format pandoc
+exit 0
+stdout| [@work]
 
 $ ibis --file /invented/missing.bib search x
 exit 5

@@ -528,7 +528,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
+public enum ErrorReason { StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, FilePermission, AppMissing, NotIbis, NoAnswer, SettingsReadTimeout, NoLibraryChosen, ZoteroSharingOff, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, AttachmentOutsideLibrary, NoSuchPages, DestinationExists, DestinationUnwritable, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -551,6 +551,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "not-ibis" => ErrorReason.NotIbis,
         "no-answer" => ErrorReason.NoAnswer,
         "settings-read-timeout" => ErrorReason.SettingsReadTimeout,
+        "no-library-chosen" => ErrorReason.NoLibraryChosen,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
         "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
         "zotero-needs-opening" => ErrorReason.ZoteroNeedsOpening,
@@ -594,6 +595,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.NotIbis => "not-ibis",
         ErrorReason.NoAnswer => "no-answer",
         ErrorReason.SettingsReadTimeout => "settings-read-timeout",
+        ErrorReason.NoLibraryChosen => "no-library-chosen",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
         ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
         ErrorReason.ZoteroNeedsOpening => "zotero-needs-opening",
@@ -909,7 +911,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -937,6 +939,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "clear-search" => PickerActionId.ClearSearch,
         "practice" => PickerActionId.Practice,
         "focus-footer" => PickerActionId.FocusFooter,
+        "allow-paste" => PickerActionId.AllowPaste,
         _ => null,
     };
 
@@ -964,6 +967,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.Practice => "practice",
         PickerActionId.FocusFooter => "focus-footer",
+        PickerActionId.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 
@@ -1058,7 +1062,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowPaste }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -1071,6 +1075,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "choose-format" => PickerFix.ChooseFormat,
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
+        "allow-paste" => PickerFix.AllowPaste,
         _ => null,
     };
 
@@ -1083,6 +1088,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.ChooseFormat => "choose-format",
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
+        PickerFix.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
     };
 
@@ -1375,7 +1381,6 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
@@ -1422,7 +1427,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("problem")] PickerStatus? Problem = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice, PasteNotAllowed }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -1446,6 +1451,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "text-size-limit" => PickerProblemKind.TextSizeLimit,
         "no-search" => PickerProblemKind.NoSearch,
         "no-notice" => PickerProblemKind.NoNotice,
+        "paste-not-allowed" => PickerProblemKind.PasteNotAllowed,
         _ => null,
     };
 
@@ -1469,6 +1475,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.TextSizeLimit => "text-size-limit",
         PickerProblemKind.NoSearch => "no-search",
         PickerProblemKind.NoNotice => "no-notice",
+        PickerProblemKind.PasteNotAllowed => "paste-not-allowed",
         _ => throw new JsonException($"Unknown PickerProblemKind {value}"),
     };
 
@@ -1730,34 +1737,6 @@ internal sealed class ScriptConverter : JsonConverter<Script>
         writer.WriteStringValue(Wire(value));
 }
 
-[JsonConverter(typeof(SearchGlyphConverter))]
-public enum SearchGlyph { Bird, Magnifier, None }
-
-internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
-{
-    internal static SearchGlyph? Parse(string? wire) => wire switch
-    {
-        "bird" => SearchGlyph.Bird,
-        "magnifier" => SearchGlyph.Magnifier,
-        "none" => SearchGlyph.None,
-        _ => null,
-    };
-
-    internal static string Wire(SearchGlyph value) => value switch
-    {
-        SearchGlyph.Bird => "bird",
-        SearchGlyph.Magnifier => "magnifier",
-        SearchGlyph.None => "none",
-        _ => throw new JsonException($"Unknown SearchGlyph {value}"),
-    };
-
-    public override SearchGlyph Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SearchGlyph");
-
-    public override void Write(Utf8JsonWriter writer, SearchGlyph value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
@@ -1775,19 +1754,24 @@ public sealed partial record SettingsChangeRequestChooseFile(
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
 
+public sealed partial record SettingsFix(
+    [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
 public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
-    [property: JsonPropertyName("file")] string? File = null);
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("fix")] SettingsFix? Fix = null);
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, LargerText, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
     internal static SettingsPreference? Parse(string? wire) => wire switch
     {
-        "search_glyph" => SettingsPreference.SearchGlyph,
         "appearance" => SettingsPreference.Appearance,
         "density" => SettingsPreference.Density,
         "larger_text" => SettingsPreference.LargerText,
@@ -1798,7 +1782,6 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
 
     internal static string Wire(SettingsPreference value) => value switch
     {
-        SettingsPreference.SearchGlyph => "search_glyph",
         SettingsPreference.Appearance => "appearance",
         SettingsPreference.Density => "density",
         SettingsPreference.LargerText => "larger_text",
@@ -1819,8 +1802,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
     [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph);
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]

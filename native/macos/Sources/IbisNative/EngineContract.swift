@@ -299,6 +299,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
     case settingsReadTimeout = "settings-read-timeout"
+    case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"
@@ -467,6 +468,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case clearSearch = "clear-search"
     case practice = "practice"
     case focusFooter = "focus-footer"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -578,6 +580,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -826,7 +829,6 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
-    let searchGlyph: SearchGlyph
     let state: PickerState
     let status: [PickerStatus]
 
@@ -842,7 +844,6 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
-        case searchGlyph = "search_glyph"
         case state = "state"
         case status = "status"
     }
@@ -949,6 +950,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case textSizeLimit = "text-size-limit"
     case noSearch = "no-search"
     case noNotice = "no-notice"
+    case pasteNotAllowed = "paste-not-allowed"
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
@@ -1149,12 +1151,6 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
-enum SearchGlyph: String, Codable, Hashable, Sendable {
-    case bird = "bird"
-    case magnifier = "magnifier"
-    case none = "none"
-}
-
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
@@ -1191,14 +1187,20 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     }
 }
 
+struct SettingsFix: Codable, Hashable, Sendable {
+    let id: PickerFix
+    let label: String
+}
+
 struct SettingsLibrary: Codable, Hashable, Sendable {
     let file: String?
+    let fix: SettingsFix?
     let missing: Bool
     let name: String
+    let status: String
 }
 
 enum SettingsPreference: String, Codable, Hashable, Sendable {
-    case searchGlyph = "search_glyph"
     case appearance = "appearance"
     case density = "density"
     case largerText = "larger_text"
@@ -1212,7 +1214,6 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let giveBackClipboard: Bool
     let largerText: Bool
     let paste: Bool
-    let searchGlyph: SearchGlyph
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -1220,7 +1221,6 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case giveBackClipboard = "give_back_clipboard"
         case largerText = "larger_text"
         case paste = "paste"
-        case searchGlyph = "search_glyph"
     }
 }
 

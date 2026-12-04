@@ -1,11 +1,13 @@
-use crate::engine::{OpenedLibrary, SettingsState, absolute_filename};
+use crate::engine::{SettingsState, absolute_filename};
 use crate::word;
 use adw::prelude::*;
 use gtk::{gio, glib};
-use ibis_core::contract::settings::{OptionLabel, SearchGlyph};
+use ibis_core::contract::picker::PickerFix;
+use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{self, Declaration, DesktopControl, DesktopPlatform, PageId, Row};
-use std::cell::RefCell;
+use ibis_engine::settings::declaration::{self, Binding, Control, Platform, Row};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -13,11 +15,10 @@ pub struct Settings {
     window: adw::PreferencesWindow,
     shortcut: adw::ActionRow,
     library: adw::ActionRow,
-    active_source: adw::ActionRow,
     choose: gtk::Button,
     problem: adw::ActionRow,
     files: Rc<RefCell<FileOptions>>,
-    symbol: Option<Rc<SymbolChoice>>,
+    preferences: Vec<Rc<PreferenceRow>>,
 }
 
 #[derive(Default)]
@@ -30,7 +31,7 @@ impl Settings {
     pub fn new(
         parent: &adw::ApplicationWindow,
         select: impl Fn(String) + 'static,
-        select_symbol: impl Fn(SearchGlyph) + 'static,
+        select_preference: impl Fn(Preference, PreferenceValue) + 'static,
     ) -> Self {
         let window = adw::PreferencesWindow::builder()
             .title(word("shortcuts-command-settings"))
@@ -54,48 +55,51 @@ impl Settings {
             .sensitive(false)
             .build();
         library.add_suffix(&choose);
-        let active_source = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
-        let select_symbol = Rc::new(select_symbol);
-        let mut symbol = None;
+        let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
+        let mut preferences = Vec::new();
 
-        let declaration = declaration::desktop(DesktopPlatform::Linux, catalogue::language())
+        let declaration = declaration::compile(Platform::Linux, catalogue::language())
             .unwrap_or_else(|id| panic!("missing settings word {id}"));
         let text = |id| declaration.words[id].as_str();
 
         for page in &declaration.pages {
-            let icon = match page.id {
-                PageId::General => "preferences-system-symbolic",
-                PageId::Libraries => "folder-documents-symbolic",
-                PageId::Appearance => "preferences-desktop-theme-symbolic",
-            };
             let shown = adw::PreferencesPage::builder()
                 .title(text(page.title))
-                .icon_name(icon)
+                .icon_name(page.symbol)
                 .build();
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 if let Some(title) = group.title {
                     section.set_title(text(title));
                 }
+                if let Some(footer) = group.footer {
+                    section.set_description(Some(text(footer)));
+                }
+                // One renderer per kind; the engine declares here only the kinds this window draws.
                 for row in &group.rows {
                     let label = text(row.label);
                     match row.control {
-                        DesktopControl::ShortcutStatus => {
+                        Control::Shortcut { .. } => {
                             shortcut.set_title(label);
+                            shortcut.set_tooltip_text(Some(text(row.help)));
                             section.add(&shortcut);
                         }
-                        DesktopControl::LibraryList => {
+                        Control::Library => {
                             library.set_title(label);
+                            library.set_tooltip_text(Some(text(row.help)));
                             section.add(&library);
-                            section.add(&active_source);
                             section.add(&problem);
                         }
-                        DesktopControl::SearchGlyphChoice { options, .. } => {
-                            let picker = SymbolChoice::new(row, options, &declaration, Rc::clone(&select_symbol));
-                            section.add(&picker.row);
-                            symbol = Some(picker);
+                        Control::Toggle { .. } | Control::Choice { .. } => {
+                            if let Some(preference) =
+                                PreferenceRow::new(row, &declaration.words, Rc::clone(&select_preference))
+                            {
+                                section.add(&preference.row);
+                                preferences.push(preference);
+                            }
                         }
+                        Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => (),
                     }
                 }
                 shown.add(&section);
@@ -150,11 +154,10 @@ impl Settings {
             window,
             shortcut,
             library,
-            active_source,
             choose,
             problem,
             files,
-            symbol,
+            preferences,
         }
     }
 
@@ -162,8 +165,8 @@ impl Settings {
         self.set_shortcut(shortcut);
         self.problem.set_visible(false);
         self.choose.set_sensitive(false);
-        if let Some(symbol) = &self.symbol {
-            symbol.set_enabled(false);
+        for preference in &self.preferences {
+            preference.set_enabled(false);
         }
         self.window.present();
     }
@@ -181,45 +184,28 @@ impl Settings {
         self.shortcut.set_subtitle(&value);
     }
 
-    pub fn saved(&self, state: &SettingsState, active: Option<&OpenedLibrary>) {
-        if let Some(symbol) = &self.symbol {
-            symbol.confirm(state.preferences.search_glyph.id());
+    pub fn saved(&self, state: &SettingsState) {
+        for preference in &self.preferences {
+            preference.confirm(&state.preferences.value(preference.key));
         }
-        let name = match state.libraries.first() {
-            Some(library) if library.missing => {
-                catalogue::text("app-tray-file-missing", None, &[("name", &library.name)])
-                    .unwrap_or_else(|| library.name.clone())
-            }
-            Some(library) => catalogue::text("session-saved", None, &[("name", &library.name)])
-                .unwrap_or_else(|| library.name.clone()),
-            None => word("library-none-chosen"),
-        };
-        let label = if state.libraries.first().is_some_and(|library| library.missing) {
-            "picker-find-source-unnamed"
-        } else {
-            "picker-choose-library-menu"
-        };
-        self.choose.set_label(&word(label));
-        let file = state.libraries.first().and_then(|library| library.file.as_deref());
+        let saved = state.libraries.first();
+        let name = saved.map_or_else(
+            || word("library-none-chosen"),
+            |library| format!("{} · {}", library.name, library.status),
+        );
+        // The button opens the file chooser, so it takes the fix's words only for a file to find.
+        let label = saved
+            .and_then(|library| library.fix.as_ref())
+            .filter(|fix| fix.id == PickerFix::LocateLibrary)
+            .map_or_else(|| word("picker-choose-library-menu"), |fix| fix.label.clone());
+        self.choose.set_label(&label);
+        let file = saved.and_then(|library| library.file.as_deref());
         self.files.replace(FileOptions {
             extensions: state.library_extensions.clone(),
             folder: file.and_then(|path| Path::new(path).parent()).map(gio::File::for_path),
         });
         self.library.set_subtitle(&name);
         self.library.set_tooltip_text(file);
-        let active = active.filter(|active| {
-            active.condition == "ready"
-                && state
-                    .libraries
-                    .first()
-                    .is_none_or(|saved| active.name != saved.name || active.file != saved.file)
-        });
-        if let Some(active) = active {
-            let label = catalogue::text("picker-using-shorthand", None, &[("value", &active.name)])
-                .unwrap_or_else(|| active.name.clone());
-            self.active_source.set_title(&label);
-        }
-        self.active_source.set_visible(active.is_some());
         self.problem.set_visible(false);
         self.choose.set_sensitive(true);
     }
@@ -230,96 +216,175 @@ impl Settings {
         self.choose.grab_focus();
     }
 
-    pub fn rejected_symbol(&self) {
-        if let Some(symbol) = &self.symbol {
-            symbol.row.set_subtitle(&word("settings-choice-failed"));
-            symbol.set_enabled(true);
+    /// The engine refused a change: the rows waiting for it say so and can be changed again.
+    pub fn rejected_preference(&self) {
+        for preference in self
+            .preferences
+            .iter()
+            .filter(|preference| !preference.row.is_sensitive())
+        {
+            preference.row.set_subtitle(&word("settings-choice-failed"));
+            preference.set_enabled(true);
         }
     }
 
     pub fn unavailable(&self) {
-        if let Some(symbol) = &self.symbol {
-            symbol.set_enabled(false);
+        for preference in &self.preferences {
+            preference.set_enabled(false);
         }
-        self.active_source.set_visible(false);
         show_problem(&self.problem, "settings-read-failed");
         self.choose.set_sensitive(false);
     }
 }
 
-struct SymbolChoice {
+/// A row bound to one saved preference: a switch or a menu of choices.
+struct PreferenceRow {
+    key: Preference,
     row: adw::ActionRow,
-    control: gtk::MenuButton,
-    action: gio::SimpleAction,
-    options: Vec<(&'static str, String)>,
+    help_line: String,
+    control: PreferenceControl,
+    /// Set while the row shows a saved value, so showing it sends nothing.
+    applying: Cell<bool>,
 }
 
-impl SymbolChoice {
+enum PreferenceControl {
+    Toggle(gtk::Switch),
+    Choice {
+        button: gtk::MenuButton,
+        action: gio::SimpleAction,
+        options: Vec<(&'static str, String)>,
+    },
+}
+
+impl PreferenceRow {
     fn new(
-        row: &Row<DesktopControl>,
-        options: &[OptionLabel],
-        declaration: &Declaration<DesktopControl>,
-        select: Rc<impl Fn(SearchGlyph) + 'static>,
-    ) -> Rc<Self> {
-        let label = declaration.words[row.label].as_str();
-        let help = declaration.words[row.help].as_str();
-        let options: Vec<_> = options
-            .iter()
-            .map(|option| (option.id, declaration.words[option.label].clone()))
-            .collect();
-        let menu = gio::Menu::new();
-        for (id, label) in &options {
-            let item = gio::MenuItem::new(Some(label), None);
-            item.set_action_and_target_value(Some("symbol.choose"), Some(&(*id).to_variant()));
-            menu.append_item(&item);
-        }
-        let action = gio::SimpleAction::new_stateful("choose", Some(glib::VariantTy::STRING), &"".to_variant());
-        let actions = gio::SimpleActionGroup::new();
-        actions.add_action(&action);
-        let control = gtk::MenuButton::builder()
-            .valign(gtk::Align::Center)
-            .menu_model(&menu)
-            .label("")
+        row: &Row,
+        words: &BTreeMap<&'static str, String>,
+        select: Rc<dyn Fn(Preference, PreferenceValue)>,
+    ) -> Option<Rc<Self>> {
+        let Binding::Preference { key } = row.binding else {
+            return None;
+        };
+        let label = words[row.label].as_str();
+        let help_line = words[row.help_line].clone();
+        let shown = adw::ActionRow::builder()
+            .title(label)
+            .subtitle(help_line.as_str())
+            .tooltip_text(words[row.help].as_str())
+            .use_markup(false)
             .build();
-        control.insert_action_group("symbol", Some(&actions));
-        control.update_property(&[gtk::accessible::Property::Label(label)]);
-        let row = adw::ActionRow::builder().title(label).tooltip_text(help).build();
-        row.add_suffix(&control);
-        row.set_activatable_widget(Some(&control));
-        let choice = Rc::new(Self {
-            row,
-            control,
-            action,
-            options,
-        });
-        choice.set_enabled(false);
-        choice.action.connect_activate(glib::clone!(
-            #[weak]
-            choice,
-            move |action, target| {
-                if let Some(id) = target.and_then(|value| value.str())
-                    && action.state().and_then(|state| state.get::<String>()).as_deref() != Some(id)
-                    && let Some(symbol) = SearchGlyph::from_id(id)
-                {
-                    choice.set_enabled(false);
-                    select(symbol);
+        let control = match row.control {
+            Control::Toggle { .. } => {
+                let switch = gtk::Switch::builder().valign(gtk::Align::Center).build();
+                switch.update_property(&[gtk::accessible::Property::Label(label)]);
+                shown.add_suffix(&switch);
+                shown.set_activatable_widget(Some(&switch));
+                PreferenceControl::Toggle(switch)
+            }
+            Control::Choice { options, .. } => {
+                let options: Vec<_> = options
+                    .iter()
+                    .map(|option| (option.id, words[option.label].clone()))
+                    .collect();
+                let menu = gio::Menu::new();
+                for (id, label) in &options {
+                    let item = gio::MenuItem::new(Some(label), None);
+                    item.set_action_and_target_value(Some("preference.choose"), Some(&(*id).to_variant()));
+                    menu.append_item(&item);
+                }
+                let action = gio::SimpleAction::new_stateful("choose", Some(glib::VariantTy::STRING), &"".to_variant());
+                let actions = gio::SimpleActionGroup::new();
+                actions.add_action(&action);
+                let button = gtk::MenuButton::builder()
+                    .valign(gtk::Align::Center)
+                    .menu_model(&menu)
+                    .label("")
+                    .build();
+                button.insert_action_group("preference", Some(&actions));
+                button.update_property(&[gtk::accessible::Property::Label(label)]);
+                shown.add_suffix(&button);
+                shown.set_activatable_widget(Some(&button));
+                PreferenceControl::Choice {
+                    button,
+                    action,
+                    options,
                 }
             }
-        ));
-        choice
+            Control::Shortcut { .. }
+            | Control::Library
+            | Control::Status { .. }
+            | Control::Text { .. }
+            | Control::Action { .. } => return None,
+        };
+        let preference = Rc::new(Self {
+            key,
+            row: shown,
+            help_line,
+            control,
+            applying: Cell::new(false),
+        });
+        match &preference.control {
+            PreferenceControl::Toggle(switch) => {
+                switch.connect_active_notify(glib::clone!(
+                    #[weak]
+                    preference,
+                    move |switch| {
+                        if !preference.applying.get() {
+                            preference.set_enabled(false);
+                            select(preference.key, PreferenceValue::Switch(switch.is_active()));
+                        }
+                    }
+                ));
+            }
+            PreferenceControl::Choice { action, .. } => {
+                action.connect_activate(glib::clone!(
+                    #[weak]
+                    preference,
+                    move |action, target| {
+                        if let Some(id) = target.and_then(|value| value.str())
+                            && action.state().and_then(|state| state.get::<String>()).as_deref() != Some(id)
+                        {
+                            preference.set_enabled(false);
+                            select(preference.key, PreferenceValue::Choice(id.into()));
+                        }
+                    }
+                ));
+            }
+        }
+        preference.set_enabled(false);
+        Some(preference)
     }
 
-    fn confirm(&self, saved: &str) {
-        let known = self.options.iter().find(|(id, _)| *id == saved);
-        self.action.set_state(&known.map_or("", |(id, _)| *id).to_variant());
-        self.control.set_label(known.map_or("", |(_, label)| label.as_str()));
-        self.row.set_subtitle("");
+    /// Show the saved value; a choice this Ibis does not offer shows none.
+    fn confirm(&self, saved: &PreferenceValue) {
+        self.applying.set(true);
+        match (&self.control, saved) {
+            (PreferenceControl::Toggle(switch), PreferenceValue::Switch(on)) => switch.set_active(*on),
+            (
+                PreferenceControl::Choice {
+                    button,
+                    action,
+                    options,
+                },
+                PreferenceValue::Choice(saved),
+            ) => {
+                let known = options.iter().find(|(id, _)| id == saved);
+                action.set_state(&known.map_or("", |(id, _)| *id).to_variant());
+                button.set_label(known.map_or("", |(_, label)| label.as_str()));
+            }
+            (PreferenceControl::Toggle(_), PreferenceValue::Choice(_))
+            | (PreferenceControl::Choice { .. }, PreferenceValue::Switch(_)) => (),
+        }
+        self.applying.set(false);
+        self.row.set_subtitle(&self.help_line);
         self.set_enabled(true);
     }
 
     fn set_enabled(&self, enabled: bool) {
-        self.action.set_enabled(enabled);
-        self.control.set_sensitive(enabled);
+        self.row.set_sensitive(enabled);
+        if let PreferenceControl::Choice { action, .. } = &self.control {
+            action.set_enabled(enabled);
+        }
     }
 }
 
@@ -372,6 +437,7 @@ pub fn choose_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_engine::settings::declaration::{Capability, RowId};
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
@@ -381,15 +447,15 @@ mod tests {
         let settings = Settings::new(
             &parent,
             |_| panic!("opening Settings saved a library"),
-            |_| panic!("opening Settings saved a symbol"),
+            |_, _| panic!("opening Settings saved a preference"),
         );
-        let declaration = declaration::desktop(DesktopPlatform::Linux, catalogue::language()).unwrap();
+        let declaration = declaration::compile(Platform::Linux, catalogue::language()).unwrap();
         for page in declaration.pages {
             for row in page.groups.into_iter().flat_map(|group| group.rows) {
                 let title = match row.control {
-                    DesktopControl::ShortcutStatus => settings.shortcut.title(),
-                    DesktopControl::LibraryList => settings.library.title(),
-                    DesktopControl::SearchGlyphChoice { .. } => settings.symbol.as_ref().unwrap().row.title(),
+                    Control::Shortcut { .. } => settings.shortcut.title(),
+                    Control::Library => settings.library.title(),
+                    _ => panic!("Linux draws {:?} through a preference row", row.id),
                 };
                 assert_eq!(title.as_str(), declaration.words[row.label]);
             }
@@ -400,43 +466,44 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
-    fn search_symbol_selects_only_recognised_saved_ids_and_saves_once() {
+    fn a_declared_switch_shows_the_saved_value_and_saves_a_change_once() {
         adw::init().unwrap();
-        let declaration = declaration::desktop(DesktopPlatform::Linux, ibis_core::contract::Language::English).unwrap();
-        let row = declaration
-            .pages
-            .iter()
-            .flat_map(|page| &page.groups)
-            .flat_map(|group| &group.rows)
-            .find(|row| row.id == declaration::RowId::SearchGlyph)
-            .unwrap();
-        let DesktopControl::SearchGlyphChoice { options, .. } = row.control else {
-            panic!("the search symbol is a choice");
+        let row = Row {
+            id: RowId::LargerText,
+            label: "backup-setting-larger-text",
+            help_line: "look-text-size-line",
+            help: "look-text-size-description",
+            search_words: &[],
+            control: Control::Toggle { default: false },
+            binding: Binding::Preference {
+                key: Preference::LargerText,
+            },
+            enabled_when: None,
+            capability: Capability::Always,
         };
+        let words: BTreeMap<_, _> = [row.label, row.help_line, row.help]
+            .into_iter()
+            .map(|id| (id, id.to_owned()))
+            .collect();
         let requests = Rc::new(RefCell::new(Vec::new()));
         let selected = Rc::clone(&requests);
-        let choice = SymbolChoice::new(
-            row,
-            options,
-            &declaration,
-            Rc::new(move |glyph| {
-                selected.borrow_mut().push(glyph);
-            }),
+        let preference = PreferenceRow::new(
+            &row,
+            &words,
+            Rc::new(move |key, value| selected.borrow_mut().push((key, value))),
+        )
+        .unwrap();
+        let PreferenceControl::Toggle(switch) = &preference.control else {
+            panic!("a toggle draws a switch");
+        };
+
+        preference.confirm(&PreferenceValue::Switch(true));
+        assert!(switch.is_active() && requests.borrow().is_empty());
+        switch.set_active(false);
+        assert_eq!(
+            *requests.borrow(),
+            [(Preference::LargerText, PreferenceValue::Switch(false))]
         );
-
-        choice.confirm("future-symbol");
-        assert_eq!(choice.action.state().unwrap().str(), Some(""));
-        assert!(requests.borrow().is_empty());
-
-        let glyph = SearchGlyph::Magnifier;
-        choice.action.activate(Some(&glyph.id().to_variant()));
-        assert_eq!(*requests.borrow(), [glyph]);
-        assert!(!choice.control.is_sensitive());
-
-        choice.confirm(glyph.id());
-        assert_eq!(choice.action.state().unwrap().str(), Some(glyph.id()));
-        choice.action.activate(Some(&glyph.id().to_variant()));
-        assert_eq!(*requests.borrow(), [glyph]);
-        assert!(choice.control.is_sensitive());
+        assert!(!preference.row.is_sensitive());
     }
 }

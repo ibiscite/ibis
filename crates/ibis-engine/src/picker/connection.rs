@@ -10,7 +10,7 @@ use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::{EngineError, ErrorCode, ItemRef, Language};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef, Language};
 use ibis_core::destination::AppId;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -187,6 +187,10 @@ pub struct Connection<'a> {
     settings: PathBuf,
     engine: Engine,
     source: Option<settings::LibrarySetting>,
+    /// For Settings: the last library read apart from the one open here, as
+    /// a reference count or the reason the read failed. A failed open or a
+    /// replacement Settings validated sets it; a successful open clears it.
+    checked: Option<(settings::LibrarySetting, Result<usize, Option<ErrorReason>>)>,
     target: Option<AppId>,
     target_identity: Option<String>,
     site: Option<AppId>,
@@ -225,6 +229,7 @@ impl<'a> Connection<'a> {
             drafts: Drafts::beside(&settings),
             settings,
             source: None,
+            checked: None,
             target: None,
             target_identity: None,
             site: None,
@@ -464,14 +469,27 @@ impl<'a> Connection<'a> {
                 })
             }),
             ShellMethod::SettingsRead => answer::<shell_methods::SettingsRead>(params, |request| {
-                settings::native::read_settings(request, &self.owner())
+                settings::native::read_settings(request, &self.owner(), self.opened().as_ref())
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 let engine = self.services.engine;
-                settings::native::change_settings(request, &self.owner(), |library| {
-                    // Validate a replacement off to the side so the current picker ticket stays usable.
-                    super::open_library(&engine()?, library, false, &Cancellation::default())
-                })
+                let mut checked = None;
+                let saved = {
+                    let opened = self.opened();
+                    settings::native::change_settings(request, &self.owner(), opened.as_ref(), |library| {
+                        // Validate a replacement off to the side so the current picker ticket stays usable.
+                        let engine = engine()?;
+                        super::open_library(&engine, library, false, &Cancellation::default())?;
+                        let (snapshot, _) = engine.health()?;
+                        let references = crate::health::counts(&snapshot).values().sum();
+                        checked = Some((library.clone(), Ok(references)));
+                        Ok(references)
+                    })?
+                };
+                if checked.is_some() {
+                    self.checked = checked;
+                }
+                Ok(saved)
             }),
             ShellMethod::Diagnostics => {
                 answer::<shell_methods::Diagnostics>(params, |request| self.diagnostics(request))
@@ -492,6 +510,32 @@ impl<'a> Connection<'a> {
 
     fn history(&self) -> Arc<History> {
         self.services.histories.of(&self.settings)
+    }
+
+    /// What Settings may say about the library this connection read last.
+    fn opened(&self) -> Option<settings::native::Opened<'_>> {
+        use settings::native::Opened;
+        // The open library's live count outlasts an earlier check of the same library.
+        let checked = self
+            .checked
+            .as_ref()
+            .filter(|(library, _)| Some(library) != self.source.as_ref());
+        match checked {
+            Some((library, Ok(references))) => Some(Opened::Ready {
+                library,
+                references: *references,
+            }),
+            Some((library, Err(reason))) => Some(Opened::Failed {
+                library,
+                reason: *reason,
+            }),
+            None => {
+                let library = self.source.as_ref()?;
+                let (snapshot, _) = self.engine.health().ok()?;
+                let references = crate::health::counts(&snapshot).values().sum();
+                Some(Opened::Ready { library, references })
+            }
+        }
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
@@ -532,11 +576,13 @@ impl<'a> Connection<'a> {
                 Err(failure) if failure.code == ErrorCode::Cancelled => open(&self.engine),
                 opened => opened,
             };
+            self.checked = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
                 Err(failure) => {
                     // The next opening reads the library again.
                     self.source = None;
+                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
                     error = Some(failure);
                 }
             }
