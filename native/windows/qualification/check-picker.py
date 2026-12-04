@@ -26,8 +26,8 @@ class Refused(Exception):
 
 
 def load_driver():
-    script = ROOT / "scripts" / "smoke-native.py"
-    spec = importlib.util.spec_from_file_location("smoke_native", script)
+    script = Path(__file__).with_name("win32.py")
+    spec = importlib.util.spec_from_file_location("ibis_win32", script)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -62,7 +62,7 @@ def main():
 def run_picker(executable, profile):
     module = load_driver()
     try:
-        driver = module.Windows(executable.parent)
+        driver = module.Windows()
     except module.Unavailable as error:
         print(f"Unavailable ({error.code}): {error}")
         return 2

@@ -36,6 +36,8 @@
                          Padding="40,6,10,6"
                          PlaceholderText="Search library"
                          AutomationProperties.Name="Search library"
+                         IsSpellCheckEnabled="False"
+                         IsTextPredictionEnabled="False"
                          IsEnabled="False"
                          TextChanged="QueryChanged" />
                 <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
