@@ -196,7 +196,8 @@ impl SnapshotIndex {
         }
         let mut work = Work::new(query.len(), stop);
         let parsed = (|| {
-            if let Some(raw) = pasted::raw_entries(query, &mut work)?
+            let known = |key: &str| self.snapshot.has_key(key);
+            if let Some(raw) = pasted::raw_entries(query, &mut work, &known)?
                 && let Some(list) = self.resolve_list(raw, scope, stop, true).ok_or(Stopped::Cancelled)?
             {
                 return Ok(Some(list));

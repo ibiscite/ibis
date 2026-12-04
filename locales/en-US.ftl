@@ -214,6 +214,7 @@ cause-tex-command = it uses a TeX command Ibis does not understand, kept as writ
 cause-unknown-field = a field is not one the format has, so it is left out
     .field = { $field } is not a field the format has, so it is left out
 cause-value = a value cannot be read as written
+cause-keys-not-moved = Better BibTeX has not yet moved its keys into Zotero; open Zotero once so it can finish
     .field = { $field } cannot be read as written
 
 ## The command line’s own sentences about a refusal.

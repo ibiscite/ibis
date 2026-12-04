@@ -726,7 +726,21 @@ fn a_pasted_list_cites_every_key_in_order() {
         json!({"intent":"type","query":"fen2023, vale2024"}),
     );
     let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
-    assert_eq!(cited, [fen, vale]);
+    assert_eq!(cited, [fen.clone(), vale.clone()]);
+    // Keys separated only by spaces are a list too, when every word is a key.
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 fen2023"}),
+    );
+    let cited: Vec<_> = state.citation.iter().map(|entry| entry.row.id.clone()).collect();
+    assert_eq!(cited, [vale, fen]);
+    let state = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"vale2024 harbour"}),
+    );
+    assert!(state.citation.len() < 2, "a word that is not a key keeps the search");
     let state = act(
         &mut picker,
         &engine,
