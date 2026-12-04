@@ -172,6 +172,11 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(.setShortcut(binding: binding), confirming: { $0.shortcut == binding })
     }
 
+    /// A refused key comes back with `keyRefusal` and changes nothing.
+    func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setKey(binding: binding, command: command))
+    }
+
     func discoverZotero() async throws -> SettingsResult {
         try await readSettings(.discover)
     }

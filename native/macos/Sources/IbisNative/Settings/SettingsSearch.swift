@@ -41,6 +41,7 @@ struct SettingsMatch: Hashable, Identifiable {
     let pane: SettingsPane
 
     var id: SettingsRowId { row.id }
+    var isPickerKey: Bool { if case .pickerKey = row.binding { true } else { false } }
     var title: String { SettingsDeclaration.text(row.label) }
 
     /// Matches every word of the query against the row's label, help, search words, choices,
@@ -69,9 +70,11 @@ struct SettingsMatch: Hashable, Identifiable {
                 }
             }
         }
-        // A stable sort keeps the panes' order within each rank.
-        return titled.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
+        // A stable sort keeps the panes' order within each rank; picker keys follow every other row,
+        // as the engine ranks them.
+        let found = titled.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
             .map(\.element.match) + described
+        return found.filter { !$0.isPickerKey } + found.filter(\.isPickerKey)
     }
 }
 

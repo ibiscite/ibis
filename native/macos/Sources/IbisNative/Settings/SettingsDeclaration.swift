@@ -11,6 +11,7 @@ enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
+    case pickerKey(command: PickerActionId)
 }
 enum SettingsCapability: String, Hashable, Sendable {
     case always = "always"
@@ -52,17 +53,6 @@ struct SettingsOption: Hashable, Sendable {
     let id: String
     let label: String
 }
-enum SettingsPageId: String, Hashable, Sendable {
-    case general = "general"
-    case libraries = "libraries"
-    case citations = "citations"
-    case shortcuts = "shortcuts"
-    case permissions = "permissions"
-    case ai = "ai"
-    case updates = "updates"
-    case appearance = "appearance"
-    case advanced = "advanced"
-}
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
     let capability: SettingsCapability
@@ -73,19 +63,6 @@ struct SettingsRow: Hashable, Sendable {
     let id: SettingsRowId
     let label: String
     let searchWords: [String]
-}
-enum SettingsRowId: String, Hashable, Sendable {
-    case shortcut = "shortcut"
-    case paste = "paste"
-    case giveBackClipboard = "give-back-clipboard"
-    case pasteAccess = "paste-access"
-    case loginItem = "login-item"
-    case library = "library"
-    case updates = "updates"
-    case automaticUpdates = "automatic-updates"
-    case appearance = "appearance"
-    case density = "density"
-    case largerText = "larger-text"
 }
 struct SettingsStatusAction: Hashable, Sendable {
     let id: SettingsAction
@@ -207,6 +184,244 @@ enum SettingsDeclaration {
                         )
                     ],
                     title: nil
+                ),
+                SettingsGroup(
+                    footer: nil,
+                    id: "picker-keys",
+                    rows: [
+                        SettingsRow(
+                            binding: .pickerKey(command: .page),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyPage,
+                            label: "picker-native-edit-page",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .peek),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyPeek,
+                            label: "palette-peek",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .format),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyFormat,
+                            label: "picker-change-format",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .keepOrder),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyKeepOrder,
+                            label: "picker-keep-my-order",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .undo),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyUndo,
+                            label: "picker-undo",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .startOver),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyStartOver,
+                            label: "picker-native-start-over",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .clearSearch),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyClearSearch,
+                            label: "picker-clear-search",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .respondToNotice),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyRespondToNotice,
+                            label: "settings-key-notice-action",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .dismissNotice),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyDismissNotice,
+                            label: "picker-native-notice-dismiss",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .library),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyLibrary,
+                            label: "picker-library-region",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .openSource),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyOpenSource,
+                            label: "picker-native-open-source",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .locateLibrary),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyLocateLibrary,
+                            label: "picker-native-locate-file",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .chooseLibrary),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyChooseLibrary,
+                            label: "picker-choose-library-menu",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .reload),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyReload,
+                            label: "picker-reload-library",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .largerText),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyLargerText,
+                            label: "picker-native-text-larger",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .smallerText),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keySmallerText,
+                            label: "picker-native-text-smaller",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .resetTextSize),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyResetTextSize,
+                            label: "picker-native-text-reset",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .settings),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keySettings,
+                            label: "app-tray-settings",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .actions),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyActions,
+                            label: "palette-actions-title",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .copy),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyCopy,
+                            label: "picker-native-copy-citation",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .practice),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyPractice,
+                            label: "setup-samples",
+                            searchWords: ["settings-key-words"]
+                        )
+                    ],
+                    title: "settings-picker-keys"
                 )
             ],
             id: .shortcuts,
@@ -341,12 +556,12 @@ enum SettingsDeclaration {
                         ),
                         SettingsRow(
                             binding: .preference(key: .density),
-                            capability: .pickerAppearance,
+                            capability: .always,
                             control: .choice(
-                                default: "compact",
+                                default: "comfortable",
                                 options: [
-                                    SettingsOption(id: "compact", label: "general-density-compact"),
-                                    SettingsOption(id: "comfortable", label: "general-density-comfortable")
+                                    SettingsOption(id: "comfortable", label: "general-density-comfortable"),
+                                    SettingsOption(id: "compact", label: "general-density-compact")
                                 ],
                                 style: .menu
                             ),
@@ -385,6 +600,27 @@ enum SettingsDeclaration {
     static let library = pages[1].groups[0].rows[0]
     static let shortcutsPage = pages[2]
     static let shortcut = pages[2].groups[0].rows[0]
+    static let keyPage = pages[2].groups[1].rows[0]
+    static let keyPeek = pages[2].groups[1].rows[1]
+    static let keyFormat = pages[2].groups[1].rows[2]
+    static let keyKeepOrder = pages[2].groups[1].rows[3]
+    static let keyUndo = pages[2].groups[1].rows[4]
+    static let keyStartOver = pages[2].groups[1].rows[5]
+    static let keyClearSearch = pages[2].groups[1].rows[6]
+    static let keyRespondToNotice = pages[2].groups[1].rows[7]
+    static let keyDismissNotice = pages[2].groups[1].rows[8]
+    static let keyLibrary = pages[2].groups[1].rows[9]
+    static let keyOpenSource = pages[2].groups[1].rows[10]
+    static let keyLocateLibrary = pages[2].groups[1].rows[11]
+    static let keyChooseLibrary = pages[2].groups[1].rows[12]
+    static let keyReload = pages[2].groups[1].rows[13]
+    static let keyLargerText = pages[2].groups[1].rows[14]
+    static let keySmallerText = pages[2].groups[1].rows[15]
+    static let keyResetTextSize = pages[2].groups[1].rows[16]
+    static let keySettings = pages[2].groups[1].rows[17]
+    static let keyActions = pages[2].groups[1].rows[18]
+    static let keyCopy = pages[2].groups[1].rows[19]
+    static let keyPractice = pages[2].groups[1].rows[20]
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let updatesPage = pages[4]
@@ -400,6 +636,7 @@ enum SettingsDeclaration {
     }
 
     private static let words: [String: PickerWord] = [
+        "app-tray-settings": .appTraySettings,
         "backup-setting-larger-text": .backupSettingLargerText,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
@@ -419,11 +656,22 @@ enum SettingsDeclaration {
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "look-text-size-line": .lookTextSizeLine,
+        "palette-actions-title": .paletteActionsTitle,
+        "palette-peek": .palettePeek,
         "palette-words-choose-source": .paletteWordsChooseSource,
+        "picker-change-format": .pickerChangeFormat,
+        "picker-choose-library-menu": .pickerChooseLibraryMenu,
+        "picker-clear-search": .pickerClearSearch,
         "picker-find-source-unnamed": .pickerFindSourceUnnamed,
+        "picker-keep-my-order": .pickerKeepMyOrder,
         "picker-library-region": .pickerLibraryRegion,
+        "picker-native-copy-citation": .pickerNativeCopyCitation,
         "picker-native-density": .pickerNativeDensity,
+        "picker-native-edit-page": .pickerNativeEditPage,
+        "picker-native-locate-file": .pickerNativeLocateFile,
+        "picker-native-notice-dismiss": .pickerNativeNoticeDismiss,
         "picker-native-open": .pickerNativeOpen,
+        "picker-native-open-source": .pickerNativeOpenSource,
         "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
         "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
         "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
@@ -436,14 +684,25 @@ enum SettingsDeclaration {
         "picker-native-settings-paste-ready": .pickerNativeSettingsPasteReady,
         "picker-native-settings-picker": .pickerNativeSettingsPicker,
         "picker-native-settings-replace-library": .pickerNativeSettingsReplaceLibrary,
+        "picker-native-start-over": .pickerNativeStartOver,
+        "picker-native-text-larger": .pickerNativeTextLarger,
+        "picker-native-text-reset": .pickerNativeTextReset,
+        "picker-native-text-smaller": .pickerNativeTextSmaller,
+        "picker-reload-library": .pickerReloadLibrary,
+        "picker-undo": .pickerUndo,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-general": .settingsGeneral,
+        "settings-key-help": .settingsKeyHelp,
+        "settings-key-line": .settingsKeyLine,
+        "settings-key-notice-action": .settingsKeyNoticeAction,
+        "settings-key-words": .settingsKeyWords,
         "settings-look": .settingsLook,
         "settings-paste-access-line": .settingsPasteAccessLine,
         "settings-paste-words": .settingsPasteWords,
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
+        "settings-picker-keys": .settingsPickerKeys,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
@@ -466,6 +725,7 @@ enum SettingsDeclaration {
         "settings-updates-ready": .settingsUpdatesReady,
         "settings-updates-restart": .settingsUpdatesRestart,
         "settings-updates-words": .settingsUpdatesWords,
+        "setup-samples": .setupSamples,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
