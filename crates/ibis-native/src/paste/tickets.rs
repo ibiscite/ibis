@@ -78,16 +78,15 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
 
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
         self.current()?;
-        if self
+        let back = self
             .desk
             .frontmost()
             .is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
-            && self.in_front()
-        {
-            Ok(())
-        } else {
-            Err(CopyReason::TargetChanged)
-        }
+            && self.in_front();
+        // The front-app and clipboard probes can wait, and a clipboard manager
+        // can replace the citation meanwhile: the clipboard is checked last.
+        self.current()?;
+        if back { Ok(()) } else { Err(CopyReason::TargetChanged) }
     }
 
     fn checked(&self, request: &DeliveryRequest) -> Result<(), PostResult> {

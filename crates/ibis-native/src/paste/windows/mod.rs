@@ -159,8 +159,10 @@ fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> bool {
         warn_key_release();
         return false;
     };
+    // The clipboard probe can wait; `ready` rechecks the clipboard after it,
+    // so nothing that could replace the citation runs between it and the keys.
     keys.paste(send_inputs, std::thread::sleep, warn_key_release, || {
-        ready() && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
+        w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window)) && ready()
     })
 }
 
@@ -255,10 +257,17 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         {
             return false;
         }
-        if w::HWND::GetForegroundWindow().as_ref() != Some(&*window) {
-            window.SetForegroundWindow();
+        // Bring the app back only while nothing else has the keyboard: when the
+        // picker hides, Windows may leave Ibis or no window in front. Another
+        // app the person turned to keeps it, and the citation stays copied.
+        match w::HWND::GetForegroundWindow() {
+            Some(front) if front == *window => true,
+            Some(front) if front.GetWindowThreadProcessId().1 != std::process::id() => false,
+            _ => {
+                window.SetForegroundWindow();
+                true
+            }
         }
-        true
     }
 
     fn window_in_front(&self, window: &Window) -> bool {
@@ -278,7 +287,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
             send_paste(
-                || ready() && key == co::VK::CHAR_V.raw() && !keys_held() && foreground_pid() == Some(pid),
+                || key == co::VK::CHAR_V.raw() && !keys_held() && foreground_pid() == Some(pid) && ready(),
                 || self.host.warn_key_release(),
             )
         })

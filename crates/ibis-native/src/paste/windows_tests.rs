@@ -488,8 +488,9 @@ fn partial_send_input_releases_every_key_left_down_by_the_inserted_prefix() {
         let desk = Fake::new("[@synthetic]");
         desk.input_results.borrow_mut().push_back(inserted);
         let delivered = deliver_ticket(&desk, &ticket(), consent(true));
-        if inserted == 4 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }));
+        // V went down with Ctrl from two events on: the app has the paste.
+        if inserted >= 2 {
+            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {inserted}");
         } else {
             assert_eq!(delivered, copied("paste-unavailable"), "prefix {inserted}");
         }
@@ -606,4 +607,21 @@ fn terminals_and_missing_permission_copy_with_a_reason_and_ask_once_per_copy() {
     );
     assert_eq!(desk.asked.get(), 1);
     assert!(desk.posts.borrow().is_empty());
+}
+
+#[test]
+fn a_clipboard_replaced_during_the_last_front_probe_is_caught_before_the_keys() {
+    // A successful delivery asks for the front app four times; the last is
+    // inside the final check that runs just before the key-downs.
+    let mut desk = Fake::new("[@synthetic]");
+    desk.after_front_query = Some(|desk| {
+        if desk.front_queries.get() == 4 {
+            desk.sequence.set(Some(18));
+        }
+    });
+    assert_eq!(
+        deliver_ticket(&desk, &ticket(), consent(true)),
+        copied("clipboard-changed")
+    );
+    assert!(desk.events.borrow().is_empty());
 }

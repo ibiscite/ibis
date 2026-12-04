@@ -30,7 +30,10 @@ public sealed partial class PickerWindow : Window
     private PickerLibrary? library;
     private string? libraryProblem;
     private string? copyConfirmation;
-    private PasteTarget? pasteTarget;
+    // The latest showing's capture, and the one the engine last opened for:
+    // Return pastes only while they are the same.
+    private NativeCapture? capture;
+    private NativeCapture? openedFor;
     private bool pasteReady;
     private PickerNotice? notice;
     private PickerPreviewResult? preview;
@@ -166,9 +169,12 @@ public sealed partial class PickerWindow : Window
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
             string? sample = confirmed.Libraries.Length == 0 ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
-            var target = pasteTarget;
+            var captured = capture;
+            openedFor = captured;
+            var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
-            NativePaste.Choose(choice);
+            if (captured is not null)
+                NativePaste.Choose(captured, choice);
             opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity);
             if (closing.IsCancellationRequested)
@@ -500,13 +506,17 @@ public sealed partial class PickerWindow : Window
         bool copied;
         bool hidden = false;
         Delivery? delivered = null;
+        // A summon since the engine opened retargets the picker: until it
+        // reopens for the new app, Return only copies.
+        bool paste = pasteReady && !copyOnly && openedFor is not null && openedFor == capture;
+        uint request = NativePaste.Begin(paste ? openedFor : null);
         try
         {
-            copied = await engine.DeliverAsync(selected, paste: pasteReady && !copyOnly, grant =>
+            copied = await engine.DeliverAsync(selected, paste, grant =>
             {
                 if (!active || input != inputRevision || Search.Text != inputQuery)
                     return 0;
-                uint receipt = NativePaste.Write(grant, grant.Paste);
+                uint receipt = NativePaste.Write(request, grant, grant.Paste);
                 if (receipt == 0)
                     return 0;
 

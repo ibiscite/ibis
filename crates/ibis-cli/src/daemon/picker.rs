@@ -121,6 +121,24 @@ impl Pipes {
     }
 }
 
+impl Pipes {
+    /// Send a delivery's grant. The shell must take it before the engine
+    /// stops waiting for its acknowledgement: a shell that stops reading
+    /// cannot keep the relay, and the delivery fence it holds, waiting.
+    pub(crate) fn send_in_time(&mut self, message: &Value) -> io::Result<()> {
+        let (done, written) = mpsc::sync_channel(1);
+        let message = message.clone();
+        std::thread::spawn(move || {
+            let written = protocol::write_frame(&mut io::stdout().lock(), &message).map_err(super::frame_error);
+            let _ = done.send(written);
+        });
+        match written.recv_timeout(deadline().saturating_duration_since(Instant::now())) {
+            Ok(written) => written,
+            Err(_) => Err(io::ErrorKind::TimedOut.into()),
+        }
+    }
+}
+
 impl Wire for Pipes {
     fn request(&mut self) -> io::Result<Option<Value>> {
         self.frames.recv().unwrap_or(Ok(None))

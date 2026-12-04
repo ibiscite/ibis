@@ -66,19 +66,20 @@ public sealed partial class PickerWindow
         {
             nint foreground = GetForegroundWindow();
             // Before showing: the app in front is where Return pastes.
-            pasteTarget = NativePaste.Capture(Handle);
+            capture = NativePaste.Capture(Handle);
             PlacePopup(foreground);
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
             ShowNotice();
-            if (!opening && engine is null)
+            if (engine is not null)
+                // Even mid-open: that open is for the app captured before.
+                OpenForTarget();
+            else if (!opening)
             {
                 initialFocusPending = true;
                 BeginLibraryOpen();
                 ConnectLibrary(initial: true);
             }
-            else if (!opening)
-                OpenForTarget();
         }
         else
             Activate();

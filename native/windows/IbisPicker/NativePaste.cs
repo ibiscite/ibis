@@ -7,6 +7,9 @@ namespace IbisPicker;
 /// <summary>The app in front when the picker opened, as the native library captured it.</summary>
 internal sealed record PasteTarget(string App, string? Identity, string? Name);
 
+/// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target);
+
 /// <summary>What became of a delivery; matches <c>IbisDelivery</c> in ibis-native-ffi.</summary>
 internal enum Delivery
 {
@@ -29,8 +32,9 @@ internal static class NativePaste
 {
     private const string Library = "ibis_native_ffi";
 
-    /// <summary>Remember the app in front before the picker shows. Null when there is none to paste into.</summary>
-    internal static PasteTarget? Capture(nint picker)
+    /// <summary>Remember the app in front before the picker shows. Its target is null when there is none to paste
+    /// into; the whole capture is null only when the library's answer could not be read.</summary>
+    internal static NativeCapture? Capture(nint picker)
     {
         var described = new byte[8 * 1024];
         int length = (int)ibis_native_capture((nuint)picker, described, (nuint)described.Length);
@@ -42,7 +46,10 @@ internal static class NativePaste
             var root = json.RootElement;
             string? Read(string name) =>
                 root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
-            return Read("app") is { Length: > 0 } app ? new PasteTarget(app, Read("identity"), Read("name")) : null;
+            if (!root.TryGetProperty("generation", out var generation) || !generation.TryGetUInt64(out ulong value))
+                return null;
+            var target = Read("app") is { Length: > 0 } app ? new PasteTarget(app, Read("identity"), Read("name")) : null;
+            return new NativeCapture(value, target);
         }
         catch (JsonException)
         {
@@ -50,8 +57,9 @@ internal static class NativePaste
         }
     }
 
-    /// <summary>The engine's <c>picker/capture-policy</c> answer for the latest capture; null when it gave none.</summary>
-    internal static void Choose(PasteChoice? choice) => ibis_native_capture_choice(choice switch
+    /// <summary>The engine's <c>picker/capture-policy</c> answer for <paramref name="capture"/>; null when it gave
+    /// none. The library drops an answer for a capture a later showing replaced.</summary>
+    internal static void Choose(NativeCapture capture, PasteChoice? choice) => ibis_native_capture_choice(capture.Generation, choice switch
     {
         null => 0,
         { Enabled: false } => 1,
@@ -60,9 +68,15 @@ internal static class NativePaste
         _ => 4,
     });
 
-    /// <summary>Write the granted citation. With <paramref name="paste"/> the write keeps a ticket for
-    /// <see cref="Paste"/>. Returns the write's receipt, or 0 when the clipboard was not written.</summary>
-    internal static uint Write(PickerDeliverResult grant, bool paste)
+    /// <summary>Before asking the engine for the citation: freeze the target of the showing the picker opened for, and
+    /// start the paste's deadline, so it ends before the engine stops waiting. Returns the request for
+    /// <see cref="Write"/>; a capture a later showing replaced only copies.</summary>
+    internal static uint Begin(NativeCapture? openedFor) => ibis_native_begin(openedFor?.Generation ?? 0);
+
+    /// <summary>Write the granted citation for <paramref name="request"/>, from <see cref="Begin"/>. With
+    /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>. Returns the write's receipt, or 0
+    /// when the clipboard was not written.</summary>
+    internal static uint Write(uint request, PickerDeliverResult grant, bool paste)
     {
         var buffers = new[] { grant.Text, grant.Html, grant.Rtf }
             .Select(text => text is null ? null : Encoding.UTF8.GetBytes(text)).ToArray();
@@ -72,7 +86,7 @@ internal static class NativePaste
             Utf8 Borrow(int index) => buffers[index] is { } bytes
                 ? new Utf8(pins[index].AddrOfPinnedObject(), (nuint)bytes.Length)
                 : default;
-            return ibis_native_write(Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0);
+            return ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0);
         }
         finally
         {
@@ -96,10 +110,13 @@ internal static class NativePaste
     private static extern nuint ibis_native_capture(nuint picker, [Out] byte[] output, nuint capacity);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern void ibis_native_capture_choice(uint choice);
+    private static extern void ibis_native_capture_choice(ulong generation, uint choice);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern uint ibis_native_write(Utf8 text, Utf8 html, Utf8 rtf, byte paste);
+    private static extern uint ibis_native_begin(ulong generation);
+
+    [DllImport(Library, ExactSpelling = true)]
+    private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste);
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_hidden();

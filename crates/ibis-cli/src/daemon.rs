@@ -659,17 +659,29 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
     while let Some(frame) = shell.request()? {
         match rpc::parse_message_for(&frame, PickerMethod::parse) {
             Message::Request(Request {
-                id: Some(_), method, ..
+                id: Some(id), method, ..
             }) => {
+                let deliver = matches!(method, PickerMethod::Deliver);
                 let _held = match &fence {
-                    Some(endpoint) if matches!(method, PickerMethod::Deliver) => endpoint.0.lock("delivery")?,
+                    Some(endpoint) if deliver => match endpoint.0.lock("delivery")? {
+                        Some(held) => Some(held),
+                        // Another delivery, or a restart, holds the fence. The
+                        // engine would take theirs for this turn's, so the turn
+                        // is not forwarded and nothing is copied.
+                        None => {
+                            let busy = ibis_core::contract::EngineError::new(ibis_core::contract::ErrorCode::Cancelled);
+                            shell.send(&rpc::failure(Some(&id), busy))?;
+                            continue;
+                        }
+                    },
                     _ => None,
                 };
                 let reply: Value = engine.exchange(frame)?;
-                let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
-                shell.send(&reply)?;
-                if acknowledge {
+                if deliver && reply.get("result").is_some() {
+                    shell.send_in_time(&reply)?;
                     engine.send(&Value::Bool(shell.acknowledgement()?))?;
+                } else {
+                    shell.send(&reply)?;
                 }
             }
             Message::Reply(reply) => shell.send(&reply)?,

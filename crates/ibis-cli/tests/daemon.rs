@@ -1142,6 +1142,20 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
         let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
+        if warm && system == System::Windows {
+            // Someone else holds the delivery fence: the relay refuses the turn
+            // itself rather than lend the engine their fence for it.
+            let fence = std::fs::read_dir(home.0.path().join("cache").join("ibis"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path().join("delivery"))
+                .find(|path| path.exists())
+                .expect("the relay's delivery fence");
+            let holder = std::fs::OpenOptions::new().read(true).write(true).open(&fence).unwrap();
+            holder.try_lock().unwrap();
+            let busy = engine.reply("picker/deliver", deliver(&preview, '7'));
+            assert_eq!(refusal(&busy), "cancelled", "{busy}");
+            drop(holder);
+        }
         let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
         write_frame(&mut engine.input, &json!(true)).unwrap();
         engine.call("picker/act", search("bridge"));

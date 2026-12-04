@@ -4,12 +4,15 @@
 //! decides whether a delivery may paste, and this library only performs it.
 //!
 //! Every call comes from the picker's UI thread except `ibis_native_paste`,
-//! which waits for the target app and runs on a worker.
+//! which waits for the target app and runs on a worker. Each capture has a
+//! generation; the engine's answer and a delivery count only for the capture
+//! they name, so a summon that retargets the picker mid-turn cannot lend the
+//! new app an answer meant for the old one.
 
 use ibis_core::contract::ClipboardContent;
 use ibis_core::destination::{AppPaste, CopyReason, System};
 use ibis_native::paste::windows::{self, Host};
-use ibis_native::paste::{CopiedReason, Delivered, LastTarget, capture};
+use ibis_native::paste::{CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
@@ -21,8 +24,13 @@ static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_tok
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 /// The picker window, by HWND, which owns Ibis's clipboard writes.
 static PICKER: AtomicUsize = AtomicUsize::new(0);
-/// The engine's paste choice for the latest capture, read again before the paste.
-static CHOICE: Mutex<Result<Option<AppPaste>, CopyReason>> = Mutex::new(Err(CopyReason::PasteUnavailable));
+/// The generation of the latest capture.
+static CAPTURED: AtomicU64 = AtomicU64::new(0);
+/// The engine's paste choice and the capture it answered, read again before the paste.
+static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((0, Err(CopyReason::PasteUnavailable)));
+/// The delivery begun before the engine's grant: its request token and, when
+/// it was begun for the capture still in front of the picker, its attempt.
+static PENDING: Mutex<Option<(u32, Option<CopyAttempt>)>> = Mutex::new(None);
 
 fn write_token() -> Result<u32, String> {
     let exhausted = || "Clipboard write identifiers exhausted.".to_owned();
@@ -32,10 +40,11 @@ fn write_token() -> Result<u32, String> {
     Ok(token)
 }
 
-fn choice() -> Result<Option<AppPaste>, CopyReason> {
-    CHOICE
-        .lock()
-        .map_or(Err(CopyReason::PasteUnavailable), |choice| *choice)
+fn choice_for(generation: u64) -> Result<Option<AppPaste>, CopyReason> {
+    match CHOICE.lock().as_deref() {
+        Ok((answered, choice)) if *answered == generation => *choice,
+        _ => Err(CopyReason::PasteUnavailable),
+    }
 }
 
 struct Picker;
@@ -50,7 +59,7 @@ impl Host for Picker {
     }
 
     fn app_choice(&self, _captured: &ibis_native::paste::Captured) -> Result<Option<AppPaste>, CopyReason> {
-        choice()
+        choice_for(CAPTURED.load(Ordering::Acquire))
     }
 
     fn generation(&self) -> u64 {
@@ -94,9 +103,10 @@ unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes
-/// `{"app","identity","name"}` as JSON into `out` and returns its length, or 0
-/// when nothing pasteable was in front. Ibis itself in front keeps the earlier
-/// capture, as showing the picker again should.
+/// `{"generation","app","identity","name"}` as JSON into `out` and returns its
+/// length, or 0 when it does not fit; `app` is absent when nothing pasteable
+/// was in front. Ibis itself in front keeps the earlier capture, as showing
+/// the picker again should, under the new generation.
 ///
 /// # Safety
 ///
@@ -105,11 +115,15 @@ unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capacity: usize) -> usize {
     PICKER.store(picker, Ordering::Release);
-    if let Ok(mut choice) = CHOICE.lock() {
-        *choice = Err(CopyReason::PasteUnavailable);
-    }
     let own = i32::try_from(std::process::id()).unwrap_or(i32::MAX);
     let generation = GENERATION.fetch_add(1, Ordering::AcqRel).wrapping_add(1);
+    CAPTURED.store(generation, Ordering::Release);
+    if let Ok(mut choice) = CHOICE.lock() {
+        *choice = (generation, Err(CopyReason::PasteUnavailable));
+    }
+    if let Ok(mut pending) = PENDING.lock() {
+        *pending = None;
+    }
     let (front, window) = windows::capture();
     TARGET.publish_capture(
         capture::captured(System::Windows, front, own),
@@ -117,26 +131,26 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
         generation,
         || GENERATION.load(Ordering::Acquire),
     );
-    let described = TARGET
-        .with_captured(|captured| {
-            let captured = captured?;
-            let app = captured.target.app.as_ref()?;
-            Some(serde_json::json!({
-                "app": app.id,
-                "identity": captured.app_identity,
-                "name": captured.name,
-            }))
-        })
-        .flatten();
+    let mut described = serde_json::json!({ "generation": generation });
+    TARGET.with_captured(|captured| {
+        if let Some(captured) = captured
+            && let Some(app) = &captured.target.app
+        {
+            described["app"] = app.id.clone().into();
+            described["identity"] = captured.app_identity.clone().into();
+            described["name"] = captured.name.clone().into();
+        }
+    });
     // SAFETY: The caller's buffer contract is passed on.
-    described.map_or(0, |value| unsafe { give(&value.to_string(), out, capacity) })
+    unsafe { give(&described.to_string(), out, capacity) }
 }
 
-/// The engine's answer to `picker/capture-policy` for the capture just taken:
-/// 0 unknown, 1 paste off, 2 the usual choice, 3 copy only, 4 paste.
+/// The engine's answer to `picker/capture-policy` for the capture of
+/// `generation`: 0 unknown, 1 paste off, 2 the usual choice, 3 copy only,
+/// 4 paste. An answer for an earlier capture is dropped.
 // SAFETY: This unique symbol only changes process-local state.
 #[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_capture_choice(choice: u32) {
+pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
     let value = match choice {
         1 => Err(CopyReason::PasteOff),
         2 => Ok(None),
@@ -144,21 +158,60 @@ pub extern "C" fn ibis_native_capture_choice(choice: u32) {
         4 => Ok(Some(AppPaste::Paste)),
         _ => Err(CopyReason::PasteUnavailable),
     };
-    if let Ok(mut current) = CHOICE.lock() {
-        *current = value;
+    if let Ok(mut current) = CHOICE.lock()
+        && current.0 == generation
+        && CAPTURED.load(Ordering::Acquire) == generation
+    {
+        current.1 = value;
     }
 }
 
-/// Write a citation the engine granted. With `paste`, the write keeps a
-/// ticket for `ibis_native_paste`; either way it retires any earlier ticket.
-/// Returns the write's receipt, or 0 when the clipboard could not be written.
+/// Before asking the engine for the citation: freeze the target, its policy
+/// and the time for the capture of `generation`, which the picker opened for.
+/// The paste deadline counts from here, so it ends before the engine stops
+/// waiting for the picker's acknowledgement. Returns the request token that
+/// `ibis_native_write` takes, or 0. A capture other than the latest only copies.
+// SAFETY: This unique symbol returns a value token, never a native pointer.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
+    let Ok(request) = write_token() else { return 0 };
+    let current = CAPTURED.load(Ordering::Acquire) == generation && GENERATION.load(Ordering::Acquire) == generation;
+    let attempt =
+        current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), &[], |_| choice_for(generation)));
+    match PENDING.lock() {
+        Ok(mut pending) => {
+            *pending = Some((request, attempt));
+            request
+        }
+        Err(_) => 0,
+    }
+}
+
+/// Write a citation the engine granted for `request`, from `ibis_native_begin`.
+/// With `paste`, the write keeps a ticket for `ibis_native_paste`; either way
+/// it retires any earlier ticket. Returns the write's receipt, or 0 when the
+/// clipboard was not written.
 ///
 /// # Safety
 ///
 /// Each non-null buffer is readable for its length for the call.
 // SAFETY: This symbol is unique. The caller keeps each buffer readable for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn ibis_native_write(text: IbisUtf8, html: IbisUtf8, rtf: IbisUtf8, paste: bool) -> u32 {
+pub unsafe extern "C" fn ibis_native_write(
+    request: u32,
+    text: IbisUtf8,
+    html: IbisUtf8,
+    rtf: IbisUtf8,
+    paste: bool,
+) -> u32 {
+    let pending = PENDING.lock().ok().and_then(|mut pending| {
+        if pending.as_ref().is_some_and(|(current, _)| *current == request) {
+            pending.take()
+        } else {
+            None
+        }
+    });
+    let Some((_, attempt)) = pending else { return 0 };
     let owner = PICKER.load(Ordering::Acquire);
     if owner == 0 {
         return 0;
@@ -170,9 +223,10 @@ pub unsafe extern "C" fn ibis_native_write(text: IbisUtf8, html: IbisUtf8, rtf: 
         return 0;
     };
     let content = ClipboardContent { text, html, rtf };
-    let attempt = paste.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), &[], |_| choice()));
     TARGET
-        .write_copy(attempt, || Ok(windows::write(owner, content)?.map(i64::from)))
+        .write_copy(attempt.filter(|_| paste), || {
+            Ok(windows::write(owner, content)?.map(i64::from))
+        })
         .unwrap_or(0)
 }
 
@@ -247,8 +301,29 @@ pub extern "C" fn ibis_native_paste(receipt: u32) -> IbisDelivery {
 mod tests {
     use super::*;
 
+    fn none() -> IbisUtf8 {
+        IbisUtf8 {
+            data: std::ptr::null(),
+            len: 0,
+        }
+    }
+
+    fn text(text: &'static str) -> IbisUtf8 {
+        IbisUtf8 {
+            data: text.as_ptr(),
+            len: text.len(),
+        }
+    }
+
+    // One test owns the process-wide capture state, so cases cannot interleave.
     #[test]
-    fn choices_follow_the_engine_answer() {
+    fn answers_and_deliveries_count_only_for_their_capture() {
+        let mut out = [0u8; 1024];
+        let length = unsafe { ibis_native_capture(0, out.as_mut_ptr(), out.len()) };
+        let described: serde_json::Value = serde_json::from_slice(&out[..length]).unwrap();
+        let first = described["generation"].as_u64().unwrap();
+        assert_eq!(first, CAPTURED.load(Ordering::Acquire));
+
         for (wire, expected) in [
             (0, Err(CopyReason::PasteUnavailable)),
             (1, Err(CopyReason::PasteOff)),
@@ -257,31 +332,51 @@ mod tests {
             (4, Ok(Some(AppPaste::Paste))),
             (9, Err(CopyReason::PasteUnavailable)),
         ] {
-            ibis_native_capture_choice(wire);
-            assert_eq!(choice(), expected, "choice {wire}");
+            ibis_native_capture_choice(first, wire);
+            assert_eq!(choice_for(first), expected, "choice {wire}");
         }
-    }
 
-    #[test]
-    fn a_write_without_a_picker_window_is_refused() {
+        // A summon in between: the late answer for the first capture is dropped.
+        ibis_native_capture_choice(first, 4);
+        let length = unsafe { ibis_native_capture(0, out.as_mut_ptr(), out.len()) };
+        let second: serde_json::Value = serde_json::from_slice(&out[..length]).unwrap();
+        let second = second["generation"].as_u64().unwrap();
+        assert_ne!(second, first);
+        ibis_native_capture_choice(first, 4);
+        assert_eq!(choice_for(second), Err(CopyReason::PasteUnavailable));
+        assert_eq!(choice_for(first), Err(CopyReason::PasteUnavailable));
+
+        // A delivery begun for the first capture keeps no attempt.
+        let request = ibis_native_begin(first);
+        assert_ne!(request, 0);
+        assert!(
+            PENDING
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|(_, attempt)| attempt.is_none())
+        );
+        let request = ibis_native_begin(second);
+        assert!(
+            PENDING
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|(_, attempt)| attempt.is_some())
+        );
+
+        // Without a picker window nothing is written, and the request is spent.
         PICKER.store(0, Ordering::Release);
-        let text = "(Vale, 2024)";
-        let none = IbisUtf8 {
-            data: std::ptr::null(),
-            len: 0,
-        };
-        let written = unsafe {
-            ibis_native_write(
-                IbisUtf8 {
-                    data: text.as_ptr(),
-                    len: text.len(),
-                },
-                IbisUtf8 { ..none },
-                IbisUtf8 { ..none },
-                true,
-            )
-        };
-        assert_eq!(written, 0);
+        assert_eq!(
+            unsafe { ibis_native_write(request, text("(Vale, 2024)"), none(), none(), true) },
+            0
+        );
+        assert!(PENDING.lock().unwrap().is_none());
+        // A request that was never begun writes nothing.
+        assert_eq!(
+            unsafe { ibis_native_write(request.wrapping_add(7), text("(Vale, 2024)"), none(), none(), true) },
+            0
+        );
     }
 
     #[test]
