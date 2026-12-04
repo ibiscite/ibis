@@ -147,7 +147,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerResumesAfterLosingFocusAndStartsOverWithCommandDelete() async throws {
+    func testPickerResumesAfterLosingFocusAndStartsOverFromTheMenu() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -171,8 +171,9 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.added.first?.note, "p. 12")
         XCTAssertEqual(store.added.first?.details.prefix, "see")
         XCTAssertEqual(store.highlight, store.rows.last?.id)
-        let command = try keyEvent("\u{7f}", key: UInt16(kVK_Delete), flags: [.command], to: panel)
-        XCTAssertTrue(panel.routeKey(command))
+        // Start Over has no key: ⌘⌫ stays the text field's own.
+        XCTAssertNil(store.matchingAction("\u{7f}", modifiers: [.command]))
+        XCTAssertTrue(store.run(.startOver))
         try await eventually { store.settled && store.resumed == nil }
         XCTAssertTrue(store.query.isEmpty)
         XCTAssertTrue(store.added.isEmpty)

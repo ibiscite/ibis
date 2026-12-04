@@ -65,6 +65,8 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
+    /// Each command's keys from settings; a command missing here has its default keys.
+    keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
 }
 
 impl PickerSession {
@@ -109,6 +111,7 @@ impl PickerSession {
         });
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
+        let keys = std::mem::take(&mut self.keys);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
@@ -129,12 +132,23 @@ impl PickerSession {
             notice_memory,
             notice_generation,
             revision,
+            keys,
             ..Self::default()
         };
         if ready {
             self.restore_citation(engine, citation);
         }
         self.refresh(engine)
+    }
+
+    /// The keys settings give each picker command on this system.
+    pub fn set_keys(&mut self, keys: std::collections::BTreeMap<PickerActionId, Vec<String>>) {
+        self.keys = keys;
+    }
+
+    /// What this opening remembers of answered notices.
+    pub fn notice_memory(&self) -> &NoticeMemory {
+        &self.notice_memory
     }
 
     /// Only a fresh summon consumes the previous opening's offer cooldown.
@@ -268,6 +282,7 @@ impl PickerSession {
                 tip,
                 completed_deliveries,
             } => {
+                self.notice_memory.offered(&offers);
                 self.notice_offers = offers;
                 self.notice_tip = tip;
                 self.notice_completed_deliveries = completed_deliveries;
@@ -631,12 +646,11 @@ impl PickerSession {
         let (row, details) = self.added.remove(index);
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
-        let undo = word(self.language, "picker-undo", &[]);
         self.undo = Some(PickerUndo::Removal {
             index,
             entry: Box::new((row, details)),
         });
-        self.removal_notice = Some((Instant::now(), format!("{text} · {undo} ⌘Z")));
+        self.removal_notice = Some((Instant::now(), text));
         true
     }
 
@@ -803,6 +817,7 @@ impl PickerSession {
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
+            keys: &self.keys,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);

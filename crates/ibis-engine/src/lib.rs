@@ -66,6 +66,8 @@ pub mod delivered;
 pub mod diagnostics;
 /// Per-app paste choices in `apps.json`, shared by every delivering process.
 pub mod grants;
+/// Keyboard bindings for the opening shortcut and picker commands.
+pub mod keys;
 
 pub mod settings;
 pub mod settings_backup;

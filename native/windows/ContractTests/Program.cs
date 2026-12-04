@@ -28,6 +28,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
 };
 foreach (string method in EngineMethods.Names.Where(method => !decoders.ContainsKey(method)))
@@ -124,7 +125,12 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         SettingsPreference.Appearance, new PreferenceValueString("dark"))),
     ["settings-change.refused.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.not-a-library.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.set-key.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };
 foreach (var turn in turns)
 {

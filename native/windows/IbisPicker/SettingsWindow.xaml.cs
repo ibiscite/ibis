@@ -145,7 +145,7 @@ public sealed partial class SettingsWindow : Window
             ToolTipService.SetToolTip(card, help);
 
         SettingsPreference? key = null;
-        row.Binding.Match(onPreference: preference => key = preference.Key, onNative: _ => { }, onAction: _ => { });
+        row.Binding.Match(onPreference: preference => key = preference.Key, onNative: _ => { }, onAction: _ => { }, onPickerKey: _ => { });
         Control? focus = null;
         var extra = new List<UIElement>();
         row.Control.Match(
@@ -181,6 +181,9 @@ public sealed partial class SettingsWindow : Window
             },
             onShortcut: shortcut =>
             {
+                // Picker key rows wait for a key recorder; this card shows the opening shortcut.
+                if (row.Binding is SettingsBinding.PickerKey)
+                    return;
                 card.Content = new TextBlock { Text = "Ctrl+Shift+Y", Style = Style("BodyStrongTextBlockStyle") };
                 if (!shortcutRegistered && shortcut.Unavailable is { } refusal)
                 {

@@ -57,6 +57,8 @@ final class PeekScaleTests: XCTestCase {
         let engine = fixture.client()
         _ = try await engine.setPreference(.appearance, .choice(appearance))
         _ = try await engine.setPreference(.largerText, .boolean(false))
+        // Compact rows keep the picker short enough for Peek to sit below it on a small hosted display.
+        _ = try await engine.setPreference(.density, .choice(Density.compact))
         let store = PickerStore(engine: engine, file: fixture.library)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults(), visibleFrame: { _ in visible })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
@@ -94,8 +96,10 @@ final class PeekScaleTests: XCTestCase {
             XCTAssertTrue(visible.contains(peek.frame))
             let expected = PanelPlacement.beside(size: peek.frame.size, anchor: panel.frame, within: visible,
                                                  direction: NSApp.userInterfaceLayoutDirection)
-            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1)
-            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1)
+            let placed = "\(appearance), scale \(scale): visible \(visible), picker \(panel.frame), Peek \(peek.frame)"
+                + ", Peek fits \(peek.contentView?.fittingSize ?? .zero)"
+            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1, placed)
+            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1, placed)
             XCTAssertEqual(peek.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]),
                            appearance == .light ? .aqua : .darkAqua)
             XCTAssertTrue(panel.isKeyWindow)
@@ -128,7 +132,7 @@ final class PeekScaleTests: XCTestCase {
         XCTAssertEqual(heights[1], heights[0] * 1.5, accuracy: heights[0] * 0.1)
         XCTAssertEqual(heights[2], heights[0] * 2, accuracy: heights[0] * 0.1)
 
-        let saved = try await engine.setPreference(.density, .choice(Density.compact))
+        let saved = try await engine.setPreference(.density, .choice(Density.comfortable))
         store.applySettings(saved, resetTextSize: false)
         XCTAssertEqual(store.scale, 2)
         try await checkFrame(scale: 2)
