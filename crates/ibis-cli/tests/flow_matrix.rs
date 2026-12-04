@@ -764,11 +764,16 @@ fn zotero(matrix: &mut Matrix) {
         "picker",
         "Zotero closed when the engine starts",
         &seen(&closed),
-        expect(
-            &closed,
-            "No Zotero library was found",
-            "that Zotero is closed and its library not found",
-        ),
+        // Where no library is found, or (on Windows, which does not look
+        // in this private home) none can be read while Zotero is closed.
+        if ["No Zotero library was found", "cannot be read while it is closed"]
+            .iter()
+            .any(|said| seen(&closed).contains(said))
+        {
+            Ok(())
+        } else {
+            Err("expected the picker to say Zotero is closed".into())
+        },
     );
     drop(closed_port);
     let Some(server) = Zotero::start_on(23119, items(), None) else {
