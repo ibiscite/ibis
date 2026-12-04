@@ -1467,7 +1467,6 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
 
@@ -1833,34 +1832,6 @@ public sealed partial record SearchCandidate(
     [property: JsonPropertyName("source_label"), JsonRequired] string SourceLabel,
     [property: JsonPropertyName("key")] string? Key = null);
 
-[JsonConverter(typeof(SearchGlyphConverter))]
-public enum SearchGlyph { Bird, Magnifier, None }
-
-internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
-{
-    internal static SearchGlyph? Parse(string? wire) => wire switch
-    {
-        "bird" => SearchGlyph.Bird,
-        "magnifier" => SearchGlyph.Magnifier,
-        "none" => SearchGlyph.None,
-        _ => null,
-    };
-
-    internal static string Wire(SearchGlyph value) => value switch
-    {
-        SearchGlyph.Bird => "bird",
-        SearchGlyph.Magnifier => "magnifier",
-        SearchGlyph.None => "none",
-        _ => throw new JsonException($"Unknown SearchGlyph {value}"),
-    };
-
-    public override SearchGlyph Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SearchGlyph");
-
-    public override void Write(Utf8JsonWriter writer, SearchGlyph value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 public sealed partial record SearchRow(
     [property: JsonPropertyName("candidates"), JsonRequired] SearchCandidate[] Candidates,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
@@ -1885,19 +1856,24 @@ public sealed partial record SettingsChangeRequestChooseFile(
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
 
+public sealed partial record SettingsFix(
+    [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
+
 public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
-    [property: JsonPropertyName("file")] string? File = null);
+    [property: JsonPropertyName("status"), JsonRequired] string Status,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("fix")] SettingsFix? Fix = null);
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { SearchGlyph, Appearance, Density, LargerText, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, LargerText, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
     internal static SettingsPreference? Parse(string? wire) => wire switch
     {
-        "search_glyph" => SettingsPreference.SearchGlyph,
         "appearance" => SettingsPreference.Appearance,
         "density" => SettingsPreference.Density,
         "larger_text" => SettingsPreference.LargerText,
@@ -1908,7 +1884,6 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
 
     internal static string Wire(SettingsPreference value) => value switch
     {
-        SettingsPreference.SearchGlyph => "search_glyph",
         SettingsPreference.Appearance => "appearance",
         SettingsPreference.Density => "density",
         SettingsPreference.LargerText => "larger_text",
@@ -1929,8 +1904,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
     [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
-    [property: JsonPropertyName("search_glyph"), JsonRequired] SearchGlyph SearchGlyph);
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]

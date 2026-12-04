@@ -132,13 +132,8 @@ enum PickerWord {
     case settingsReadFailed
     case settingsReplaceLibrary
     case settingsSaveFailed
-    case settingsSavedSource
     case settingsSearch
     case settingsSearchResults
-    case settingsSessionSource
-    case settingsSourceMissing
-    case settingsSourceUnchecked
-    case settingsSourceUnreadable
     case shortcutInUse
     case shortcutInvalid
     case shortcutNeedsModifier
@@ -190,12 +185,6 @@ enum PickerWord {
     case pickerNativeDensity
     case pickerNativeOpen
     case pickerNativePasteCopyMode
-    case pickerNativeSearchGlyph
-    case pickerNativeSearchGlyphBird
-    case pickerNativeSearchGlyphHelp
-    case pickerNativeSearchGlyphMagnifier
-    case pickerNativeSearchGlyphNone
-    case pickerNativeSearchGlyphWords
     case pickerNativeSettingsGiveBack
     case pickerNativeSettingsGiveBackDescription
     case pickerNativeSettingsGiveBackLine
@@ -381,13 +370,8 @@ enum PickerWords {
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
-            .settingsSavedSource: "Saved library",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
-            .settingsSessionSource: "Library for this session",
-            .settingsSourceMissing: "File is missing",
-            .settingsSourceUnchecked: "Checked when the picker opens",
-            .settingsSourceUnreadable: "File could not be opened",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
             .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
@@ -439,12 +423,6 @@ enum PickerWords {
             .pickerNativeDensity: "Rows",
             .pickerNativeOpen: "Open Ibis",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
-            .pickerNativeSearchGlyph: "Search field symbol",
-            .pickerNativeSearchGlyphBird: "Ibis bird",
-            .pickerNativeSearchGlyphHelp: "Choose the symbol shown at the start of the picker’s search field.",
-            .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
-            .pickerNativeSearchGlyphNone: "None",
-            .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackLine: "Puts back what you had copied, a second after a paste.",

@@ -83,7 +83,6 @@ enum SettingsRowId: String, Hashable, Sendable {
     case updates = "updates"
     case automaticUpdates = "automatic-updates"
     case appearance = "appearance"
-    case searchGlyph = "search-glyph"
     case density = "density"
     case largerText = "larger-text"
 }
@@ -329,25 +328,6 @@ enum SettingsDeclaration {
                             searchWords: ["settings-appearance-words"]
                         ),
                         SettingsRow(
-                            binding: .preference(key: .searchGlyph),
-                            capability: .always,
-                            control: .choice(
-                                default: "bird",
-                                options: [
-                                    SettingsOption(id: "bird", label: "picker-native-search-glyph-bird"),
-                                    SettingsOption(id: "magnifier", label: "picker-native-search-glyph-magnifier"),
-                                    SettingsOption(id: "none", label: "picker-native-search-glyph-none")
-                                ],
-                                style: .menu
-                            ),
-                            enabledWhen: nil,
-                            help: "picker-native-search-glyph-help",
-                            helpLine: "picker-native-search-glyph-help",
-                            id: .searchGlyph,
-                            label: "picker-native-search-glyph",
-                            searchWords: ["picker-native-search-glyph-words"]
-                        ),
-                        SettingsRow(
                             binding: .preference(key: .density),
                             capability: .pickerAppearance,
                             control: .choice(
@@ -400,9 +380,8 @@ enum SettingsDeclaration {
     static let automaticUpdates = pages[4].groups[0].rows[1]
     static let appearancePage = pages[5]
     static let appearance = pages[5].groups[0].rows[0]
-    static let searchGlyph = pages[5].groups[0].rows[1]
-    static let density = pages[5].groups[0].rows[2]
-    static let largerText = pages[5].groups[0].rows[3]
+    static let density = pages[5].groups[0].rows[1]
+    static let largerText = pages[5].groups[0].rows[2]
 
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
@@ -434,12 +413,6 @@ enum SettingsDeclaration {
         "picker-native-density": .pickerNativeDensity,
         "picker-native-open": .pickerNativeOpen,
         "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
-        "picker-native-search-glyph": .pickerNativeSearchGlyph,
-        "picker-native-search-glyph-bird": .pickerNativeSearchGlyphBird,
-        "picker-native-search-glyph-help": .pickerNativeSearchGlyphHelp,
-        "picker-native-search-glyph-magnifier": .pickerNativeSearchGlyphMagnifier,
-        "picker-native-search-glyph-none": .pickerNativeSearchGlyphNone,
-        "picker-native-search-glyph-words": .pickerNativeSearchGlyphWords,
         "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
         "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
         "picker-native-settings-give-back-line": .pickerNativeSettingsGiveBackLine,

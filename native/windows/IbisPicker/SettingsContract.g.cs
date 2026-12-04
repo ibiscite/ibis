@@ -53,7 +53,7 @@ internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates,
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Citations, Shortcuts, Permissions, Ai, Updates, Appearance, Advanced }
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
-internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, SearchGlyph, Density, LargerText }
+internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText }
 internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
 internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Symbol, string Title);
@@ -114,39 +114,6 @@ internal static partial class SettingsDeclaration {
             "Keyboard",
             "settings-shortcuts"
         ),
-        new SettingsPage(
-            [
-                new SettingsGroup(
-                    null,
-                    "picker",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.SearchGlyph),
-                            SettingsCapability.Always,
-                            new SettingsControl.Choice(
-                                "bird",
-                                [
-                                    new SettingsOption("bird", "picker-native-search-glyph-bird"),
-                                    new SettingsOption("magnifier", "picker-native-search-glyph-magnifier"),
-                                    new SettingsOption("none", "picker-native-search-glyph-none")
-                                ],
-                                SettingsChoiceStyle.Menu
-                            ),
-                            null,
-                            "picker-native-search-glyph-help",
-                            "picker-native-search-glyph-help",
-                            SettingsRowId.SearchGlyph,
-                            "picker-native-search-glyph",
-                            ["picker-native-search-glyph-words"]
-                        )
-                    ],
-                    "picker-native-settings-picker"
-                )
-            ],
-            SettingsPageId.Appearance,
-            "Font",
-            "settings-look"
-        ),
     ];
 
     private static readonly Dictionary<string, Dictionary<string, string>> Words = new() {
@@ -155,17 +122,9 @@ internal static partial class SettingsDeclaration {
             ["picker-find-source-unnamed"] = "Find…",
             ["picker-library-region"] = "Library",
             ["picker-native-open"] = "Open Ibis",
-            ["picker-native-search-glyph"] = "Search field symbol",
-            ["picker-native-search-glyph-bird"] = "Ibis bird",
-            ["picker-native-search-glyph-help"] = "Choose the symbol shown at the start of the picker’s search field.",
-            ["picker-native-search-glyph-magnifier"] = "Magnifying glass",
-            ["picker-native-search-glyph-none"] = "None",
-            ["picker-native-search-glyph-words"] = "icon logo bird magnifier search bar",
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
-            ["picker-native-settings-picker"] = "Picker",
             ["picker-native-settings-replace-library"] = "Replace Library…",
-            ["settings-look"] = "Appearance",
             ["settings-shortcut-line"] = "Opens Ibis from any app.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",

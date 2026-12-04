@@ -485,6 +485,15 @@ settings-general = General
 settings-shortcuts = Shortcuts
 settings-startup = Startup
 settings-shortcut-line = Opens Ibis from any app.
+settings-library-ready =
+    { $count ->
+        [one] Ready · { $count } reference
+       *[other] Ready · { $count } references
+    }
+settings-library-missing = Can’t find this file
+settings-library-unreadable = Can’t read this library
+settings-library-sharing-off = Zotero isn’t sharing it
+settings-library-not-opened = Opens with the picker
 settings-permissions = Permissions
 settings-permission-words = permission accessibility privacy security allow access
 settings-ai = AI & Integrations
@@ -2236,13 +2245,8 @@ picker-native-previous-zotero-unreadable = Ibis couldn’t read the library sett
 picker-native-previous-zotero-group-unavailable = A Zotero group from the previous Nightly is unavailable. Choose another library.
 picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
-picker-native-settings-saved-source = Saved library
-picker-native-settings-session-source = Library for this session
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-settings-source-missing = File is missing
-picker-native-settings-source-unreadable = File could not be opened
-picker-native-settings-source-unchecked = Checked when the picker opens
 picker-native-library-missing = { $name } can’t be found
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
@@ -2320,12 +2324,6 @@ picker-native-choose-library = Choose Source…
 picker-native-use-library = Use Library
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
-picker-native-search-glyph = Search field symbol
-picker-native-search-glyph-help = Choose the symbol shown at the start of the picker’s search field.
-picker-native-search-glyph-bird = Ibis bird
-picker-native-search-glyph-magnifier = Magnifying glass
-picker-native-search-glyph-none = None
-picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }

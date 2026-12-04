@@ -9,7 +9,7 @@ use ibis_core::contract::picker::{
     PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeRequest,
     PickerPracticeResult,
 };
-use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef};
+use ibis_core::contract::{CitationError, EngineError, ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::{SessionError, SessionId};
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
@@ -201,6 +201,8 @@ struct Picker<'a> {
     settings: PathBuf,
     engine: Engine,
     source: Option<settings::LibrarySetting>,
+    /// The library the last open could not read, and why, for Settings.
+    failed: Option<(settings::LibrarySetting, Option<ErrorReason>)>,
     target: Option<AppId>,
     target_identity: Option<String>,
     site: Option<AppId>,
@@ -215,6 +217,21 @@ struct Picker<'a> {
 }
 
 impl Picker<'_> {
+    /// What Settings may say about the library this picker last opened.
+    fn opened(&self) -> Option<settings::native::Opened<'_>> {
+        use settings::native::Opened;
+        if let Some(library) = &self.source {
+            let (snapshot, _) = self.engine.health().ok()?;
+            let references = ibis_engine::health::counts(&snapshot).values().sum();
+            return Some(Opened::Ready { library, references });
+        }
+        let (library, reason) = self.failed.as_ref()?;
+        Some(Opened::Failed {
+            library,
+            reason: *reason,
+        })
+    }
+
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -240,9 +257,13 @@ impl Picker<'_> {
             let opened = source.as_ref().map_or(Ok(()), |source| {
                 picker::open_library(&self.engine, source, request.reload, &cancel)
             });
+            self.failed = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
-                Err(failure) => error = Some(failure),
+                Err(failure) => {
+                    self.failed = source.clone().map(|library| (library, failure.reason));
+                    error = Some(failure);
+                }
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
@@ -361,6 +382,7 @@ pub(crate) fn serve(
         settings,
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
+        failed: None,
         target: None,
         target_identity: None,
         site: None,
@@ -428,11 +450,12 @@ pub(crate) fn serve(
             },
             SettingsRead => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                settings::native::read_settings(request, &owner)
+                settings::native::read_settings(request, &owner, picker.opened().as_ref())
             },
             SettingsChange => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = settings::native::change_settings(request, &owner, |library| {
+                let opened = picker.opened();
+                let saved = settings::native::change_settings(request, &owner, opened.as_ref(), |library| {
                     // Validate a replacement off to the side so the current picker ticket stays usable.
                     picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;

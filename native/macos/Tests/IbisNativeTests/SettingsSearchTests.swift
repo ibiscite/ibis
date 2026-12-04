@@ -6,15 +6,15 @@ import XCTest
 
 final class SettingsSearchTests: XCTestCase {
     func testDeclaredChoiceLabelsAreSearchable() {
-        let symbol = SettingsDeclaration.searchGlyph
+        let rows = SettingsDeclaration.density
         var search = SettingsSearch()
-        for option in symbol.control.options {
+        for option in rows.control.options {
             search.update(SettingsDeclaration.text(option.label))
-            XCTAssertTrue(search.matches.contains { $0.id == .searchGlyph })
+            XCTAssertTrue(search.matches.contains { $0.id == .density })
         }
-        XCTAssertNil(symbol.control.selection("future-symbol"))
-        guard case .choice(let defaultId, _, _) = symbol.control else { return XCTFail("Expected a choice.") }
-        XCTAssertEqual(symbol.control.selection(defaultId), defaultId)
+        XCTAssertNil(rows.control.selection("future-rows"))
+        guard case .choice(let defaultId, _, _) = rows.control else { return XCTFail("Expected a choice.") }
+        XCTAssertEqual(rows.control.selection(defaultId), defaultId)
     }
 
     func testMatchesPaneControlsByLabelAndTaskWords() throws {

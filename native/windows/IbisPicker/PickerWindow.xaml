@@ -47,13 +47,6 @@
                             VerticalAlignment="Center"
                             IsHitTestVisible="False"
                             AutomationProperties.AccessibilityView="Raw" />
-                <SymbolIcon x:Name="MagnifyingGlass" Symbol="Find" Visibility="Collapsed"
-                            Width="28" Height="28"
-                            Margin="8,0,0,0"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            IsHitTestVisible="False"
-                            AutomationProperties.AccessibilityView="Raw" />
             </Grid>
             <Button x:Name="OpenSettingsButton"
                     Grid.Column="1" VerticalAlignment="Center"

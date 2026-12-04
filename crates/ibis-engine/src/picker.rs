@@ -231,7 +231,6 @@ pub fn open_result(
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
         larger_text: settings.portable.larger_text(),
-        search_glyph: settings.portable.search_glyph(),
     }
 }
 

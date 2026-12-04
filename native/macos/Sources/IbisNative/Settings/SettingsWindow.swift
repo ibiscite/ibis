@@ -630,8 +630,7 @@ private struct NativeSettingsForm: View {
             }
             if let saved, preferences.pane == .appearance {
                 Section {
-                    AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density,
-                                      searchGlyph: saved.preferences.searchGlyph)
+                    AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
                         .frame(maxWidth: 420)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -666,7 +665,7 @@ private struct NativeSettingsForm: View {
                                             saved: SettingsResult) -> some View {
         let saved = saved.preferences
         switch preference {
-        case .appearance, .density, .searchGlyph:
+        case .appearance, .density:
             choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
         case .paste, .giveBackClipboard, .largerText:
             preferenceSwitch(row, state: Binding(

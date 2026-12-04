@@ -4,7 +4,7 @@
 use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, SearchGlyph};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -226,7 +226,6 @@ pub enum RowId {
     Updates,
     AutomaticUpdates,
     Appearance,
-    SearchGlyph,
     Density,
     LargerText,
 }
@@ -328,20 +327,6 @@ pub const fn label_id(preference: Preference) -> &'static str {
 /// Every preference in the declaration has exactly one row definition.
 const fn row(preference: Preference) -> Row {
     let (id, label, help_line, help, search_words, control, enabled_when, capability) = match preference {
-        Preference::SearchGlyph => (
-            RowId::SearchGlyph,
-            "picker-native-search-glyph",
-            "picker-native-search-glyph-help",
-            "picker-native-search-glyph-help",
-            &["picker-native-search-glyph-words"] as &[_],
-            Control::Choice {
-                options: SearchGlyph::OPTIONS,
-                default: SearchGlyph::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            None,
-            Capability::Always,
-        ),
         Preference::Appearance => (
             RowId::Appearance,
             "look-appearance",
@@ -585,7 +570,6 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             Some("picker-native-settings-picker"),
             vec![
                 row(Preference::Appearance),
-                row(Preference::SearchGlyph),
                 row(Preference::Density),
                 row(Preference::LargerText),
             ],
@@ -751,23 +735,20 @@ mod tests {
         }
     }
 
-    /// The kinds each Windows and Linux Settings window draws today. A row of
+    /// The kinds the Windows and Linux Settings windows draw today. A row of
     /// another kind on those systems fails here until the shell draws the kind.
     #[test]
     fn windows_and_linux_draw_every_declared_kind() {
         for platform in [Platform::Windows, Platform::Linux] {
             for row in rows(&compile(platform, Language::English).unwrap()) {
+                let preference = matches!(row.binding, Binding::Preference { .. });
                 let drawn = match &row.control {
                     Control::Shortcut { .. } | Control::Library => true,
-                    Control::Choice { .. } => matches!(
-                        row.binding,
-                        Binding::Preference {
-                            key: Preference::SearchGlyph
-                        }
-                    ),
-                    Control::Toggle { .. } | Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => {
-                        false
+                    // GTK draws a switch or a menu for any saved preference.
+                    Control::Toggle { .. } | Control::Choice { .. } => {
+                        preference && matches!(platform, Platform::Linux)
                     }
+                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
             }
@@ -894,10 +875,7 @@ mod tests {
             ]
         );
         for platform in [Platform::Windows, Platform::Linux] {
-            assert_eq!(
-                panes(platform),
-                [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
-            );
+            assert_eq!(panes(platform), [PageId::Libraries, PageId::Shortcuts]);
         }
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");

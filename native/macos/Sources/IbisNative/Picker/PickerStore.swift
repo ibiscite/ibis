@@ -65,7 +65,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
-    @Published var searchGlyph: SearchGlyph = .bird
     @Published var textPercent = 100
 
     var anchors: [Anchor: CGRect] = [:]
@@ -416,7 +415,6 @@ final class PickerStore: ObservableObject {
                 catalog = opened
                 appearance = opened.appearance
                 density = opened.density
-                searchGlyph = opened.searchGlyph
                 if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
                 isOpening = false
                 query = presented.query
@@ -511,7 +509,6 @@ final class PickerStore: ObservableObject {
     func applySettings(_ settings: SettingsResult, resetTextSize: Bool) {
         appearance = settings.preferences.appearance
         density = settings.preferences.density
-        searchGlyph = settings.preferences.searchGlyph
         if resetTextSize { hasTemporaryTextSize = false }
         if !hasTemporaryTextSize { textPercent = settings.preferences.largerText ? 150 : 100 }
     }

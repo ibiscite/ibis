@@ -5,15 +5,12 @@ import SwiftUI
 struct AppearancePreview: View {
     let appearance: Appearance
     let density: Density
-    let searchGlyph: SearchGlyph
 
     var body: some View {
         let grid = PickerGrid(s: 0.9)
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                if searchGlyph != .none {
-                    SearchFieldGlyph(kind: searchGlyph, grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
-                }
+                SearchFieldGlyph(grid: grid).padding(.trailing, grid.title - grid.edge - grid.icon)
                 Text(verbatim: "shoreline").font(.system(size: grid.query))
                 Spacer(minLength: 0)
             }

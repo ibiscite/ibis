@@ -2,7 +2,7 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{PickerIntent, PickerNoticeSurface};
 use ibis_core::contract::settings::{
-    Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
+    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsLibrary, SettingsReadRequest,
 };
 use ibis_core::contract::{CitationAlternative, RowSelection, SearchRow};
 use ibis_engine::{PickerMethod, catalogue, protocol};
@@ -64,7 +64,7 @@ pub struct Stream {
 pub enum Turn {
     Open(Option<String>),
     ReadSettings,
-    SetSearchGlyph(SearchGlyph),
+    SetPreference(Preference, PreferenceValue),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -90,20 +90,12 @@ pub enum Reply {
 #[derive(Deserialize)]
 pub struct SettingsState {
     pub preferences: Preferences,
-    pub libraries: Vec<SavedLibrary>,
+    pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
 }
 
 #[derive(Deserialize)]
-pub struct SavedLibrary {
-    pub name: String,
-    pub file: Option<String>,
-    pub missing: bool,
-}
-
-#[derive(Deserialize)]
 pub struct Opened {
-    pub search_glyph: SearchGlyph,
     pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
     paste_enabled: bool,
@@ -223,11 +215,8 @@ impl Stream {
             Turn::ReadSettings => self
                 .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
-            Turn::SetSearchGlyph(glyph) => self
-                .change_settings(SettingsChangeRequest::Set {
-                    key: Preference::SearchGlyph,
-                    value: glyph.value(),
-                })
+            Turn::SetPreference(key, value) => self
+                .change_settings(SettingsChangeRequest::Set { key, value })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;
@@ -305,7 +294,6 @@ impl Stream {
         }
         Ok(reply)
     }
-
 
     pub fn acknowledge(&mut self, copied: bool) -> io::Result<()> {
         protocol::write_frame(&mut self.input, &json!(copied)).map_err(io::Error::other)
