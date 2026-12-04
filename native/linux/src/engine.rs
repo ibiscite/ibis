@@ -97,8 +97,6 @@ pub struct Opened {
 
 #[derive(Deserialize)]
 pub struct OpenedLibrary {
-    pub name: String,
-    pub file: Option<String>,
     pub condition: String,
 }
 
