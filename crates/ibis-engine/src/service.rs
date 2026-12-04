@@ -39,21 +39,19 @@ pub use answers::MethodSchema;
 mod document;
 mod project;
 mod reading;
-mod rows;
 mod share;
 mod shorthand;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
+    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
+    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason,
+    Problem as DocumentProblem, Read as DocumentRead, Which,
 };
-pub use ibis_core::contract::{CandidateOutput, CitationAlternative, CitationRow, LibraryChoice, RowSelection};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
     EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectResult, WritingCitation, project_name,
 };
 pub use reading::*;
-pub use rows::*;
 pub use share::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -146,9 +144,6 @@ pub struct ZoteroGroup {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
-    pub row: SearchRow,
-    pub summary: ibis_core::summary::RecordSummary,
-    /// The highest-ranked matching record in the row.
     pub item: SnapshotObject,
     pub score: u32,
     pub matched: Vec<MatchField>,
@@ -229,6 +224,7 @@ pub enum Reply {
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Share(health::Checked<ShareResult>),
+    Fields(FieldsResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
@@ -536,6 +532,25 @@ impl Engine {
     pub fn zotero_read_closed(&self) -> bool {
         self.resources.read_closed()
     }
+    /// The libraries, by name, whose references answer to this key.
+    pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
+        let state = self.state()?;
+        let sources = self.shared.sources.recover_lock();
+        let mut names = Vec::new();
+        for item in state.index.snapshot().objects() {
+            if let LibraryObject::Record(record) = &item.object
+                && record.answers_to(key)
+                && let Some(info) = state.libraries.get(&record.id.library)
+            {
+                let name = library_name(info, sources.file_path(&record.id.library).as_deref());
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+        }
+        names.sort();
+        Ok(names)
+    }
     pub fn libraries(&self) -> Result<LibrariesResult, EngineError> {
         Ok(self.libraries_checked()?.value)
     }
@@ -602,7 +617,7 @@ impl Engine {
         let query = shorthand
             .as_ref()
             .map_or(request.query.as_str(), |read| read.search.as_str());
-        let (hits, total, list) = match (pasted, media_hits) {
+        let (mut hits, total, list) = match (pasted, media_hits) {
             (Some(list), _) => {
                 let total = list.hits.len();
                 (list.hits, total, Some(PastedList { missing: list.missing }))
@@ -611,29 +626,78 @@ impl Engine {
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_rows(query, request.limit, request.libraries.as_deref(), false, &|| {
+                    .search_with_total(query, request.limit, request.libraries.as_deref(), &|| {
                         cancel.is_cancelled()
                     })
                     .ok_or_else(|| error(ErrorCode::Cancelled))?;
                 (hits, total, None)
             }
         };
-        let hits = if list.is_some() { rows::group_pasted(hits) } else { hits };
-        let total = if list.is_some() { hits.len() } else { total };
-        let result = SearchResult {
-            complete: list.is_some() || total <= request.limit,
-            snapshot: state.index.snapshot().fingerprints().clone(),
-            list,
-            hits: self.search_hits(&state, hits, request.libraries.as_deref(), cancel)?,
-            shorthand,
-            kept_words,
-            source_health,
+        let complete = list.is_some() || total <= request.limit;
+        if list.is_none() {
+            hits.truncate(request.limit);
+        }
+        #[derive(Serialize)]
+        struct HitView<'a> {
+            item: &'a SnapshotObject,
+            score: u32,
+            matched: &'a [MatchField],
+            typo: bool,
+            partial: bool,
+        }
+        #[derive(Serialize)]
+        struct SearchView<'a> {
+            complete: bool,
+            snapshot: &'a Fingerprints,
+            hits: Vec<HitView<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            list: Option<&'a PastedList>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
+            source_health: &'a health::SourceHealth,
+        }
+        let view = SearchView {
+            complete,
+            source_health: &source_health,
+            snapshot: state.index.snapshot().fingerprints(),
+            list: list.as_ref(),
+            shorthand: shorthand.as_ref(),
+            hits: hits
+                .iter()
+                .map(|hit| HitView {
+                    item: hit.item,
+                    score: hit.score,
+                    matched: &hit.matched,
+                    typo: hit.typo,
+                    partial: hit.partial,
+                })
+                .collect(),
         };
-        ensure_budget(&result)?;
+        ensure_budget(&view)?;
+        drop(view);
         cancel.check()?;
-        Ok((result, total))
+        Ok((
+            SearchResult {
+                complete,
+                snapshot: state.index.snapshot().fingerprints().clone(),
+                list,
+                hits: hits
+                    .into_iter()
+                    .map(|hit| SearchHit {
+                        item: hit.item.clone(),
+                        score: hit.score,
+                        matched: hit.matched,
+                        typo: hit.typo,
+                        partial: hit.partial,
+                    })
+                    .collect(),
+                shorthand,
+                kept_words,
+                source_health,
+            },
+            total,
+        ))
     }
-
     pub fn show(&self, request: &ShowRequest) -> Result<SnapshotObject, EngineError> {
         Ok(self.show_checked(request)?.value)
     }
@@ -669,15 +733,6 @@ impl Engine {
         request: &KeyCitationRequest,
         cancel: &Cancellation,
     ) -> Result<CitationRequest, EngineError> {
-        self.key_request_for_rows(request, &[], cancel)
-    }
-
-    pub fn key_request_for_rows(
-        &self,
-        request: &KeyCitationRequest,
-        rows: &[CitationRow],
-        cancel: &Cancellation,
-    ) -> Result<CitationRequest, EngineError> {
         cancel.check()?;
         if request.keys.is_empty() {
             return Err(error(ErrorCode::BadInput));
@@ -690,14 +745,9 @@ impl Engine {
         let items = request
             .keys
             .iter()
-            .enumerate()
-            .map(|(index, key)| {
+            .map(|key| {
                 cancel.check()?;
-                let selected = if let Some(row) = rows.iter().find(|row| row.item == index) {
-                    rows::parse_row(&state, &row.reference)?.0
-                } else {
-                    select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?
-                };
+                let selected = select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?;
                 Ok(CitationItem {
                     item: selected.object.id().clone(),
                     expected_cite: Some(selected.fingerprints.cite.clone()),
@@ -1132,6 +1182,32 @@ fn ensure_budget(value: &impl Serialize) -> Result<(), EngineError> {
         .map(|_| ())
         .map_err(|_| error(ErrorCode::ResourceLimit))
 }
+/// A library's file name, or its kind when it has none worth showing.
+fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
+    if let Some(ZoteroLibrary::Group(id)) = info.zotero {
+        return format!("Zotero group {id}");
+    }
+    let name: String = path
+        .and_then(std::path::Path::file_name)
+        .map(|name| name.to_string_lossy())
+        .unwrap_or_default()
+        .chars()
+        .filter(|&ch| !ibis_core::model::is_hidden(ch) && !ch.is_control())
+        .take(120)
+        .collect();
+    if !name.trim().is_empty() {
+        return name;
+    }
+    match info.kind {
+        LibraryKind::File => "Bibliography file",
+        LibraryKind::Zotero => "Zotero",
+        LibraryKind::Snapshot => "Library",
+        LibraryKind::Adapter => "Reference manager",
+        LibraryKind::Folder => "PDF folder",
+    }
+    .to_owned()
+}
+
 fn select<'a>(
     snapshot: &'a Snapshot,
     libraries: &BTreeMap<LibraryId, LibraryInfo>,
@@ -1163,7 +1239,14 @@ fn select<'a>(
                     error(ErrorCode::NotFound)
                 }
             })?;
-            if matches.next().is_some() {
+            // Copies of one work in several libraries resolve to the first; only
+            // different works make the key ambiguous.
+            let LibraryObject::Record(first) = &found.object else {
+                unreachable!("only records answer to keys")
+            };
+            if matches
+                .any(|other| !matches!(&other.object, LibraryObject::Record(other) if first.same_work_as(other, key)))
+            {
                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
             }
             Ok(found)

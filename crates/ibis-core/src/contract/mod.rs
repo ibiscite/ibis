@@ -30,6 +30,3 @@ pub use schema::{GoldenCase, schema};
 
 mod draft;
 pub use draft::*;
-
-mod rows;
-pub use rows::*;

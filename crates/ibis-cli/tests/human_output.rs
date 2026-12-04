@@ -117,8 +117,8 @@ fn human_result_rows_cannot_inject_extra_lines_or_terminal_controls() -> Result<
             .replace("\x1b[0m", "");
         assert_eq!(text.lines().count(), 1, "{text}");
         assert!(!text.contains(['\u{1b}', '\u{202e}']));
-        // Search rows use the shared citable summary, which removes these controls.
-        assert!(text.contains("Synthetic [2Jsignals"), "{text:?}");
+        assert!(text.contains("\\u{1b}"));
+        assert!(text.contains("\\u{202e}"));
     }
     Ok(())
 }
@@ -258,6 +258,33 @@ fn errors_name_the_key_file_or_argument_and_keep_their_exit_codes() -> Result<()
         &mut said,
         "--file duplicate-one.bib --file duplicate-two.bib cite same",
         run_file(&one, &["--file", two, "cite", "same"])?,
+    );
+    // Two copies of one work, by key and DOI, cite as one reference.
+    let work = r#"{"title":"Synthetic work","issued":{"date-parts":[[2026]]},"DOI":"10.5555/invented.work"}"#;
+    let copy = library_file(
+        "work-one.json",
+        &format!(
+            r#"[{{"id":"work","citation-key":"work","type":"book","author":[{{"family":"Taylor"}}],{}]"#,
+            &work[1..]
+        ),
+    )?;
+    let other = library_file(
+        "work-two.json",
+        &format!(
+            r#"[{{"id":"work","citation-key":"work","type":"book","author":[{{"family":"Taylor"}}],"note":"Synthetic copy",{}]"#,
+            &work[1..]
+        ),
+    )?;
+    let other = other.to_str().ok_or("path")?;
+    transcript(
+        &mut said,
+        "--file work-one.json --file work-two.json cite work --format apa",
+        run_file(&copy, &["--file", other, "cite", "work", "--format", "apa"])?,
+    );
+    transcript(
+        &mut said,
+        "--file work-one.json --file work-two.json cite work --format pandoc",
+        run_file(&copy, &["--file", other, "cite", "work", "--format", "pandoc"])?,
     );
     for (typed, engine, args) in [
         (

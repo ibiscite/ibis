@@ -229,7 +229,10 @@ cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods }
 cli-spelling-match = (spelling match)
 cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
 cli-file-help = Open a { -library-formats } file, or a folder of PDFs Ibis has kept; repeat for several libraries
-cli-folder-kept = { $folder }: kept { $kept } PDFs in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
+cli-folder-kept = { $folder }: kept { $kept ->
+        [one] 1 PDF
+       *[other] { $kept } PDFs
+    } in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
 cli-folder-not-kept = Ibis has not kept this folder’s PDFs yet; run ibis sources keep --file FOLDER first.
 cli-file-unreadable = It cannot be read, or it is not a { -library-formats } library; check its permissions and contents.
 app-file-dialog-title = Choose a library
@@ -2048,6 +2051,7 @@ cli-key-duplicate = the citation key '{ $key }' is used by more than one entry{ 
 cli-key-damaged = the entry '{ $key }'{ $at } could not be read, so Ibis skips it{ $reason }; fix it in your library.
 cli-key-library-incomplete = cannot find '{ $key }': { $reason }
 cli-key-ambiguous = several references use the citation key '{ $key }'; give each one its own key in your library.
+cli-key-ambiguous-libraries = different references use the citation key '{ $key }' in these libraries: { $libraries }. Open only the one to cite from.
 cli-key-without-library = cannot look up '{ $key }': no library is open; add --file <library> or --zotero.
 cli-key-not-found-search = no reference has the citation key '{ $key }'; find the right key with: ibis search <words>
 cli-key-too-long = the citation key '{ $key }…' is too long.
@@ -2221,6 +2225,7 @@ picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }.
 picker-native-library-unreadable-hint = Choose another library file or connect Zotero.
+picker-native-zotero-sharing-off = In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to communicate with Zotero”. Ibis tries again each time it opens.
 picker-native-select-reference = Select a reference first.
 picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.
@@ -2279,7 +2284,7 @@ picker-native-copy-failed = The clipboard changed or could not be written.
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-peer = Ibis could not verify its local engine.
-picker-native-engine-newer = A newer Ibis engine is running. Build the native app with the newer Ibis.
+picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis could not start its local engine.
 picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.
@@ -2288,8 +2293,6 @@ picker-native-before-example = see
 picker-native-after-example = emphasis added
 picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
-picker-native-choose-library = Choose Source…
-picker-native-use-library = Use Library
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
 picker-native-search-glyph = Search field symbol
@@ -2301,5 +2304,6 @@ picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }
+picker-native-format-project-blocked = Open { $name } in the desktop picker to check its bibliography before citing.
 picker-native-use-usual = Use { $format } again
 picker-native-forget-format = Forget format for { $app }

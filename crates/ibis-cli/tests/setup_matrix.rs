@@ -26,51 +26,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 /// Failures reported elsewhere, each as it shows today.
-const KNOWN: &[Known] = &[
-    Known {
-        setup: SAME_DOI,
-        front: "cli",
-        case: "apa: the shared key",
-        seen: "several references use the citation key",
-        report: SHARED,
-    },
-    Known {
-        setup: SAME_DOI,
-        front: "cli",
-        case: "pandoc: the shared key",
-        seen: "several references use the citation key",
-        report: SHARED,
-    },
-    Known {
-        setup: SAME_DOI,
-        front: "mcp",
-        case: "apa: the shared key",
-        seen: "Several references use this citation key",
-        report: SHARED,
-    },
-    Known {
-        setup: ZOTERO_AND_EXPORT,
-        front: "cli",
-        case: "pandoc: the key both hold",
-        seen: "several references use the citation key",
-        report: SHARED,
-    },
-    Known {
-        setup: ZOTERO_AND_EXPORT,
-        front: "cli",
-        case: "apa: the key both hold",
-        seen: "several references use the citation key",
-        report: SHARED,
-    },
-    Known {
-        setup: "BibTeX (.bib)",
-        front: "cli",
-        case: "howpublished text is kept",
-        seen: "could not be fully converted",
-        report: "plain howpublished text is dropped with a warning that it 'is private'; reported to Core",
-    },
-];
-const SHARED: &str = "a key two libraries hold for one DOI refuses, though its search row cites; reported to Core";
+const KNOWN: &[Known] = &[];
 const SAME_DOI: &str = "BibTeX + CSL-JSON, same DOI";
 const ZOTERO_AND_EXPORT: &str = "Zotero + its Better BibTeX .bib";
 
@@ -93,6 +49,16 @@ fn cli(engine: &Engine, args: &[&str]) -> (u8, String, String) {
         String::from_utf8(errors).unwrap(),
     )
 }
+
+/// The citation key the command line cites a search hit by, if it has one.
+fn hit_key(hit: &Value) -> Option<String> {
+    hit["item"]["object"]["data"]["citation_keys"][0]["value"]
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The command line cites by citation key, so a hit without one has nothing to cite by.
+const KEYLESS: &str = "the command line cites only by citation key; a hit without one cannot be cited there";
 
 fn shown(code: u8, out: &str, err: &str) -> String {
     let err: Vec<&str> = err
@@ -378,32 +344,25 @@ fn file_libraries(matrix: &mut Matrix) {
         let engine = engine_with(&[&fixture(file)]);
         let (code, out, err) = cli(&engine, &["search", query, "--json"]);
         let reply: Value = serde_json::from_str(&out).unwrap_or_default();
-        let reference = reply["data"]["hits"][0]["row"]["reference"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        if reference.is_empty() {
-            matrix.check(
-                setup,
-                "cli",
-                "search, then cite the row",
-                &shown(code, &out, &err),
-                Err("no search row".into()),
-            );
-            continue;
-        }
-        let (code, out, err) = cli(&engine, &["cite", &reference, "--format", "apa"]);
         let expected = if setup == "CSL-JSON" {
             "(Nil, 2011)"
         } else {
             "(Doe & Roe, 2026)"
         };
+        let found = reply["data"]["hits"].as_array().is_some_and(|hits| !hits.is_empty());
         matrix.check(
             setup,
             "cli",
+            "search finds the keyless record",
+            &shown(code, &out, &err).chars().take(160).collect::<String>(),
+            if found { Ok(()) } else { Err("no search row".into()) },
+        );
+        matrix.push(
+            setup,
+            "cli",
             "apa: cite a keyless search row",
-            &shown(code, &out, &err),
-            equal(out.trim_end(), expected),
+            &shown(code, &out, &err).chars().take(160).collect::<String>(),
+            Outcome::Missing(KEYLESS),
         );
         let found = mcp_tool(&engine, "search", json!({"query":query}));
         let reply = mcp_tool(
@@ -420,18 +379,6 @@ fn file_libraries(matrix: &mut Matrix) {
                 reply["structuredContent"]["text"].as_str().unwrap_or_default(),
                 expected,
             ),
-        );
-        let (code, out, err) = cli(&engine, &["cite", &reference, "--format", "pandoc"]);
-        matrix.check(
-            setup,
-            "cli",
-            "pandoc: a keyless record refuses",
-            &shown(code, &out, &err),
-            if code != 0 && out.is_empty() && !err.is_empty() {
-                Ok(())
-            } else {
-                Err("expected a refusal with a reason".into())
-            },
         );
     }
 
@@ -532,19 +479,15 @@ fn several_libraries(matrix: &mut Matrix) {
     matrix.check(
         setup,
         "cli --json",
-        "search: one row for the DOI",
+        "search: a row for each library's copy",
         &shown(code, &out, &err).chars().take(200).collect::<String>(),
-        if hits.len() == 1 && hits[0]["row"]["candidates"].as_array().map_or(0, Vec::len) == 2 {
+        if hits.len() == 2 {
             Ok(())
         } else {
             Err(format!("{} rows", hits.len()))
         },
     );
-    let row = hits
-        .first()
-        .and_then(|hit| hit["row"]["reference"].as_str())
-        .unwrap_or_default()
-        .to_owned();
+    let row = hits.first().and_then(hit_key).unwrap_or_default();
     for (format, expected) in [("apa", "(Vale & Øster, 2024)"), ("pandoc", "[@vale2024]")] {
         let (code, out, err) = cli(&engine, &["cite", &row, "--format", format]);
         matrix.check(
@@ -791,52 +734,51 @@ fn zotero(matrix: &mut Matrix) {
         let engine = Engine::with_zotero_port(server.port).unwrap();
         let (code, out, err) = cli(&engine, &["--zotero", "search", "lanterns", "--json"]);
         let reply: Value = serde_json::from_str(&out).unwrap_or_default();
-        let reference = reply["data"]["hits"][0]["row"]["reference"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
+        let found = reply["data"]["hits"].as_array().is_some_and(|hits| !hits.is_empty());
+        let shown_search = shown(code, &out, &err).chars().take(160).collect::<String>();
         matrix.check(
             setup,
             "cli",
             "search",
-            &shown(code, &out, &err).chars().take(160).collect::<String>(),
-            if reference.is_empty() {
-                Err("no row".into())
-            } else {
-                Ok(())
-            },
+            &shown_search,
+            if found { Ok(()) } else { Err("no row".into()) },
         );
-        let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "apa"]);
-        matrix.check(
-            setup,
-            "cli",
-            "apa",
-            &shown(code, &out, &err),
-            equal(out.trim_end(), "(Vale & Øster, 2024)"),
-        );
-        let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "pandoc"]);
-        let check = if pandoc.is_empty() {
-            if code != 0 && out.is_empty() {
-                Ok(())
-            } else {
-                Err("expected a refusal: no key".into())
-            }
+        if let Some(reference) = reply["data"]["hits"].get(0).and_then(hit_key) {
+            let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "apa"]);
+            matrix.check(
+                setup,
+                "cli",
+                "apa",
+                &shown(code, &out, &err),
+                equal(out.trim_end(), "(Vale & Øster, 2024)"),
+            );
+            let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "pandoc"]);
+            matrix.check(
+                setup,
+                "cli",
+                "pandoc",
+                &shown(code, &out, &err),
+                equal(out.trim_end(), pandoc),
+            );
+            let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "scannable-cite"]);
+            matrix.check(
+                setup,
+                "cli",
+                "scannable-cite (RTF/ODF Scan)",
+                &shown(code, &out, &err),
+                if out.contains("zu:0:VALEK234") {
+                    Ok(())
+                } else {
+                    Err("expected the Zotero item key".into())
+                },
+            );
         } else {
-            equal(out.trim_end(), pandoc)
-        };
-        matrix.check(setup, "cli", "pandoc", &shown(code, &out, &err), check);
-        let (code, out, err) = cli(&engine, &["--zotero", "cite", &reference, "--format", "scannable-cite"]);
-        matrix.check(
-            setup,
-            "cli",
-            "scannable-cite (RTF/ODF Scan)",
-            &shown(code, &out, &err),
-            if out.contains("zu:0:VALEK234") {
-                Ok(())
-            } else {
-                Err("expected the Zotero item key".into())
-            },
-        );
+            for case in ["apa", "scannable-cite (RTF/ODF Scan)"] {
+                matrix.push(setup, "cli", case, &shown_search, Outcome::Missing(KEYLESS));
+            }
+            let outcome = Outcome::Unsupported("Pandoc cites only by citation key");
+            matrix.push(setup, "cli", "pandoc", &shown_search, outcome);
+        }
         let found = mcp_tool(&engine, "search", json!({"query":"lanterns"}));
         let item = json!([{"ref":found["structuredContent"]["hits"][0]["ref"]}]);
         let reply = mcp_tool(&engine, "cite", json!({"items":item,"format":"pandoc"}));

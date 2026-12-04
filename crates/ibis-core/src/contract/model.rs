@@ -75,25 +75,6 @@ impl ItemRef {
     }
 }
 
-/// The records a search row can cite. All identifiers are safe to pass back.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SearchRow {
-    pub id: String,
-    pub reference: String,
-    pub doi: Option<String>,
-    pub representative: String,
-    pub candidates: Vec<SearchCandidate>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct SearchCandidate {
-    pub record_id: String,
-    pub library_id: LibraryId,
-    pub source_label: String,
-    pub key: Option<String>,
-    pub fingerprint: Fingerprint,
-}
-
 /// Lowercase hexadecimal, the form every fingerprint has always used.
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
@@ -192,6 +173,16 @@ impl Record {
     /// Whether citing `key` can mean this record.
     pub fn answers_to(&self, key: &str) -> bool {
         self.lookup_keys().any(|candidate| candidate == key)
+    }
+
+    /// Copies of one work in two libraries: both currently use this key and
+    /// share a DOI, so the key names that work rather than two references.
+    pub fn same_work_as(&self, other: &Record, key: &str) -> bool {
+        self.citation_key() == Ok(Some(key))
+            && other.citation_key() == Ok(Some(key))
+            && crate::identifier::record_doi(self)
+                .zip(crate::identifier::record_doi(other))
+                .is_some_and(|(left, right)| left == right)
     }
 
     fn lookup_keys(&self) -> impl Iterator<Item = &str> {
@@ -557,7 +548,9 @@ impl Snapshot {
             if let LibraryObject::Record(record) = &object.object {
                 for key in record.lookup_keys() {
                     let owner = key_owners.entry(key.to_owned()).or_insert(Some(position));
-                    if *owner != Some(position) {
+                    // The first copy of a work answers for its key.
+                    let same_work = |owner: usize| matches!(&objects[owner].object, LibraryObject::Record(first) if first.same_work_as(record, key));
+                    if owner.is_some_and(|owner| owner != position && !same_work(owner)) {
                         *owner = None;
                     }
                 }

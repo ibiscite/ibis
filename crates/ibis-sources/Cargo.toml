@@ -22,7 +22,7 @@ ibis-os = { path = "../ibis-os" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["raw_value"] }
 thiserror = "2.0.21"
-rusqlite = { version = "0.41.0", default-features = false, features = ["bundled", "hooks", "limits"] }
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled", "hooks", "limits"] }
 ryu-js = "1.0.3"
 quick-xml = { version = "=0.42.0", optional = true }
 # The PDF reader: pure Rust, and it forbids unsafe code.
@@ -38,7 +38,7 @@ notify = "8.2.0"
 unicode-normalization = "0.1.26"
 
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31.3", default-features = false, features = ["fs", "poll", "resource", "signal", "user"] }
+nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", "resource", "signal", "user"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 xattr = "1.6.1"
@@ -62,7 +62,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_System_IO", "Win32_Securi
 [dev-dependencies]
 tempfile = "3.27.0"
 # Tests only: they build Zotero databases.
-rusqlite = { version = "0.41.0", features = ["bundled", "hooks"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 insta = { version = "1.49.0", features = ["json"] }
 proptest = "1.12.0"
 

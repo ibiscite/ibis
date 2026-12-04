@@ -125,7 +125,8 @@ class CiResultTest(unittest.TestCase):
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")
         self.assertEqual(identity["run"], "bash scripts/check.sh identities")
-        self.assertEqual(identity["if"], "github.event_name != 'merge_group'")
+        # The queue checks the commits main will hold, as a push to main does.
+        self.assertNotIn("if", identity)
 
     def test_weekly_advisory_run_reuses_the_dependency_job(self):
         events = self.workflow.get("on", self.workflow.get(True))

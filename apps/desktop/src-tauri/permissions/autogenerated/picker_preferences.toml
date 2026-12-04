@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-picker-preferences"
+description = "Enables the picker_preferences command without any pre-configured scope."
+commands.allow = ["picker_preferences"]
+
+[[permission]]
+identifier = "deny-picker-preferences"
+description = "Denies the picker_preferences command without any pre-configured scope."
+commands.deny = ["picker_preferences"]

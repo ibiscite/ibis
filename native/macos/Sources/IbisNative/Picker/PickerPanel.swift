@@ -342,23 +342,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
-        if store.libraryChooser != nil {
-            if modifiers.isEmpty, key == .upArrow || key == .downArrow {
-                store.moveLibraryChoice(key == .upArrow ? -1 : 1)
-                return true
-            }
-            if modifiers.isEmpty, isReturn {
-                if !event.isARepeat { store.confirmLibraryChoice() }
-                return true
-            }
-            if modifiers.isEmpty, character == "\u{1b}" {
-                if !event.isARepeat { store.cancelLibraryChooser() }
-                return true
-            }
-            // Tab visits the chooser's native controls. VoiceOver keeps its shortcuts.
-            return searchFocused && character != "\t" && character != "\u{19}"
-                && !modifiers.isSuperset(of: [.control, .option])
-        }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab adds; Shift-Tab moves to the footer when it is shown. Neither leaves search otherwise.
             if modifiers.isEmpty {
