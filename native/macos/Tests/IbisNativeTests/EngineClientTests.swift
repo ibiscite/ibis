@@ -218,7 +218,7 @@ final class EngineClientTests: XCTestCase {
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         var textResets: [Bool] = []
-        let preferences = NativePreferences(engine: fixture.client(binary: helper)) { _, resetText in
+        let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _, resetText in
             textResets.append(resetText)
         }
         preferences.read()

@@ -30,6 +30,7 @@ enum ReviewState: String, CaseIterable {
 
     case reloading
     case permissionGuide = "permission-guide"
+    case settingsSearch = "settings-search"
 
     private enum Surface: String {
         case picker, settings
@@ -124,7 +125,8 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast: .general
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
+             .settingsSearch: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
         default: nil
@@ -207,6 +209,11 @@ enum ReviewState: String, CaseIterable {
                 }
                 settings.useLargerTextForReview()
                 await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
+            }
+            if self == .settingsSearch {
+                // A query that finds rows on more than one pane.
+                settings.searchForReview("paste")
+                await waitFor("search results") { !settings.reviewMatches.isEmpty }
             }
             _ = await readyWindows { [window] }
             report("\(window.windowNumber)")
