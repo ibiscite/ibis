@@ -43,17 +43,42 @@ fn flavors<'a>(content: ClipboardContent<'a>, transient: bool) -> Vec<Flavor<'a>
 /// The final sequence of a write no other app changed, or `None`. The
 /// caller holds the owner's lock, so no other Ibis copy can take the same
 /// HWND's ownership between closing the write and proving its sequence.
+/// Without a sequence for a paste ticket, an unchanged transient write
+/// is republished as an ordinary copy under the same lock.
 #[cfg(target_os = "windows")]
 pub fn write(owner: usize, content: ClipboardContent<'_>, transient: bool) -> Result<Option<u32>, String> {
     let owner = owner as clipboard_win::types::HWND;
+    use clipboard_win::Clipboard;
+    // About 100 ms in all: 20 retries, 5 ms apart.
+    let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
+    let formats = publish(content, transient)?;
+    // CloseClipboard can advance the sequence again when Windows adds
+    // synthesized text formats.
+    let written = WindowsWrite {
+        formats,
+        sequence: sequence(),
+    };
+    drop(open);
+    let completed = windows_sequence(owner, &written);
+    if transient
+        && completed.is_none()
+        && let Ok(_open) = Clipboard::new_attempts_for(owner, 20)
+        && written.sequence_while_open(owner).is_some()
+    {
+        // Keep the clipboard open between the proof and the ordinary copy.
+        publish(content, false)?;
+    }
+    Ok(completed)
+}
+
+/// Publish while the clipboard is open for the owner.
+#[cfg(target_os = "windows")]
+fn publish(content: ClipboardContent<'_>, transient: bool) -> Result<Vec<u32>, String> {
     use clipboard_win::{
-        Clipboard,
         formats::{CF_UNICODETEXT, Html},
         options::NoClear,
         raw,
     };
-    // About 100 ms in all: 20 retries, 5 ms apart.
-    let open = Clipboard::new_attempts_for(owner, 20).map_err(|_| FAILED.to_string())?;
     raw::empty().map_err(|_| FAILED.to_string())?;
     let flavors = flavors(content, transient);
     let mut formats = Vec::with_capacity(flavors.len());
@@ -72,30 +97,17 @@ pub fn write(owner: usize, content: ClipboardContent<'_>, transient: bool) -> Re
         written.map_err(|_| FAILED.to_string())?;
         formats.push(format);
     }
-    // Sample after every SetClipboardData, including the exclusions.
-    // CloseClipboard can advance the sequence again when Windows adds
-    // synthesized text formats.
-    let written = WindowsWrite {
-        formats,
-        sequence: sequence(),
-    };
-    drop(open);
-    Ok(windows_sequence(owner, &written))
+    Ok(formats)
 }
 
 #[cfg(target_os = "windows")]
 fn windows_sequence(owner: clipboard_win::types::HWND, written: &WindowsWrite) -> Option<u32> {
-    let owner = std::ptr::NonNull::new(owner)?;
     // Reopening without emptying leaves ownership intact and prevents a
     // foreign write during this proof. If another app wins the close/reopen
     // race, copy succeeds but automatic paste has no receipt. Never read data
     // (including a potentially blocked foreign delayed-rendering format).
     let _open = clipboard_win::Clipboard::new().ok()?;
-    if clipboard_win::get_owner() != Some(owner) {
-        return None;
-    }
-    let completed = WindowsWrite::capture();
-    written.completed_sequence(completed.sequence, &completed.formats)
+    written.sequence_while_open(owner)
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -107,10 +119,25 @@ struct WindowsWrite {
 #[cfg(any(target_os = "windows", test))]
 impl WindowsWrite {
     #[cfg(target_os = "windows")]
+    fn sequence_while_open(&self, owner: clipboard_win::types::HWND) -> Option<u32> {
+        let owns = clipboard_win::get_owner().is_some_and(|current| current.as_ptr() == owner);
+        self.owned_sequence(owns, &Self::capture())
+    }
+
+    #[cfg(target_os = "windows")]
     fn capture() -> Self {
         Self {
             formats: clipboard_win::EnumFormats::new().collect(),
             sequence: sequence(),
+        }
+    }
+
+    /// A write is safe to republish only if its owner and sequence still match.
+    fn owned_sequence(&self, owns: bool, current: &Self) -> Option<u32> {
+        if owns {
+            self.completed_sequence(current.sequence, &current.formats)
+        } else {
+            None
         }
     }
 
@@ -194,6 +221,24 @@ mod tests {
         );
         // A removed representation cannot pass even with a matching count.
         assert_eq!(written.completed_sequence(Some(7), &[49_152, 13, 1, 7, 16]), None);
+    }
+
+    #[test]
+    fn windows_clipboard_republish_requires_ownership_and_an_unchanged_write() {
+        let written = WindowsWrite {
+            sequence: Some(24),
+            formats: vec![49_152, 49_153, 49_154, 13],
+        };
+        let mut current = WindowsWrite {
+            sequence: Some(25),
+            formats: vec![49_152, 49_153, 49_154, 13, 1],
+        };
+        assert_eq!(written.owned_sequence(true, &current), Some(25));
+        assert_eq!(written.owned_sequence(false, &current), None);
+        current.sequence = Some(26);
+        assert_eq!(written.owned_sequence(true, &current), None);
+        current.sequence = None;
+        assert_eq!(written.owned_sequence(true, &current), None);
     }
 
     #[test]

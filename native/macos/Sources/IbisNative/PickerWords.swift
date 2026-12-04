@@ -454,7 +454,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "Open Source",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
-            .pickerNativeSettingsGiveBackDescription: "On by default. Ibis restores your previous clipboard a second after a paste when macOS allows it. It skips passwords and other concealed data, promised files, and copies made in Ibis.",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets it read the clipboard without asking. Passwords and other private copies, promised files and text copied in Ibis are never put back. An app that is slow to read a paste could get your earlier copy instead.",
             .pickerNativeSettingsGiveBackLine: "Restores your previous clipboard a second after a paste.",
             .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
