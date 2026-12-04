@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-finish-paste-guide"
+description = "Enables the finish_paste_guide command without any pre-configured scope."
+commands.allow = ["finish_paste_guide"]
+
+[[permission]]
+identifier = "deny-finish-paste-guide"
+description = "Denies the finish_paste_guide command without any pre-configured scope."
+commands.deny = ["finish_paste_guide"]

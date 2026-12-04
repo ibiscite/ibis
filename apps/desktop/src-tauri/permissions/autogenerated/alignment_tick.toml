@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-alignment-tick"
+description = "Enables the alignment_tick command without any pre-configured scope."
+commands.allow = ["alignment_tick"]
+
+[[permission]]
+identifier = "deny-alignment-tick"
+description = "Denies the alignment_tick command without any pre-configured scope."
+commands.deny = ["alignment_tick"]

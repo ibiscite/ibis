@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copy-project-entry"
+description = "Enables the copy_project_entry command without any pre-configured scope."
+commands.allow = ["copy_project_entry"]
+
+[[permission]]
+identifier = "deny-copy-project-entry"
+description = "Denies the copy_project_entry command without any pre-configured scope."
+commands.deny = ["copy_project_entry"]

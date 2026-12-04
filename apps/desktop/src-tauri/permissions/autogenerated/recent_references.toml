@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-recent-references"
+description = "Enables the recent_references command without any pre-configured scope."
+commands.allow = ["recent_references"]
+
+[[permission]]
+identifier = "deny-recent-references"
+description = "Denies the recent_references command without any pre-configured scope."
+commands.deny = ["recent_references"]

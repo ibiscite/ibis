@@ -668,7 +668,7 @@ pub(super) fn search_notes(
                 .ok()
                 .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
                 .map(|time| {
-                    time.to_zoned(jiff::tz::TimeZone::system())
+                    time.to_zoned_datetime(jiff::tz::TimeZone::system())
                         .strftime("%-I:%M %p")
                         .to_string()
                 });
