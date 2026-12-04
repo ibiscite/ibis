@@ -2,9 +2,7 @@
 #![cfg(test)]
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
-use std::path::PathBuf;
-#[cfg(unix)]
-use std::process::Command;
+use std::{io::ErrorKind, path::PathBuf, process::Output};
 
 fn directory(name: &str) -> PathBuf {
     let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("terminal-kit-{name}-{}", std::process::id()));
@@ -184,28 +182,24 @@ fn zotero_without_a_running_service_is_explicitly_unchecked_and_does_not_read_ho
 
 #[cfg(unix)]
 #[test]
-fn bash_completes_commands_flags_and_values_in_their_real_contexts() {
-    let generated = TestHome::new()
-        .unwrap()
-        .command(IBIS)
-        .args(["completions", "bash"])
-        .output()
-        .unwrap_or_else(|error| panic!("{error}"));
-    assert!(generated.status.success());
-    let script = String::from_utf8(generated.stdout).unwrap_or_default();
-    for (words, index, expected, excluded) in [
-        ("ibis doc", 1, "doctor", "--locator"),
-        ("ibis cite --lo", 2, "--locator", "--config"),
-        ("ibis cite synthetic --omit-author --lo", 4, "--locator", "--config"),
-        ("ibis --file cite doctor --co", 4, "--config", "--locator"),
-        ("ibis cite --format pa", 3, "pandoc", "doctor"),
-        ("ibis cite --format = pa", 4, "pandoc", "doctor"),
-        ("ibis cite --format=pa", 2, "--format=pandoc", "doctor"),
-        ("ibis completions ba", 2, "bash", "doctor"),
-        ("ibis help se", 2, "search", "--locator"),
-        ("ibis help ci", 2, "cite", "doctor"),
-    ] {
-        let output = Command::new("bash")
+fn bash_completions_find_commands_flags_and_values_in_context() {
+    let home = TestHome::new().unwrap();
+    if !shell_available(&home, "bash", &["--version"]) {
+        eprintln!("bash not found; skipping bash completion integration");
+        return;
+    }
+    let script = completion_script(&home, "bash");
+    std::fs::write(home.path().join("invented refs.bib"), "").unwrap();
+    let bash_cases = [
+        ("ibis cite --format = pa", "pandoc", "doctor"),
+        ("ibis --file inv", "invented refs.bib", "doctor"),
+        ("ibis --file=inv", "--file=invented refs.bib", "doctor"),
+    ];
+    for &(words, expected, excluded) in COMPLETIONS.iter().chain(&bash_cases) {
+        let index = words.split_whitespace().count() - 1;
+        let output = home
+            .command("bash")
+            .current_dir(home.path())
             .args([
                 "--noprofile",
                 "--norc",
@@ -216,10 +210,152 @@ fn bash_completes_commands_flags_and_values_in_their_real_contexts() {
             ])
             .output()
             .unwrap_or_else(|error| panic!("{error}"));
-        assert!(output.status.success(), "{:?}", output.stderr);
-        let results = String::from_utf8(output.stdout).unwrap_or_default();
-        assert!(results.lines().any(|line| line == expected), "{words}: {results}");
-        assert!(!results.lines().any(|line| line == excluded), "{words}: {results}");
+        assert_completion(output, words, expected, excluded);
+    }
+}
+
+const COMPLETIONS: &[(&str, &str, &str)] = &[
+    ("ibis doc", "doctor", "--locator"),
+    ("ibis cite --lo", "--locator", "--config"),
+    ("ibis cite synthetic --omit-author --lo", "--locator", "--config"),
+    ("ibis --file cite doctor --co", "--config", "--locator"),
+    ("ibis --file x.bib cite --lo", "--locator", "--config"),
+    ("ibis --file=x.bib cite --lo", "--locator", "--config"),
+    ("ibis agents se", "setup", "search"),
+    ("ibis agents setup --dr", "--dry-run", "--format"),
+    ("ibis settings import --dr", "--dry-run", "--format"),
+    ("ibis agents synthetic setup --", "--help", "--dry-run"),
+    ("ibis cite --format pa", "pandoc", "doctor"),
+    ("ibis cite --format=pa", "--format=pandoc", "doctor"),
+    ("ibis completions ba", "bash", "doctor"),
+    ("ibis completions po", "powershell", "doctor"),
+    ("ibis help se", "search", "--locator"),
+    ("ibis help ci", "cite", "doctor"),
+];
+
+fn shell_available(home: &TestHome, shell: &str, args: &[&str]) -> bool {
+    match home.command(shell).args(args).output() {
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        result => {
+            let output = result.unwrap();
+            assert!(output.status.success(), "{shell}: {:?}", output.stderr);
+            true
+        }
+    }
+}
+
+fn completion_script(home: &TestHome, shell: &str) -> String {
+    let output = home.command(IBIS).args(["completions", shell]).output().unwrap();
+    assert!(output.status.success(), "{shell}: {:?}", output.stderr);
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn assert_completion(output: Output, line: &str, expected: &str, excluded: &str) {
+    assert!(output.status.success(), "{line}: {:?}", output.stderr);
+    let results = String::from_utf8(output.stdout).unwrap();
+    let candidates = || results.lines().map(|line| line.split('\t').next().unwrap_or_default());
+    assert!(candidates().any(|candidate| candidate == expected), "{line}: {results}");
+    assert!(
+        !candidates().any(|candidate| candidate == excluded),
+        "{line}: {results}"
+    );
+}
+
+#[test]
+fn zsh_completions_find_commands_flags_and_values_in_context() {
+    let home = TestHome::new().unwrap();
+    if !shell_available(&home, "zsh", &["--version"]) {
+        eprintln!("zsh not found; skipping zsh completion integration");
+        return;
+    }
+    let script = completion_script(&home, "zsh");
+    // compadd and compset need an interactive completion widget. Model their
+    // prefix matching and replacement while running Ibis's real function.
+    let harness = r#"
+compadd() {
+  shift
+  local candidate
+  for candidate in "$@"; do
+    if [[ "$candidate" == "$PREFIX"* ]]; then
+      printf '%s\n' "$IPREFIX$candidate"
+    fi
+  done
+  return 0
+}
+compset() {
+  IPREFIX="${PREFIX%%=*}="
+  PREFIX="${PREFIX#*=}"
+}
+words=("$@")
+CURRENT=$#
+PREFIX="${words[CURRENT]}" IPREFIX=''
+_ibis
+"#;
+    let program = format!("autoload -Uz compinit; compinit -Di\n{script}\n{harness}");
+    for &(line, expected, excluded) in COMPLETIONS {
+        let output = home
+            .command("zsh")
+            .args(["-f", "-c", &program, "zsh"])
+            .args(line.split_whitespace())
+            .output()
+            .unwrap();
+        assert_completion(output, line, expected, excluded);
+    }
+}
+
+#[test]
+fn fish_completions_find_commands_flags_and_values_in_context() {
+    let home = TestHome::new().unwrap();
+    let script = completion_script(&home, "fish");
+    if !shell_available(&home, "fish", &["--version"]) {
+        eprintln!("fish not found; skipping fish completion integration");
+        return;
+    }
+    for &(line, expected, excluded) in COMPLETIONS {
+        let output = home
+            .command("fish")
+            .args(["--no-config", "-c", &format!("{script}\ncomplete -C '{line}'")])
+            .output()
+            .unwrap();
+        assert_completion(output, line, expected, excluded);
+    }
+}
+
+#[test]
+fn powershell_completions_find_commands_flags_and_values_in_context() {
+    let home = TestHome::new().unwrap();
+    let script = home.path().join("completions.ps1");
+    std::fs::write(&script, completion_script(&home, "powershell")).unwrap();
+    let shells = ["pwsh"].into_iter().chain(cfg!(windows).then_some("powershell.exe"));
+    let options = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"];
+    let mut ran = false;
+    for shell in shells {
+        if !shell_available(&home, shell, &[&options[..], &["exit 0"]].concat()) {
+            continue;
+        }
+        ran = true;
+        let binary_dir = std::path::Path::new(IBIS).parent().unwrap();
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path =
+            std::env::join_paths(std::iter::once(binary_dir.into()).chain(std::env::split_paths(&path))).unwrap();
+        for &(line, expected, excluded) in COMPLETIONS {
+            let output = home
+                .command(shell)
+                .args(options)
+                .arg(
+                    "$ErrorActionPreference = 'Stop'; Invoke-Expression (Get-Content -Raw -Encoding UTF8 -LiteralPath $env:IBIS_TEST_SCRIPT); \
+                     $line = $env:IBIS_TEST_LINE; [System.Management.Automation.CommandCompletion]::CompleteInput($line, $line.Length, $null).CompletionMatches | % CompletionText",
+                )
+                .env("PATH", &path)
+                .env("IBIS_TEST_SCRIPT", &script)
+                .env("IBIS_TEST_LINE", line)
+                .output()
+                .unwrap();
+            assert_completion(output, line, expected, excluded);
+        }
+    }
+    if !ran {
+        eprintln!("PowerShell not found; skipping PowerShell completion integration");
     }
 }
 
@@ -246,7 +382,8 @@ fn a_non_utf8_source_path_is_reported_without_a_panic_or_path_disclosure() {
 #[test]
 fn fzf_recipe_cites_identities_and_refuses_a_changed_selection_or_failed_source() {
     use std::os::unix::fs::PermissionsExt;
-    if Command::new("jq").arg("--version").output().is_err() {
+    let home = TestHome::new().unwrap();
+    if home.command("jq").arg("--version").output().is_err() {
         eprintln!("recipe integration needs jq; generation and Rust scenarios still run");
         return;
     }
@@ -258,7 +395,7 @@ fn fzf_recipe_cites_identities_and_refuses_a_changed_selection_or_failed_source(
         .parent()
         .unwrap_or(&dir);
     let run = || {
-        Command::new("bash")
+        home.command("bash")
             .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/recipes/ibis-fzf"))
             .arg(&library)
             .arg("Invented")
