@@ -15,6 +15,7 @@ struct PickerNoticeLine: View {
                 .frame(width: grid.icon)
                 .accessibilityHidden(true)
             Text(text)
+                .pickerText(.quiet, grid)
                 .lineLimit(1)
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -28,7 +29,9 @@ struct PickerNoticeLine: View {
                 }
             }
         }
-        .pickerText(.quiet, grid)
+        .font(grid.textFont(.quiet))
+        // The notice line is shorter than the footer, so its buttons are a size smaller.
+        .controlSize(grid.noticeControlSize)
         .padding(.leading, grid.edge)
         .padding(.trailing, grid.trailing)
         .frame(height: grid.status)
@@ -38,8 +41,7 @@ struct PickerNoticeLine: View {
         let title = store.title(command)
         return actionButton(command, title: title)
             .focused(focus, equals: .notice(command))
-            .help(title)
-            .accessibilityHint(store.key(for: command)?.glyph ?? "")
+            .help(PickerActionKey.help(title, glyph: store.key(for: command)?.glyph))
             .layoutPriority(1)
     }
 
@@ -56,8 +58,9 @@ struct PickerNoticeLine: View {
             .pickerKeyboardFocus(activate: perform)
             .accessibilityLabel(title)
         } else {
-            PickerTextAction(title, grid: grid, key: store.key(for: command)?.glyph, perform: perform)
-                .pickerKeyboardFocus()
+            Button(title, action: perform)
+                .buttonStyle(.bordered)
+                .pickerKeyboardFocus(activate: perform)
         }
     }
 

@@ -34,6 +34,44 @@ private struct Screenshot {
             + 0.0722 * Self.linear[Int(rgba[offset + 2])]
     }
 
+    /// The luminance most pixels share inside the text's bounds: the window's
+    /// own surface, never the backdrop around it.
+    func surface(in box: CGRect) -> Double {
+        var bins = [Int](repeating: 0, count: 64)
+        let top = max(0, Int((1 - box.maxY) * Double(height)))
+        let bottom = min(height, Int(ceil((1 - box.minY) * Double(height))))
+        let left = max(0, Int(box.minX * Double(width)))
+        let right = min(width, Int(ceil(box.maxX * Double(width))))
+        for y in stride(from: top, to: bottom, by: 2) {
+            for x in stride(from: left, to: right, by: 2) { bins[min(63, Int(luminance(x: x, y: y) * 64))] += 1 }
+        }
+        return (Double(bins.indices.max { bins[$0] < bins[$1] } ?? 0) + 0.5) / 64
+    }
+
+    /// Whether the word's fill ends just above and just below the line, as a
+    /// button's bezel does. A selected result row's fill runs on into the
+    /// row's other line.
+    func isEnclosed(_ box: CGRect, background: Double) -> Bool {
+        let top = Int((1 - box.maxY) * Double(height)), bottom = Int((1 - box.minY) * Double(height))
+        let reach = Int(Double(bottom - top) * 0.8)
+        let left = max(0, Int(box.minX * Double(width))), right = min(width, Int(box.maxX * Double(width)))
+        func differs(_ y: Int) -> Bool {
+            guard y >= 0, y < height, right > left else { return true }
+            let row = stride(from: left, to: right, by: 2).map { luminance(x: $0, y: y) }.sorted()
+            return abs(row[row.count / 2] - background) > 0.03
+        }
+        return differs(top - reach) && differs(bottom + reach)
+    }
+
+    /// The footer's own glass, read in the gap left of the Actions button's bezel.
+    func glass(leftOf box: CGRect) -> Double? {
+        let x = Int((box.minX - box.height * 1.2 * Double(height) / Double(width)) * Double(width))
+        let top = Int((1 - box.maxY) * Double(height)), bottom = Int((1 - box.minY) * Double(height))
+        guard x >= 0, top >= 0, bottom <= height, bottom > top else { return nil }
+        let column = (top..<bottom).map { luminance(x: x, y: $0) }.sorted()
+        return column[column.count / 2]
+    }
+
     func contrast(in box: CGRect) -> (ratio: Double, background: Double)? {
         let left = max(0, Int(box.minX * Double(width)))
         let right = min(width, Int(ceil(box.maxX * Double(width))))
@@ -56,9 +94,9 @@ private struct Screenshot {
     }
 }
 
-private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double)
+private typealias Reading = (text: String, ratio: Double, box: CGRect, background: Double, enclosed: Bool)
 
-private func measure(_ url: URL) throws -> [[Reading]] {
+private func measure(_ url: URL) throws -> (lines: [[Reading]], surface: Double, glass: Double?) {
     guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
           let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
         throw CocoaError(.fileReadCorruptFile)
@@ -76,17 +114,21 @@ private func measure(_ url: URL) throws -> [[Reading]] {
         }
     }
     try VNImageRequestHandler(cgImage: image).perform([request])
-    return (request.results ?? []).compactMap { observation -> [Reading]? in
+    let lines = (request.results ?? []).compactMap { observation -> [Reading]? in
         guard let text = observation.topCandidates(1).first else { return nil }
         let words = text.string.split(whereSeparator: \.isWhitespace).compactMap { token -> Reading? in
             // Vision can identify an icon or visual separator as punctuation.
             guard token.contains(where: { $0.isLetter || $0.isNumber }),
                   let word = try? text.boundingBox(for: token.startIndex..<token.endIndex),
                   let contrast = pixels.contrast(in: word.boundingBox) else { return nil }
-            return (String(token), contrast.ratio, word.boundingBox, contrast.background)
+            return (String(token), contrast.ratio, word.boundingBox, contrast.background,
+                    pixels.isEnclosed(word.boundingBox, background: contrast.background))
         }
         return words.isEmpty ? nil : words
     }
+    let bounds = lines.joined().map(\.box).reduce(CGRect.null) { $0.union($1) }
+    let actions = lines.joined().first { $0.text == "Actions" }
+    return (lines, bounds.isNull ? 0 : pixels.surface(in: bounds), actions.flatMap { pixels.glass(leftOf: $0.box) })
 }
 
 /// Vision can read the Settings magnifier and sidebar symbols as letters.
@@ -120,6 +162,54 @@ private func isSelectedAppearanceSegment(_ reading: Reading, among readings: [Re
         && abs(reading.background - dark.background) > 0.04
 }
 
+/// A word on a fill that is not the panel's own surface may sit inside a
+/// system button: the default button's accent, a bordered button's bezel or
+/// a disabled control. The system draws that text; the floor is for Ibis's
+/// own. A button's fill ends just above and below its title, and footer
+/// buttons share the Actions button's row on a fill other than the footer's
+/// glass, which holds Ibis's own citation text. A selected result row is
+/// Ibis's own drawing: its fill runs on into the row's other line.
+private func isOnSystemControl(_ reading: Reading, surface: Double, glass: Double?, among words: [Reading]) -> Bool {
+    guard abs(reading.background - surface) > 0.04 else { return false }
+    let footer = words.first(where: { $0.text == "Actions" })?.box
+    let onFooter = footer.map { abs(reading.box.midY - $0.midY) < $0.height / 2 } ?? false
+        && glass.map { abs(reading.background - $0) > 0.04 } ?? false
+    // A title's words share one bezel; the rounded ends can hide it from one word.
+    let enclosed = reading.enclosed || words.contains { other in
+        other.enclosed && abs(other.background - reading.background) < 0.02
+            && abs(other.box.midY - reading.box.midY) < reading.box.height / 2
+            && min(abs(other.box.minX - reading.box.maxX), abs(reading.box.minX - other.box.maxX)) < reading.box.height
+    }
+    guard enclosed || onFooter else { return false }
+    return !words.contains { other in
+        let rise = abs(other.box.midY - reading.box.midY)
+        return !other.enclosed && abs(other.background - reading.background) < 0.02
+            && rise > reading.box.height / 2 && rise < reading.box.height * 2.5
+            && other.box.maxX > reading.box.minX - reading.box.height * 4
+            && other.box.minX < reading.box.maxX + reading.box.height * 4
+    }
+}
+
+/// The paste permission alert is the system's own. Its two buttons stack
+/// on the lowest two rows.
+private func isAlertButton(_ reading: Reading, state: Substring, among words: [Reading]) -> Bool {
+    guard state == "permission" else { return false }
+    let below = words.filter { $0.box.midY < reading.box.midY - reading.box.height / 2 }
+    let rows = below.reduce(into: [CGFloat]()) { rows, word in
+        if !rows.contains(where: { abs($0 - word.box.midY) < word.box.height / 2 }) { rows.append(word.box.midY) }
+    }
+    return rows.count < 2
+}
+
+/// States whose footer controls are disabled by design; WCAG exempts inactive controls.
+private let inactiveFooterStates: Set<String> = ["no-matches", "reloading"]
+
+private func isInactiveFooter(_ reading: Reading, state: Substring, among words: [Reading]) -> Bool {
+    guard inactiveFooterStates.contains(String(state)), let lowest = words.min(by: { $0.box.midY < $1.box.midY })
+    else { return false }
+    return abs(reading.box.midY - lowest.box.midY) < lowest.box.height
+}
+
 // Compare two roles on the same Settings card. A palette test alone cannot
 // catch a view that draws its label with an inherited foreground style.
 private func settingsInk(in lines: [[Reading]]) -> (label: Double, quiet: Double)? {
@@ -140,7 +230,8 @@ for path in screenshots {
         let state = shot.split(separator: "-", maxSplits: 1).last ?? ""
         let settings = state.hasPrefix("settings-")
         let rightToLeft = state == "settings-right-to-left"
-        let lines = try measure(url).map { line in
+        let measured = try measure(url)
+        let lines = measured.lines.map { line in
             line.filter { !settings || !isSettingsIcon($0.box, rightToLeft: rightToLeft) }
         }.filter { !$0.isEmpty }
         if ["settings-general", "settings-general-larger", "settings-general-increase-contrast"].contains(state) {
@@ -159,16 +250,26 @@ for path in screenshots {
         let words = lines.flatMap { $0 }
         let prompt = settings ? lines.flatMap { settingsSearchPrompt(in: $0, rightToLeft: rightToLeft) } : []
         let readings = words.filter { word in
-            guard settings, word.ratio < minimumContrast else { return true }
+            guard word.ratio < minimumContrast else { return true }
             let role: String
-            if prompt.contains(where: { $0.box == word.box }) {
+            if !settings {
+                if isOnSystemControl(word, surface: measured.surface, glass: measured.glass, among: words) {
+                    role = "a system control's own drawing"
+                } else if isAlertButton(word, state: state, among: words) {
+                    role = "the system alert's own buttons"
+                } else if isInactiveFooter(word, state: state, among: words) {
+                    role = "a disabled footer control"
+                } else {
+                    return true
+                }
+            } else if prompt.contains(where: { $0.box == word.box }) {
                 role = "the native Settings search prompt"
             } else if isSelectedAppearanceSegment(word, among: words) {
                 role = "the native selected Appearance segment"
             } else {
                 return true
             }
-            print(String(format: "contrast %@: %.2f:1 for %@ (documented departure)", shot, word.ratio, role))
+            print(String(format: "contrast %@: %.2f:1 for %@ on %@ (documented departure)", shot, word.ratio, word.text, role))
             return false
         }
         // The permission guide holds two lines; every other shot holds at least three.
