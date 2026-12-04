@@ -118,13 +118,15 @@ impl PeekCache {
             None
         };
         peek.note = note.map(|id| word(language, id, &[]));
-        self.rendered = Some(Rendered {
-            cite: row.cite.clone(),
-            format: &output.id,
-            library_cite,
-            language,
-            peek: peek.clone(),
-        });
+        if !failed {
+            self.rendered = Some(Rendered {
+                cite: row.cite.clone(),
+                format: &output.id,
+                library_cite,
+                language,
+                peek: peek.clone(),
+            });
+        }
         peek
     }
 }

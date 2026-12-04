@@ -60,8 +60,10 @@ final class PickerStore: ObservableObject {
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
     @Published var textSize: TextSize = .default
-    /// The size the engine last confirmed, and the ordered picker preference saves.
+    /// The choices the engine last confirmed, and the ordered picker preference saves.
     private var savedSize: TextSize = .default
+    private var savedPreviewPanel = false
+    private var pendingPreviewPanel: Bool?
     private var preferenceSave: Task<Void, Never>?
     private var preferenceStep = 0
 
@@ -106,6 +108,7 @@ final class PickerStore: ObservableObject {
     private var hiddenDraft = HiddenDraft.empty
     private var outbox: [PickerIntent] = []
     private var pump: Task<Void, Never>?
+    private var highlighting: ItemRef?
     /// Return pressed before the engine caught up, bound to the query it was
     /// pressed on and the highlight on screen for that query, if any. It runs
     /// once, when that query settles; any new input drops it.
@@ -159,6 +162,10 @@ final class PickerStore: ObservableObject {
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
+    private var requestedHighlight: ItemRef? {
+        for case let .highlight(item) in outbox.reversed() { return item }
+        return highlighting ?? highlight
+    }
     var resumed: String? { isOpening ? nil : state?.resumed }
     var citation: [PickerEntry] { practicing ? [] : state?.citation ?? [] }
     var added: [PickerEntry] { citation.filter(\.added) }
@@ -382,13 +389,21 @@ final class PickerStore: ObservableObject {
                 pump?.cancel()
                 pump = nil
                 outbox.removeAll()
+                highlighting = nil
                 sentDetails = [:]
                 chosenKind = [:]
                 let opened = try await openPicker(request)
                 try Task.checkCancellation()
                 let sources = opened.libraries.isEmpty && ReviewState.requested == nil
                     ? try? await engine.discoverZotero() : nil
+                // An empty search can open without a row to preview, even when the choice is on.
+                let previewPanel: Bool? = if let sources {
+                    sources.preferences.previewPanel
+                } else {
+                    try? await engine.readSettings().preferences.previewPanel
+                }
                 try Task.checkCancellation()
+                if let previewPanel { savedPreviewPanel = previewPanel }
                 discoveredZotero = sources?.zoteroPresence
                 hasPreviousZotero = sources?.previousNightlyZotero != nil
                 let selection = selectionSearch.take()
@@ -500,6 +515,8 @@ final class PickerStore: ObservableObject {
         density = settings.preferences.density
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
+        savedPreviewPanel = settings.preferences.previewPanel
+        send(.presentation(presentation: presentation()))
     }
 
     private func presentation() -> PickerPresentation {
@@ -522,33 +539,29 @@ final class PickerStore: ObservableObject {
     private func saveSize(_ size: TextSize) {
         guard size != textSize else { return }
         textSize = size
-        savePreference(.textSize) { _ in .string(size.rawValue) }
+        savePreference(.textSize, .string(size.rawValue))
     }
 
-    private func savePreference(
-        _ key: SettingsPreference, after intents: Task<Void, Never>? = nil,
-        value: @escaping @MainActor (EngineClient) async throws -> PreferenceValue
-    ) {
+    private func savePreference(_ key: SettingsPreference, _ value: PreferenceValue,
+                                after intents: Task<Void, Never>? = nil) {
         let previous = preferenceSave
         preferenceStep += 1
         let step = preferenceStep
         preferenceSave = Task { [weak self, engine] in
             await previous?.value
             await intents?.value
-            if let desired = try? await value(engine) {
-                _ = try? await engine.setPreference(key, desired)
-            }
+            _ = try? await engine.setPreference(key, value)
             // A refused write or a reset meanwhile takes its value from the file.
             let saved = try? await engine.readSettings()
             guard let self, step == preferenceStep else { return }
             preferenceSave = nil
+            pendingPreviewPanel = nil
             guard let saved else {
                 textSize = savedSize
                 return
             }
             applySettings(saved)
             didSaveSettings?(saved)
-            send(.presentation(presentation: presentation()))
         }
     }
 
@@ -608,6 +621,7 @@ final class PickerStore: ObservableObject {
         turns?.cancel()
         pump = nil
         outbox.removeAll()
+        highlighting = nil
         pendingReturn = nil
         practicing = false
         practiceResult = nil
@@ -703,6 +717,8 @@ final class PickerStore: ObservableObject {
     private func drain() async {
         while !outbox.isEmpty, !Task.isCancelled {
             let intent = outbox.removeFirst()
+            if case let .highlight(item) = intent { highlighting = item }
+            defer { if !Task.isCancelled { highlighting = nil } }
             do {
                 let next: PickerState
                 if practicing, let request = intent.practiceRequest {
@@ -784,7 +800,7 @@ final class PickerStore: ObservableObject {
     }
 
     func highlight(_ item: ItemRef) {
-        guard item != highlight else { return }
+        guard item != requestedHighlight else { return }
         send(.highlight(item: item))
     }
 
@@ -1123,15 +1139,16 @@ final class PickerStore: ObservableObject {
     }
 
     func togglePeek(_ item: ItemRef? = nil) {
-        guard !practicing, let item = item ?? highlight else { return }
+        let selected = requestedHighlight
+        guard !practicing, let item = item ?? selected else { return }
+        let wanted = pendingPreviewPanel ?? savedPreviewPanel
         // With the panel open, another row's eye moves the panel to that row.
-        let moves = item != highlight && state?.peek != nil
-        highlight(item)
-        if moves { return }
-        savePreference(.previewPanel, after: pump) { engine in
-            let saved = try await engine.readSettings()
-            return .boolean(!saved.preferences.previewPanel)
+        if item != selected {
+            highlight(item)
+            if wanted { return }
         }
+        pendingPreviewPanel = !wanted
+        savePreference(.previewPanel, .boolean(!wanted), after: pump)
     }
 
     private func examples(for item: ItemRef) {

@@ -183,9 +183,11 @@ placement and focus.
 - **Click away keeps the draft:** the search, added references and their
   details, selected row and one-time format return if the shortcut is pressed
   less than 10 minutes after the picker hides. One line says “Where you left
-  off, 3 minutes ago” with Start Over, also in Actions; Start Over has no key. Clicking away, toggling the picker closed, or Esc when nothing
-  remains to close or clear hides it. Closing Peek or the details popover
-  leaves it open. Start Over or a successful copy or paste clears the draft.
+  off, 3 minutes ago” with Start Over, also in Actions; Start Over has no key.
+  Clicking away or toggling the picker closed hides it. Esc closes the details
+  popover, then clears the search, then hides the picker. The Preview Panel is
+  a saved choice that hides and returns with the picker. Toggle it with ⌘Y,
+  Actions or a row’s eye. Start Over or a successful copy or paste clears the draft.
 - **Keep Open** (⌘K): a small floating picker beside the document that stays
   across pastes; ↩ pastes and clears, a pin shows in the field, Esc closes it.
 - **Edit the citation at the caret:** inside `\cite{…}` or on a Word citation

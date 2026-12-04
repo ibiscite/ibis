@@ -130,6 +130,33 @@ fn preview_panel_follows_the_saved_choice_and_current_format() {
 }
 
 #[test]
+fn preview_panel_retries_a_failed_render_on_the_next_turn() {
+    let (_dir, engine) = library(vec![json!({
+        "id": "vale", "citation-key": "invalid key", "title": "Imaginary lanterns", "type": "book"
+    })]);
+    let mut picker = session(&engine, "pandoc");
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            preview_panel: true,
+            ..PickerChoices::default()
+        },
+    );
+    let first = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}))
+        .peek
+        .unwrap();
+    assert!(first.citation.is_none());
+    assert_eq!(first.note.as_deref(), Some("The preview could not be prepared."));
+    let renders = picker.peek_renders();
+
+    let next = act(&mut picker, &engine, json!({"intent":"move","step":0}))
+        .peek
+        .unwrap();
+    assert_eq!(next.item, first.item);
+    assert_eq!(picker.peek_renders(), renders + 1);
+}
+
+#[test]
 fn preview_panel_uses_the_new_citation_fields_after_a_reload() {
     let (dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
