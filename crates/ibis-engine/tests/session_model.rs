@@ -270,7 +270,7 @@ impl Connection {
         self.session.act(&self.engine, intent)
     }
 
-    /// `picker/format`, remembering or forgetting a format for the app.
+    /// `picker/change-format`, remembering or forgetting a format for the app.
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
         let owner = settings::Owner::open(self.settings.clone());
         let scope = picker::change_format(request, &owner, self.target.as_ref(), None)?;
@@ -465,13 +465,16 @@ impl Model {
         match op {
             Op::Remember(_, old) | Op::Forget(old) => {
                 let seen = old.map_or_else(|| before.clone(), |back| self.older(back));
-                let request = PickerChangeFormatRequest {
-                    expected: seen.scope.clone(),
-                    remember: match op {
-                        Op::Remember(format, _) => Some(FORMATS[format].to_owned()),
-                        _ => None,
+                // A session with no scope has nothing to change.
+                let Some(expected) = seen.scope.clone() else {
+                    return Ok(());
+                };
+                let request = match op {
+                    Op::Remember(format, _) => PickerChangeFormatRequest::Remember {
+                        expected,
+                        format: FORMATS[format].to_owned(),
                     },
-                    forget: matches!(op, Op::Forget(_)).then_some(true),
+                    _ => PickerChangeFormatRequest::Forget { expected },
                 };
                 // A refused change sends no reply and changes nothing.
                 if let Ok(state) = self.connection.change_format(request) {

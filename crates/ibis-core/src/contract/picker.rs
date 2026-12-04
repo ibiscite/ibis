@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, SearchGlyph, ZoteroPresence};
+use super::settings::{Appearance, Density, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, FormatFrom};
 use schemars::JsonSchema;
@@ -46,7 +46,6 @@ pub struct PickerOpenResult {
     pub appearance: Appearance,
     pub density: Density,
     pub larger_text: bool,
-    pub search_glyph: SearchGlyph,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -136,6 +135,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoNotice,
+    /// Pasting needs the person's permission, which only they can give.
+    PasteNotAllowed,
 }
 
 impl PickerProblemKind {
@@ -171,6 +172,8 @@ pub enum PickerFix {
     EditCitation,
     /// Zotero runs without sharing: open it to turn sharing on.
     OpenZotero,
+    /// Ask for the permission to paste: the system's own steps and a guide.
+    AllowPaste,
 }
 
 impl PickerFix {
@@ -184,6 +187,7 @@ impl PickerFix {
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
             Self::OpenZotero => "picker-open-zotero",
+            Self::AllowPaste => "picker-allow-paste",
         }
     }
 }
@@ -334,6 +338,7 @@ pub enum PickerActionId {
     ClearSearch,
     Practice,
     FocusFooter,
+    AllowPaste,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -588,12 +593,23 @@ pub struct PickerFormatScope {
     pub requires_bibliography: bool,
 }
 
+/// Read the session again, with the format scope its destination has now.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PickerChangeFormatRequest {
-    pub expected: Option<PickerFormatScope>,
-    pub remember: Option<String>,
-    pub forget: Option<bool>,
+pub struct PickerFormatRequest {}
+
+/// Remember or forget the format for the captured destination, if the scope
+/// the shell saw is still current.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerChangeFormatRequest {
+    Remember {
+        expected: PickerFormatScope,
+        format: String,
+    },
+    Forget {
+        expected: PickerFormatScope,
+    },
 }
 
 /// The current user policy for one app, before an operating-system capture.

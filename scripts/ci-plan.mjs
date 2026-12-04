@@ -38,8 +38,8 @@ const DOCS = [
   /^\.(agents|claude)\/skills(\/|$)/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter, the Obsidian plugin and the shell wire examples.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
+// Pandoc filter, the Obsidian and Word plugins and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian|word)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
 
 // The default actions/checkout paths on GitHub's hosted runners, by system.
@@ -273,21 +273,27 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
   console.log(`${chosen.full ? "Full suite" : "Selected"}: ${chosen.reason}. ${SELECTABLE.map((job) => `${job}=${chosen[job]}`).join(" ")}`);
 }
 
-// Qualification on main and on scheduled or manual runs is independent of the
-// pull request and queue gates. Native shells retain their OS.
-// Workspace Rust is linted and tested on a Mac from the merge queue on, since
-// `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
+// The merge queue runs exactly what a push to main runs, so nothing main checks
+// can first fail after merging. Pull requests get the fast Linux checks only:
+// format, lint, tests, fidelity and generated files for what changed. The
+// native pickers on three systems, the CSL suite and the release-mode, minimum
+// Rust and budget checks run from the merge queue on, where runners are spent
+// once per merge rather than once per push.
 export function hostedChecks(chosen, env) {
-  const qualification = !["pull_request", "merge_group"].includes(env.EVENT);
   const broad = env.EVENT !== "pull_request";
+  const macos = broad && chosen.macos, winui = broad && chosen.winui;
   const images = [
     chosen.rust && env.LINUX,
-    (chosen.macos || (broad && chosen.workspace)) && env.MACOS,
-    (chosen.winui || chosen.workspace) && env.WINDOWS,
+    (macos || (broad && chosen.workspace)) && env.MACOS,
+    (winui || (broad && chosen.workspace)) && env.WINDOWS,
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),
-    release: qualification && chosen.workspace,
+    macos,
+    winui,
+    gtk: broad && chosen.gtk,
+    csl: broad && chosen.csl,
+    release: broad && chosen.workspace,
     broad,
     policy: chosen.full,
   };

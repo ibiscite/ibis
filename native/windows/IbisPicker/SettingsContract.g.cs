@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -16,66 +16,68 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onAction(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance }
-internal abstract record SettingsControl {
-    internal abstract void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice);
-    internal sealed record ShortcutStatus : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onShortcutStatus(this);
-    }
-    internal sealed record LibraryList : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onLibraryList(this);
-    }
-    internal sealed record SearchGlyphChoice(string Default, SettingsOption[] Options) : SettingsControl {
-        internal override void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice) => onSearchGlyphChoice(this);
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates }
+internal enum SettingsChoiceStyle { Menu, Segmented }
+internal abstract record SettingsCondition {
+    internal abstract void Match(System.Action<On> onOn);
+    internal sealed record On(SettingsPreference Key) : SettingsCondition {
+        internal override void Match(System.Action<On> onOn) => onOn(this);
     }
 }
-internal sealed record SettingsGroup(string Id, SettingsRow[] Rows, string? Title);
-internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
+internal abstract record SettingsControl {
+    internal abstract void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction);
+    internal sealed record Toggle(bool Default) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onToggle(this);
+    }
+    internal sealed record Choice(string Default, SettingsOption[] Options, SettingsChoiceStyle Style) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onChoice(this);
+    }
+    internal sealed record Shortcut(bool Recordable, string? Unavailable) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onShortcut(this);
+    }
+    internal sealed record Library : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onLibrary(this);
+    }
+    internal sealed record Status(SettingsStatusState[] States) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onStatus(this);
+    }
+    internal sealed record Text(string? Placeholder) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onText(this);
+    }
+    internal sealed record Action(string Button) : SettingsControl {
+        internal override void Match(System.Action<Toggle> onToggle, System.Action<Choice> onChoice, System.Action<Shortcut> onShortcut, System.Action<Library> onLibrary, System.Action<Status> onStatus, System.Action<Text> onText, System.Action<Action> onAction) => onAction(this);
+    }
+}
+internal sealed record SettingsGroup(string? Footer, string Id, SettingsRow[] Rows, string? Title);
+internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem, Updates, AutomaticUpdates }
 internal sealed record SettingsOption(string Id, string Label);
-internal enum SettingsPageId { General, Libraries, Appearance }
-internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
-internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
-internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
+internal enum SettingsPageId { General, Libraries, Citations, Shortcuts, Permissions, Ai, Updates, Appearance, Advanced }
+internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, SettingsCondition? EnabledWhen, string Help, string HelpLine, SettingsRowId Id, string Label, string[] SearchWords);
+internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText }
+internal sealed record SettingsStatusAction(SettingsAction Id, string Label);
+internal sealed record SettingsStatusState(SettingsStatusAction? Action, string Id, string Text);
+internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Symbol, string Title);
 
 internal static partial class SettingsDeclaration {
     internal static readonly SettingsPage[] Pages = [
         new SettingsPage(
             [
                 new SettingsGroup(
-                    "opening",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
-                            SettingsCapability.Always,
-                            new SettingsControl.ShortcutStatus(),
-                            "shortcuts-action-open",
-                            SettingsRowId.Shortcut,
-                            "picker-native-open",
-                            ["settings-shortcut-words", "shortcuts-use-default"]
-                        )
-                    ],
-                    "settings-shortcuts"
-                )
-            ],
-            SettingsPageId.General,
-            "settings-general"
-        ),
-        new SettingsPage(
-            [
-                new SettingsGroup(
+                    null,
                     "source",
                     [
                         new SettingsRow(
                             new SettingsBinding.Action(SettingsAction.ChooseLibrary),
                             SettingsCapability.Always,
-                            new SettingsControl.LibraryList(),
+                            new SettingsControl.Library(),
+                            null,
+                            "picker-native-settings-library-description",
                             "picker-native-settings-library-description",
                             SettingsRowId.Library,
                             "picker-library-region",
                             [
                                 "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
-                                "picker-native-settings-session-source",
                                 "palette-words-choose-source"
                             ]
                         )
@@ -84,35 +86,33 @@ internal static partial class SettingsDeclaration {
                 )
             ],
             SettingsPageId.Libraries,
+            "Library",
             "picker-native-settings-libraries"
         ),
         new SettingsPage(
             [
                 new SettingsGroup(
-                    "picker",
+                    null,
+                    "opening",
                     [
                         new SettingsRow(
-                            new SettingsBinding.Preference(SettingsPreference.SearchGlyph),
+                            new SettingsBinding.Native(SettingsNative.OpeningShortcut),
                             SettingsCapability.Always,
-                            new SettingsControl.SearchGlyphChoice(
-                                "bird",
-                                [
-                                    new SettingsOption("bird", "picker-native-search-glyph-bird"),
-                                    new SettingsOption("magnifier", "picker-native-search-glyph-magnifier"),
-                                    new SettingsOption("none", "picker-native-search-glyph-none")
-                                ]
-                            ),
-                            "picker-native-search-glyph-help",
-                            SettingsRowId.SearchGlyph,
-                            "picker-native-search-glyph",
-                            ["picker-native-search-glyph-words"]
+                            new SettingsControl.Shortcut(false, "shortcuts-refusal-unavailable"),
+                            null,
+                            "settings-shortcut-line",
+                            "settings-shortcut-line",
+                            SettingsRowId.Shortcut,
+                            "picker-native-open",
+                            ["settings-shortcut-words", "shortcuts-use-default"]
                         )
                     ],
-                    "picker-native-settings-picker"
+                    null
                 )
             ],
-            SettingsPageId.Appearance,
-            "settings-look"
+            SettingsPageId.Shortcuts,
+            "Keyboard",
+            "settings-shortcuts"
         ),
     ];
 
@@ -122,22 +122,12 @@ internal static partial class SettingsDeclaration {
             ["picker-find-source-unnamed"] = "Find…",
             ["picker-library-region"] = "Library",
             ["picker-native-open"] = "Open Ibis",
-            ["picker-native-search-glyph"] = "Search field symbol",
-            ["picker-native-search-glyph-bird"] = "Ibis bird",
-            ["picker-native-search-glyph-help"] = "Choose the symbol shown at the start of the picker’s search field.",
-            ["picker-native-search-glyph-magnifier"] = "Magnifying glass",
-            ["picker-native-search-glyph-none"] = "None",
-            ["picker-native-search-glyph-words"] = "icon logo bird magnifier search bar",
             ["picker-native-settings-libraries"] = "Libraries",
             ["picker-native-settings-library-description"] = "Choose the library Ibis searches.",
-            ["picker-native-settings-picker"] = "Picker",
             ["picker-native-settings-replace-library"] = "Replace Library…",
-            ["picker-native-settings-session-source"] = "Library for this session",
-            ["settings-general"] = "General",
-            ["settings-look"] = "Appearance",
+            ["settings-shortcut-line"] = "Opens Ibis from any app.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
-            ["shortcuts-action-open"] = "From any app",
             ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
             ["shortcuts-use-default"] = "Use Default",
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",

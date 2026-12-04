@@ -21,7 +21,10 @@ use std::sync::{Arc, Mutex, mpsc};
 #[cfg(test)]
 mod cancellation_tests;
 
+mod elicit;
 mod errors;
+mod prompts;
+mod resources;
 mod summary;
 mod tools;
 mod view;
@@ -170,8 +173,10 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                 }
                                 continue;
                             }
+                            // Tool calls and completions read the engine off this thread, so
+                            // a cancellation or another request is read while they run.
                             if message["jsonrpc"] == "2.0"
-                                && message["method"] == "tools/call"
+                                && (message["method"] == "tools/call" || message["method"] == "completion/complete")
                                 && let Some(key) = message.get("id").and_then(request_key)
                             {
                                 let mut transport = transport.recover_lock();
@@ -187,8 +192,8 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                         key: key.clone(),
                                         cancel: cancel.clone(),
                                         session: session.clone(),
-                                        citation: if message.pointer("/params/name").and_then(Value::as_str)
-                                            == Some("cite")
+                                        citation: if message["method"] == "tools/call"
+                                            && message.pointer("/params/name").and_then(Value::as_str) == Some("cite")
                                         {
                                             Some(
                                                 engine
@@ -212,6 +217,10 @@ fn serve_with<R: BufRead, W: Write + Send>(
                                     };
                                     match send.try_send(job) {
                                         Ok(()) => None,
+                                        Err(mpsc::TrySendError::Full(job)) if job.message["method"] != "tools/call" => {
+                                            transport.requests.remove(&key);
+                                            Some(error(job.message["id"].clone(), -32603, "Server busy"))
+                                        }
                                         Err(mpsc::TrySendError::Full(job)) => {
                                             transport.requests.remove(&key);
                                             let mut result =
@@ -362,7 +371,7 @@ const CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
 /// One message in, at most one message out. Notifications get no answer.
 pub fn handle(engine: &Engine, session: &mut Session, message: &Value) -> Option<Value> {
     let cancel = Cancellation::default();
-    if message.pointer("/params/name").and_then(Value::as_str) == Some("cite") {
+    if message["method"] == "tools/call" && message.pointer("/params/name").and_then(Value::as_str) == Some("cite") {
         if let Err(failure) = session.ensure_citations(engine) {
             return Some(error(message["id"].clone(), -32603, &failure.to_string()));
         }
@@ -480,7 +489,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
     let mut result = match method {
         "server/discover" => json!({
             "supportedVersions": supported_versions(),
-            "capabilities": {"tools": {}},
+            "capabilities": capabilities(),
             "instructions": instructions(session),
             "_meta": {SERVER_INFO_KEY: server_card()},
             "ttlMs": LIST_TTL_MS,
@@ -512,7 +521,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                     .into_iter()
                     .find(|version| Some(*version) == requested)
                     .unwrap_or(INITIALIZE_VERSIONS[0]),
-                "capabilities": {"tools": {}},
+                "capabilities": capabilities(),
                 "serverInfo": server_card(),
                 "instructions": instructions(session),
             })
@@ -529,13 +538,56 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         }
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str);
-            let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            let original = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            // A 2026-07-28 client with forms is asked for each quotation's
+            // page; its retry carries the answers, and a declined one is not
+            // asked again.
+            let forms =
+                modern && name == Some("cite") && elicit::can_ask(meta.and_then(|meta| meta.get(CAPABILITIES_KEY)));
+            let retry = forms && (params.get("inputResponses").is_some() || params.get("requestState").is_some());
+            let (arguments, answers) = if retry {
+                match elicit::answered(&params, &original) {
+                    Ok(answered) => answered,
+                    Err(message) => return Some(error(id, -32602, message)),
+                }
+            } else {
+                (original.clone(), elicit::Answers::default())
+            };
+            let missing = if forms {
+                elicit::unlocated(&arguments, &answers.declined)
+            } else {
+                Vec::new()
+            };
             let writes = session.proposals.is_some();
             let writing = session.proposals.as_ref().map(|proposals| tools::Writing {
                 proposals,
                 client: session.client.as_deref().unwrap_or_default(),
             });
             match tools::offered_tool(engine, &session.formats, writes, name) {
+                // The rest of the request is checked first, with a stand-in
+                // page, so the person is asked only about a citation that
+                // can be made, and about works the library holds.
+                Some(tool) if !missing.is_empty() => {
+                    let trial = tools::call(
+                        engine,
+                        session.library_problem.as_ref(),
+                        &session.formats,
+                        tool,
+                        &elicit::trial(&arguments, &missing),
+                        cancel,
+                        session.submission.as_deref(),
+                        None,
+                    );
+                    if trial["isError"] == true {
+                        trial
+                    } else {
+                        let asks: Vec<(usize, String)> = missing
+                            .iter()
+                            .map(|&index| (index, tools::quoted_work(engine, &arguments["items"][index], cancel)))
+                            .collect();
+                        elicit::question(&original, &asks, &answers)
+                    }
+                }
                 Some(tool) => tools::call(
                     engine,
                     session.library_problem.as_ref(),
@@ -549,15 +601,30 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 None => return Some(error(id, -32602, "Unknown tool")),
             }
         }
+        method if resources::METHODS.contains(&method) => match resources::answer(method, &params) {
+            Ok(result) => result,
+            Err(message) => return Some(error(id, -32602, message)),
+        },
+        method if prompts::METHODS.contains(&method) => match prompts::answer(engine, method, &params) {
+            Ok(result) => result,
+            Err(message) => return Some(error(id, -32602, message)),
+        },
         _ => return Some(error(id, -32601, "Method not found")),
     };
     if modern || method == "server/discover" {
-        result["resultType"] = json!("complete");
+        if result.get("resultType").is_none() {
+            result["resultType"] = json!("complete");
+        }
         if result.get("_meta").is_none() {
             result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
         }
     }
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+/// Tools, prompts with completion, and the skill and card served as resources.
+fn capabilities() -> Value {
+    json!({"tools": {}, "prompts": {}, "completions": {}, "resources": {}, "extensions": resources::extensions()})
 }
 
 fn supported_versions() -> Vec<&'static str> {

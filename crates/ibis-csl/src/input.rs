@@ -300,26 +300,25 @@ pub(crate) fn prepare_resolved(
     )
 }
 
-/// A document's citations as one sequence: `clusters` are the indices of
-/// `request.items` each citation holds, in document order. In-text
-/// citations, never entries; numbers, year letters and positions follow the
-/// whole document.
+/// A document's citations as one sequence, `clusters` in document order.
+/// Citations, never entries; numbers, year letters, positions and a note
+/// style's first and subsequent notes follow the whole document.
 pub(crate) fn prepare_document(
     snapshot: &Snapshot,
     request: &CitationRequest,
     limits: &Limits,
     resolved: &ResolvedOutput,
-    clusters: &[Vec<usize>],
+    clusters: &[crate::Cluster],
 ) -> Result<Prepared, FormatError> {
     let mut seen = vec![false; request.items.len()];
-    for index in clusters.iter().flatten() {
+    for index in clusters.iter().flat_map(|cluster| &cluster.items) {
         // Every item in exactly one citation, in order.
         if seen.get(*index).copied() != Some(false) {
             return Err(FormatError::InvalidRequest);
         }
         seen[*index] = true;
     }
-    if clusters.iter().any(Vec::is_empty) || seen.contains(&false) || resolved.style.traits.note {
+    if clusters.iter().any(|cluster| cluster.items.is_empty()) || seen.contains(&false) {
         return Err(FormatError::InvalidRequest);
     }
     prepare_with(
@@ -340,7 +339,7 @@ fn prepare_with(
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
     representations: CitationRepresentations,
-    clusters: Option<&[Vec<usize>]>,
+    clusters: Option<&[crate::Cluster]>,
 ) -> Result<Prepared, FormatError> {
     let style = &*resolved.style;
     let traits = style.traits;
@@ -372,8 +371,8 @@ fn prepare_with(
     let document = clusters.is_some();
     let mut cluster_size = vec![request.items.len(); request.items.len()];
     for cluster in clusters.into_iter().flatten() {
-        for index in cluster {
-            cluster_size[*index] = cluster.len();
+        for index in &cluster.items {
+            cluster_size[*index] = cluster.items.len();
         }
     }
     let bibliography = !document

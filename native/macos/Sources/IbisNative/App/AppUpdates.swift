@@ -20,7 +20,8 @@ final class AppUpdates {
 
     var restarting: Bool { updater?.restarting == true }
     var canTerminate: Bool { updater?.canTerminate != false }
-    var restartItem: NSMenuItem? { updater?.restartItem }
+    /// What the updater is doing; nil in builds without Sparkle.
+    var status: UpdateStatus? { updater?.status }
     var releaseNotes: NSAttributedString? { updater?.releaseNotes }
     /// The updater's state for Copy Diagnostics.
     var diagnostics: UpdateFacts? {
@@ -32,7 +33,7 @@ final class AppUpdates {
     #else
     var restarting: Bool { false }
     var canTerminate: Bool { true }
-    var restartItem: NSMenuItem? { nil }
+    var status: UpdateStatus? { nil }
     var releaseNotes: NSAttributedString? { nil }
     var diagnostics: UpdateFacts? { nil }
 
@@ -61,8 +62,12 @@ final class StagedUpdate {
     private let defaults: PreferenceStore
     private let interval: TimeInterval
     private var install: (() -> Void)?
+    /// The person asked for the update: it waits only for no citation in progress, not for idle.
+    private var requested = false
     private var timer: Timer?
     private(set) var restarting = false
+    /// Whether an update may install by itself when Ibis is idle (Keep Ibis up to date).
+    var quiet = true
 
     /// `canRestart` says no citation is in progress; `isIdle` adds that nobody
     /// is working in Ibis at all.
@@ -80,13 +85,22 @@ final class StagedUpdate {
     /// Sparkle staged an update. Look for an idle moment after Sparkle's
     /// callback returns, then on a coarse timer while the update waits. Both run
     /// only in the run loop's default mode, so neither fires while a menu is open.
-    func stage(_ install: @escaping () -> Void) {
+    func stage(_ install: @escaping () -> Void, requested: Bool = false) {
         self.install = install
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        // Sparkle can hand over a second block after the first, as when installing needs
+        // authorization: the new block waits as the first did.
+        restarting = false
+        self.requested = self.requested || requested
+        schedule()
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
             MainActor.assumeIsolated { _ = self?.installIfIdle() }
         }
-        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+    }
+
+    /// A requested update looks every second, so it applies soon after a citation ends.
+    private func schedule() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: requested ? min(interval, 1) : interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.installIfIdle() }
         }
     }
@@ -95,8 +109,18 @@ final class StagedUpdate {
     @discardableResult
     func restartNow() -> Bool { apply(when: canRestart) }
 
+    /// The person asked to restart: now when no citation is in progress, otherwise once none is.
     @discardableResult
-    func installIfIdle() -> Bool { apply(when: canRestart && isIdle()) }
+    func request() -> Bool {
+        let first = !requested
+        requested = true
+        if restartNow() { return true }
+        if first, isStaged { schedule() }
+        return false
+    }
+
+    @discardableResult
+    func installIfIdle() -> Bool { apply(when: canRestart && (requested || (quiet && isIdle()))) }
 
     private func apply(when ready: Bool) -> Bool {
         guard ready, let install, !restarting else { return false }
@@ -110,6 +134,7 @@ final class StagedUpdate {
     func finished(error: (any Error)?, now: Date = .now) {
         failed(error, now: now)
         install = nil
+        requested = false
         restarting = false
         stopTimer()
     }
@@ -133,8 +158,189 @@ final class StagedUpdate {
     /// Ibis refuses checks a person starts (`mayPerform`), and Sparkle ends a
     /// cycle with "no update" (SUNoUpdateError, 1001) or a cancelled
     /// authorization (SUInstallationCanceledError, 4007). None is a failure.
-    private static func isExpected(_ error: NSError) -> Bool {
+    static func isExpected(_ error: NSError) -> Bool {
         (error.domain == NSCocoaErrorDomain && error.code == NSUserCancelledError)
             || (error.domain == "SUSparkleErrorDomain" && [1001, 4007].contains(error.code))
+    }
+}
+
+/// What the updater is doing, told in the engine's Updates status words, with the
+/// one thing a person can do about it. Sparkle feeds it; it holds no Sparkle type,
+/// so every build tests it.
+@MainActor
+final class UpdateStatus: ObservableObject {
+    enum Phase: Equatable {
+        case idle(lastChecked: Date?)
+        case checking
+        case available(version: String)
+        case downloading(version: String, fraction: Double?)
+        case ready(version: String)
+        case failed
+    }
+
+    /// What the menus show for the updater: one item, enabled when it can act.
+    struct MenuEntry: Equatable {
+        let title: String
+        let isEnabled: Bool
+        /// What a click does: the action the title names, checked again when it runs.
+        var action: SettingsAction?
+    }
+
+    @Published private(set) var phase: Phase
+    /// Whether Ibis downloads and installs new versions by itself.
+    @Published var automatic: Bool {
+        didSet { if automatic != oldValue { setAutomatic(automatic) } }
+    }
+    /// Menus that show the updater rebuild when it changes.
+    var changed: () -> Void = {}
+
+    private let check: () -> Bool
+    private let install: () -> Void
+    private let restart: () -> Bool
+    private let canRestart: () -> Bool
+    private let setAutomatic: (Bool) -> Void
+
+    /// `check` starts a check and says whether one started; `install` accepts a found
+    /// update; `restart` applies a staged one when no citation is in progress.
+    init(phase: Phase, automatic: Bool, check: @escaping () -> Bool, install: @escaping () -> Void,
+         restart: @escaping () -> Bool, canRestart: @escaping () -> Bool, setAutomatic: @escaping (Bool) -> Void) {
+        self.phase = phase
+        self.automatic = automatic
+        self.check = check
+        self.install = install
+        self.restart = restart
+        self.canRestart = canRestart
+        self.setAutomatic = setAutomatic
+    }
+
+    // MARK: What Sparkle reports
+
+    func checking() { move(to: .checking) }
+
+    /// A newer version: Ibis fetches it by itself when updates are automatic.
+    func found(version: String, downloading: Bool) {
+        if case .ready = phase { return }
+        move(to: downloading ? .downloading(version: version, fraction: nil) : .available(version: version))
+    }
+
+    func progress(_ fraction: Double?) {
+        guard let version = phase.version, phase != .ready(version: version) else { return }
+        move(to: .downloading(version: version, fraction: fraction.map { min(max($0, 0), 1) }))
+    }
+
+    func ready(version: String) { move(to: .ready(version: version)) }
+
+    func notFound(lastChecked: Date) { move(to: .idle(lastChecked: lastChecked)) }
+
+    /// A failure Sparkle reports; "no update" and a refused check are not failures.
+    func failed(_ error: (any Error)?) {
+        guard let error = error as NSError?, !StagedUpdate.isExpected(error) else { return }
+        move(to: .failed)
+    }
+
+    /// Sparkle withdrew a found update without installing it.
+    func dismissed(lastChecked: Date?) {
+        if case .available = phase { move(to: .idle(lastChecked: lastChecked)) }
+    }
+
+    /// The update cycle ended. A staged update stays ready; a found one waits for Install.
+    func cycleEnded(lastChecked: Date?, error: (any Error)?, staged: Bool) {
+        if staged, case .ready = phase { return }
+        if let error = error as NSError?, !StagedUpdate.isExpected(error) { return move(to: .failed) }
+        if case .available = phase { return }
+        if case .failed = phase { return }
+        move(to: .idle(lastChecked: lastChecked))
+    }
+
+    // MARK: What a person can do
+
+    /// The declaration's status state for the phase, and the value its words show.
+    var stateID: String {
+        switch phase {
+        case .idle(nil): "never"
+        case .idle: "checked"
+        case .checking: "checking"
+        case .available: "available"
+        case .downloading: "downloading"
+        case .ready: "ready"
+        case .failed: "failed"
+        }
+    }
+
+    var value: String? {
+        if case let .idle(date?) = phase {
+            return date.formatted(date: Calendar.current.isDateInToday(date) ? .omitted : .abbreviated, time: .shortened)
+        }
+        return phase.version
+    }
+
+    var fraction: Double? {
+        if case let .downloading(_, fraction) = phase { fraction } else { nil }
+    }
+
+    func canPerform(_ action: SettingsAction) -> Bool {
+        switch (action, phase) {
+        case (.checkForUpdates, .idle), (.checkForUpdates, .failed), (.installUpdate, .available): true
+        case (.restartToUpdate, .ready): canRestart()
+        default: false
+        }
+    }
+
+    func perform(_ action: SettingsAction) {
+        guard canPerform(action) else { return }
+        switch action {
+        case .checkForUpdates: if check() { move(to: .checking) }
+        case .installUpdate:
+            if case let .available(version) = phase { move(to: .downloading(version: version, fraction: nil)) }
+            install()
+        case .restartToUpdate: _ = restart()
+        default: break
+        }
+    }
+
+    /// The updater's item in the Ibis menu and the menu bar menu.
+    var menuEntry: MenuEntry {
+        switch phase {
+        case .idle, .failed: entry(PickerWords.text(.checkForUpdates), .checkForUpdates)
+        case .checking: entry(SettingsDeclaration.text("settings-updates-checking"), nil)
+        case .available: entry(SettingsDeclaration.text("settings-updates-install"), .installUpdate)
+        case let .downloading(version, _): entry(SettingsDeclaration.text("settings-updates-downloading", version), nil)
+        case .ready: entry(PickerWords.text(.noticeRestartAction), .restartToUpdate)
+        }
+    }
+
+    private func entry(_ title: String, _ action: SettingsAction?) -> MenuEntry {
+        MenuEntry(title: title, isEnabled: action.map(canPerform) ?? false, action: action)
+    }
+
+    /// The menu item's own action, refused if the phase has moved on since the menu showed it.
+    func performMenuEntry(_ action: SettingsAction? = nil) {
+        guard let action = action ?? menuEntry.action else { return }
+        perform(action)
+    }
+
+    /// Restart in the picker's notice: the update applies as soon as no citation is in progress.
+    func restartWhenFree() {
+        guard isReady else { return }
+        _ = restart()
+    }
+
+    var isReady: Bool {
+        if case .ready = phase { true } else { false }
+    }
+
+    private func move(to next: Phase) {
+        guard next != phase else { return }
+        phase = next
+        changed()
+    }
+}
+
+private extension UpdateStatus.Phase {
+    var version: String? {
+        switch self {
+        case let .available(version), let .downloading(version, _), let .ready(version): version
+        case .idle, .checking, .failed: nil
+        }
     }
 }

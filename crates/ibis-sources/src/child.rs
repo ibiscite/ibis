@@ -354,4 +354,39 @@ mod tests {
         ));
         assert!(started.elapsed() < Duration::from_secs(4));
     }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "subprocess helper; reports whether the bounded child runner gave it a console window"]
+    fn console_window_child() {
+        let mut request = Vec::new();
+        std::io::stdin().take(16).read_to_end(&mut request).unwrap();
+        if request != b"console" {
+            return;
+        }
+        let window = windows::has_console_window();
+        print!("console window: {}", if window { "present" } else { "none" });
+    }
+
+    /// The engine daemon has no console, so a child given none would open a window.
+    #[cfg(windows)]
+    #[test]
+    fn a_child_never_gets_a_console_window() {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command.args([
+            "--exact",
+            "child::tests::console_window_child",
+            "--ignored",
+            "--nocapture",
+        ]);
+        let limits = Limits {
+            time: Duration::from_secs(20),
+            stdout: 4096,
+            stderr: None,
+            memory: None,
+        };
+        let output = run(command, b"console", limits, &|| false).unwrap();
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("console window: none"), "{text}");
+    }
 }

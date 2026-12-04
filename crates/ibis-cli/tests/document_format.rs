@@ -362,5 +362,65 @@ fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_author
     assert!(!folder.path("final.docx").exists());
 }
 
-#[path = "document_format/word.rs"]
-mod word;
+#[test]
+fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
+    use ibis_engine::{CheckRequest, CheckResult, DocumentProblem, ManuscriptKind};
+    let folder = Folder::new();
+    let draft = concat!(
+        r#"<w:p><w:r><w:t xml:space="preserve">Lanterns guide ships [@vale2024, p. 12].</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">Clouds gather [@ghost2020] and [@fen2023.</w:t></w:r></w:p>"#,
+        r#"<w:p><w:r><w:t xml:space="preserve">They wrote “lanterns guide ships” [@vale2024].</w:t></w:r></w:p>"#,
+    );
+    std::fs::write(folder.path("draft.docx"), docx(draft)).unwrap();
+    std::fs::write(
+        folder.path("draft.odt"),
+        odt(concat!(
+            r#"<text:p>Clouds gather [@ghost2020] and [@fen2023.</text:p>"#,
+            r#"<text:p>They wrote “lanterns guide ships” [@vale2024].</text:p>"#,
+        )),
+    )
+    .unwrap();
+    for (name, kind, line) in [
+        ("draft.docx", ManuscriptKind::Docx, 2),
+        ("draft.odt", ManuscriptKind::Odt, 1),
+    ] {
+        let request = CheckRequest {
+            document: folder.path(name),
+            set: None,
+            quotes: false,
+        };
+        let checked = folder
+            .engine
+            .check_document(&request, &Cancellation::default())
+            .unwrap();
+        let CheckResult::Checked(checked) = checked.value else {
+            panic!("{name} was not read: {:?}", checked.value)
+        };
+        assert_eq!(checked.read.kind, kind);
+        let found: Vec<_> = checked
+            .read
+            .findings
+            .iter()
+            .map(|finding| {
+                (
+                    finding.place.map(|place| place.line),
+                    finding.key.clone(),
+                    finding.problem,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (Some(line), Some("ghost2020".to_owned()), DocumentProblem::Missing),
+                (Some(line), None, DocumentProblem::Unclosed),
+                (
+                    Some(line + 1),
+                    Some("vale2024".to_owned()),
+                    DocumentProblem::QuoteWithoutLocator
+                ),
+            ],
+            "{name}"
+        );
+    }
+}

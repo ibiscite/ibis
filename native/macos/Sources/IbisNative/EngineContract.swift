@@ -32,6 +32,12 @@ enum PickerActMethod: PickerRPC {
 
 enum PickerFormatMethod: PickerRPC {
     static let name = "picker/format"
+    typealias Parameters = PickerFormatRequest
+    typealias Reply = PickerState
+}
+
+enum PickerChangeFormatMethod: PickerRPC {
+    static let name = "picker/change-format"
     typealias Parameters = PickerChangeFormatRequest
     typealias Reply = PickerState
 }
@@ -243,6 +249,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
     case settingsReadTimeout = "settings-read-timeout"
+    case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"
@@ -411,6 +418,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case clearSearch = "clear-search"
     case practice = "practice"
     case focusFooter = "focus-footer"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -418,10 +426,28 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-struct PickerChangeFormatRequest: Codable, Hashable, Sendable {
-    let expected: PickerFormatScope?
-    let forget: Bool?
-    let remember: String?
+enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+    case remember(expected: PickerFormatScope, format: String)
+    case forget(expected: PickerFormatScope)
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case expected = "expected"
+        case format = "format"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .remember(expected, format):
+            try container.encode("remember", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+            try container.encode(format, forKey: .format)
+        case let .forget(expected):
+            try container.encode("forget", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+        }
+    }
 }
 
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
@@ -505,6 +531,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
     case openZotero = "open-zotero"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -517,6 +544,9 @@ struct PickerFormat: Codable, Hashable, Sendable {
     let group: String
     let id: String
     let name: String
+}
+
+struct PickerFormatRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerFormatScope: Codable, Hashable, Sendable {
@@ -750,7 +780,6 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
-    let searchGlyph: SearchGlyph
     let state: PickerState
     let status: [PickerStatus]
 
@@ -766,7 +795,6 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
-        case searchGlyph = "search_glyph"
         case state = "state"
         case status = "status"
     }
@@ -874,6 +902,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case textSizeLimit = "text-size-limit"
     case noSearch = "no-search"
     case noNotice = "no-notice"
+    case pasteNotAllowed = "paste-not-allowed"
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
@@ -1074,12 +1103,6 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
-enum SearchGlyph: String, Codable, Hashable, Sendable {
-    case bird = "bird"
-    case magnifier = "magnifier"
-    case none = "none"
-}
-
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
@@ -1116,14 +1139,20 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     }
 }
 
+struct SettingsFix: Codable, Hashable, Sendable {
+    let id: PickerFix
+    let label: String
+}
+
 struct SettingsLibrary: Codable, Hashable, Sendable {
     let file: String?
+    let fix: SettingsFix?
     let missing: Bool
     let name: String
+    let status: String
 }
 
 enum SettingsPreference: String, Codable, Hashable, Sendable {
-    case searchGlyph = "search_glyph"
     case appearance = "appearance"
     case density = "density"
     case largerText = "larger_text"
@@ -1137,7 +1166,6 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let giveBackClipboard: Bool
     let largerText: Bool
     let paste: Bool
-    let searchGlyph: SearchGlyph
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -1145,7 +1173,6 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case giveBackClipboard = "give_back_clipboard"
         case largerText = "larger_text"
         case paste = "paste"
-        case searchGlyph = "search_glyph"
     }
 }
 

@@ -2,7 +2,7 @@ use super::{PickerStatus, word};
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::{
     NoticeFeedback, NoticePrompt, PickerActionId, PickerFix, PickerNotice, PickerNoticeAction, PickerNoticeCopyReason,
-    PickerNoticeKind,
+    PickerNoticeKind, PickerProblemKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -37,6 +37,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::ChooseFormat => PickerActionId::Format,
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
                 PickerFix::OpenZotero => PickerActionId::OpenSource,
+                PickerFix::AllowPaste => PickerActionId::AllowPaste,
             }),
         None => None,
     };
@@ -117,13 +118,27 @@ pub(super) fn copy_notice(reason: PickerNoticeCopyReason, language: Language) ->
         PickerNoticeCopyReason::SelectionNotShown => "picker-native-paste-selection-not-shown",
         PickerNoticeCopyReason::Unavailable => "picker-native-paste-unavailable",
     };
+    let text = word(language, key, &[]);
+    // Only the person can allow pasting; the notice offers the way.
+    let allow = matches!(
+        reason,
+        PickerNoticeCopyReason::NoPermission | PickerNoticeCopyReason::AccessibilityRequired
+    );
+    let status = allow.then(|| PickerStatus {
+        kind: PickerProblemKind::PasteNotAllowed.kind(),
+        cause: PickerProblemKind::PasteNotAllowed,
+        subject: None,
+        text: text.clone(),
+        fix: Some(PickerFix::AllowPaste),
+        item: None,
+    });
     PickerNotice {
-        text: word(language, key, &[]),
+        text,
         kind: PickerNoticeKind::Copy,
-        action: None,
+        action: allow.then_some(PickerNoticeAction::Fix),
         action_label: None,
         command: None,
-        status: None,
+        status,
         dismissible: false,
         prompt: None,
         opening: 0,

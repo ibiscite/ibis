@@ -11,7 +11,6 @@ use ibis_core::syntax::marker::{self, Found};
 mod archive;
 mod docx;
 mod odt;
-pub(super) mod word;
 mod xml;
 
 /// The largest office file read.
@@ -146,6 +145,12 @@ fn read(bytes: &[u8]) -> Result<Read, Refusal> {
                         place: place(marker.start, marker.end),
                         narrative: marker.narrative,
                         cites: marker.cites,
+                        // Pandoc markers sit in prose, as in Markdown.
+                        quote: ibis_core::syntax::manuscript::quote_before(
+                            &paragraph.text,
+                            marker.start,
+                            ibis_core::contract::TextKind::Markdown,
+                        ),
                     });
                 }
                 Found::Marker(marker) => read.scan.left.push(place(marker.start, marker.end)),
