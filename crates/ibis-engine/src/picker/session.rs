@@ -316,7 +316,7 @@ impl PickerSession {
                 self.notice_memory.record(prompt, feedback);
             }
             Type { query } => {
-                if query.len() > 64 * 1024 {
+                if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.query = query;
@@ -976,4 +976,9 @@ impl PickerSession {
             status,
         }
     }
+}
+
+/// Whether a typed query is short enough to search.
+pub(crate) fn accepts_query(query: &str) -> bool {
+    query.len() <= 64 * 1024
 }

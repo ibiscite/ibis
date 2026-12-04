@@ -170,6 +170,7 @@ impl Reply {
 struct Shared {
     histories: connection::Histories,
     problems: ibis_engine::diagnostics::Problems,
+    checks: connection::Checks,
 }
 
 fn engine() -> Result<Engine, EngineError> {
@@ -235,6 +236,7 @@ impl<'s> Connection<'s> {
             settings: &owner,
             histories: &shared.histories,
             problems: &shared.problems,
+            checks: &shared.checks,
         };
         let access = connection::Access::Private { paste: false };
         let inner = connection::Connection::new(services, access, dir.path().join("settings.json")).unwrap();

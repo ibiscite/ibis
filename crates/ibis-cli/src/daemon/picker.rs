@@ -154,6 +154,7 @@ pub(crate) fn serve(
         settings: &settings,
         histories: &host.picker_histories,
         problems: &host.problems,
+        checks: &host.picker_checks,
     };
     let unfenced = match &access {
         Access::Warm {

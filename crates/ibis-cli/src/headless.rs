@@ -202,6 +202,7 @@ pub(super) struct Host {
     settings: Mutex<BTreeMap<PathBuf, Profile>>,
     adapter_open: Mutex<()>,
     pub(crate) picker_histories: ibis_engine::picker::connection::Histories,
+    pub(crate) picker_checks: ibis_engine::picker::connection::Checks,
     /// The latest refusals this engine gave shells, for their diagnostics report.
     pub(crate) problems: ibis_engine::diagnostics::Problems,
 }
@@ -227,6 +228,7 @@ impl Host {
             settings: Mutex::default(),
             adapter_open: Mutex::default(),
             picker_histories: ibis_engine::picker::connection::Histories::default(),
+            picker_checks: ibis_engine::picker::connection::Checks::default(),
             problems: ibis_engine::diagnostics::Problems::default(),
         };
         for nightly in [false, true] {

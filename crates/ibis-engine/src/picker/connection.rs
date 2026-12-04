@@ -7,7 +7,7 @@ use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
 use crate::recents::{List, SessionReferences};
 use crate::settings::{self, Owner};
-use crate::{Cancellation, Engine};
+use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef, Language};
@@ -18,6 +18,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Instant;
 
 /// What every connection of one engine process shares.
@@ -30,6 +31,57 @@ pub struct Services<'a> {
     pub histories: &'a Histories,
     /// The latest refusals, for the diagnostics report.
     pub problems: &'a Problems,
+    /// The one library check that may run in this process at a time.
+    pub checks: &'a Checks,
+}
+
+/// Whether a picker opening's library check is running in this process, and
+/// when one last read a whole Zotero library again.
+#[derive(Default)]
+pub struct Checks {
+    running: Arc<AtomicBool>,
+    full: Arc<Mutex<Option<Instant>>>,
+}
+
+/// A check reads a whole Zotero library again at most this often, as a
+/// closed Zotero's copy costs a full read every time.
+const FULL_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// Whether a whole read that could not start now should be tried again.
+#[derive(PartialEq, Eq)]
+enum Retry {
+    No,
+    Later,
+}
+
+/// Park what a check found, unless it was cancelled: checked under the slot's
+/// lock, so a connection that cancels and then empties the slot never sees a
+/// stale read land after it. A whole read waiting holds every change.
+fn park(found: &Mutex<Option<Found>>, stop: &Cancellation, read: Option<Found>) {
+    let mut found = found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(read) = read
+        && !stop.is_cancelled()
+        && !matches!(*found, Some(Found::Whole(_)))
+    {
+        *found = Some(read);
+    }
+}
+
+/// A check's read, run on its own thread.
+type Check = dyn FnOnce(&Cancellation) -> Option<Found> + Send;
+
+/// What a check found, waiting for the connection to take it up between
+/// turns, so the rows a turn acts on are the rows the shell last showed.
+enum Found {
+    /// What Zotero reports changed, for the connection's own engine.
+    Changes(PreparedZoteroReload),
+    /// A file read again.
+    File(PreparedFileReload),
+    /// Zotero must be read whole again (it restarted, or sharing came back).
+    StartsOver,
+    /// A whole Zotero library read again on an engine of its own, for an
+    /// opening with no citation in progress.
+    Whole(Engine),
 }
 
 /// Who answers a connection, and whether its delivery may paste.
@@ -148,6 +200,18 @@ pub struct Connection<'a> {
     /// alone writes nothing until the saved copy nears its expiry. None
     /// writes at the next turn.
     saved: Option<(PickerDraft, Instant)>,
+    /// The check an opening started on the open library, still running or done.
+    check: Option<(Cancellation, JoinHandle<()>)>,
+    /// An opening whose check waits for another connection's to end.
+    owed: bool,
+    /// What the last check found, not yet taken up.
+    found: Arc<Mutex<Option<Found>>>,
+}
+
+impl Drop for Connection<'_> {
+    fn drop(&mut self) {
+        self.stop_check();
+    }
 }
 
 impl<'a> Connection<'a> {
@@ -169,6 +233,9 @@ impl<'a> Connection<'a> {
             paste_at_opening: false,
             language: Language::default(),
             saved: None,
+            check: None,
+            owed: false,
+            found: Arc::default(),
         })
     }
 
@@ -180,6 +247,171 @@ impl<'a> Connection<'a> {
             reason: error.reason,
             citation_error: error.citation_error,
             text: crate::catalogue::message_in(self.language, &problem.info.message, crate::catalogue::Audience::App),
+        }
+    }
+
+    /// Wait for the library check the last opening started, so the next
+    /// search or opening can take up what it found.
+    pub fn finish_check(&mut self) {
+        if let Some((_, check)) = self.check.take() {
+            let _ = check.join();
+        }
+    }
+
+    /// Cancel the running check without waiting: a stalled source may hold
+    /// it, and once cancelled it can no longer publish.
+    fn stop_check(&mut self) {
+        if let Some((cancel, _)) = self.check.take() {
+            cancel.cancel();
+        }
+    }
+
+    /// Check the open library for changes beside the opening, so a slow or
+    /// refusing source never delays or empties the picker: Zotero always, a
+    /// file only when it cannot be watched or failed to read. The check only
+    /// reads; the connection takes up what it found at the next search or
+    /// opening. A Zotero read that would start over (Zotero closed, refusing,
+    /// replaced or older than 10) stops before it begins, so copies stay
+    /// ready, and reads the whole library on an engine of its own instead.
+    fn start_check(&mut self, source: &settings::LibrarySetting) {
+        if matches!(
+            *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
+            Some(Found::Whole(_))
+        ) {
+            // A whole read waits to be taken up: it holds every change.
+            self.owed = false;
+            return;
+        }
+        let running = self.services.checks.running.clone();
+        if running.swap(true, Ordering::AcqRel) {
+            // Another connection's check holds the one slot: run at a later turn.
+            self.owed = true;
+            return;
+        }
+        self.owed = false;
+        self.check = None;
+        let engine = self.engine.clone();
+        let found = self.found.clone();
+        let check: Box<Check> = match source {
+            settings::LibrarySetting::Zotero(libraries) => {
+                let libraries = libraries.libraries().to_vec();
+                Box::new(move |cancel| {
+                    let starts_over = std::cell::Cell::new(false);
+                    let refuse = |_: &mut dyn FnMut() -> Result<(), EngineError>| {
+                        starts_over.set(true);
+                        Err(ErrorCode::Cancelled.into())
+                    };
+                    match engine.prepare_zotero_reload_guarded(false, Some(&libraries), None, cancel, refuse) {
+                        Ok(read) => Some(Found::Changes(read)),
+                        Err(_) if starts_over.get() => Some(Found::StartsOver),
+                        Err(_) => None,
+                    }
+                })
+            }
+            settings::LibrarySetting::Bibtex(path) => {
+                let unwatched = engine.libraries().is_ok_and(|info| {
+                    info.libraries
+                        .iter()
+                        .any(|info| info.watch_warning.is_some() || info.refresh_error.is_some())
+                });
+                if !unwatched {
+                    running.store(false, Ordering::Release);
+                    return;
+                }
+                let path = path.clone();
+                Box::new(move |cancel| engine.prepare_file_reload(&path, cancel).ok().map(Found::File))
+            }
+        };
+        let cancel = Cancellation::default();
+        let stop = cancel.clone();
+        let done = running.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ibis-picker-check".into())
+            .spawn(move || {
+                park(&found, &stop, check(&stop));
+                done.store(false, Ordering::Release);
+            });
+        match spawned {
+            Ok(thread) => self.check = Some((cancel, thread)),
+            Err(_) => running.store(false, Ordering::Release),
+        }
+    }
+
+    /// Read the whole Zotero library again on an engine of its own, beside
+    /// the picker, at most once every [`FULL_CHECK_EVERY`] in this process.
+    fn start_whole(&mut self) -> Retry {
+        let Some(settings::LibrarySetting::Zotero(libraries)) = &self.source else {
+            return Retry::No;
+        };
+        let running = self.services.checks.running.clone();
+        if running.swap(true, Ordering::AcqRel) {
+            // Another picker's check holds the one slot: try at a later turn.
+            return Retry::Later;
+        }
+        let checks = self.services.checks;
+        let mut last = checks.full.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_some_and(|at| at.elapsed() < FULL_CHECK_EVERY) {
+            running.store(false, Ordering::Release);
+            return Retry::No;
+        }
+        let Ok(spare) = (self.services.engine)() else {
+            running.store(false, Ordering::Release);
+            return Retry::No;
+        };
+        let libraries = libraries.libraries().to_vec();
+        let found = self.found.clone();
+        let cancel = Cancellation::default();
+        let stop = cancel.clone();
+        let done = running.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ibis-picker-check".into())
+            .spawn(move || {
+                let read = spare
+                    .prepare_zotero_reload(true, Some(&libraries), None, &stop)
+                    .and_then(|read| spare.accept_zotero_reload(read));
+                park(&found, &stop, read.ok().map(|()| Found::Whole(spare)));
+                done.store(false, Ordering::Release);
+            });
+        match spawned {
+            Ok(thread) => {
+                *last = Some(Instant::now());
+                self.check = Some((cancel, thread));
+            }
+            Err(_) => running.store(false, Ordering::Release),
+        }
+        Retry::No
+    }
+
+    /// Take up what the last check found, when it has ended. A whole library
+    /// read again replaces the engine only when `whole` says nothing was
+    /// made from the current one. Whether anything changed.
+    fn take_found(&mut self, whole: bool) -> bool {
+        if self.check.as_ref().is_some_and(|(_, thread)| !thread.is_finished()) {
+            return false;
+        }
+        let mut found = self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match found.take() {
+            // A read the engine has moved past since is refused, and dropped.
+            Some(Found::Changes(read)) => self.engine.accept_zotero_reload(read).is_ok(),
+            Some(Found::File(read)) => self.engine.accept_file_reload(read).is_ok(),
+            Some(Found::Whole(engine)) if whole => {
+                self.engine = engine;
+                true
+            }
+            Some(Found::StartsOver) => {
+                drop(found);
+                if self.start_whole() == Retry::Later {
+                    self.found
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .get_or_insert(Found::StartsOver);
+                }
+                false
+            }
+            waiting => {
+                *found = waiting;
+                false
+            }
         }
     }
 
@@ -199,6 +431,12 @@ impl<'a> Connection<'a> {
             )
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
+        }
+        if self.owed
+            && method != ShellMethod::Open
+            && let Some(source) = self.source.clone()
+        {
+            self.start_check(&source);
         }
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
@@ -274,18 +512,39 @@ impl<'a> Connection<'a> {
         };
         let mut error = None;
         if request.reload || source != self.source {
-            // Each picker connection has its own library selection; file reads
-            // and formatting still use the process's shared caches.
-            self.engine = (self.services.engine)()?;
-            self.source = None;
+            self.stop_check();
+            self.owed = false;
+            *self.found.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            if source != self.source {
+                // Each picker connection has its own library selection; file
+                // reads and formatting still use the process's shared caches.
+                self.engine = (self.services.engine)()?;
+                self.source = None;
+            }
             let cancel = Cancellation::default();
-            let opened = source.as_ref().map_or(Ok(()), |source| {
-                super::open_library(&self.engine, source, request.reload, &cancel)
-            });
+            let open = |engine: &Engine| {
+                source.as_ref().map_or(Ok(()), |source| {
+                    super::open_library(engine, source, request.reload, &cancel)
+                })
+            };
+            // A cancelled check that published first retires this read once.
+            let opened = match open(&self.engine) {
+                Err(failure) if failure.code == ErrorCode::Cancelled => open(&self.engine),
+                opened => opened,
+            };
             match opened {
                 Ok(()) => self.source = source.clone(),
-                Err(failure) => error = Some(failure),
+                Err(failure) => {
+                    // The next opening reads the library again.
+                    self.source = None;
+                    error = Some(failure);
+                }
             }
+        } else if let Some(source) = &source {
+            // A reference added since the last opening is found without a
+            // restart; a citation in progress keeps the copy it was made from.
+            self.take_found(resume.as_ref().is_none_or(|resume| resume.citation.is_empty()));
+            self.start_check(source);
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
         if resume.is_none() {
@@ -361,6 +620,14 @@ impl<'a> Connection<'a> {
         {
             self.session.suppress_notices();
             return Err(ErrorCode::SourceUnavailable.into());
+        }
+        // Typing replaces the rows, so it takes up what a check found;
+        // every other intent acts on the rows the shell last showed.
+        if let PickerIntent::Type { query } = &intent
+            && super::session::accepts_query(query)
+            && self.take_found(false)
+        {
+            self.session.refresh(&self.engine);
         }
         let state = self.session.act(&self.engine, intent)?;
         self.keep();
