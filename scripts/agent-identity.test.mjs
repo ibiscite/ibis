@@ -71,6 +71,17 @@ test("push privacy checks accept AI disclosure without requiring a sign-off", (t
   assert.equal(f.run([], f.event({ ref: "refs/tags/v0.0.1", before: "0".repeat(40), after: "b".repeat(40) }, "push")).status, 0);
 });
 
+test("merge groups check every commit main would gain, and only those", (t) => {
+  const f = fixture(t); f.commit(rejected); const head = f.commit();
+  const group = (base_sha) => f.event({ merge_group: { base_sha, head_sha: head } }, "merge_group");
+  const bad = f.run([], group(f.base));
+  assert.equal(bad.status, 1); assert.match(bad.stderr, /identity 1: maintainer author/);
+  assert.equal(f.run([], group(f.git("rev-parse", "HEAD~1"))).status, 0);
+  assert.match(f.run([], group(head)).stderr, /empty or incomplete/);
+  assert.match(f.run([], f.event({}, "merge_group")).stderr, /full base\/head/);
+  assert.match(f.run([], f.event({ merge_group: { base_sha: f.base, head_sha: f.base } }, "merge_group")).stderr, /merge group head/);
+});
+
 test("manual maintainer metadata is outside the AI repair, folded AI trailers are included", (t) => {
   const manual = fixture(t); manual.commit(rejected, "Manual contribution");
   assert.equal(manual.run().status, 0);

@@ -1,6 +1,5 @@
 //! Native streams over the shared CLI parser and engine dispatcher.
 mod stdio;
-mod word;
 
 use std::io::IsTerminal;
 fn main() -> std::process::ExitCode {
@@ -75,13 +74,6 @@ fn main() -> std::process::ExitCode {
     }
     if arguments.len() == 2 && arguments[1] == "daemon" {
         let status = ibis::run_daemon();
-        #[cfg(unix)]
-        termination.exit(status);
-        #[cfg(not(unix))]
-        return std::process::ExitCode::from(status);
-    }
-    if arguments.get(1).is_some_and(|argument| argument == "__word") {
-        let status = word::run(arguments);
         #[cfg(unix)]
         termination.exit(status);
         #[cfg(not(unix))]

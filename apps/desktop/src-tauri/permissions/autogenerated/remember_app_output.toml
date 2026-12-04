@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remember-app-output"
+description = "Enables the remember_app_output command without any pre-configured scope."
+commands.allow = ["remember_app_output"]
+
+[[permission]]
+identifier = "deny-remember-app-output"
+description = "Denies the remember_app_output command without any pre-configured scope."
+commands.deny = ["remember_app_output"]
