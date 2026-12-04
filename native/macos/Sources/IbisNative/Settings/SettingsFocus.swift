@@ -15,9 +15,9 @@ extension SettingsRow {
     /// Switches, status, buttons and the Library action take it either way, and Space acts on them.
     func focus(keyboardNavigation: Bool) -> SettingsFocus {
         switch control {
-        case .libraryList: .libraryAction
+        case .library: .libraryAction
         case .choice: keyboardNavigation ? .control(id) : .unchanged
-        case .switch, .permissionStatus, .shortcutRecorder: .control(id)
+        case .toggle, .status, .shortcut, .text, .action: .control(id)
         }
     }
 }

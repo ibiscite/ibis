@@ -122,16 +122,13 @@ private struct SearchHeader: View {
         let label = PickerWords.text(.search)
         let placeholder = store.screen.map { $0.searchPrompt ?? "" } ?? label
         HStack(spacing: 0) {
-            if store.searchGlyph != .none {
-                SearchFieldGlyph(kind: store.searchGlyph, grid: grid)
-                    .contentShape(Rectangle())
-                    .gesture(drag)
-                    .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() },
-                                         isEnabled: store.searchGlyph == .bird)
-                    .allowsWindowActivationEvents()
-                    .anchor(.glyph)
-                    .padding(.trailing, grid.title - grid.edge - grid.icon)
-            }
+            SearchFieldGlyph(grid: grid)
+                .contentShape(Rectangle())
+                .gesture(drag)
+                .simultaneousGesture(LongPressGesture().onEnded { _ in store.panel?.resetPosition() })
+                .allowsWindowActivationEvents()
+                .anchor(.glyph)
+                .padding(.trailing, grid.title - grid.edge - grid.icon)
             NativeTextField(
                 text: store.query,
                 selectAllOnChange: store.selectionSeed,
@@ -160,26 +157,16 @@ private struct SearchHeader: View {
     }
 }
 
-/// The search field's symbol in the icon column, centred above the rows'
-/// symbols: the colour bird by default, or the magnifying glass (Settings ›
-/// Appearance). With none, the query starts on the grid's edge.
+/// The search field's colour bird in the icon column, centred above the rows' symbols.
 struct SearchFieldGlyph: View {
-    let kind: SearchGlyph
     let grid: PickerGrid
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Group {
-            switch kind {
-            case .bird:
-                if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
-                    Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                        .frame(height: 28 * grid.s)
-                }
-            case .magnifier:
-                Image(systemName: "magnifyingglass").pickerText(.query, grid)
-            case .none:
-                EmptyView()
+            if let image = PickerArt.image(scheme == .dark ? "pickerMark-dark" : "pickerMark") {
+                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                    .frame(height: 28 * grid.s)
             }
         }
         .frame(width: grid.icon)

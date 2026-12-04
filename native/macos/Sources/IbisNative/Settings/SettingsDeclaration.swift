@@ -2,6 +2,9 @@
 
 enum SettingsAction: String, Hashable, Sendable {
     case chooseLibrary = "choose-library"
+    case allowPaste = "allow-paste"
+    case checkForUpdates = "check-for-updates"
+    case restartToUpdate = "restart-to-update"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -13,19 +16,26 @@ enum SettingsCapability: String, Hashable, Sendable {
     case nativePaste = "native-paste"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+    case updates = "updates"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
     case segmented = "segmented"
 }
+enum SettingsCondition: Hashable, Sendable {
+    case on(key: SettingsPreference)
+}
 enum SettingsControl: Hashable, Sendable {
-    case `switch`(`default`: Bool)
-    case shortcutRecorder
-    case libraryList
-    case permissionStatus
+    case toggle(`default`: Bool)
     case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
+    case shortcut(recordable: Bool, unavailable: String?)
+    case library
+    case status(states: [SettingsStatusState])
+    case text(placeholder: String?)
+    case action(button: String)
 }
 struct SettingsGroup: Hashable, Sendable {
+    let footer: String?
     let id: String
     let rows: [SettingsRow]
     let title: String?
@@ -34,6 +44,8 @@ enum SettingsNative: String, Hashable, Sendable {
     case openingShortcut = "opening-shortcut"
     case pasteAccess = "paste-access"
     case loginItem = "login-item"
+    case updates = "updates"
+    case automaticUpdates = "automatic-updates"
 }
 struct SettingsOption: Hashable, Sendable {
     let id: String
@@ -42,13 +54,21 @@ struct SettingsOption: Hashable, Sendable {
 enum SettingsPageId: String, Hashable, Sendable {
     case general = "general"
     case libraries = "libraries"
+    case citations = "citations"
+    case shortcuts = "shortcuts"
+    case permissions = "permissions"
+    case ai = "ai"
+    case updates = "updates"
     case appearance = "appearance"
+    case advanced = "advanced"
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
     let capability: SettingsCapability
     let control: SettingsControl
+    let enabledWhen: SettingsCondition?
     let help: String
+    let helpLine: String
     let id: SettingsRowId
     let label: String
     let searchWords: [String]
@@ -60,14 +80,25 @@ enum SettingsRowId: String, Hashable, Sendable {
     case pasteAccess = "paste-access"
     case loginItem = "login-item"
     case library = "library"
+    case updates = "updates"
+    case automaticUpdates = "automatic-updates"
     case appearance = "appearance"
-    case searchGlyph = "search-glyph"
     case density = "density"
     case largerText = "larger-text"
+}
+struct SettingsStatusAction: Hashable, Sendable {
+    let id: SettingsAction
+    let label: String
+}
+struct SettingsStatusState: Hashable, Sendable {
+    let action: SettingsStatusAction?
+    let id: String
+    let text: String
 }
 struct SettingsPage: Hashable, Sendable {
     let groups: [SettingsGroup]
     let id: SettingsPageId
+    let symbol: String
     let title: String
 }
 
@@ -76,28 +107,16 @@ enum SettingsDeclaration {
         SettingsPage(
             groups: [
                 SettingsGroup(
-                    id: "opening",
-                    rows: [
-                        SettingsRow(
-                            binding: .native(key: .openingShortcut),
-                            capability: .always,
-                            control: .shortcutRecorder,
-                            help: "shortcuts-description",
-                            id: .shortcut,
-                            label: "picker-native-open",
-                            searchWords: ["settings-shortcut-words", "shortcuts-use-default"]
-                        )
-                    ],
-                    title: "settings-shortcuts"
-                ),
-                SettingsGroup(
+                    footer: nil,
                     id: "delivery",
                     rows: [
                         SettingsRow(
                             binding: .preference(key: .paste),
                             capability: .nativePaste,
-                            control: .`switch`(default: true),
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
                             help: "general-paste-description",
+                            helpLine: "general-paste-description",
                             id: .paste,
                             label: "general-paste-label",
                             searchWords: ["settings-paste-words"]
@@ -105,59 +124,58 @@ enum SettingsDeclaration {
                         SettingsRow(
                             binding: .preference(key: .giveBackClipboard),
                             capability: .nativePaste,
-                            control: .`switch`(default: false),
+                            control: .toggle(default: false),
+                            enabledWhen: .on(key: .paste),
                             help: "picker-native-settings-give-back-description",
+                            helpLine: "picker-native-settings-give-back-line",
                             id: .giveBackClipboard,
                             label: "picker-native-settings-give-back",
                             searchWords: ["picker-native-settings-give-back-words"]
-                        ),
-                        SettingsRow(
-                            binding: .native(key: .pasteAccess),
-                            capability: .nativePaste,
-                            control: .permissionStatus,
-                            help: "general-paste-guide-why",
-                            id: .pasteAccess,
-                            label: "picker-native-settings-paste-access",
-                            searchWords: ["settings-paste-words"]
                         )
                     ],
                     title: "general-paste-title"
                 ),
                 SettingsGroup(
+                    footer: nil,
                     id: "startup",
                     rows: [
                         SettingsRow(
                             binding: .native(key: .loginItem),
                             capability: .loginItem,
-                            control: .`switch`(default: false),
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
                             help: "general-login-description",
+                            helpLine: "general-login-description",
                             id: .loginItem,
                             label: "general-login-label",
                             searchWords: ["settings-startup-words"]
                         )
                     ],
-                    title: nil
+                    title: "settings-startup"
                 )
             ],
             id: .general,
+            symbol: "gearshape",
             title: "settings-general"
         ),
         SettingsPage(
             groups: [
                 SettingsGroup(
+                    footer: nil,
                     id: "source",
                     rows: [
                         SettingsRow(
                             binding: .action(key: .chooseLibrary),
                             capability: .always,
-                            control: .libraryList,
+                            control: .library,
+                            enabledWhen: nil,
                             help: "picker-native-settings-library-description",
+                            helpLine: "picker-native-settings-library-description",
                             id: .library,
                             label: "picker-library-region",
                             searchWords: [
                                 "picker-find-source-unnamed",
                                 "picker-native-settings-replace-library",
-                                "picker-native-settings-session-source",
                                 "palette-words-choose-source"
                             ]
                         )
@@ -166,11 +184,128 @@ enum SettingsDeclaration {
                 )
             ],
             id: .libraries,
+            symbol: "books.vertical",
             title: "picker-native-settings-libraries"
         ),
         SettingsPage(
             groups: [
                 SettingsGroup(
+                    footer: nil,
+                    id: "opening",
+                    rows: [
+                        SettingsRow(
+                            binding: .native(key: .openingShortcut),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "shortcuts-description",
+                            helpLine: "settings-shortcut-line",
+                            id: .shortcut,
+                            label: "picker-native-open",
+                            searchWords: ["settings-shortcut-words", "shortcuts-use-default"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .shortcuts,
+            symbol: "keyboard",
+            title: "settings-shortcuts"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
+                    id: "paste",
+                    rows: [
+                        SettingsRow(
+                            binding: .native(key: .pasteAccess),
+                            capability: .nativePaste,
+                            control: .status(
+                                states: [
+                                    SettingsStatusState(action: nil, id: "allowed", text: "picker-native-settings-paste-ready"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .allowPaste, label: "general-paste-open"),
+                                        id: "needed",
+                                        text: "picker-native-settings-paste-access-needed"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "general-paste-guide-why",
+                            helpLine: "settings-paste-access-line",
+                            id: .pasteAccess,
+                            label: "picker-native-settings-paste-access",
+                            searchWords: ["settings-paste-words", "settings-permission-words"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .permissions,
+            symbol: "hand.raised",
+            title: "settings-permissions"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
+                    id: "updates",
+                    rows: [
+                        SettingsRow(
+                            binding: .native(key: .updates),
+                            capability: .updates,
+                            control: .status(
+                                states: [
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .checkForUpdates, label: "settings-updates-check-now"),
+                                        id: "never",
+                                        text: "settings-updates-never"
+                                    ),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .checkForUpdates, label: "settings-updates-check-now"),
+                                        id: "checked",
+                                        text: "settings-updates-checked"
+                                    ),
+                                    SettingsStatusState(action: nil, id: "checking", text: "settings-updates-checking"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .restartToUpdate, label: "settings-updates-restart"),
+                                        id: "ready",
+                                        text: "settings-updates-ready"
+                                    )
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "settings-updates-check-description",
+                            helpLine: "settings-updates-check-description",
+                            id: .updates,
+                            label: "settings-updates-check",
+                            searchWords: ["settings-updates-words"]
+                        ),
+                        SettingsRow(
+                            binding: .native(key: .automaticUpdates),
+                            capability: .updates,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-updates-automatic-description",
+                            helpLine: "settings-updates-automatic-line",
+                            id: .automaticUpdates,
+                            label: "settings-updates-automatic",
+                            searchWords: ["settings-updates-words"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .updates,
+            symbol: "arrow.triangle.2.circlepath",
+            title: "settings-updates"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
                     id: "picker",
                     rows: [
                         SettingsRow(
@@ -185,27 +320,12 @@ enum SettingsDeclaration {
                                 ],
                                 style: .segmented
                             ),
+                            enabledWhen: nil,
                             help: "look-appearance-description",
+                            helpLine: "look-appearance-description",
                             id: .appearance,
                             label: "look-appearance",
                             searchWords: ["settings-appearance-words"]
-                        ),
-                        SettingsRow(
-                            binding: .preference(key: .searchGlyph),
-                            capability: .always,
-                            control: .choice(
-                                default: "bird",
-                                options: [
-                                    SettingsOption(id: "bird", label: "picker-native-search-glyph-bird"),
-                                    SettingsOption(id: "magnifier", label: "picker-native-search-glyph-magnifier"),
-                                    SettingsOption(id: "none", label: "picker-native-search-glyph-none")
-                                ],
-                                style: .menu
-                            ),
-                            help: "picker-native-search-glyph-help",
-                            id: .searchGlyph,
-                            label: "picker-native-search-glyph",
-                            searchWords: ["picker-native-search-glyph-words"]
                         ),
                         SettingsRow(
                             binding: .preference(key: .density),
@@ -218,16 +338,20 @@ enum SettingsDeclaration {
                                 ],
                                 style: .menu
                             ),
+                            enabledWhen: nil,
                             help: "general-rows-description",
+                            helpLine: "general-rows-description",
                             id: .density,
                             label: "picker-native-density",
-                            searchWords: []
+                            searchWords: ["settings-density-words"]
                         ),
                         SettingsRow(
                             binding: .preference(key: .largerText),
                             capability: .pickerAppearance,
-                            control: .`switch`(default: false),
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
                             help: "look-text-size-description",
+                            helpLine: "look-text-size-line",
                             id: .largerText,
                             label: "backup-setting-larger-text",
                             searchWords: ["look-text-size", "shortcuts-action-text-size"]
@@ -237,22 +361,27 @@ enum SettingsDeclaration {
                 )
             ],
             id: .appearance,
+            symbol: "circle.lefthalf.filled",
             title: "settings-look"
         ),
     ]
     static let generalPage = pages[0]
-    static let shortcut = pages[0].groups[0].rows[0]
-    static let paste = pages[0].groups[1].rows[0]
-    static let giveBackClipboard = pages[0].groups[1].rows[1]
-    static let pasteAccess = pages[0].groups[1].rows[2]
-    static let loginItem = pages[0].groups[2].rows[0]
+    static let paste = pages[0].groups[0].rows[0]
+    static let giveBackClipboard = pages[0].groups[0].rows[1]
+    static let loginItem = pages[0].groups[1].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
-    static let appearancePage = pages[2]
-    static let appearance = pages[2].groups[0].rows[0]
-    static let searchGlyph = pages[2].groups[0].rows[1]
-    static let density = pages[2].groups[0].rows[2]
-    static let largerText = pages[2].groups[0].rows[3]
+    static let shortcutsPage = pages[2]
+    static let shortcut = pages[2].groups[0].rows[0]
+    static let permissionsPage = pages[3]
+    static let pasteAccess = pages[3].groups[0].rows[0]
+    static let updatesPage = pages[4]
+    static let updates = pages[4].groups[0].rows[0]
+    static let automaticUpdates = pages[4].groups[0].rows[1]
+    static let appearancePage = pages[5]
+    static let appearance = pages[5].groups[0].rows[0]
+    static let density = pages[5].groups[0].rows[1]
+    static let largerText = pages[5].groups[0].rows[2]
 
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
@@ -267,6 +396,7 @@ enum SettingsDeclaration {
         "general-paste-description": .generalPasteDescription,
         "general-paste-guide-why": .generalPasteGuideWhy,
         "general-paste-label": .generalPasteLabel,
+        "general-paste-open": .generalPasteOpen,
         "general-paste-title": .generalPasteTitle,
         "general-rows-description": .generalRowsDescription,
         "look-appearance": .lookAppearance,
@@ -276,33 +406,50 @@ enum SettingsDeclaration {
         "look-system": .lookSystem,
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
+        "look-text-size-line": .lookTextSizeLine,
         "palette-words-choose-source": .paletteWordsChooseSource,
         "picker-find-source-unnamed": .pickerFindSourceUnnamed,
         "picker-library-region": .pickerLibraryRegion,
         "picker-native-density": .pickerNativeDensity,
         "picker-native-open": .pickerNativeOpen,
-        "picker-native-search-glyph": .pickerNativeSearchGlyph,
-        "picker-native-search-glyph-bird": .pickerNativeSearchGlyphBird,
-        "picker-native-search-glyph-help": .pickerNativeSearchGlyphHelp,
-        "picker-native-search-glyph-magnifier": .pickerNativeSearchGlyphMagnifier,
-        "picker-native-search-glyph-none": .pickerNativeSearchGlyphNone,
-        "picker-native-search-glyph-words": .pickerNativeSearchGlyphWords,
+        "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
         "picker-native-settings-give-back": .pickerNativeSettingsGiveBack,
         "picker-native-settings-give-back-description": .pickerNativeSettingsGiveBackDescription,
+        "picker-native-settings-give-back-line": .pickerNativeSettingsGiveBackLine,
         "picker-native-settings-give-back-words": .pickerNativeSettingsGiveBackWords,
         "picker-native-settings-libraries": .pickerNativeSettingsLibraries,
         "picker-native-settings-library-description": .pickerNativeSettingsLibraryDescription,
         "picker-native-settings-paste-access": .pickerNativeSettingsPasteAccess,
+        "picker-native-settings-paste-access-needed": .pickerNativeSettingsPasteAccessNeeded,
+        "picker-native-settings-paste-ready": .pickerNativeSettingsPasteReady,
         "picker-native-settings-picker": .pickerNativeSettingsPicker,
         "picker-native-settings-replace-library": .pickerNativeSettingsReplaceLibrary,
-        "picker-native-settings-session-source": .pickerNativeSettingsSessionSource,
         "settings-appearance-words": .settingsAppearanceWords,
+        "settings-density-words": .settingsDensityWords,
         "settings-general": .settingsGeneral,
         "settings-look": .settingsLook,
+        "settings-paste-access-line": .settingsPasteAccessLine,
         "settings-paste-words": .settingsPasteWords,
+        "settings-permission-words": .settingsPermissionWords,
+        "settings-permissions": .settingsPermissions,
+        "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
+        "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
+        "settings-updates": .settingsUpdates,
+        "settings-updates-automatic": .settingsUpdatesAutomatic,
+        "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,
+        "settings-updates-automatic-line": .settingsUpdatesAutomaticLine,
+        "settings-updates-check": .settingsUpdatesCheck,
+        "settings-updates-check-description": .settingsUpdatesCheckDescription,
+        "settings-updates-check-now": .settingsUpdatesCheckNow,
+        "settings-updates-checked": .settingsUpdatesChecked,
+        "settings-updates-checking": .settingsUpdatesChecking,
+        "settings-updates-never": .settingsUpdatesNever,
+        "settings-updates-ready": .settingsUpdatesReady,
+        "settings-updates-restart": .settingsUpdatesRestart,
+        "settings-updates-words": .settingsUpdatesWords,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,

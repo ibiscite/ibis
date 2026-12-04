@@ -9,7 +9,7 @@ use ibis_core::contract::picker::{
     PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeRequest,
     PickerPracticeResult,
 };
-use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
 use ibis_engine::citations::SessionId;
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
@@ -201,6 +201,10 @@ struct Picker<'a> {
     settings: PathBuf,
     engine: Engine,
     source: Option<settings::LibrarySetting>,
+    /// For Settings: the last library read apart from the one open here, as
+    /// a reference count or the reason the read failed. A failed open or a
+    /// replacement Settings validated sets it; a successful open clears it.
+    checked: Option<(settings::LibrarySetting, Result<usize, Option<ErrorReason>>)>,
     target: Option<AppId>,
     target_identity: Option<String>,
     site: Option<AppId>,
@@ -215,6 +219,32 @@ struct Picker<'a> {
 }
 
 impl Picker<'_> {
+    /// What Settings may say about the library this daemon read last.
+    fn opened(&self) -> Option<settings::native::Opened<'_>> {
+        use settings::native::Opened;
+        // The open library's live count outlasts an earlier check of the same library.
+        let checked = self
+            .checked
+            .as_ref()
+            .filter(|(library, _)| Some(library) != self.source.as_ref());
+        match checked {
+            Some((library, Ok(references))) => Some(Opened::Ready {
+                library,
+                references: *references,
+            }),
+            Some((library, Err(reason))) => Some(Opened::Failed {
+                library,
+                reason: *reason,
+            }),
+            None => {
+                let library = self.source.as_ref()?;
+                let (snapshot, _) = self.engine.health().ok()?;
+                let references = ibis_engine::health::counts(&snapshot).values().sum();
+                Some(Opened::Ready { library, references })
+            }
+        }
+    }
+
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -240,9 +270,13 @@ impl Picker<'_> {
             let opened = source.as_ref().map_or(Ok(()), |source| {
                 picker::open_library(&self.engine, source, request.reload, &cancel)
             });
+            self.checked = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
-                Err(failure) => error = Some(failure),
+                Err(failure) => {
+                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
+                    error = Some(failure);
+                }
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
@@ -361,6 +395,7 @@ pub(crate) fn serve(
         settings,
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
+        checked: None,
         target: None,
         target_identity: None,
         site: None,
@@ -429,14 +464,26 @@ pub(crate) fn serve(
             },
             SettingsRead => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                settings::native::read_settings(request, &owner)
+                settings::native::read_settings(request, &owner, picker.opened().as_ref())
             },
             SettingsChange => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                let saved = settings::native::change_settings(request, &owner, |library| {
-                    // Validate a replacement off to the side so the current picker ticket stays usable.
-                    picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
-                })?;
+                let mut checked = None;
+                let saved = {
+                    let opened = picker.opened();
+                    settings::native::change_settings(request, &owner, opened.as_ref(), |library| {
+                        // Validate a replacement off to the side so the current picker ticket stays usable.
+                        let engine = host.cli_engine()?;
+                        picker::open_library(&engine, library, false, &Cancellation::default())?;
+                        let (snapshot, _) = engine.health()?;
+                        let references = ibis_engine::health::counts(&snapshot).values().sum();
+                        checked = Some((library.clone(), Ok(references)));
+                        Ok(references)
+                    })?
+                };
+                if checked.is_some() {
+                    picker.checked = checked;
+                }
                 Ok(saved)
             },
             Forms => |params| {

@@ -1,14 +1,10 @@
 typealias SettingsPane = SettingsPageId
 
 extension SettingsPane {
-    static var allCases: [Self] { SettingsDeclaration.pages.map(\.id) }
+    static var allCases: [Self] { SettingsDeclaration.shown.map(\.id) }
 
     var page: SettingsPage {
-        switch self {
-        case .general: SettingsDeclaration.generalPage
-        case .libraries: SettingsDeclaration.librariesPage
-        case .appearance: SettingsDeclaration.appearancePage
-        }
+        SettingsDeclaration.shown.first { $0.id == self } ?? SettingsDeclaration.shown[0]
     }
 
     var title: String { SettingsDeclaration.text(page.title) }
@@ -28,7 +24,7 @@ struct SettingsSearchRow: Hashable, Identifiable {
         return words.map(SettingsDeclaration.text).joined(separator: " ")
     }
 
-    static let indexed = SettingsDeclaration.pages.flatMap { page in
+    static let indexed = SettingsDeclaration.shown.flatMap { page in
         page.groups.flatMap { group in
             group.rows.map { Self(row: $0, pane: page.id, groupTitle: group.title) }
         }
@@ -53,5 +49,16 @@ struct SettingsSearch {
     mutating func move(_ step: Int) {
         guard let highlighted, let index = matches.firstIndex(of: highlighted) else { return }
         self.highlighted = matches[min(max(index + step, 0), matches.count - 1)]
+    }
+}
+
+extension SettingsDeclaration {
+    /// The declared panes this Mac draws. The Updates rows wait for the visible updater.
+    static let shown: [SettingsPage] = pages.compactMap { page in
+        let groups = page.groups.compactMap { group in
+            let rows = group.rows.filter { ![.native(key: .updates), .native(key: .automaticUpdates)].contains($0.binding) }
+            return rows.isEmpty ? nil : SettingsGroup(footer: group.footer, id: group.id, rows: rows, title: group.title)
+        }
+        return groups.isEmpty ? nil : SettingsPage(groups: groups, id: page.id, symbol: page.symbol, title: page.title)
     }
 }

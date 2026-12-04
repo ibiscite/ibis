@@ -125,7 +125,8 @@ class CiResultTest(unittest.TestCase):
         self.assertFalse(reporter.get("continue-on-error", False))
         identity = next(step for step in steps if step.get("name") == "Public commit identities")
         self.assertEqual(identity["run"], "bash scripts/check.sh identities")
-        self.assertEqual(identity["if"], "github.event_name != 'merge_group'")
+        # The queue checks the commits main will hold, as a push to main does.
+        self.assertNotIn("if", identity)
 
     def test_weekly_advisory_run_reuses_the_dependency_job(self):
         events = self.workflow.get("on", self.workflow.get(True))
@@ -173,6 +174,29 @@ class CiResultTest(unittest.TestCase):
         for name in ("publish", "nightly"):
             self.assertIn("needs.sbom.result == 'success'", jobs[name]["if"])
             self.assertTrue(any("bash scripts/verify-sboms.sh" in step.get("run", "") for step in jobs[name]["steps"]))
+
+    def test_only_jobs_that_build_nothing_can_ask_for_an_oidc_identity(self):
+        # The MCP Registry trusts any token from this organization, so no job
+        # that builds, tests or runs third-party packages may mint one.
+        holders = {}
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            workflow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            self.assertNotIn("id-token", str(workflow.get("permissions", {})), path.name)
+            for name, job in workflow["jobs"].items():
+                if (job.get("permissions") or {}).get("id-token") == "write":
+                    holders[f"{path.name}:{name}"] = job
+        self.assertEqual(
+            set(holders),
+            {"preview.yml:attest-builds", "preview.yml:sbom", "preview.yml:attest-mcpb", "preview.yml:registry"},
+        )
+        for name, job in holders.items():
+            for step in job["steps"]:
+                run = step.get("run", "")
+                for tool in ("cargo", "npm", "pnpm", "pip", "scripts/native", "scripts/mcpb.mjs bundle"):
+                    self.assertNotIn(tool, run, f"{name}: {step.get('name')}")
+        registry = holders["preview.yml:registry"]
+        self.assertEqual(registry["environment"], "registry")
+        self.assertIn("needs.publish.result == 'success'", registry["if"])
 
     def test_signed_appcasts_are_checked_before_upload(self):
         workflow = yaml.safe_load((ROOT / ".github/workflows/preview.yml").read_text(encoding="utf-8"))

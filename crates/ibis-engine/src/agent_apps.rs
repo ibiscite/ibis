@@ -775,6 +775,14 @@ fn run_program(home: &Home, program: &str, args: &[&str]) -> Result<(), String> 
         .find(program)
         .ok_or_else(|| format!("the {program} command isn't on PATH"))?;
     let mut command = std::process::Command::new(path);
+    // The engine daemon has no console: without this, each client command
+    // would open a console window.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     if let Some(config) = &home.config {
         command.env("APPDATA", config).env("XDG_CONFIG_HOME", config);
     }

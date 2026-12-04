@@ -1024,8 +1024,9 @@ After a release is published, `preview.yml` lists it in the official MCP
 Registry as `io.github.ibiscite/ibis`: `node scripts/mcpb.mjs server VERSION DIR`
 writes `server.json` for the published bundles, with each one's SHA-256, which
 clients check before installing, and a pinned `mcp-publisher` logs in with the
-workflow's GitHub OIDC identity, so no token is stored. Nightlies are not
-listed. To build a bundle by hand from release archives:
+workflow's GitHub OIDC identity, so no token is stored. Only that job, in the
+`registry` environment, can ask for the identity; jobs that build or test
+never can. Nightlies are not listed. To build a bundle by hand from release archives:
 
 ```sh
 node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb VERSION ibis-macOS-*.tar.gz
