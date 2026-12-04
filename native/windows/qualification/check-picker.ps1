@@ -16,11 +16,9 @@ try {
     if ($Settings) {
         $shortcut = Find-Named 'Open Ibis'
         $library = Find-Named 'Choose Library…'
-        $glyph = Find-Named 'Search field symbol'
         @{ settings = $root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Settings' -and
-            $shortcut -and $library -and $glyph -and
-            $library.Current.ControlType.ProgrammaticName -ceq 'ControlType.Button' -and
-            $glyph.Current.ControlType.ProgrammaticName -ceq 'ControlType.ComboBox' } |
+            $shortcut -and $library -and
+            $library.Current.ControlType.ProgrammaticName -ceq 'ControlType.Button' } |
             ConvertTo-Json -Compress
         exit
     }

@@ -80,7 +80,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
-    [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true, contractTypes),
+    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes),
   };
   if (target === "native") return native;
 

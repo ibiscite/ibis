@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-copy-version"
+description = "Enables the copy_version command without any pre-configured scope."
+commands.allow = ["copy_version"]
+
+[[permission]]
+identifier = "deny-copy-version"
+description = "Denies the copy_version command without any pre-configured scope."
+commands.deny = ["copy_version"]

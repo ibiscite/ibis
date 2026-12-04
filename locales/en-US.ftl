@@ -229,7 +229,10 @@ cli-doctor-summary = Ibis { $version } · contract { $contract } · { $methods }
 cli-spelling-match = (spelling match)
 cli-no-references = No open library holds any references. Add references to it, or open another library with --file or --zotero. A file must be { -library-formats }. For CSV, use Ibis’s template.
 cli-file-help = Open a { -library-formats } file, or a folder of PDFs Ibis has kept; repeat for several libraries
-cli-folder-kept = { $folder }: kept { $kept } PDFs in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
+cli-folder-kept = { $folder }: kept { $kept ->
+        [one] 1 PDF
+       *[other] { $kept } PDFs
+    } in ibis-references.bib ({ $unread } with no details Ibis could read); { $retry } to try again later
 cli-folder-not-kept = Ibis has not kept this folder’s PDFs yet; run ibis sources keep --file FOLDER first.
 cli-file-unreadable = It cannot be read, or it is not a { -library-formats } library; check its permissions and contents.
 app-file-dialog-title = Choose a library
@@ -483,6 +486,43 @@ app-command-source-not-opened = The source could not be opened. Try again.
 settings-pages = Settings pages
 settings-general = General
 settings-shortcuts = Shortcuts
+settings-startup = Startup
+settings-shortcut-line = Opens Ibis from any app.
+settings-library-ready =
+    { $count ->
+        [one] Ready · { $count } reference
+       *[other] Ready · { $count } references
+    }
+settings-library-missing = Can’t find this file
+settings-library-unreadable = Can’t read this library
+settings-library-sharing-off = Zotero isn’t sharing it
+settings-library-not-opened = Opens with the picker
+settings-permissions = Permissions
+settings-permission-words = permission accessibility privacy security allow access
+settings-ai = AI & Integrations
+settings-updates = Updates
+settings-updates-words = update upgrade version new release nightly
+settings-updates-check = Check for updates
+settings-updates-check-description = Ibis looks for a newer version on GitHub a few times a day.
+# $value is a time the app shows, such as 10:14.
+settings-updates-checked = Last checked { $value }
+settings-updates-never = Not checked yet
+settings-updates-checking = Checking…
+# $value is the new version, such as 0.5.
+settings-updates-ready = Ibis { $value } is ready
+settings-updates-check-now = Check Now
+settings-updates-restart = Restart to Update
+settings-updates-automatic = Keep Ibis up to date
+settings-updates-automatic-line = Installs a new version while you are not using Ibis.
+settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-paste-access-line =
+    { $platform ->
+        [macos] Lets Ibis press ⌘V in the app you came from.
+       *[other] Lets Ibis press Ctrl+V in the app you came from.
+    }
+picker-native-settings-give-back-line = Puts back what you had copied, a second after a paste.
+look-text-size-line = Bigger words in Ibis and in Settings.
+settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
 
@@ -2048,6 +2088,7 @@ cli-key-duplicate = the citation key '{ $key }' is used by more than one entry{ 
 cli-key-damaged = the entry '{ $key }'{ $at } could not be read, so Ibis skips it{ $reason }; fix it in your library.
 cli-key-library-incomplete = cannot find '{ $key }': { $reason }
 cli-key-ambiguous = several references use the citation key '{ $key }'; give each one its own key in your library.
+cli-key-ambiguous-libraries = different references use the citation key '{ $key }' in these libraries: { $libraries }. Open only the one to cite from.
 cli-key-without-library = cannot look up '{ $key }': no library is open; add --file <library> or --zotero.
 cli-key-not-found-search = no reference has the citation key '{ $key }'; find the right key with: ibis search <words>
 cli-key-too-long = the citation key '{ $key }…' is too long.
@@ -2208,13 +2249,8 @@ picker-native-previous-zotero-unreadable = Ibis couldn’t read the library sett
 picker-native-previous-zotero-group-unavailable = A Zotero group from the previous Nightly is unavailable. Choose another library.
 picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
-picker-native-settings-saved-source = Saved library
-picker-native-settings-session-source = Library for this session
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-settings-source-missing = File is missing
-picker-native-settings-source-unreadable = File could not be opened
-picker-native-settings-source-unchecked = Checked when the picker opens
 picker-native-library-missing = { $name } can’t be found
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
@@ -2285,7 +2321,7 @@ picker-native-copy-failed = The clipboard changed or could not be written.
 picker-native-engine-disconnected = The Ibis engine stopped. Try again.
 picker-native-engine-invalid = The Ibis engine sent an invalid response.
 picker-native-engine-peer = Ibis could not verify its local engine.
-picker-native-engine-newer = A newer Ibis engine is running. Build the native app with the newer Ibis.
+picker-native-engine-newer = A newer Ibis is running. Quit this Ibis and open the newer one.
 picker-native-engine-launch = Ibis could not start its local engine.
 picker-native-engine-busy = Another Ibis delivery is in progress.
 picker-native-engine-changed = The citation changed. Review it before trying again.
@@ -2296,12 +2332,6 @@ picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
-picker-native-search-glyph = Search field symbol
-picker-native-search-glyph-help = Choose the symbol shown at the start of the picker’s search field.
-picker-native-search-glyph-bird = Ibis bird
-picker-native-search-glyph-magnifier = Magnifying glass
-picker-native-search-glyph-none = None
-picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }

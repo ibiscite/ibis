@@ -342,6 +342,8 @@ final class NativePreferences: ObservableObject {
             focusRequest = nil
             return .unchanged
         }
+        // The old pane's control goes with its pane, so it no longer holds focus.
+        if pane != row.pane { focused = nil }
         pane = row.pane
         let focus = row.row.focus(keyboardNavigation: keyboardNavigation())
         focusRequest = switch focus {
@@ -631,8 +633,7 @@ private struct NativeSettingsForm: View {
             }
             if let saved, preferences.pane == .appearance {
                 Section {
-                    AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density,
-                                      searchGlyph: saved.preferences.searchGlyph)
+                    AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
                         .frame(maxWidth: 420)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -652,10 +653,17 @@ private struct NativeSettingsForm: View {
             if saved != nil { shortcutRow(row).disabled(locked) }
         case .native(.pasteAccess):
             if let saved { permissionRow(row, saved: saved).disabled(locked) }
+        case .native(.updates), .native(.automaticUpdates):
+            EmptyView() // Left out of `SettingsDeclaration.shown` until the visible updater draws them.
         case .action(.chooseLibrary):
             if saved != nil { libraryRow(row).disabled(locked) }
+        case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
+            EmptyView() // Status buttons; no row binds them yet.
         case .preference(let preference):
-            if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
+            if let saved {
+                let confirmed = (preferences.saved ?? saved).preferences
+                preferenceRow(row, preference, saved: saved).disabled(locked || !row.isEnabled(confirmed))
+            }
         }
     }
 
@@ -663,7 +671,7 @@ private struct NativeSettingsForm: View {
                                             saved: SettingsResult) -> some View {
         let saved = saved.preferences
         switch preference {
-        case .appearance, .density, .searchGlyph:
+        case .appearance, .density:
             choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
         case .paste, .giveBackClipboard, .largerText:
             preferenceSwitch(row, state: Binding(
@@ -835,6 +843,16 @@ private struct SearchResultRow: View {
     @ViewBuilder private var background: some View {
         if highlighted {
             RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .selectedContentBackgroundColor)).padding(.horizontal, 10)
+        }
+    }
+}
+
+extension SettingsRow {
+    /// A row the declaration dims until another switch is on.
+    func isEnabled(_ preferences: SettingsPreferences) -> Bool {
+        switch enabledWhen {
+        case nil: true
+        case .on(let key): preferences.value(key).isOn
         }
     }
 }

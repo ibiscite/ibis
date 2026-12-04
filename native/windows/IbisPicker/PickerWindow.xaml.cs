@@ -208,7 +208,6 @@ public sealed partial class PickerWindow : Window
         {
             library = opened.Libraries.FirstOrDefault();
             libraryProblem = ready ? null : state?.Screen.Empty?.Title;
-            ShowSearchGlyph(opened.SearchGlyph);
         }
 
         if (captured != capture)
@@ -370,7 +369,6 @@ public sealed partial class PickerWindow : Window
 
         initialFocusPending = false;
         var window = new SettingsWindow(
-            glyph => Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(SettingsPreference.SearchGlyph, new PreferenceValueString(SearchGlyphConverter.Wire(glyph)), closing.Token))),
             (chooser, file) => Enqueue(client => UpdateSettings(client, () => client.ChooseLibraryAsync(file, closing.Token), chooser)),
             ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
@@ -412,7 +410,6 @@ public sealed partial class PickerWindow : Window
             if (closing.IsCancellationRequested)
                 return;
             savedSettings = state;
-            ShowSearchGlyph(state.Preferences.SearchGlyph);
             if (chooser is null)
                 settingsWindow?.Show(state);
             else
@@ -437,13 +434,6 @@ public sealed partial class PickerWindow : Window
         {
             chooser?.FinishLibraryChoice(restoreFocus: libraryRefused);
         }
-    }
-
-    private void ShowSearchGlyph(SearchGlyph glyph)
-    {
-        IbisSearchMark.Visibility = glyph == SearchGlyph.Bird ? Visibility.Visible : Visibility.Collapsed;
-        MagnifyingGlass.Visibility = glyph == SearchGlyph.Magnifier ? Visibility.Visible : Visibility.Collapsed;
-        Search.Padding = new Thickness(glyph == SearchGlyph.None ? 10 : 40, 6, 10, 6);
     }
 
     private void ShowFormats(PickerFormat[] choices)

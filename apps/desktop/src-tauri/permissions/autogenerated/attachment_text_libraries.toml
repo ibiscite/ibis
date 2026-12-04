@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-attachment-text-libraries"
+description = "Enables the attachment_text_libraries command without any pre-configured scope."
+commands.allow = ["attachment_text_libraries"]
+
+[[permission]]
+identifier = "deny-attachment-text-libraries"
+description = "Denies the attachment_text_libraries command without any pre-configured scope."
+commands.deny = ["attachment_text_libraries"]
