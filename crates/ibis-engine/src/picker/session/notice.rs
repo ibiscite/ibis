@@ -36,6 +36,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
                 PickerFix::ClearSearch => PickerActionId::ClearSearch,
                 PickerFix::ChooseFormat => PickerActionId::Format,
                 PickerFix::EditLocator | PickerFix::EditCitation => PickerActionId::Page,
+                PickerFix::OpenZotero => PickerActionId::OpenSource,
             }),
         None => None,
     };

@@ -135,6 +135,16 @@ pub fn open_result(
                 "picker-native-library-missing",
                 PickerFix::LocateLibrary,
             ),
+            // Zotero runs without sharing: the fix is in Zotero itself.
+            PickerLibraryCondition::Unreadable
+                if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroSharingOff)) =>
+            {
+                (
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::OpenZotero,
+                )
+            }
             PickerLibraryCondition::Unreadable => (
                 PickerProblemKind::LibraryUnreadable,
                 "picker-native-library-unreadable",

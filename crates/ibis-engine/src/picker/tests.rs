@@ -918,8 +918,13 @@ fn picker_open_names_the_library_and_offers_its_fix() {
 
     let zotero = settings::LibrarySetting::Zotero(ibis_core::zotero::Library::User.into());
     let sharing_off = EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::ZoteroSharingOff);
-    let empty = open(Some(&zotero), Some(sharing_off)).state.screen.empty.unwrap();
+    let opened = open(Some(&zotero), Some(sharing_off));
+    assert!(opened.status[0].fix == Some(PickerFix::OpenZotero));
+    let empty = opened.state.screen.empty.unwrap();
     assert!(matches!(empty.kind, PickerEmptyKind::Unreadable));
+    let primary = empty.primary.as_ref().unwrap();
+    assert!(matches!(primary.id, PickerActionId::OpenSource) && primary.enabled);
+    assert_eq!(primary.label, "Open Zotero");
     assert_eq!(
         empty.detail.as_deref(),
         Some(

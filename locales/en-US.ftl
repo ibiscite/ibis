@@ -2223,6 +2223,7 @@ picker-native-locate-file = Find File…
 picker-native-library-unreadable-detail = { $reason }.
 picker-native-library-unreadable-hint = Choose another library file or connect Zotero.
 picker-native-zotero-sharing-off = In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to communicate with Zotero”. Ibis tries again each time it opens.
+picker-open-zotero = Open Zotero
 picker-native-select-reference = Select a reference first.
 picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.

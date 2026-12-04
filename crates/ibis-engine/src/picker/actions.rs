@@ -73,6 +73,9 @@ impl ScreenInput<'_> {
         });
         let selected = self.highlight.is_some() && ready;
         let locate = self.library.is_some_and(|library| library.file.is_some() && !ready);
+        let opens_zotero = self
+            .library_problem
+            .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
         let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
         let text_percent = self.presentation.text_percent.max(100);
         let toggle = self
@@ -111,7 +114,7 @@ impl ScreenInput<'_> {
             (RespondToNotice, w("picker-native-notice-restart-action"), "palette-citation", notice_command == Some(RespondToNotice), NoNotice, Some("Command+Option+Return")),
             (DismissNotice, w("picker-native-notice-dismiss"), "palette-citation", dismissible, NoNotice, Some("Command+Option+Backspace")),
             (Library, w("picker-library-region"), "palette-library", self.library.is_some(), LibraryRequired, None),
-            (OpenSource, w("picker-native-open-source"), "palette-library", ready, LibraryRequired, Some("Command+o")),
+            (OpenSource, w("picker-native-open-source"), "palette-library", ready || opens_zotero, LibraryRequired, Some("Command+o")),
             (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile, Some("Command+Option+o")),
             (ChooseLibrary, w(PickerFix::ChooseLibrary.label_id()), "palette-library", true, LibraryRequired, Some("Command+Shift+o")),
             (Reload, w(PickerFix::ReloadLibrary.label_id()), "palette-library", self.library.is_some(), LibraryRequired, Some("Command+r")),
@@ -189,8 +192,12 @@ impl ScreenInput<'_> {
                         self.library_problem_detail
                             .map_or_else(|| w("picker-native-library-unreadable-hint"), str::to_owned),
                     ),
-                    Some(ChooseLibrary),
-                    locate.then_some(LocateLibrary),
+                    Some(if opens_zotero { OpenSource } else { ChooseLibrary }),
+                    if opens_zotero {
+                        Some(ChooseLibrary)
+                    } else {
+                        locate.then_some(LocateLibrary)
+                    },
                     true,
                 ),
                 Some(library) if !self.query.trim().is_empty() => (
@@ -222,6 +229,7 @@ impl ScreenInput<'_> {
                 let mut action = actions.iter().find(|action| action.id == id)?.clone();
                 match (kind, id) {
                     (E::NoMatches | E::NewLibrary, OpenSource) => action.label = w("picker-native-open-library"),
+                    (E::Unreadable, OpenSource) => action.label = w("picker-open-zotero"),
                     (E::PracticeOffer, ChooseLibrary) => action.label = w("setup-own-library"),
                     _ => {}
                 }
