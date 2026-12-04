@@ -851,12 +851,14 @@ fn by_key(text: &str) -> BTreeMap<String, Value> {
 }
 
 mod copy;
+mod fields;
 mod format;
+pub use fields::{
+    Field, FieldCite, FieldEdit, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult,
+    KeptField, KeptReason,
+};
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 
 #[cfg(test)]
 #[path = "document_tests.rs"]
 mod tests;
-
-mod word;
-pub use word::{WordEdit, WordError, WordReport, WordSelection};

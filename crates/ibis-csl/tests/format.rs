@@ -56,7 +56,7 @@ fn document_citations_require_processor_evidence_of_a_locator() {
     let formatter = Formatter::new().unwrap();
     let output = ibis_csl::ResolvedOutput::new("nature", None).unwrap();
     let answer = formatter
-        .submit_document(&snapshot, &request, &output, &[vec![0]])
+        .submit_document(&snapshot, &request, &output, &[vec![0]], &[0])
         .unwrap()
         .wait_document()
         .unwrap();
@@ -77,7 +77,7 @@ fn document_bibliographies_validate_editor_lists_as_well_as_authors() {
     let output = ibis_csl::ResolvedOutput::new("apa", None).unwrap();
     assert_eq!(
         formatter
-            .submit_document(&snapshot, &request, &output, &[vec![0]])
+            .submit_document(&snapshot, &request, &output, &[vec![0]], &[0])
             .unwrap()
             .wait_document()
             .unwrap(),
@@ -94,7 +94,7 @@ fn a_document_citing_only_a_sparse_record_is_refused_for_missing_details() {
     let output = ibis_csl::ResolvedOutput::new("apa", None).unwrap();
     assert_eq!(
         formatter
-            .submit_document(&snapshot, &request, &output, &[vec![0]])
+            .submit_document(&snapshot, &request, &output, &[vec![0]], &[0])
             .unwrap()
             .wait_document()
             .unwrap(),
@@ -116,7 +116,7 @@ fn document_narrative_authors_allow_complete_bibliography_editor_lists() {
     let output = ibis_csl::ResolvedOutput::new("apa", None).unwrap();
     let answer = Formatter::new()
         .unwrap()
-        .submit_document(&snapshot, &request, &output, &[vec![0]])
+        .submit_document(&snapshot, &request, &output, &[vec![0]], &[0])
         .unwrap()
         .wait_document()
         .unwrap();
