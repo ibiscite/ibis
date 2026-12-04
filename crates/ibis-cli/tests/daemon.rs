@@ -1099,7 +1099,8 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
 /// The same picker turns, from search through Copy, on an engine of the
 /// shell's own and through the relay: the same citation, refusals and
-/// outcomes. The relay copies only even when it falls back to a private engine.
+/// outcomes. Outside Windows the relay copies only, even when it falls back to
+/// a private engine; on Windows it pastes, holding the delivery fence.
 #[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
     use ibis_core::destination::{AppId, AppPaste, System};
@@ -1125,7 +1126,9 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         ("__picker_daemon", true),
         ("__picker_daemon", false),
     ] {
-        let copy_only = mode == "__picker_daemon";
+        let relay = mode == "__picker_daemon";
+        // The WinUI picker pastes through the relay; the others only copy.
+        let copy_only = relay && system != System::Windows;
         let home = Home::new();
         let library = home.0.path().join("invented.bib");
         std::fs::write(
@@ -1151,8 +1154,8 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
-        let _daemon = copy_only.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let _held = if copy_only && !warm {
+        let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let _held = if relay && !warm {
             (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -1201,6 +1204,20 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
         let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
+        if warm && system == System::Windows {
+            // Someone else holds the delivery fence: the relay refuses the turn
+            // itself rather than lend the engine their fence for it.
+            let fence = std::fs::read_dir(home.0.path().join("cache").join("ibis"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path().join("delivery"))
+                .find(|path| path.exists())
+                .expect("the relay's delivery fence");
+            let holder = std::fs::OpenOptions::new().read(true).write(true).open(&fence).unwrap();
+            holder.try_lock().unwrap();
+            let busy = engine.reply("picker/deliver", deliver(&preview, '7'));
+            assert_eq!(refusal(&busy), "cancelled", "{busy}");
+            drop(holder);
+        }
         let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
         write_frame(&mut engine.input, &json!(true)).unwrap();
         engine.call("picker/act", search("bridge"));
