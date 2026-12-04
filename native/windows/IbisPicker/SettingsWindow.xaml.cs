@@ -225,7 +225,9 @@ public sealed partial class SettingsWindow : Window
     {
         SettingsPreference.Paste => state.Paste,
         SettingsPreference.GiveBackClipboard => state.GiveBackClipboard,
-        SettingsPreference.LargerText => state.LargerText,
+        SettingsPreference.RowAuthors => state.RowAuthors,
+        SettingsPreference.RowYear => state.RowYear,
+        SettingsPreference.RowVenue => state.RowVenue,
         _ => false,
     };
 
@@ -233,6 +235,7 @@ public sealed partial class SettingsWindow : Window
     {
         SettingsPreference.Appearance => AppearanceConverter.Wire(state.Appearance),
         SettingsPreference.Density => DensityConverter.Wire(state.Density),
+        SettingsPreference.TextSize => TextSizeConverter.Wire(state.TextSize),
         _ => "",
     };
 
