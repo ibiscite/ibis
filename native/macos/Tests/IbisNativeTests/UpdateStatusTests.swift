@@ -71,7 +71,9 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(status.menuEntry, .init(title: "Checking…", isEnabled: false))
 
         status.found(version: "0.5", downloading: false)
-        XCTAssertEqual(status.menuEntry, .init(title: "Install and Relaunch", isEnabled: true))
+        XCTAssertEqual(status.menuEntry, .init(title: "Install and Relaunch", isEnabled: true, action: .installUpdate))
+        status.performMenuEntry(.checkForUpdates)
+        XCTAssertEqual([driver.checks, driver.installs], [2, 0], "a menu shown before the update was found never installs it")
         status.performMenuEntry()
         XCTAssertEqual(driver.installs, 1)
         XCTAssertEqual(status.phase, .downloading(version: "0.5", fraction: nil))
@@ -84,7 +86,7 @@ final class UpdateStatusTests: XCTestCase {
         XCTAssertEqual(status.phase, .ready(version: "0.5"), "progress never undoes a staged update")
         XCTAssertTrue(status.isReady)
         driver.canRestart = false
-        XCTAssertEqual(status.menuEntry, .init(title: "Restart to Update", isEnabled: false))
+        XCTAssertEqual(status.menuEntry, .init(title: "Restart to Update", isEnabled: false, action: .restartToUpdate))
         status.perform(.restartToUpdate)
         XCTAssertEqual(driver.restarts, 0, "a citation in progress holds the restart")
         driver.canRestart = true
@@ -129,7 +131,7 @@ final class UpdateStatusTests: XCTestCase {
         broken.failed(NSError(domain: "SUSparkleErrorDomain", code: 2001))
         broken.cycleEnded(lastChecked: then, error: nil, staged: false)
         XCTAssertEqual(broken.phase, .failed)
-        XCTAssertEqual(broken.menuEntry, .init(title: "Check for Updates…", isEnabled: true))
+        XCTAssertEqual(broken.menuEntry, .init(title: "Check for Updates…", isEnabled: true, action: .checkForUpdates))
         broken.perform(.checkForUpdates)
         XCTAssertEqual(broken.phase, .checking)
 
@@ -137,6 +139,29 @@ final class UpdateStatusTests: XCTestCase {
         waiting.found(version: "0.5", downloading: false)
         waiting.cycleEnded(lastChecked: then, error: nil, staged: false)
         XCTAssertEqual(waiting.phase, .available(version: "0.5"), "a found update waits for Install")
+        waiting.dismissed(lastChecked: then)
+        XCTAssertEqual(waiting.phase, .idle(lastChecked: then), "Sparkle withdrew it, so Install goes")
+        XCTAssertFalse(waiting.canPerform(.installUpdate))
+    }
+
+    @MainActor
+    func testARequestedRestartWaitsOnlyForTheCitationAndASecondBlockStagesAgain() {
+        var citing = true, first = 0, second = 0
+        let staged = StagedUpdate(canRestart: { !citing }, isIdle: { false }, defaults: TestDefaults(), interval: 3600)
+        staged.stage { first += 1 }
+        XCTAssertFalse(staged.request(), "a citation in progress holds even a requested restart")
+        XCTAssertFalse(staged.installIfIdle())
+        citing = false
+        XCTAssertTrue(staged.installIfIdle(), "once asked for, the update need not wait for idle")
+        XCTAssertEqual(first, 1)
+        XCTAssertTrue(staged.restarting)
+        staged.stage { second += 1 }
+        XCTAssertFalse(staged.restarting, "Sparkle's next block, such as authorization, waits like the first")
+        XCTAssertTrue(staged.installIfIdle())
+        XCTAssertEqual([first, second], [1, 1])
+        staged.finished(error: nil)
+        staged.stage { first += 1 }
+        XCTAssertFalse(staged.installIfIdle(), "a new update is not requested until the person asks")
     }
 
     @MainActor
@@ -167,6 +192,6 @@ final class UpdateStatusTests: XCTestCase {
         let item = presenter.menu.items[settings + 1]
         XCTAssertTrue(item.isEnabled)
         XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action), to: item.target, from: item))
-        XCTAssertEqual(performed, [.update])
+        XCTAssertEqual(performed, [.update(.restartToUpdate)])
     }
 }

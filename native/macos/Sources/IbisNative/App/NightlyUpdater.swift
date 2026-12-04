@@ -17,9 +17,13 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         install: { [weak self] in self?.installFound() },
         restart: { [weak self] in self?.restartNow() ?? false },
         canRestart: { [weak self] in self.map { !$0.staged.restarting && $0.staged.canRestart } ?? false },
-        setAutomatic: { [weak self] in self?.updater.automaticallyDownloadsUpdates = $0 })
+        setAutomatic: { [weak self] in self?.setAutomatic($0) })
     /// Sparkle's question about an update found while updates are not automatic, until Install answers it.
     private var foundReply: ((SPUUserUpdateChoice) -> Void)?
+    /// Whether the found update is already downloaded, so Install applies it.
+    private var foundDownloaded = false
+    /// The person chose Install and Relaunch: the update applies once ready, without waiting for idle.
+    private var installRequested = false
     private var foundVersion: String?
     private var expectedLength: UInt64 = 0
     private var receivedLength: UInt64 = 0
@@ -74,7 +78,14 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
 
     private func restartNow() -> Bool {
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return false }
-        return staged.restartNow()
+        return staged.request()
+    }
+
+    /// Turning automatic updates on answers a waiting offer: Sparkle fetches it, and it installs when Ibis is idle.
+    private func setAutomatic(_ automatic: Bool) {
+        updater.automaticallyDownloadsUpdates = automatic
+        guard automatic, foundReply != nil else { return }
+        answerFound(requested: false)
     }
 
     /// Check Now runs the same background check Sparkle schedules, so every check
@@ -85,14 +96,23 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         return true
     }
 
-    private func installFound() {
+    private func installFound() { answerFound(requested: true) }
+
+    private func answerFound(requested: Bool) {
         guard let reply = foundReply else { return }
         foundReply = nil
-        reply(.install)
+        if foundDownloaded {
+            // Sparkle has the update already: Install is the restart itself.
+            stage(version: nil, requested: requested) { reply(.install) }
+        } else {
+            installRequested = requested
+            if !requested { status.found(version: foundVersion ?? "", downloading: true) }
+            reply(.install)
+        }
     }
 
-    private func stage(version: String?, _ install: @escaping () -> Void) {
-        staged.stage(install)
+    private func stage(version: String?, requested: Bool = false, _ install: @escaping () -> Void) {
+        staged.stage(install, requested: requested)
         status.ready(version: version ?? foundVersion ?? "")
     }
 
@@ -140,11 +160,12 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func showUpdateFound(with item: SUAppcastItem, state: SPUUserUpdateState, reply: @escaping (SPUUserUpdateChoice) -> Void) {
         foundVersion = item.displayVersionString
         switch state.stage {
-        case .notDownloaded:
+        case .notDownloaded, .downloaded, .installing:
             foundReply = reply
-            status.found(version: item.displayVersionString, downloading: false)
-        case .downloaded, .installing:
-            stage(version: item.displayVersionString) { reply(.install) }
+            foundDownloaded = state.stage != .notDownloaded
+            // With automatic updates on, a found update goes ahead by itself and installs when Ibis is idle.
+            if updater.automaticallyDownloadsUpdates { answerFound(requested: false) }
+            else { status.found(version: item.displayVersionString, downloading: false) }
         @unknown default:
             reply(.dismiss)
         }
@@ -169,7 +190,8 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
     func showDownloadDidStartExtractingUpdate() { status.progress(nil) }
     func showExtractionReceivedProgress(_ progress: Double) {}
     func showReady(toInstallAndRelaunch reply: @escaping (SPUUserUpdateChoice) -> Void) {
-        stage(version: nil) { reply(.install) }
+        stage(version: nil, requested: installRequested) { reply(.install) }
+        installRequested = false
     }
     func showInstallingUpdate(withApplicationTerminated applicationTerminated: Bool,
                               retryTerminatingApplication: @escaping () -> Void) {}
@@ -183,7 +205,10 @@ final class NightlyUpdater: NSObject, SPUUpdaterDelegate, SPUUserDriver {
         acknowledgement()
     }
 
-    func dismissUpdateInstallation() { foundReply = nil }
+    func dismissUpdateInstallation() {
+        foundReply = nil
+        status.dismissed(lastChecked: updater.lastUpdateCheckDate)
+    }
 
     func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
         staged.failed(error)

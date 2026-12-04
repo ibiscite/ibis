@@ -25,7 +25,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case allowPaste
         case settings
         case about
-        case update
+        /// The updater's item, with the action its title named when the menu showed it.
+        case update(SettingsAction?)
         case quit
     }
 
@@ -192,7 +193,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         if state.pasteEnabled, !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
         add(PickerWords.text(.settings), action: .settings, key: ",", modifiers: .command)
-        if let entry = updateEntry() { add(entry.title, action: .update).isEnabled = entry.isEnabled }
+        if let entry = updateEntry() { add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled }
         add(PickerWords.text(.about), action: .about)
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)

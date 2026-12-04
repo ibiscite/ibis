@@ -380,13 +380,22 @@ private struct SettingsUpdatesRow: View {
             .toggleStyle(.switch)
         case let .status(states):
             if let state = states.first(where: { $0.id == updates.stateID }) {
-                SettingsStatusLine(title: title, state: state, value: updates.value,
-                                   progress: updates.stateID == "downloading", fraction: updates.fraction,
-                                   canAct: state.action.map { updates.canPerform($0.id) } ?? false,
-                                   perform: updates.perform)
+                if updates.isReady {
+                    // Restart waits for no citation in progress, which the picker decides: look again each second.
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in line(state) }
+                } else {
+                    line(state)
+                }
             }
         default:
             EmptyView()
         }
+    }
+
+    private func line(_ state: SettingsStatusState) -> some View {
+        SettingsStatusLine(title: title, state: state, value: updates.value,
+                           progress: updates.stateID == "downloading", fraction: updates.fraction,
+                           canAct: state.action.map { updates.canPerform($0.id) } ?? false,
+                           perform: updates.perform)
     }
 }

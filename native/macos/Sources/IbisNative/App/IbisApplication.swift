@@ -176,21 +176,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     /// applies once its dismissal settles with no citation in progress.
     private func restartFromNotice() {
         panel.dismiss()
+        let dismissal = store.dismissal
         Task { [weak self] in
-            for _ in 0..<20 {
-                guard let status = self?.updates.status else { return }
-                if status.canPerform(.restartToUpdate) { return status.perform(.restartToUpdate) }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+            await dismissal?.value
+            self?.updates.status?.restartWhenFree()
         }
     }
 
-    @objc private func checkForUpdates() { updates.status?.performMenuEntry() }
+    @objc private func checkForUpdates(_ sender: NSMenuItem) {
+        updates.status?.performMenuEntry(sender.representedObject as? SettingsAction)
+    }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        guard menuItem.action == #selector(checkForUpdates) else { return true }
+        guard menuItem.action == #selector(checkForUpdates(_:)) else { return true }
         guard let entry = updates.status?.menuEntry else { return false }
         menuItem.title = entry.title
+        menuItem.representedObject = entry.action
         return entry.isEnabled
     }
 
@@ -231,7 +232,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private func installAppMenu() {
         let menu = NSMenu()
         menu.addItem(item(PickerWords.text(.about), action: #selector(showAbout)))
-        if updates.status != nil { menu.addItem(item(PickerWords.text(.checkForUpdates), action: #selector(checkForUpdates))) }
+        if updates.status != nil { menu.addItem(item(PickerWords.text(.checkForUpdates), action: #selector(checkForUpdates(_:)))) }
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.settings), action: #selector(showSettings), key: ","))
         menu.addItem(.separator())
@@ -342,7 +343,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
         case .settings: showSettings()
         case .about: showAbout()
-        case .update: updates.status?.performMenuEntry()
+        case let .update(action): updates.status?.performMenuEntry(action)
         case .quit: quit()
         }
     }

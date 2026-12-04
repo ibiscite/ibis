@@ -126,7 +126,7 @@ final class UpdateRestartTests: XCTestCase {
             XCTAssertTrue(subject.restarting)
             installs += 1
         })
-        XCTAssertEqual(subject.status.menuEntry, .init(title: "Restart to Update", isEnabled: true))
+        XCTAssertEqual(subject.status.menuEntry, .init(title: "Restart to Update", isEnabled: true, action: .restartToUpdate))
 
         store.present(app: nil)
         try await eventually { store.settled && store.libraryReady }
