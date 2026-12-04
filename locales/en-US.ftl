@@ -2048,6 +2048,7 @@ cli-key-duplicate = the citation key '{ $key }' is used by more than one entry{ 
 cli-key-damaged = the entry '{ $key }'{ $at } could not be read, so Ibis skips it{ $reason }; fix it in your library.
 cli-key-library-incomplete = cannot find '{ $key }': { $reason }
 cli-key-ambiguous = several references use the citation key '{ $key }'; give each one its own key in your library.
+cli-key-ambiguous-libraries = different references use the citation key '{ $key }' in these libraries: { $libraries }. Open only the one to cite from.
 cli-key-without-library = cannot look up '{ $key }': no library is open; add --file <library> or --zotero.
 cli-key-not-found-search = no reference has the citation key '{ $key }'; find the right key with: ibis search <words>
 cli-key-too-long = the citation key '{ $key }…' is too long.

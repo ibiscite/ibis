@@ -743,14 +743,6 @@ pub fn cite_with_fields(
     Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
-fn shares_current_key(left: &Record, right: &Record, key: &str) -> bool {
-    left.citation_key() == Ok(Some(key))
-        && right.citation_key() == Ok(Some(key))
-        && crate::identifier::record_doi(left)
-            .zip(crate::identifier::record_doi(right))
-            .is_some_and(|(left, right)| left == right)
-}
-
 fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Option<&Record>> {
     let mut owners: HashMap<&str, Option<&Record>> = HashMap::new();
     for object in snapshot.objects() {
@@ -771,7 +763,7 @@ fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Opt
                     .entry(key)
                     .and_modify(|owner| {
                         if owner.is_some_and(|owner| {
-                            owner.id != record.id && (exporting_records || !shares_current_key(owner, record, key))
+                            owner.id != record.id && (exporting_records || !owner.same_work_as(record, key))
                         }) {
                             *owner = None;
                         }

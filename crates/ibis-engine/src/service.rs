@@ -1163,7 +1163,14 @@ fn select<'a>(
                     error(ErrorCode::NotFound)
                 }
             })?;
-            if matches.next().is_some() {
+            // Copies of one work in several libraries resolve to the first, as
+            // its search row does; only different works make the key ambiguous.
+            let LibraryObject::Record(first) = &found.object else {
+                unreachable!("only records answer to keys")
+            };
+            if matches
+                .any(|other| !matches!(&other.object, LibraryObject::Record(other) if first.same_work_as(other, key)))
+            {
                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::AmbiguousKey));
             }
             Ok(found)

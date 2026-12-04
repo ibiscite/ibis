@@ -160,6 +160,24 @@ impl Engine {
             .collect()
     }
 
+    /// The libraries, by the name a search row shows, whose references answer to this key.
+    pub fn key_sources(&self, key: &str) -> Result<Vec<String>, EngineError> {
+        let state = self.state()?;
+        let labels = self.source_labels(&state);
+        let mut sources: Vec<String> = Vec::new();
+        for item in state.index.snapshot().objects() {
+            if let LibraryObject::Record(record) = &item.object
+                && record.answers_to(key)
+                && let Some(label) = labels.get(&record.id.library)
+                && !sources.contains(label)
+            {
+                sources.push(label.clone());
+            }
+        }
+        sources.sort();
+        Ok(sources)
+    }
+
     pub(crate) fn picker_groups(&self, ids: &[ItemRef]) -> Result<Vec<Option<SearchRow>>, EngineError> {
         let state = self.state()?;
         let labels = self.source_labels(&state);

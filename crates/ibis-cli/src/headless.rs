@@ -135,6 +135,8 @@ impl MethodReply {
 pub(super) struct KeyAdvice {
     pub warnings: Vec<SourceWarning>,
     pub suggestions: Vec<String>,
+    /// The libraries whose different references share an ambiguous key.
+    pub libraries: Vec<String>,
 }
 
 fn key_advice(engine: &Engine, key: &str, reason: Option<ErrorReason>) -> KeyAdvice {
@@ -158,7 +160,16 @@ fn key_advice(engine: &Engine, key: &str, reason: Option<ErrorReason>) -> KeyAdv
     } else {
         Vec::new()
     };
-    KeyAdvice { warnings, suggestions }
+    let libraries = if reason == Some(ErrorReason::AmbiguousKey) {
+        engine.key_sources(key).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    KeyAdvice {
+        warnings,
+        suggestions,
+        libraries,
+    }
 }
 
 fn cite_keys(
