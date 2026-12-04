@@ -135,9 +135,11 @@ impl Screen {
 
 #[derive(Deserialize)]
 pub struct Action {
-    id: String,
+    pub id: String,
     pub label: String,
     pub enabled: bool,
+    /// This system's keys for the command, in the engine's grammar.
+    pub keys: Vec<String>,
 }
 
 #[derive(Deserialize)]

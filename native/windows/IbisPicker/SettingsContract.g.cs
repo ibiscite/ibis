@@ -291,6 +291,17 @@ internal static partial class SettingsDeclaration {
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.ResetTextSize),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyResetTextSize,
+                            "picker-native-text-reset",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
                             new SettingsBinding.PickerKey(PickerActionId.Settings),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
@@ -299,6 +310,17 @@ internal static partial class SettingsDeclaration {
                             "settings-key-line",
                             SettingsRowId.KeySettings,
                             "app-tray-settings",
+                            ["settings-key-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.PickerKey(PickerActionId.Actions),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-line",
+                            SettingsRowId.KeyActions,
+                            "palette-actions-title",
                             ["settings-key-words"]
                         ),
                         new SettingsRow(
@@ -371,6 +393,7 @@ internal static partial class SettingsDeclaration {
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            ["palette-actions-title"] = "Actions",
             ["palette-peek"] = "Peek at Reference",
             ["palette-words-choose-source"] = "library file bib zotero open switch change",
             ["picker-change-format"] = "Change Format…",
@@ -392,6 +415,7 @@ internal static partial class SettingsDeclaration {
             ["picker-native-settings-replace-library"] = "Replace Library…",
             ["picker-native-start-over"] = "Start Over",
             ["picker-native-text-larger"] = "Larger Text",
+            ["picker-native-text-reset"] = "Default Text Size",
             ["picker-native-text-smaller"] = "Smaller Text",
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",

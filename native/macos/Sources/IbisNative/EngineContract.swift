@@ -380,18 +380,9 @@ struct PickerAction: Codable, Hashable, Sendable {
     let enabled: Bool
     let group: String?
     let id: PickerActionId
+    let keys: [String]
     let label: String
-    let macosKey: String?
     let refusal: PickerStatus?
-
-    enum CodingKeys: String, CodingKey {
-        case enabled = "enabled"
-        case group = "group"
-        case id = "id"
-        case label = "label"
-        case macosKey = "macos_key"
-        case refusal = "refusal"
-    }
 }
 
 enum PickerActionId: String, Codable, Hashable, Sendable {
@@ -411,7 +402,9 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case reload = "reload"
     case largerText = "larger-text"
     case smallerText = "smaller-text"
+    case resetTextSize = "reset-text-size"
     case settings = "settings"
+    case actions = "actions"
     case copy = "copy"
     case deliver = "deliver"
     case clearSearch = "clear-search"
@@ -1250,7 +1243,9 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyReload = "key-reload"
     case keyLargerText = "key-larger-text"
     case keySmallerText = "key-smaller-text"
+    case keyResetTextSize = "key-reset-text-size"
     case keySettings = "key-settings"
+    case keyActions = "key-actions"
     case keyCopy = "key-copy"
     case keyPractice = "key-practice"
 }

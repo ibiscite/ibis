@@ -504,6 +504,12 @@ final class PickerStore: ObservableObject {
         send(.presentation(presentation: presentation(textPercent: textPercent)))
     }
 
+    func resetSize() {
+        hasTemporaryTextSize = true
+        textPercent = 100
+        send(.presentation(presentation: presentation(textPercent: textPercent)))
+    }
+
     // MARK: Practice
 
     func startPractice() {

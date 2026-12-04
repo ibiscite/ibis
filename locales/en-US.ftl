@@ -2297,6 +2297,7 @@ picker-native-return = Return
 picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
+picker-native-text-reset = Default Text Size
 picker-native-density = Row density
 picker-native-copied = Copied. Press ⌘V to paste.
 picker-native-paste-off = Pasting is off in Settings.

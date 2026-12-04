@@ -186,8 +186,12 @@ pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static s
         LargerText => &["Control+=", "Control++"],
         SmallerText if mac => &["Command+-"],
         SmallerText => &["Control+-"],
+        ResetTextSize if mac => &["Command+0"],
+        ResetTextSize => &["Control+0"],
         Settings if mac => &["Command+,"],
         Settings => &["Control+,"],
+        Actions if mac => &["Command+k"],
+        Actions => &["Control+k"],
         RespondToNotice | DismissNotice | LocateLibrary | KeepOrder | StartOver | Library | Practice => &[],
     }
 }
@@ -224,7 +228,9 @@ pub const fn label_id(command: PickerActionId) -> &'static str {
         Reload => PickerFix::ReloadLibrary.label_id(),
         LargerText => "picker-native-text-larger",
         SmallerText => "picker-native-text-smaller",
+        ResetTextSize => "picker-native-text-reset",
         Settings => "app-tray-settings",
+        Actions => "palette-actions-title",
         Copy => "picker-native-copy-citation",
         Deliver => "settings-key-deliver",
         Practice => "setup-samples",
@@ -349,7 +355,7 @@ pub fn check(
 }
 
 /// Every picker command, in the Actions menu's order.
-pub const COMMANDS: [PickerActionId; 22] = {
+pub const COMMANDS: [PickerActionId; 24] = {
     use PickerActionId::*;
     [
         FocusFooter,
@@ -370,12 +376,29 @@ pub const COMMANDS: [PickerActionId; 22] = {
         Reload,
         LargerText,
         SmallerText,
+        ResetTextSize,
         Settings,
+        Actions,
         Copy,
         Deliver,
         Practice,
     ]
 };
+
+/// Each picker command's effective keys on one system, written for shells.
+pub fn picker_keys(
+    system: System,
+    open: Option<&str>,
+    custom: &BTreeMap<PickerActionId, String>,
+) -> BTreeMap<PickerActionId, Vec<String>> {
+    effective(system, open, custom)
+        .into_iter()
+        .filter_map(|(target, keys)| match target {
+            Target::Command(command) => Some((command, keys.iter().map(ToString::to_string).collect())),
+            Target::Open => None,
+        })
+        .collect()
+}
 
 #[cfg(test)]
 mod tests {

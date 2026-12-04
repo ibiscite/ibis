@@ -365,6 +365,17 @@ enum SettingsDeclaration {
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .resetTextSize),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyResetTextSize,
+                            label: "picker-native-text-reset",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .settings),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -373,6 +384,17 @@ enum SettingsDeclaration {
                             helpLine: "settings-key-line",
                             id: .keySettings,
                             label: "app-tray-settings",
+                            searchWords: ["settings-key-words"]
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .actions),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyActions,
+                            label: "palette-actions-title",
                             searchWords: ["settings-key-words"]
                         ),
                         SettingsRow(
@@ -582,9 +604,11 @@ enum SettingsDeclaration {
     static let keyReload = pages[2].groups[1].rows[13]
     static let keyLargerText = pages[2].groups[1].rows[14]
     static let keySmallerText = pages[2].groups[1].rows[15]
-    static let keySettings = pages[2].groups[1].rows[16]
-    static let keyCopy = pages[2].groups[1].rows[17]
-    static let keyPractice = pages[2].groups[1].rows[18]
+    static let keyResetTextSize = pages[2].groups[1].rows[16]
+    static let keySettings = pages[2].groups[1].rows[17]
+    static let keyActions = pages[2].groups[1].rows[18]
+    static let keyCopy = pages[2].groups[1].rows[19]
+    static let keyPractice = pages[2].groups[1].rows[20]
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
     static let updatesPage = pages[4]
@@ -620,6 +644,7 @@ enum SettingsDeclaration {
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "look-text-size-line": .lookTextSizeLine,
+        "palette-actions-title": .paletteActionsTitle,
         "palette-peek": .palettePeek,
         "palette-words-choose-source": .paletteWordsChooseSource,
         "picker-change-format": .pickerChangeFormat,
@@ -649,6 +674,7 @@ enum SettingsDeclaration {
         "picker-native-settings-replace-library": .pickerNativeSettingsReplaceLibrary,
         "picker-native-start-over": .pickerNativeStartOver,
         "picker-native-text-larger": .pickerNativeTextLarger,
+        "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,

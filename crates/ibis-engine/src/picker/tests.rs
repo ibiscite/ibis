@@ -823,6 +823,33 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
+    use PickerActionId::{Actions, Peek, ResetTextSize};
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let keys = |state: &PickerState, id| {
+        let action = state.screen.actions.iter().find(|action| action.id == id).unwrap();
+        action.keys.clone()
+    };
+    let defaults = |id| -> Vec<String> {
+        crate::keys::defaults(id, crate::SYSTEM)
+            .iter()
+            .map(|key| (*key).to_owned())
+            .collect()
+    };
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    for id in [Peek, Actions, ResetTextSize] {
+        assert_eq!(keys(&state, id), defaults(id), "{id:?}");
+    }
+    let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
+    picker.set_keys(crate::keys::picker_keys(crate::SYSTEM, None, &custom));
+    let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
+    let peek = keys(&state, Peek);
+    assert_eq!(peek[0], "F8");
+    assert_eq!(peek[1..], defaults(Peek)[1..]);
+}
+
+#[test]
 fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
     let focus_footer = |state: &PickerState| {
         let action = state
@@ -832,7 +859,7 @@ fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
             .find(|action| action.id == PickerActionId::FocusFooter)
             .unwrap();
         assert_eq!(action.label, "Focus Picker Footer");
-        assert_eq!(action.macos_key.as_deref(), Some("Shift+Tab"));
+        assert_eq!(action.keys, ["Shift+Tab"]);
         action.enabled
     };
     let (_dir, engine) = two_books();

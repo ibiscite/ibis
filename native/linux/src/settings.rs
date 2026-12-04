@@ -350,14 +350,14 @@ impl KeyRows {
             let Some(command) = keys.recording.get() else {
                 return glib::Propagation::Proceed;
             };
-            if is_modifier(key) {
+            if crate::keys::is_modifier(key) {
                 return glib::Propagation::Stop;
             }
             let modifiers = state & gtk::accelerator_get_default_mod_mask();
             if key == gdk::Key::Escape && modifiers.is_empty() {
                 keys.record(None);
             } else {
-                keys.change(command, Some(binding(key, modifiers)));
+                keys.change(command, Some(crate::keys::binding(key, modifiers)));
             }
             glib::Propagation::Stop
         });
@@ -403,7 +403,7 @@ impl KeyRows {
             row.shown.replace(
                 saved
                     .and_then(|key| key.keys.first())
-                    .map_or_else(|| word("shortcuts-not-assigned"), |key| shown(key)),
+                    .map_or_else(|| word("shortcuts-not-assigned"), |key| crate::keys::shown(key)),
             );
             row.reset.set_visible(saved.is_some_and(|key| key.custom));
             let refusal = state
@@ -422,65 +422,6 @@ impl KeyRows {
         }
         self.set_enabled(true);
     }
-}
-
-/// Keys that only modify another wait for the key they modify.
-fn is_modifier(key: gdk::Key) -> bool {
-    key.name().is_some_and(|name| {
-        name.ends_with("_L") || name.ends_with("_R") || name.ends_with("_Shift") || name.ends_with("_Lock")
-    })
-}
-
-/// A pressed key in the engine's grammar; the engine reads it and refuses what it cannot use.
-fn binding(key: gdk::Key, modifiers: gdk::ModifierType) -> String {
-    let mut parts = Vec::new();
-    for (mask, name) in [
-        (gdk::ModifierType::CONTROL_MASK, "Control"),
-        (gdk::ModifierType::ALT_MASK, "Alt"),
-        (gdk::ModifierType::SHIFT_MASK, "Shift"),
-        (gdk::ModifierType::SUPER_MASK | gdk::ModifierType::META_MASK, "Command"),
-    ] {
-        if modifiers.intersects(mask) {
-            parts.push(name.to_owned());
-        }
-    }
-    let typed = key.to_unicode().filter(char::is_ascii_graphic).map(String::from);
-    parts.push(typed.unwrap_or_else(|| {
-        let name = key.name().map(|name| name.to_string()).unwrap_or_default();
-        match name.as_str() {
-            "BackSpace" => "Backspace".to_owned(),
-            "Page_Up" => "PageUp".to_owned(),
-            "Page_Down" => "PageDown".to_owned(),
-            "space" => "Space".to_owned(),
-            "KP_Enter" => "Return".to_owned(),
-            "ISO_Left_Tab" => "Tab".to_owned(),
-            _ => name,
-        }
-    }));
-    parts.join("+")
-}
-
-/// A key as Linux writes it, such as Ctrl+Shift+C.
-fn shown(binding: &str) -> String {
-    let (modifiers, key) = match binding.strip_suffix("++") {
-        Some(modifiers) => (modifiers, "+"),
-        None => binding.rsplit_once('+').unwrap_or(("", binding)),
-    };
-    let mut parts: Vec<String> = modifiers
-        .split('+')
-        .filter(|modifier| !modifier.is_empty())
-        .map(|modifier| match modifier {
-            "Control" => "Ctrl".to_owned(),
-            "Command" => "Super".to_owned(),
-            other => other.to_owned(),
-        })
-        .collect();
-    parts.push(if key.chars().count() == 1 {
-        key.to_uppercase()
-    } else {
-        key.to_owned()
-    });
-    parts.join("+")
 }
 
 /// A row bound to one saved preference: a switch or a menu of choices.
@@ -684,23 +625,6 @@ pub fn choose_file(
 mod tests {
     use super::*;
     use ibis_engine::settings::declaration::{Capability, RowId};
-
-    #[test]
-    fn a_pressed_key_is_written_in_the_engine_grammar_and_shown_the_linux_way() {
-        let control_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
-        assert_eq!(binding(gdk::Key::C, control_shift), "Control+Shift+C");
-        assert_eq!(binding(gdk::Key::F8, gdk::ModifierType::empty()), "F8");
-        assert_eq!(
-            binding(gdk::Key::BackSpace, gdk::ModifierType::ALT_MASK),
-            "Alt+Backspace"
-        );
-        let saved = ibis_engine::keys::Binding::parse(&binding(gdk::Key::C, control_shift)).unwrap();
-        assert_eq!(saved.to_string(), "Control+Shift+c");
-        assert_eq!(shown("Control+Shift+c"), "Ctrl+Shift+C");
-        assert_eq!(shown("Control++"), "Ctrl++");
-        assert_eq!(shown("Escape"), "Escape");
-        assert!(is_modifier(gdk::Key::Control_L) && !is_modifier(gdk::Key::a));
-    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]

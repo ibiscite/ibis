@@ -65,6 +65,8 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
+    /// Each command's keys from settings; a command missing here has its default keys.
+    keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
 }
 
 impl PickerSession {
@@ -109,6 +111,7 @@ impl PickerSession {
         });
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
+        let keys = std::mem::take(&mut self.keys);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
@@ -129,12 +132,18 @@ impl PickerSession {
             notice_memory,
             notice_generation,
             revision,
+            keys,
             ..Self::default()
         };
         if ready {
             self.restore_citation(engine, citation);
         }
         self.refresh(engine)
+    }
+
+    /// The keys settings give each picker command on this system.
+    pub fn set_keys(&mut self, keys: std::collections::BTreeMap<PickerActionId, Vec<String>>) {
+        self.keys = keys;
     }
 
     /// What this opening remembers of answered notices.
@@ -813,6 +822,7 @@ impl PickerSession {
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
+            keys: &self.keys,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);

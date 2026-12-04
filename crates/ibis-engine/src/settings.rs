@@ -529,6 +529,11 @@ impl Portable {
             .collect()
     }
 
+    /// Each picker command's effective keys on this system, for the picker.
+    pub fn picker_keys(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, Vec<String>> {
+        crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here())
+    }
+
     /// Every command's effective keys on this system.
     pub fn effective_keys(&self) -> BTreeMap<crate::keys::Target, Vec<crate::keys::Binding>> {
         crate::keys::effective(crate::SYSTEM, self.shortcut.here(), &self.keys_here())

@@ -1,5 +1,6 @@
 mod engine;
 mod format;
+mod keys;
 mod settings;
 mod shortcut;
 
@@ -147,7 +148,35 @@ impl PickerApplication {
             }
         ));
         app.add_action(&settings);
-        app.set_accels_for_action("app.settings", &["<Primary>comma"]);
+
+        // Buttons the engine gives keys; each reply sets them (see `keys::ACTIONS`).
+        let copy = gio::SimpleAction::new("copy", None);
+        copy.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref()
+                    && window.picker.copy.is_sensitive()
+                {
+                    window.picker.copy.emit_clicked();
+                }
+            }
+        ));
+        app.add_action(&copy);
+        let choose = gio::SimpleAction::new("choose-library", None);
+        choose.connect_activate(glib::clone!(
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                if let Some(window) = state.window.borrow().as_ref() {
+                    let button = &window.picker.choose_library;
+                    if button.is_visible() && button.is_sensitive() {
+                        button.emit_clicked();
+                    }
+                }
+            }
+        ));
+        app.add_action(&choose);
 
         if !shortcut::is_wayland() {
             return;
@@ -871,6 +900,17 @@ impl Picker {
         }
         self.preview
             .set_text(state.preview.as_ref().map_or("", |preview| preview.text.as_str()));
+        if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
+            for (id, action) in keys::ACTIONS {
+                let accels: Vec<String> = state
+                    .screen
+                    .action(id)
+                    .map(|action| action.keys.iter().filter_map(|key| keys::accelerator(key)).collect())
+                    .unwrap_or_default();
+                let accels: Vec<&str> = accels.iter().map(String::as_str).collect();
+                app.set_accels_for_action(action, &accels);
+            }
+        }
         let copy = state.screen.action("copy");
         if let Some(copy) = copy {
             self.copy.set_label(&copy.label);

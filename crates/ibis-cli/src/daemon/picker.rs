@@ -280,6 +280,10 @@ impl Picker<'_> {
             }
         }
         let recent = self.history().recent(&self.settings, self.target.as_ref());
+        // Each opening reads the keys settings give the picker's commands.
+        if let Ok(saved) = settings::load(&self.settings).cites() {
+            self.session.set_keys(saved.portable.picker_keys());
+        }
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
@@ -494,6 +498,10 @@ pub(crate) fn serve(
                 if checked.is_some() {
                     picker.checked = checked;
                 }
+                // A changed key reaches the open picker's next reply.
+                picker
+                    .session
+                    .set_keys(saved.keys.iter().map(|key| (key.command, key.keys.clone())).collect());
                 Ok(saved)
             },
             SettingsSearch => |request| Ok(settings::declaration::search(&request)),

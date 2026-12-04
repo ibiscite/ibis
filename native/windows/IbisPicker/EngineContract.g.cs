@@ -812,13 +812,13 @@ public sealed partial record PasteChoice(
 public sealed partial record PickerAction(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] PickerActionId Id,
+    [property: JsonPropertyName("keys"), JsonRequired] string[] Keys,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("group")] string? Group = null,
-    [property: JsonPropertyName("macos_key")] string? MacosKey = null,
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, ResetTextSize, Settings, Actions, Copy, Deliver, ClearSearch, Practice, FocusFooter }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -840,7 +840,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "reload" => PickerActionId.Reload,
         "larger-text" => PickerActionId.LargerText,
         "smaller-text" => PickerActionId.SmallerText,
+        "reset-text-size" => PickerActionId.ResetTextSize,
         "settings" => PickerActionId.Settings,
+        "actions" => PickerActionId.Actions,
         "copy" => PickerActionId.Copy,
         "deliver" => PickerActionId.Deliver,
         "clear-search" => PickerActionId.ClearSearch,
@@ -867,7 +869,9 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.Reload => "reload",
         PickerActionId.LargerText => "larger-text",
         PickerActionId.SmallerText => "smaller-text",
+        PickerActionId.ResetTextSize => "reset-text-size",
         PickerActionId.Settings => "settings",
+        PickerActionId.Actions => "actions",
         PickerActionId.Copy => "copy",
         PickerActionId.Deliver => "deliver",
         PickerActionId.ClearSearch => "clear-search",
@@ -1770,7 +1774,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeySettings, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1803,7 +1807,9 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "key-reload" => SettingsRowId.KeyReload,
         "key-larger-text" => SettingsRowId.KeyLargerText,
         "key-smaller-text" => SettingsRowId.KeySmallerText,
+        "key-reset-text-size" => SettingsRowId.KeyResetTextSize,
         "key-settings" => SettingsRowId.KeySettings,
+        "key-actions" => SettingsRowId.KeyActions,
         "key-copy" => SettingsRowId.KeyCopy,
         "key-practice" => SettingsRowId.KeyPractice,
         _ => null,
@@ -1838,7 +1844,9 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.KeyReload => "key-reload",
         SettingsRowId.KeyLargerText => "key-larger-text",
         SettingsRowId.KeySmallerText => "key-smaller-text",
+        SettingsRowId.KeyResetTextSize => "key-reset-text-size",
         SettingsRowId.KeySettings => "key-settings",
+        SettingsRowId.KeyActions => "key-actions",
         SettingsRowId.KeyCopy => "key-copy",
         SettingsRowId.KeyPractice => "key-practice",
         _ => throw new JsonException($"Unknown SettingsRowId {value}"),

@@ -179,6 +179,7 @@ enum PickerWord {
     case lookTextSize
     case lookTextSizeDescription
     case lookTextSizeLine
+    case paletteActionsTitle
     case palettePeek
     case paletteWordsChooseSource
     case pickerChangeFormat
@@ -208,6 +209,7 @@ enum PickerWord {
     case pickerNativeSettingsReplaceLibrary
     case pickerNativeStartOver
     case pickerNativeTextLarger
+    case pickerNativeTextReset
     case pickerNativeTextSmaller
     case pickerReloadLibrary
     case pickerUndo
@@ -438,6 +440,7 @@ enum PickerWords {
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .lookTextSizeLine: "Bigger words in Ibis and in Settings.",
+            .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
             .pickerChangeFormat: "Change Format…",
@@ -467,6 +470,7 @@ enum PickerWords {
             .pickerNativeSettingsReplaceLibrary: "Replace Library…",
             .pickerNativeStartOver: "Start Over",
             .pickerNativeTextLarger: "Larger Text",
+            .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",

@@ -324,7 +324,9 @@ pub enum PickerActionId {
     Reload,
     LargerText,
     SmallerText,
+    ResetTextSize,
     Settings,
+    Actions,
     Copy,
     Deliver,
     ClearSearch,
@@ -339,7 +341,8 @@ pub struct PickerAction {
     pub group: Option<String>,
     pub enabled: bool,
     pub refusal: Option<PickerStatus>,
-    pub macos_key: Option<String>,
+    /// Every key for this command on the running system, the one to show first.
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

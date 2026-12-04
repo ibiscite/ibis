@@ -8,12 +8,13 @@ extension PickerStore {
     }
 
     func key(for id: PickerActionId) -> PickerActionKey? {
-        PickerActionKey(action(id)?.macosKey)
+        PickerActionKey(action(id)?.keys.first)
     }
 
     func matchingAction(_ character: String?, modifiers: NSEvent.ModifierFlags) -> PickerActionId? {
         screen?.actions.first { action in
-            action.group != nil && PickerActionKey(action.macosKey)?.matches(character, modifiers: modifiers) == true
+            (action.group != nil || action.id == .actions)
+                && action.keys.contains { PickerActionKey($0)?.matches(character, modifiers: modifiers) == true }
         }?.id
     }
 
@@ -62,7 +63,9 @@ extension PickerStore {
         case .reload: reload()
         case .largerText: changeSize(10)
         case .smallerText: changeSize(-10)
+        case .resetTextSize: resetSize()
         case .settings: panel?.openSettings?()
+        case .actions: openActionsMenu()
         case .practice: startPractice()
         case .copy: deliver(copyOnly: true)
         case .deliver: deliver()
@@ -121,7 +124,7 @@ extension PickerStore {
                 group = heading
             }
             let item = PickerMenuItem(action.label) { onSelect(action.id) }
-            if let key = PickerActionKey(action.macosKey) {
+            if let key = PickerActionKey(action.keys.first) {
                 item.keyEquivalent = key.key
                 item.keyEquivalentModifierMask = key.modifiers
             }
