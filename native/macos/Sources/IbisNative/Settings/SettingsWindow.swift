@@ -328,7 +328,8 @@ final class NativePreferences: ObservableObject {
     @Published var keyWindowRevision = 0
     /// The row holding keyboard focus, as SwiftUI last reported it.
     private(set) var focused: SettingsRowId?
-    private var libraryRevision = 0
+    /// Counts saves made outside this window, so an older reply here reads again.
+    private var savedElsewhere = 0
     private let engine: EngineClient
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
@@ -459,7 +460,7 @@ final class NativePreferences: ObservableObject {
 
     /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
     func confirmSaved(_ reply: SettingsResult) {
-        libraryRevision += 1
+        savedElsewhere += 1
         useSaved(reply)
     }
 
@@ -475,20 +476,18 @@ final class NativePreferences: ObservableObject {
         guard !busy else { return }
         busy = true
         problem = nil
-        let revision = libraryRevision
+        let revision = savedElsewhere
         Task {
             defer { busy = false }
             var reply = try? await request()
-            if matches != nil, reply == nil || revision != libraryRevision {
-                // Resolve a lost reply or refresh after a concurrent library choice.
-                let latestRevision = libraryRevision
+            if (matches != nil && reply == nil) || revision != savedElsewhere {
+                // Resolve a lost reply, or refresh after a library choice or picker save meanwhile.
+                let latestRevision = savedElsewhere
                 let latest = try? await engine.readSettings()
-                guard latestRevision == libraryRevision else { return }
+                guard latestRevision == savedElsewhere else { return }
                 // If the write replied, keep the newer library snapshot when refresh fails.
                 guard latest != nil || reply == nil else { return }
                 reply = latest
-            } else {
-                guard revision == libraryRevision else { return }
             }
 
             if let reply {
@@ -496,7 +495,7 @@ final class NativePreferences: ObservableObject {
                 useSaved(reply)
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
-                if revision == libraryRevision { saved = nil }
+                if revision == savedElsewhere { saved = nil }
                 if saved == nil { file = try? await engine.settingsFile() }
                 let wording: PickerWord = matches != nil && saved != nil ? .settingsSaveFailed : .settingsReadFailed
                 problem = PickerWords.text(wording)

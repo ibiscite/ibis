@@ -502,24 +502,18 @@ pub(crate) fn serve(
                 if checked.is_some() {
                     picker.checked = checked;
                 }
-                // A changed key, size or row detail reaches the open picker's next reply,
-                // and a reset format takes over the open citation.
+                // A changed key, size or row detail reaches the open picker's next reply.
+                // A changed format does not: the shown preview stops delivering, as for any
+                // format chosen in Settings while the picker is open.
                 if let Ok(settings) = owner.read().cites() {
                     picker.session.set_choices(&picker.engine, settings.portable.picker_choices());
-                    let scope = picker.session.scope().map(|_| {
-                        picker::for_destination(settings, picker.target.as_ref(), picker.site.as_ref())
-                    });
-                    if let Some(scope) = scope.filter(|scope| picker.session.scope() != Some(scope)) {
-                        picker.engine.citations().invalidate(SessionId::PICKER);
-                        picker.session.set_scope(&picker.engine, scope);
-                    }
                 }
                 Ok(saved)
             },
             SettingsSearch => |request| Ok(settings::declaration::search(&request)),
             SettingsFile => |_request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                Ok(settings::native::settings_file(&owner))
+                settings::native::settings_file(&owner)
             },
             Forms => |params| {
                 picker::forms(&picker.engine, params, Cancellation::default()).map_err(|error| {

@@ -1488,29 +1488,6 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
     assert_eq!(byline(&moved), json!([]));
 
-    // A reset format takes over the open picker, so its preview still delivers.
-    let path = engine.call("settings/file", json!({}))["path"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let mut saved: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-    saved["output"] = json!("chicago-author-date");
-    std::fs::write(&path, saved.to_string()).unwrap();
-    engine.call("picker/open", json!({"language":"en-US"}));
-    let before = engine.call("picker/act", search.clone());
-    engine.call("settings/change", json!({"operation":"reset-all"}));
-    let after = engine.call("picker/act", search);
-    assert_ne!(after["format"], before["format"]);
-    let preview = &after["preview"];
-    let grant = engine.call(
-        "picker/deliver",
-        json!({
-            "ticket": preview["ticket"], "content_hash": preview["content_hash"],
-            "paste": false, "delivery":"0123456789abcdef0123456789abcdef"
-        }),
-    );
-    assert_eq!(grant["text"], preview["text"]);
-    write_frame(&mut engine.input, &json!(true)).unwrap();
     engine.close();
 }
 

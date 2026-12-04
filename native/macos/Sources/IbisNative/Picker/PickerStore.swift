@@ -60,6 +60,9 @@ final class PickerStore: ObservableObject {
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
     @Published var textSize: TextSize = .default
+    /// The size the engine last confirmed, and the newest size step still waiting for it.
+    private var savedSize: TextSize = .default
+    private var sizeStep = 0
 
     var anchors: [Anchor: CGRect] = [:]
     var choosingLibrary = false
@@ -403,6 +406,7 @@ final class PickerStore: ObservableObject {
                 appearance = opened.appearance
                 density = opened.density
                 textSize = opened.textSize
+                savedSize = opened.textSize
                 isOpening = false
                 query = presented.query
                 apply(presented)
@@ -494,6 +498,7 @@ final class PickerStore: ObservableObject {
         appearance = settings.preferences.appearance
         density = settings.preferences.density
         textSize = settings.preferences.textSize
+        savedSize = settings.preferences.textSize
     }
 
     private func presentation() -> PickerPresentation {
@@ -515,13 +520,17 @@ final class PickerStore: ObservableObject {
 
     private func saveSize(_ size: TextSize) {
         guard size != textSize else { return }
-        let before = textSize
+        sizeStep += 1
+        let step = sizeStep
         textSize = size
         Task { [engine] in
             _ = try? await engine.setPreference(.textSize, .string(size.rawValue))
-            // Read back what the file holds: a refused write or a reset meanwhile wins over this step.
-            guard let saved = try? await engine.readSettings() else {
-                if textSize == size { textSize = before }
+            // Read back what the file holds: a refused write or a reset meanwhile wins over this step,
+            // and only the newest step redraws.
+            let saved = try? await engine.readSettings()
+            guard step == sizeStep else { return }
+            guard let saved else {
+                textSize = savedSize
                 return
             }
             applySettings(saved)

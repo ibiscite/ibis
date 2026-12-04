@@ -290,18 +290,17 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Settings
 
 /// The settings file for its editor, written first if it is not there yet.
 /// A file Ibis cannot read is named too, with what is wrong, so it can be mended.
-pub fn settings_file(owner: &Owner) -> SettingsFile {
-    // A file that cannot be written yet is still named; the editor says why.
-    let _ = owner.ensure_file();
+pub fn settings_file(owner: &Owner) -> Result<SettingsFile, EngineError> {
+    owner.ensure_file().map_err(|problem| settings_code(&problem))?;
     let loaded = owner.read();
     let note = match loaded.cites() {
         Ok(settings) => unknown_note(settings),
         Err(problem) => crate::catalogue::text("settings-file-unreadable", None, &[("reason", &problem.to_string())]),
     };
-    SettingsFile {
+    Ok(SettingsFile {
         path: owner.path().to_string_lossy().into_owned(),
         note,
-    }
+    })
 }
 
 /// Names the settings this Ibis does not know; it keeps them in the file untouched.
@@ -405,6 +404,16 @@ mod tests {
     }
 
     #[test]
+    fn a_settings_file_that_cannot_be_made_is_refused_not_named() {
+        let directory = tempfile::tempdir().unwrap();
+        // The folder the file would go in is a file, so nothing can be written there.
+        let blocked = directory.path().join("not-a-folder");
+        std::fs::write(&blocked, "").unwrap();
+        let owner = Owner::open(blocked.join("settings.json"));
+        assert!(settings_file(&owner).is_err());
+    }
+
+    #[test]
     fn the_file_names_unknown_settings_and_reset_keeps_the_library_and_this_computers_data() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");
@@ -415,13 +424,13 @@ mod tests {
         let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
         assert_eq!(read.file.path, path.to_string_lossy());
         assert!(!path.exists() && read.file.note.is_none());
-        let file = settings_file(&owner);
+        let file = settings_file(&owner).unwrap();
         assert_eq!(file.path, path.to_string_lossy());
         assert!(path.is_file() && file.note.is_none());
 
         // A file Ibis cannot read is still named, with what is wrong.
         std::fs::write(&path, "{ still editing").unwrap();
-        let file = settings_file(&owner);
+        let file = settings_file(&owner).unwrap();
         assert_eq!(file.path, path.to_string_lossy());
         assert!(file.note.is_some_and(|note| note.contains("can’t use this file")));
         assert_eq!(
