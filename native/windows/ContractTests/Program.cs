@@ -19,6 +19,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
 {
     [EngineMethods.PickerCapturePolicy.Name] = turn => Decode(EngineMethods.PickerCapturePolicy, turn),
     [EngineMethods.PickerOpen.Name] = turn => Decode(EngineMethods.PickerOpen, turn),
+    [EngineMethods.PickerPracticeOpen.Name] = turn => Decode(EngineMethods.PickerPracticeOpen, turn),
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
@@ -114,7 +115,7 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerOpen, id,
         new PickerOpenRequest(Language: Language.EnUS, App: "com.example.writer")),
     ["picker-practice.complete.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
-    ["picker-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestOpen(Language.EnUS)),
+    ["picker-practice-open.json turn 0"] = (id, _) => Request(EngineMethods.PickerPracticeOpen, id, new PickerPracticeOpenRequest(Language.EnUS)),
     ["picker-practice.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestComplete()),
     ["picker-practice.type.json turn 0"] = (id, _) => Request(EngineMethods.PickerPractice, id, new PickerPracticeRequestType("lantern")),
     ["settings-change.choose-file.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
@@ -150,6 +151,18 @@ catch (Exception thrown) when (thrown is JsonException or IOException or KeyNotF
 CheckBadReply("string error code", """{"id":1,"error":{"code":"-32602"}}"""u8.ToArray());
 CheckBadReply("fractional error code", """{"id":1,"error":{"code":-32602.5}}"""u8.ToArray());
 CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8.ToArray());
+
+try
+{
+    PickerEngine.Reply(EngineMethods.PickerDeliver, 1,
+        """{"id":1,"error":{"code":-32004,"data":{"code":"not-found","citation_error":"changed-item","text":"Invented refusal."}}}"""u8.ToArray());
+    failures.Add("changed bibliography: delivery should be refused");
+}
+catch (PickerRequestException refusal)
+{
+    if (refusal.CitationError != CitationError.ChangedItem || refusal.Message != "Invented refusal.")
+        failures.Add("changed bibliography: lost the typed delivery refusal or its words");
+}
 
 foreach (string failure in failures)
     Console.Error.WriteLine(failure);

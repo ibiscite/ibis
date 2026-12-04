@@ -44,7 +44,7 @@ struct PickerAnnouncement: Equatable {
     private static func selectedRow(in state: PickerState) -> String? {
         guard let highlight = state.highlight,
               let row = state.sections.lazy.flatMap(\.rows).first(where: { $0.id == highlight }) else { return nil }
-        return [row.title ?? PickerWords.text(.untitled), row.authors.first ?? row.firstAuthor]
+        return [row.title, row.authors.first ?? row.firstAuthor]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
@@ -73,7 +73,7 @@ struct PickerAnnouncement: Equatable {
     }
 
     private static func title(for entry: PickerEntry) -> String {
-        entry.row.title ?? entry.row.firstAuthor ?? PickerWords.text(.untitled)
+        entry.row.title
     }
 
     @MainActor

@@ -222,7 +222,6 @@ internal static partial class SettingsDeclaration {
             ["setup-sources-title"] = "Where do your references live?",
             ["shortcuts-refusal-unavailable"] = "Another app may be using this shortcut. Open Ibis from the Start menu.",
             ["shortcuts-use-default"] = "Use Default",
-            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",

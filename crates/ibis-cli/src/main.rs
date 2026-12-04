@@ -58,10 +58,7 @@ fn main() -> std::process::ExitCode {
         termination.exit(status);
     }
     let picker = match arguments.as_slice() {
-        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio(false)),
-        [_, mode, profile] if cfg!(target_os = "linux") && mode == "__picker_stdio" && profile == "--nightly" => {
-            Some(ibis::daemon::picker_stdio(true))
-        }
+        [_, mode] if mode == "__picker_stdio" => Some(ibis::daemon::picker_stdio()),
         [_, mode] if mode == "__picker_daemon" => Some(ibis::daemon::picker_daemon()),
         _ => None,
     };
