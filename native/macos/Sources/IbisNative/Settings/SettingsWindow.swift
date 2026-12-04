@@ -124,12 +124,19 @@ private final class SettingsHostWindow: NSWindow {
         if shortcuts.recordKey(event) { return }
         if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
            let step = [125: 1, 126: -1][event.keyCode],
-           ((firstResponder as? NSText)?.delegate as? NSSearchField) != nil,
+           let editor = firstResponder as? NSTextView, editor.delegate is NSSearchField,
+           !editor.hasMarkedText(),
            arrow?(step) == true {
             return
         }
         super.sendEvent(event)
     }
+}
+
+/// One jump to a row; asking again for the same row is a new jump.
+struct SettingsReveal: Equatable {
+    let row: SettingsRowId
+    let id = UUID()
 }
 
 /// What Settings shows: the saved settings the engine returns, the chosen pane and the search.
@@ -145,7 +152,7 @@ final class SettingsModel: ObservableObject {
     @Published var highlighted: SettingsRowId?
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
-    @Published var revealed: SettingsRowId?
+    @Published var revealed: SettingsReveal?
     private static let paneKey = "SettingsPane"
     private var libraryRevision = 0
     private let engine: EngineClient
@@ -193,7 +200,7 @@ final class SettingsModel: ObservableObject {
     func reveal(_ match: SettingsMatch) {
         query = ""
         choose(match.pane)
-        revealed = match.row.id
+        revealed = SettingsReveal(row: match.row.id)
     }
 
     func read() { send { [engine] in try await engine.readSettings() } }

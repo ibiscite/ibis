@@ -34,7 +34,7 @@ final class SettingsSearchTests: XCTestCase {
         let match = try XCTUnwrap(model.matches.first)
         model.reveal(match)
         XCTAssertEqual(model.pane, .appearance)
-        XCTAssertEqual(model.revealed, SettingsDeclaration.density.id)
+        XCTAssertEqual(model.revealed?.row, SettingsDeclaration.density.id)
         XCTAssertEqual(model.query, "")
     }
 
@@ -49,7 +49,13 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertTrue(model.moveHighlight(-1))
         XCTAssertTrue(model.moveHighlight(1))
         model.revealHighlighted()
-        XCTAssertEqual(model.revealed, matches[1].id)
+        XCTAssertEqual(model.revealed?.row, matches[1].id)
+        let first = model.revealed
+        model.query = "search"
+        for _ in 0..<2 { _ = model.moveHighlight(1) }
+        model.revealHighlighted()
+        XCTAssertEqual(model.revealed?.row, first?.row)
+        XCTAssertNotEqual(model.revealed, first, "Opening the same result again is a new jump")
         XCTAssertEqual(model.pane, matches[1].pane)
         XCTAssertNil(model.highlighted)
         XCTAssertFalse(model.moveHighlight(1), "Arrows move the cursor when there is no search")

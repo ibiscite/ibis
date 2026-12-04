@@ -108,8 +108,8 @@ private struct SettingsPaneView: View {
     }
 
     /// The row a search led to, once this pane shows it.
-    private var revealable: SettingsRowId? {
-        guard let target = model.revealed, pane.page.groups.contains(where: { rows($0).contains { $0.id == target } })
+    private var revealable: SettingsReveal? {
+        guard let target = model.revealed, pane.page.groups.contains(where: { rows($0).contains { $0.id == target.row } })
         else { return nil }
         return target
     }
@@ -162,12 +162,12 @@ private struct SettingsPaneView: View {
             .task(id: revealable) {
                 guard let target = revealable else { return }
                 await Task.yield()
-                withAnimation { scroll.scrollTo(target, anchor: .center) }
-                flashed = target
-                focused = target
+                withAnimation { scroll.scrollTo(target.row, anchor: .center) }
+                flashed = target.row
+                focused = target.row
                 try? await Task.sleep(for: .seconds(2))
                 withAnimation { flashed = nil }
-                if !Task.isCancelled { model.revealed = nil }
+                if !Task.isCancelled, model.revealed == target { model.revealed = nil }
             }
         }
     }
