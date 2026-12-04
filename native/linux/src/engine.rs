@@ -145,6 +145,7 @@ impl Stream {
             language: catalogue::language(),
             reload: false,
             resume,
+            editor: None,
         })?;
         let copy = if opened.paste_enabled {
             PickerNoticeCopyReason::CopyOnly
@@ -213,7 +214,7 @@ mod tests {
     fn library_warning_stays_visible_with_a_copyable_match() {
         use ibis_core::contract::Language;
         use ibis_core::contract::picker::{PickerIntent, PickerNoticeCopyReason, PickerPresentation};
-        use ibis_engine::picker::{PickerSession, open_result};
+        use ibis_engine::picker::{Opening, PickerSession, open_result};
         use ibis_engine::{Cancellation, Engine};
 
         let path =
@@ -224,8 +225,7 @@ mod tests {
         let source = ibis_engine::settings::LibrarySetting::Bibtex(path.clone());
         open_result(
             &path.with_extension("json"),
-            None,
-            None,
+            Opening::Destination { app: None, site: None },
             Some(&source),
             None,
             Language::English,
