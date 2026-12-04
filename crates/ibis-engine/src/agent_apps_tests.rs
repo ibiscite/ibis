@@ -370,7 +370,8 @@ fn codex_inline_servers_and_crlf_files_keep_their_form() {
     assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
     let written = fs::read_to_string(&path).unwrap();
     assert!(
-        written.starts_with("mcp_servers = { other = { command = \"invented\" }, ibis = {"),
+        written.starts_with("mcp_servers = { other = { command = \"invented\" }")
+            && written.contains("ibis = { command = \"ibis\", args = [\"mcp\", \"--app-libraries\"] } }\n"),
         "{written}"
     );
     assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
