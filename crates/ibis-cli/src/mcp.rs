@@ -21,6 +21,7 @@ use std::sync::{Arc, Mutex, mpsc};
 #[cfg(test)]
 mod cancellation_tests;
 
+mod elicit;
 mod errors;
 mod summary;
 mod tools;
@@ -530,12 +531,27 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str);
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            // A 2026-07-28 client with forms is asked for a quotation's page,
+            // once: its retry carries the answer, declined or not.
+            let forms =
+                modern && name == Some("cite") && elicit::can_ask(meta.and_then(|meta| meta.get(CAPABILITIES_KEY)));
+            let retry = forms && (params.get("inputResponses").is_some() || params.get("requestState").is_some());
+            let arguments = if retry {
+                match elicit::answered(&params, &arguments) {
+                    Ok(arguments) => arguments,
+                    Err(message) => return Some(error(id, -32602, message)),
+                }
+            } else {
+                arguments
+            };
+            let question = (forms && !retry).then(|| elicit::question(&arguments)).flatten();
             let writes = session.proposals.is_some();
             let writing = session.proposals.as_ref().map(|proposals| tools::Writing {
                 proposals,
                 client: session.client.as_deref().unwrap_or_default(),
             });
             match tools::offered_tool(engine, &session.formats, writes, name) {
+                Some(_) if let Some(question) = question => question,
                 Some(tool) => tools::call(
                     engine,
                     session.library_problem.as_ref(),
@@ -552,7 +568,9 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         _ => return Some(error(id, -32601, "Method not found")),
     };
     if modern || method == "server/discover" {
-        result["resultType"] = json!("complete");
+        if result.get("resultType").is_none() {
+            result["resultType"] = json!("complete");
+        }
         if result.get("_meta").is_none() {
             result["_meta"] = json!({SERVER_INFO_KEY: server_info()});
         }

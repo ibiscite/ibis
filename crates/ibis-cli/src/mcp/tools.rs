@@ -595,7 +595,8 @@ fn cite_input() -> Value {
             "locator": {"type": "string", "description": "Such as \"p. 12\", \"ch. 3\" or \"12-14\"."},
             "prefix": {"type": "string", "description": "Such as \"see\"."},
             "suffix": {"type": "string", "description": "Text after this item."},
-            "omit_author": {"type": "boolean", "description": "The sentence already names the author."}
+            "omit_author": {"type": "boolean", "description": "The sentence already names the author."},
+            "quotation": {"type": "boolean", "description": "This item backs a direct quotation, so it needs a locator; a client with forms asks the person for it."}
         },
         "required": ["ref"],
         "additionalProperties": false
@@ -927,6 +928,16 @@ fn citation_item(engine: &Engine, item: &Value, cancel: &Cancellation) -> Result
                 .ok_or_else(|| Refusal::bad(ToolProblem::Locator, &[]))?,
         ),
     };
+    // A quotation says where it is in the source, as every common style asks.
+    let quotation = match fields.get("quotation") {
+        None => false,
+        Some(quotation) => quotation
+            .as_bool()
+            .ok_or_else(|| Refusal::bad(ToolProblem::Quotation, &[]))?,
+    };
+    if quotation && locator.is_none() {
+        return Err(Refusal::bad(ToolProblem::QuotationLocator, &[]));
+    }
     Ok(CitationItem {
         item: selected.object.id().clone(),
         expected_cite: Some(selected.fingerprints.cite),

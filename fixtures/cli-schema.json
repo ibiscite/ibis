@@ -10043,7 +10043,7 @@
         "description": "Check a manuscript's citations against the open libraries.",
         "properties": {
           "document": {
-            "description": "The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst.",
+            "description": "The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.",
             "type": "string"
           },
           "quotes": {
@@ -10097,7 +10097,7 @@
                 "type": "integer"
               },
               "kind": {
-                "$ref": "#/$defs/TextKind"
+                "$ref": "#/$defs/ManuscriptKind"
               }
             },
             "required": [
@@ -10405,6 +10405,29 @@
             "pattern": "^[A-Za-z0-9_-]{1,64}$",
             "type": "string"
           },
+          "ManuscriptKind": {
+            "description": "What a manuscript is written in.",
+            "oneOf": [
+              {
+                "enum": [
+                  "markdown",
+                  "latex",
+                  "typst"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "docx",
+                "description": "A Word file with Pandoc markers such as `[@key, p. 4]` in its body.\nIts places count the body's paragraphs as lines.",
+                "type": "string"
+              },
+              {
+                "const": "odt",
+                "description": "An OpenDocument text, read as a Word file is.",
+                "type": "string"
+              }
+            ]
+          },
           "Message": {
             "properties": {
               "args": {
@@ -10566,6 +10589,11 @@
               {
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
                 "type": "string"
               }
             ]
@@ -11138,26 +11166,6 @@
               "findings"
             ],
             "type": "object"
-          },
-          "TextKind": {
-            "description": "How a manuscript writes its citations.",
-            "oneOf": [
-              {
-                "const": "markdown",
-                "description": "Markdown, Quarto and R Markdown: Pandoc's `[@key, p. 4]` and `@key`.",
-                "type": "string"
-              },
-              {
-                "const": "latex",
-                "description": "LaTeX with BibTeX, natbib or BibLaTeX commands.",
-                "type": "string"
-              },
-              {
-                "const": "typst",
-                "description": "Typst's `@key` and `#cite(<key>)`.",
-                "type": "string"
-              }
-            ]
           },
           "Which": {
             "enum": [
@@ -17251,7 +17259,7 @@
                 "type": "integer"
               },
               "kind": {
-                "$ref": "#/$defs/TextKind"
+                "$ref": "#/$defs/ManuscriptKind"
               }
             },
             "required": [
@@ -19048,6 +19056,29 @@
               }
             ]
           },
+          "ManuscriptKind": {
+            "description": "What a manuscript is written in.",
+            "oneOf": [
+              {
+                "enum": [
+                  "markdown",
+                  "latex",
+                  "typst"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "docx",
+                "description": "A Word file with Pandoc markers such as `[@key, p. 4]` in its body.\nIts places count the body's paragraphs as lines.",
+                "type": "string"
+              },
+              {
+                "const": "odt",
+                "description": "An OpenDocument text, read as a Word file is.",
+                "type": "string"
+              }
+            ]
+          },
           "MatchField": {
             "description": "Which part of a record matched a query term.",
             "oneOf": [
@@ -19625,6 +19656,11 @@
               {
                 "const": "quote-unchecked",
                 "description": "The cited reference has no attachment whose text could be read.",
+                "type": "string"
+              },
+              {
+                "const": "quote-without-locator",
+                "description": "A quotation is cited without a page or other locator, which every\ncommon style asks for.",
                 "type": "string"
               }
             ]
@@ -20787,26 +20823,6 @@
               {
                 "const": "timed-out",
                 "description": "Reading the PDF took longer than ten seconds.",
-                "type": "string"
-              }
-            ]
-          },
-          "TextKind": {
-            "description": "How a manuscript writes its citations.",
-            "oneOf": [
-              {
-                "const": "markdown",
-                "description": "Markdown, Quarto and R Markdown: Pandoc's `[@key, p. 4]` and `@key`.",
-                "type": "string"
-              },
-              {
-                "const": "latex",
-                "description": "LaTeX with BibTeX, natbib or BibLaTeX commands.",
-                "type": "string"
-              },
-              {
-                "const": "typst",
-                "description": "Typst's `@key` and `#cite(<key>)`.",
                 "type": "string"
               }
             ]

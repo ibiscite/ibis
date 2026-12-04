@@ -908,7 +908,7 @@ read-only tools over stdio:
 | --- | --- |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
-| `cite` | Items with `ref` and optional locator/affixes/author omission, or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
+| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
 | `outline` | `ref`; the reference's attachments, each with an `id` for `read` and `find_in` and whether its text can be read. |
@@ -945,6 +945,13 @@ The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
 an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
 opens with `2025-06-18`; both were checked searching and citing.
+
+A `cite` item marked `quotation` with no locator is refused, telling the agent
+to ask the person for the page. A `2026-07-28` client that offers form
+elicitation is asked instead: the answer is `input_required` with one form per
+such item, and its retry, carrying the person's answer and the request state,
+cites with that page. A declined form leaves the refusal. The request state
+holds the original arguments and must match them.
 
 Every tool sets `_meta["anthropic/maxResultSizeChars"]` to the answer bound, so
 Claude Code keeps a whole answer in the conversation instead of saving answers

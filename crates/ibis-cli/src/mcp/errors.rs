@@ -40,6 +40,8 @@ pub(super) enum ToolProblem {
     Busy,
     ManuscriptKind,
     ManuscriptPath,
+    Quotation,
+    QuotationLocator,
     Set,
 }
 impl ToolProblem {
@@ -57,7 +59,7 @@ impl ToolProblem {
             | Self::KeyLocale
             | Self::EmptyOutput => (ErrorCode::BadInput, R::ChooseStyle),
             Self::Locale => (ErrorCode::BadInput, R::ChooseLocale),
-            Self::Locator => (ErrorCode::BadInput, R::EditLocator),
+            Self::Locator | Self::QuotationLocator => (ErrorCode::BadInput, R::EditLocator),
             Self::Arguments
             | Self::UnknownArgument
             | Self::Limit
@@ -79,6 +81,7 @@ impl ToolProblem {
             | Self::NumberMinimum
             | Self::ManuscriptKind
             | Self::ManuscriptPath
+            | Self::Quotation
             | Self::Set => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)
