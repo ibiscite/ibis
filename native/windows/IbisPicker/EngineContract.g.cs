@@ -814,7 +814,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter }
+public enum PickerActionId { RespondToNotice, DismissNotice, Toggle, Page, Peek, Format, KeepOrder, Undo, StartOver, Library, OpenSource, LocateLibrary, ChooseLibrary, Reload, LargerText, SmallerText, Settings, Copy, Deliver, ClearSearch, Practice, FocusFooter, AllowPaste }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -842,6 +842,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "clear-search" => PickerActionId.ClearSearch,
         "practice" => PickerActionId.Practice,
         "focus-footer" => PickerActionId.FocusFooter,
+        "allow-paste" => PickerActionId.AllowPaste,
         _ => null,
     };
 
@@ -869,6 +870,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.Practice => "practice",
         PickerActionId.FocusFooter => "focus-footer",
+        PickerActionId.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerActionId {value}"),
     };
 
@@ -958,7 +960,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowPaste }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -971,6 +973,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "choose-format" => PickerFix.ChooseFormat,
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
+        "allow-paste" => PickerFix.AllowPaste,
         _ => null,
     };
 
@@ -983,6 +986,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.ChooseFormat => "choose-format",
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
+        PickerFix.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
     };
 
@@ -1320,7 +1324,7 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("problem")] PickerStatus? Problem = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice, PasteNotAllowed }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -1344,6 +1348,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "text-size-limit" => PickerProblemKind.TextSizeLimit,
         "no-search" => PickerProblemKind.NoSearch,
         "no-notice" => PickerProblemKind.NoNotice,
+        "paste-not-allowed" => PickerProblemKind.PasteNotAllowed,
         _ => null,
     };
 
@@ -1367,6 +1372,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.TextSizeLimit => "text-size-limit",
         PickerProblemKind.NoSearch => "no-search",
         PickerProblemKind.NoNotice => "no-notice",
+        PickerProblemKind.PasteNotAllowed => "paste-not-allowed",
         _ => throw new JsonException($"Unknown PickerProblemKind {value}"),
     };
 
