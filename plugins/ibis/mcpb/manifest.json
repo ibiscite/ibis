@@ -18,8 +18,7 @@
     "entry_point": "ibis",
     "mcp_config": {
       "command": "${__dirname}/ibis",
-      "args": ["mcp", "--app-libraries"],
-      "platform_overrides": { "win32": { "command": "${__dirname}/ibis.exe" } }
+      "args": ["mcp", "--app-libraries"]
     }
   },
   "tools": [
@@ -30,5 +29,5 @@
     { "name": "styles", "description": "Find citation styles" }
   ],
   "tools_generated": true,
-  "compatibility": { "platforms": ["darwin", "win32", "linux"] }
+  "compatibility": { "platforms": ["darwin", "linux"] }
 }

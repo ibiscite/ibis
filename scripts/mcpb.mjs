@@ -6,10 +6,10 @@
 // A bundle holds the release's `ibis` command with its licence and notices,
 // the brand icon and plugins/ibis/mcpb/manifest.json with the release version.
 // Clients choose a bundle by system, not processor, so the two macOS archives
-// become one universal binary.
+// become one universal binary. Windows waits for a Windows CLI archive.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,6 +44,24 @@ export function manifest(system) {
   return { ...shared, version: version(), compatibility: { ...shared.compatibility, platforms: [SYSTEMS[system].platform] } };
 }
 
+/**
+ * Every command that can run here must be this release's, so a bundle never
+ * mixes builds or names the wrong version. One built for another processor
+ * (an Intel slice without Rosetta) is checked by the release that built it.
+ */
+function checkRelease(commands) {
+  for (const command of commands) {
+    let shown;
+    try {
+      shown = execFileSync(command, ["--version"], { encoding: "utf8" }).trim();
+    } catch (error) {
+      if (error.code === "ENOEXEC" || error.code === "EBADARCH" || /bad CPU type|exec format/i.test(String(error.stderr ?? error.message))) continue;
+      throw error;
+    }
+    if (shown !== `ibis ${version()}`) throw new Error(`${command} is ${shown}, not ibis ${version()}`);
+  }
+}
+
 /** Writes OUT from the CLI archives of one system. */
 export function bundle(out, archives) {
   const system = systemOf(archives);
@@ -60,14 +78,23 @@ export function bundle(out, archives) {
     for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) {
       copyFileSync(join(binaries[0], file), join(content, file));
     }
+    const commands = binaries.map((dir) => join(dir, "ibis"));
+    checkRelease(commands);
     const ibis = join(content, "ibis");
-    if (binaries.length === 1) copyFileSync(join(binaries[0], "ibis"), ibis);
-    else execFileSync("lipo", ["-create", "-output", ibis, ...binaries.map((dir) => join(dir, "ibis"))]);
+    if (system === "macOS") {
+      execFileSync("lipo", ["-create", "-output", ibis, ...commands]);
+      // Clients choose by system, so the one binary must run on every Mac.
+      const archs = execFileSync("lipo", ["-archs", ibis], { encoding: "utf8" }).trim().split(/\s+/).sort();
+      if (archs.join(" ") !== "arm64 x86_64") throw new Error(`the macOS bundle needs arm64 and x86_64, not: ${archs.join(" ")}`);
+    } else if (commands.length === 1) copyFileSync(commands[0], ibis);
+    else throw new Error(`${system} takes one archive`);
     execFileSync("chmod", ["755", ibis]);
     copyFileSync(join(root, "brand/exports/png/ibis-app-icon-256.png"), join(content, "icon.png"));
     writeFileSync(join(content, "manifest.json"), `${JSON.stringify(manifest(system), null, 2)}\n`);
-    rmSync(resolve(out), { force: true });
-    execFileSync("zip", ["-q", "-X", "-r", resolve(out), "."], { cwd: content });
+    // Replace OUT only once the new bundle is whole.
+    const zipped = join(work, "bundle.mcpb");
+    execFileSync("zip", ["-q", "-X", "-r", zipped, "."], { cwd: content });
+    renameSync(zipped, resolve(out));
     return system;
   } finally {
     rmSync(work, { recursive: true, force: true });

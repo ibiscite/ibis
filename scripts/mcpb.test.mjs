@@ -29,10 +29,19 @@ test("a bundle holds the command, its notices, the icon and the manifest", () =>
   try {
     const cli = join(work, "cli");
     execFileSync("mkdir", [cli]);
-    for (const file of ["ibis", "LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) writeFileSync(join(cli, file), `invented ${file}\n`);
+    for (const file of ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt"]) writeFileSync(join(cli, file), `invented ${file}\n`);
     const archive = join(work, "ibis-Linux.tar.gz");
-    execFileSync("tar", ["-czf", archive, "-C", cli, "."]);
+    const command = (shown) => {
+      writeFileSync(join(cli, "ibis"), `#!/bin/sh\necho 'ibis ${shown}'\n`, { mode: 0o755 });
+      execFileSync("tar", ["-czf", archive, "-C", cli, "."]);
+    };
     const out = join(work, "ibis-mcp-Linux.mcpb");
+    // Another release's command is refused, and the bundle already there stays.
+    writeFileSync(out, "earlier bundle");
+    command("0.0.1-invented");
+    assert.throws(() => bundle(out, [archive]), /not ibis/);
+    assert.equal(readFileSync(out, "utf8"), "earlier bundle");
+    command(version());
     assert.equal(bundle(out, [archive]), "Linux");
     const listed = execFileSync("unzip", ["-Z1", out], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
     assert.deepEqual(listed, ["LICENSE", "NOTICE.md", "THIRD-PARTY-NOTICES.txt", "ibis", "icon.png", "manifest.json"]);
