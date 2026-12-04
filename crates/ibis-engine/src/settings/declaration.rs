@@ -5,7 +5,9 @@ use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
+use ibis_core::contract::settings::{
+    AgentAppId, AgentAppState, Appearance, Density, OptionLabel, Preference, SettingsAiOperation,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -75,6 +77,10 @@ pub enum Control {
     Status {
         states: &'static [StatusState],
     },
+    /// An AI app connection, observed by the engine.
+    AiApp {
+        states: &'static [AiState],
+    },
     /// A line of text the person types.
     Text {
         placeholder: Option<&'static str>,
@@ -94,6 +100,21 @@ pub struct StatusState {
     pub text: &'static str,
     /// The button the row shows in this state, if any.
     pub action: Option<StatusAction>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsAiState")]
+pub struct AiState {
+    pub id: AgentAppState,
+    pub text: &'static str,
+    pub action: Option<AiAction>,
+}
+
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsAiAction")]
+pub struct AiAction {
+    pub operation: SettingsAiOperation,
+    pub label: &'static str,
 }
 
 /// A button in a status row: what it does and its words.
@@ -125,6 +146,9 @@ pub enum Binding {
     },
     Action {
         key: Action,
+    },
+    AiApp {
+        app: AgentAppId,
     },
     /// One picker command's key; `settings/change` `set-key` saves it.
     PickerKey {
@@ -239,6 +263,16 @@ pub enum RowId {
     Appearance,
     Density,
     LargerText,
+    AiClaudeCode,
+    AiClaudeDesktop,
+    AiCodex,
+    AiCursor,
+    AiVscode,
+    AiGemini,
+    AiWindsurf,
+    AiLmStudio,
+    AiChatgpt,
+    CopyAiSetup,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -305,6 +339,7 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    AiApps,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -329,6 +364,87 @@ pub enum Action {
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
+    CopyAiSetup,
+}
+
+const AI_STATES: &[AiState] = &[
+    AiState {
+        id: AgentAppState::Connected,
+        text: "ai-apps-connected",
+        action: Some(AiAction {
+            operation: SettingsAiOperation::Remove,
+            label: "ai-apps-remove",
+        }),
+    },
+    AiState {
+        id: AgentAppState::NotConnected,
+        text: "ai-apps-not-connected",
+        action: Some(AiAction {
+            operation: SettingsAiOperation::Connect,
+            label: "ai-apps-connect",
+        }),
+    },
+    AiState {
+        id: AgentAppState::Different,
+        text: "ai-apps-different",
+        action: Some(AiAction {
+            operation: SettingsAiOperation::Connect,
+            label: "ai-apps-replace",
+        }),
+    },
+    AiState {
+        id: AgentAppState::Stale,
+        text: "ai-apps-stale",
+        action: Some(AiAction {
+            operation: SettingsAiOperation::Connect,
+            label: "ai-apps-update",
+        }),
+    },
+    AiState {
+        id: AgentAppState::Blocked,
+        text: "ai-apps-blocked",
+        action: None,
+    },
+    AiState {
+        id: AgentAppState::Plugin,
+        text: "ai-apps-plugin",
+        action: None,
+    },
+    AiState {
+        id: AgentAppState::ByHand,
+        text: "ai-apps-by-hand",
+        action: None,
+    },
+    AiState {
+        id: AgentAppState::Command,
+        text: "ai-apps-terminal",
+        action: None,
+    },
+];
+
+fn ai_row(app: AgentAppId, label: &'static str) -> Row {
+    let id = match app {
+        AgentAppId::ClaudeCode => RowId::AiClaudeCode,
+        AgentAppId::ClaudeDesktop => RowId::AiClaudeDesktop,
+        AgentAppId::Codex => RowId::AiCodex,
+        AgentAppId::Cursor => RowId::AiCursor,
+        AgentAppId::Vscode => RowId::AiVscode,
+        AgentAppId::Gemini => RowId::AiGemini,
+        AgentAppId::Windsurf => RowId::AiWindsurf,
+        AgentAppId::LmStudio => RowId::AiLmStudio,
+        AgentAppId::Chatgpt => RowId::AiChatgpt,
+    };
+    Row {
+        id,
+        label,
+        help_line: "ai-apps-description",
+        help: "ai-apps-description",
+        search_words: &["ai-apps-words"],
+        control: Control::AiApp { states: AI_STATES },
+        binding: Binding::AiApp { app },
+        enabled_when: None,
+        capability: Capability::AiApps,
+    }
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -679,7 +795,33 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::LargerText),
             ],
         )],
-        PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
+        PageId::Ai => vec![
+            group(
+                "apps",
+                Some("ai-apps-group"),
+                crate::agent_apps::labels()
+                    .map(|(app, label)| ai_row(app, label))
+                    .collect(),
+            ),
+            group(
+                "other",
+                Some("ai-apps-other"),
+                vec![Row {
+                    id: RowId::CopyAiSetup,
+                    label: "ai-apps-setup",
+                    help_line: "ai-apps-setup-description",
+                    help: "ai-apps-setup-description",
+                    search_words: &["ai-apps-words"],
+                    control: Control::Action { button: "ai-apps-copy" },
+                    binding: Binding::Action {
+                        key: Action::CopyAiSetup,
+                    },
+                    enabled_when: None,
+                    capability: Capability::AiApps,
+                }],
+            ),
+        ],
+        PageId::Citations | PageId::Advanced => Vec::new(),
     }
 }
 
@@ -715,7 +857,11 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
+            Capability::NativePaste
+            | Capability::LoginItem
+            | Capability::PickerAppearance
+            | Capability::Updates
+            | Capability::AiApps => {
                 matches!(self, Self::MacOS)
             }
         }
@@ -756,6 +902,10 @@ impl Control {
         match self {
             Self::Choice { options, .. } => options.iter().map(|option| option.label).collect(),
             Self::Status { states } => states
+                .iter()
+                .flat_map(|state| std::iter::once(state.text).chain(state.action.as_ref().map(|action| action.label)))
+                .collect(),
+            Self::AiApp { states } => states
                 .iter()
                 .flat_map(|state| std::iter::once(state.text).chain(state.action.as_ref().map(|action| action.label)))
                 .collect(),
@@ -946,7 +1096,9 @@ mod tests {
                     Control::Shortcut { .. } | Control::Library => true,
                     // Both draw a switch or a menu for any saved preference.
                     Control::Toggle { .. } | Control::Choice { .. } => preference,
-                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                    Control::AiApp { .. } | Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => {
+                        false
+                    }
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1011,7 +1163,9 @@ mod tests {
             .flat_map(|group| group.rows)
             .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
-                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } => None,
+                Binding::Native { .. } | Binding::Action { .. } | Binding::PickerKey { .. } | Binding::AiApp { .. } => {
+                    None
+                }
             })
             .collect();
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
@@ -1087,7 +1241,7 @@ mod tests {
     }
 
     #[test]
-    fn panes_without_rows_are_left_out_and_updates_are_a_mac_pane() {
+    fn panes_without_rows_are_left_out_and_updates_and_ai_are_mac_panes() {
         let panes = |platform| -> Vec<PageId> {
             compile(platform, Language::English)
                 .unwrap()
@@ -1103,8 +1257,9 @@ mod tests {
                 PageId::Libraries,
                 PageId::Shortcuts,
                 PageId::Permissions,
+                PageId::Ai,
                 PageId::Updates,
-                PageId::Appearance
+                PageId::Appearance,
             ]
         );
         for platform in [Platform::Windows, Platform::Linux] {

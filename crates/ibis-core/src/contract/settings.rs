@@ -155,6 +155,81 @@ declared_choice! {
     Compact => ("compact", "general-density-compact"),
 }
 
+/// The app in an AI connection row and in an `ibis agents --client` filter.
+macro_rules! agent_app_ids {
+    ($($variant:ident => $id:literal),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+        pub enum AgentAppId {
+            $(#[serde(rename = $id)] $variant,)+
+        }
+        impl AgentAppId {
+            pub const fn as_str(self) -> &'static str {
+                match self { $(Self::$variant => $id,)+ }
+            }
+        }
+    };
+}
+
+agent_app_ids! {
+    ClaudeCode => "claude-code",
+    ClaudeDesktop => "claude-desktop",
+    Codex => "codex",
+    Cursor => "cursor",
+    Vscode => "vscode",
+    Gemini => "gemini",
+    Windsurf => "windsurf",
+    LmStudio => "lm-studio",
+    Chatgpt => "chatgpt",
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum AgentAppState {
+    Connected,
+    NotConnected,
+    Stale,
+    Different,
+    Blocked,
+    Plugin,
+    ByHand,
+    Command,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiRequest {}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingsAiOperation {
+    Connect,
+    Remove,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsAiChangeRequest {
+    pub operation: SettingsAiOperation,
+    pub app: AgentAppId,
+    pub revision: super::Fingerprint,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiApp {
+    pub app: AgentAppId,
+    pub state: AgentAppState,
+    pub revision: super::Fingerprint,
+    pub value: Option<String>,
+}
+
+#[derive(Deserialize, Serialize, JsonSchema)]
+pub struct SettingsAiResult {
+    pub apps: Vec<SettingsAiApp>,
+    /// Compact MCP configuration JSON. Empty when Ibis has no durable launch command.
+    pub setup: String,
+    pub outcome: Option<String>,
+}
+
 #[derive(Clone, Copy, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "operation", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsReadRequest {

@@ -276,7 +276,8 @@ app-open-link-failed = Ibis could not open your browser. Open this link in your 
 app-paste-list-before-27 = Accessibility
 app-paste-list-since-27 = Device Control and Data Access
 # ChatGPT's own menus, in the words its window uses.
-app-agent-steps-chatgpt = In ChatGPT desktop: Settings › MCP servers › Add server › STDIO, command ibis, arguments mcp --app-libraries.
+app-agent-steps-chatgpt = In ChatGPT desktop, open Settings › MCP servers › Add server › STDIO.
+    Set Command to { $command } and Arguments to { $args }.
 # A change an AI app proposes for the library. $title and $label name the reference.
 app-proposal-add = Add “{ $title }” as { $key }.
 app-proposal-fields = Change { $fields } of “{ $label }”.
@@ -2201,11 +2202,13 @@ cli-greeting = Ibis { $version } finds references and cites them anywhere.
     Add --json to any command for scripts and agents. All commands: ibis --help
 
 # Settings and ibis agents share these app connections.
-settings-ai-apps = AI Apps
-ai-apps-group = Apps on this computer
-ai-apps-command-line = Command line
-ai-apps-description = Connect Ibis to the AI apps on this computer.
-ai-apps-words = agents MCP Claude Codex Cursor VS Code Gemini Windsurf LM Studio ChatGPT AI apps
+ai-apps-group = AI apps on this computer
+ai-apps-other = Other MCP clients
+ai-apps-description = Manage this app’s connection to Ibis.
+ai-apps-words = AI agents MCP connect remove setup
+ai-apps-setup = Manual setup
+ai-apps-setup-description = Copy the configuration for another local MCP client.
+ai-apps-copy = Copy Setup
 proposals-title = Proposed changes
 proposals-description = Review and apply library changes proposed by AI apps.
 proposals-words = proposals changes add reference
@@ -2223,23 +2226,68 @@ app-failure-waiting-proposals = { proposals-read-failed }
 app-failure-apply-proposal = { proposals-failed }
 app-failure-reject-proposal = { proposals-failed }
 app-failure-reject-app-proposals = { proposals-failed }
-command-words = command line terminal shell PATH agents MCP
+ai-apps-none = No supported AI apps were found.
 ai-apps-checking = Checking AI apps…
 ai-apps-not-connected = Not connected
-ai-apps-connected = Connected. Start a new session in the app to use Ibis.
-ai-apps-stale = The ibis command has moved or is missing.
-ai-apps-different = This app has a different Ibis connection. Review the change below.
+ai-apps-connected = Connected
+ai-apps-stale = This connection needs an updated command.
+    { $value }
+ai-apps-different = This app has a different Ibis connection.
+    { $value }
 ai-apps-plugin = Connected through the Ibis plugin.
+ai-apps-blocked = { $value }
+ai-apps-by-hand = { $value }
+ai-apps-terminal = Open a terminal where this app’s command is available and run the command below.
+    { $value }
+ai-apps-manual-preview = { $command }
+
+    Review the entry change before running the command.
+    { $diff }
+ai-apps-kept-entry = Ibis kept the custom entry.
+    { $entry }
 ai-apps-connect = Connect
-ai-apps-disconnect = Disconnect
-ai-apps-repair = Repair
-ai-apps-replace = Replace…
-ai-apps-command-needed = The ibis command is missing. Install it in Command line above so this app can start Ibis.
-ai-apps-failed = Could not change the AI app connection. Check the app’s settings and folder permissions, then try again.
-ai-apps-kept = Other servers and settings are kept. A backup is kept beside each changed file, the same as ibis agents in a terminal.
-app-failure-agent-apps = { ai-apps-failed }
-app-failure-connect-agent-app = { ai-apps-failed }
-app-failure-disconnect-agent-app = { ai-apps-failed }
+ai-apps-remove = Remove
+ai-apps-update = Update
+ai-apps-replace = Replace
+ai-apps-command-needed = Install the ibis command first
+ai-apps-move-to-applications = Move Ibis to Applications first.
+ai-apps-changed = The app’s settings changed. Review the current connection before trying again.
+ai-apps-connected-outcome = Connected. Start a new session in { $app }.
+ai-apps-removed-outcome = Removed. Start a new session in { $app }.
+ai-apps-read-failed = Could not check the AI app connections.
+ai-apps-failed = Could not confirm the change. Check the current connection before trying again.
+ai-apps-unknown-folder = Ibis could not find this app’s settings folder.
+ai-apps-unreadable-json = Ibis could not read the app’s settings as JSON.
+ai-apps-unreadable-toml = Ibis could not read the app’s config.toml file.
+ai-apps-unreadable-file = Ibis could not read the app’s settings file.
+ai-apps-file-link = The settings file is a symbolic link. Ibis leaves it alone.
+ai-apps-file-type = This app’s settings path is not a regular file.
+ai-apps-unreadable-text = Ibis could not read the app’s settings as text.
+ai-apps-plain-json = This app’s settings file is not plain JSON. It may contain comments.
+ai-apps-server-object = The app’s “{ $key }” setting must be an object.
+ai-apps-entry-write = Ibis could not write the connection entry.
+ai-apps-file-write = Ibis could not write the app’s settings file.
+ai-apps-folder-write = Ibis could not create the app’s settings folder.
+ai-apps-backup-write = Ibis could not back up the settings file. No settings were changed.
+ai-apps-backup-remove = { $reason } Ibis could not delete the unused backup.
+ai-apps-program-path = Ibis could not use the command search path.
+ai-apps-program-missing = Ibis could not find the { $program } command.
+ai-apps-program-start = Ibis could not start { $program }.
+ai-apps-program-wait = Ibis could not wait for { $program }.
+ai-apps-program-timeout = { $program } did not finish in time.
+ai-apps-program-failed = The command failed.
+    { $command }
+ai-apps-partial-replace = { $reason } The old Ibis entry was removed. To restore it, put back this entry.
+    "ibis": { $entry }
+ai-app-name-claude-code = Claude Code
+ai-app-name-claude-desktop = Claude Desktop
+ai-app-name-codex = Codex
+ai-app-name-cursor = Cursor
+ai-app-name-vscode = VS Code
+ai-app-name-gemini = Gemini CLI
+ai-app-name-windsurf = Windsurf
+ai-app-name-lm-studio = LM Studio
+ai-app-name-chatgpt = ChatGPT desktop
 
 # Native macOS picker and menu bar.
 picker-native-app = Ibis

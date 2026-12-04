@@ -74,6 +74,8 @@ final class ContractFixtureTests: XCTestCase {
         case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)
         case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
         case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
+        case SettingsAiMethod.name: return try reply(SettingsAiMethod.self)
+        case SettingsAiChangeMethod.name: return try reply(SettingsAiChangeMethod.self)
         case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
         case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
         default: throw UnknownMethod()
@@ -101,6 +103,46 @@ final class ContractFixtureTests: XCTestCase {
             let written = try JSONSerialization.jsonObject(with: JSONEncoder().encode(decoded))
             XCTAssertEqual(try canonical(written), try canonical(XCTUnwrap(turn.reply["result"])), turn.name)
         }
+    }
+
+    func testAISettingsUseObservedAppsAndCatalogueActions() throws {
+        let turns = try turns().filter { $0.file == "settings-ai.json" }
+        XCTAssertEqual(turns.count, 4)
+        let read = try XCTUnwrap(turns.first)
+        let result = try EngineClient.reply(SettingsAiMethod.self, id: read.id, from: read.frame)
+        let cursor = try XCTUnwrap(result.apps.first { $0.app == .cursor })
+        XCTAssertEqual(cursor.state, .notConnected)
+        XCTAssertNil(result.apps.first { $0.app == .chatgpt })
+        let matches = SettingsMatch.search("Cursor")
+        let match = try XCTUnwrap(matches.first)
+        XCTAssertEqual(match.pane, .ai)
+        XCTAssertEqual(match.title, "Cursor")
+        XCTAssertEqual(match.row.binding, .aiApp(app: cursor.app))
+        guard case let .aiApp(states) = match.row.control else { return XCTFail("Cursor needs an AI app control") }
+        let missing = try XCTUnwrap(states.first { $0.id == cursor.state })
+        XCTAssertEqual(SettingsDeclaration.text(missing.text), "Not connected")
+        let connect = try XCTUnwrap(missing.action)
+        XCTAssertEqual(connect.operation, .connect)
+        XCTAssertEqual(SettingsDeclaration.text(connect.label), "Connect")
+
+        let replies = try turns.dropFirst().map {
+            try EngineClient.reply(SettingsAiChangeMethod.self, id: $0.id, from: $0.frame)
+        }
+        XCTAssertEqual(replies.map(\.outcome), [
+            "Connected. Start a new session in Cursor.",
+            "The app’s settings changed. Review the current connection before trying again.",
+            "Removed. Start a new session in Cursor.",
+        ])
+        let connected = try XCTUnwrap(replies.first?.apps.first { $0.app == .cursor })
+        XCTAssertEqual(connected.state, .connected)
+        XCTAssertNotEqual(connected.revision, cursor.revision)
+        let remove = try XCTUnwrap(states.first { $0.id == connected.state }?.action)
+        XCTAssertEqual(remove.operation, .remove)
+        XCTAssertEqual(SettingsDeclaration.text(remove.label), "Remove")
+        XCTAssertNotNil(SettingsMatch.search("Claude Code").first { $0.title == "Claude Code" })
+        XCTAssertTrue(SettingsPane.ai.page.groups.last?.rows.contains {
+            $0.binding == .action(key: .copyAiSetup)
+        } == true)
     }
 
     func testShellRepliesDecodeToTheInventedLibrary() throws {

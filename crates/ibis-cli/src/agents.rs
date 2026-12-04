@@ -8,7 +8,6 @@ use ibis_engine::{
 };
 use serde_json::json;
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
 
 pub(crate) fn command() -> Command {
     let clients = Arg::new("client")
@@ -56,36 +55,6 @@ pub(crate) fn command() -> Command {
         )
 }
 
-fn home_here() -> Option<Home> {
-    let root = std::env::home_dir()?;
-    let config = if cfg!(target_os = "macos") {
-        Some(root.join("Library").join("Application Support"))
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .or_else(|| Some(root.join(".config")))
-    };
-    let mut home = Home {
-        config,
-        path: std::env::var_os("PATH")
-            .map(|path| std::env::split_paths(&path).collect())
-            .unwrap_or_default(),
-        codex_home: std::env::var_os("CODEX_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute()),
-        ibis: None,
-        root,
-    };
-    home.ibis = home
-        .find(COMMAND)
-        .or_else(|| std::env::current_exe().ok())
-        .map(ibis_engine::agent_apps::IbisCommand::Installed);
-    Some(home)
-}
-
 struct Line {
     app: AgentApp,
     change: Change,
@@ -97,7 +66,8 @@ pub(crate) fn run<R: BufRead, E: Write>(
     errors: &mut E,
     interactive: bool,
 ) -> Result<DispatchResult, Failure> {
-    let home = home_here().ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, "no home folder is known here"))?;
+    let home =
+        Home::here().ok_or_else(|| Failure::new(ErrorCode::SourceUnavailable, "no home folder is known here"))?;
     run_in(&home, matches, input, errors, interactive)
 }
 
@@ -203,7 +173,7 @@ fn report(action: &str, lines: &[Line], home: &Home, dry_run: bool) -> DispatchR
         ));
     }
     if !on_path && action != "remove" {
-        text.push_str("\nThe ibis command isn't on PATH, so apps can't start it. Install it first: ");
+        text.push_str("\nThe ibis command isn't on PATH. Setup uses the full path to this copy of Ibis. See: ");
         text.push_str(GUIDE);
         text.push('\n');
     }

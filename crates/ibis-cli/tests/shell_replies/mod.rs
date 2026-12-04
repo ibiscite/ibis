@@ -5,7 +5,10 @@
 //! contract, matched with aliases that hold within one example.
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::{
+    SettingsAiChangeRequest, SettingsAiRequest, SettingsAiResult, SettingsChangeRequest, SettingsReadRequest,
+    SettingsResult,
+};
 use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::settings::declaration::{SearchRequest, SearchResult};
 use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
@@ -157,6 +160,8 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
                 ShellMethod::SettingsRead => decode::<SettingsReadRequest, SettingsResult>(turn),
                 ShellMethod::SettingsChange => decode::<SettingsChangeRequest, SettingsResult>(turn),
+                ShellMethod::SettingsAi => decode::<SettingsAiRequest, SettingsAiResult>(turn),
+                ShellMethod::SettingsAiChange => decode::<SettingsAiChangeRequest, SettingsAiResult>(turn),
                 ShellMethod::SettingsSearch => decode::<SearchRequest, SearchResult>(turn),
                 ShellMethod::Diagnostics => decode::<DiagnosticsRequest, DiagnosticsReport>(turn),
             };
@@ -436,6 +441,9 @@ impl Validator<'_> {
                     let fits = match rule.as_str() {
                         Some("^[A-Za-z0-9_-]{1,64}$") => word(text, "_-"),
                         Some("^[A-Za-z0-9._+-]{1,64}$") => word(text, "._+-"),
+                        Some("^[0-9a-f]{64}$") => {
+                            text.len() == 64 && text.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+                        }
                         Some("^[a-z-]+(/[a-z-]+)?$") => {
                             text.split('/').count() <= 2
                                 && text.split('/').all(|part| {

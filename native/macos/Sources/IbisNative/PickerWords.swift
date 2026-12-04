@@ -11,6 +11,11 @@ enum PickerWord {
     case add
     case after
     case afterExample
+    case aiAppsChangeFailed
+    case aiAppsChecking
+    case aiAppsMoveToApplications
+    case aiAppsNone
+    case aiAppsReadFailed
     case allowPaste
     case app
     case appearance
@@ -155,6 +160,34 @@ enum PickerWord {
     case wrongPeer
     case zoteroLibraryHint
     case zoteroPresenceUnknown
+    case aiAppNameChatgpt
+    case aiAppNameClaudeCode
+    case aiAppNameClaudeDesktop
+    case aiAppNameCodex
+    case aiAppNameCursor
+    case aiAppNameGemini
+    case aiAppNameLmStudio
+    case aiAppNameVscode
+    case aiAppNameWindsurf
+    case aiAppsBlocked
+    case aiAppsByHand
+    case aiAppsConnect
+    case aiAppsConnected
+    case aiAppsCopy
+    case aiAppsDescription
+    case aiAppsDifferent
+    case aiAppsGroup
+    case aiAppsNotConnected
+    case aiAppsOther
+    case aiAppsPlugin
+    case aiAppsRemove
+    case aiAppsReplace
+    case aiAppsSetup
+    case aiAppsSetupDescription
+    case aiAppsStale
+    case aiAppsTerminal
+    case aiAppsUpdate
+    case aiAppsWords
     case appTraySettings
     case backupSettingLargerText
     case generalDensityComfortable
@@ -209,6 +242,7 @@ enum PickerWord {
     case pickerNativeTextSmaller
     case pickerReloadLibrary
     case pickerUndo
+    case settingsAi
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsGeneral
@@ -272,6 +306,11 @@ enum PickerWords {
             .add: "Add to Citation",
             .after: "Text after",
             .afterExample: "emphasis added",
+            .aiAppsChangeFailed: "Could not confirm the change. Check the current connection before trying again.",
+            .aiAppsChecking: "Checking AI apps…",
+            .aiAppsMoveToApplications: "Move Ibis to Applications first.",
+            .aiAppsNone: "No supported AI apps were found.",
+            .aiAppsReadFailed: "Could not check the AI app connections.",
             .allowPaste: "Allow Paste…",
             .app: "Ibis",
             .appearance: "Appearance",
@@ -416,6 +455,34 @@ enum PickerWords {
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
+            .aiAppNameChatgpt: "ChatGPT desktop",
+            .aiAppNameClaudeCode: "Claude Code",
+            .aiAppNameClaudeDesktop: "Claude Desktop",
+            .aiAppNameCodex: "Codex",
+            .aiAppNameCursor: "Cursor",
+            .aiAppNameGemini: "Gemini CLI",
+            .aiAppNameLmStudio: "LM Studio",
+            .aiAppNameVscode: "VS Code",
+            .aiAppNameWindsurf: "Windsurf",
+            .aiAppsBlocked: "{IBIS_VALUE}",
+            .aiAppsByHand: "{IBIS_VALUE}",
+            .aiAppsConnect: "Connect",
+            .aiAppsConnected: "Connected",
+            .aiAppsCopy: "Copy Setup",
+            .aiAppsDescription: "Manage this app’s connection to Ibis.",
+            .aiAppsDifferent: "This app has a different Ibis connection.\n{IBIS_VALUE}",
+            .aiAppsGroup: "AI apps on this computer",
+            .aiAppsNotConnected: "Not connected",
+            .aiAppsOther: "Other MCP clients",
+            .aiAppsPlugin: "Connected through the Ibis plugin.",
+            .aiAppsRemove: "Remove",
+            .aiAppsReplace: "Replace",
+            .aiAppsSetup: "Manual setup",
+            .aiAppsSetupDescription: "Copy the configuration for another local MCP client.",
+            .aiAppsStale: "This connection needs an updated command.\n{IBIS_VALUE}",
+            .aiAppsTerminal: "Open a terminal where this app’s command is available and run the command below.\n{IBIS_VALUE}",
+            .aiAppsUpdate: "Update",
+            .aiAppsWords: "AI agents MCP connect remove setup",
             .appTraySettings: "Settings…",
             .backupSettingLargerText: "Larger text",
             .generalDensityComfortable: "Comfortable",
@@ -470,6 +537,7 @@ enum PickerWords {
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
+            .settingsAi: "AI & Integrations",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsGeneral: "General",

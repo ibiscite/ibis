@@ -3,10 +3,21 @@ use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest, SettingsResult,
+    SettingsAiChangeRequest, SettingsAiResult, SettingsChangeRequest, SettingsFix, SettingsKey, SettingsLibrary,
+    SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
+
+pub fn read_ai() -> Result<SettingsAiResult, EngineError> {
+    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+    Ok(crate::agent_apps::settings(&home))
+}
+
+pub fn change_ai(request: SettingsAiChangeRequest) -> Result<SettingsAiResult, EngineError> {
+    let home = crate::agent_apps::Home::here().ok_or(ErrorCode::SourceUnavailable)?;
+    Ok(crate::agent_apps::change_settings(&home, request))
+}
 
 const MACOS_PROFILE: &str = "com.ibiscite.ibis.native";
 

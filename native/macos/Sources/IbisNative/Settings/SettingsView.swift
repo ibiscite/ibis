@@ -16,7 +16,7 @@ struct SettingsRoot: View {
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } detail: {
             SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
-                             libraries: libraries, fixLibrary: fixLibrary)
+                             libraries: libraries, fixLibrary: fixLibrary, ai: model.ai)
                 .id(model.pane)
                 .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
         }
@@ -99,12 +99,20 @@ private struct SettingsPaneView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
+    @ObservedObject var ai: SettingsAiModel
     @State private var flashed: SettingsRowId?
     @FocusState private var focused: SettingsRowId?
 
-    /// Until the engine answers, only rows macOS itself knows can be shown.
+    /// AI app rows are shown when the engine finds a connection or app on this computer.
     private func rows(_ group: SettingsGroup) -> [SettingsRow] {
-        group.rows.filter { model.capabilities.supports($0) && (model.saved != nil || $0.binding == .native(key: .loginItem)) }
+        group.rows.filter { row in
+            guard model.capabilities.supports(row) else { return false }
+            switch row.binding {
+            case let .aiApp(app): return ai.app(app) != nil
+            case .action(.copyAiSetup), .native(.loginItem): return true
+            default: return model.saved != nil
+            }
+        }
     }
 
     /// The row a search led to, once this pane shows it.
@@ -118,7 +126,9 @@ private struct SettingsPaneView: View {
         ScrollViewReader { scroll in
             Form {
                 let saved = model.saved
-                if let problem = model.problem {
+                if pane == .ai {
+                    aiNotice
+                } else if let problem = model.problem {
                     Section {
                         LabeledContent {
                             if saved == nil { Button(PickerWords.text(.tryAgain)) { model.read() } }
@@ -172,6 +182,26 @@ private struct SettingsPaneView: View {
                 withAnimation { flashed = nil }
                 if !Task.isCancelled, model.revealed == target { model.revealed = nil }
             }
+        }
+        .onAppear { if pane == .ai { ai.refresh() } }
+    }
+
+    @ViewBuilder private var aiNotice: some View {
+        if let problem = ai.problem {
+            Section {
+                LabeledContent {
+                    Button(PickerWords.text(.tryAgain)) { ai.refresh() }
+                } label: {
+                    Text(problem).foregroundStyle(NativeInk.labelText)
+                }
+            }
+        } else if ai.busy, ai.result == nil {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                .accessibilityLabel(Text(PickerWords.text(.aiAppsChecking)))
+        } else if let result = ai.result, result.setup.isEmpty {
+            Section { Text(PickerWords.text(.aiAppsMoveToApplications)).foregroundStyle(NativeInk.quietText) }
+        } else if ai.result?.apps.isEmpty == true {
+            Section { Text(PickerWords.text(.aiAppsNone)).foregroundStyle(NativeInk.quietText) }
         }
     }
 }
@@ -241,10 +271,16 @@ private struct SettingsRowView: View {
             library
         case let .status(states):
             if let state = statusState(states) { status(state) }
+        case let .aiApp(states):
+            if case let .aiApp(id) = row.binding, let app = model.ai.app(id),
+               let state = states.first(where: { $0.id == app.state }) {
+                SettingsAiRow(title: title, app: app, state: state, model: model.ai)
+            }
         case let .action(button):
             if case let .action(key) = row.binding {
                 LabeledContent {
                     Button(SettingsDeclaration.text(button)) { perform(key) }
+                        .disabled(key == .copyAiSetup && !model.ai.canCopy)
                 } label: { label }
             }
         case .text:
@@ -265,7 +301,7 @@ private struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey:
+        case .native, .action, .pickerKey, .aiApp:
             nil
         }
     }
@@ -359,6 +395,7 @@ private struct SettingsRowView: View {
         switch action {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
+        case .copyAiSetup: model.ai.copySetup()
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
         }
     }

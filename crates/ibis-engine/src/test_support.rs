@@ -85,6 +85,7 @@ impl AgentHome {
                 root: directory.path().to_path_buf(),
                 config: Some(directory.config_dir()),
                 path: vec![bin],
+                program_folders: Vec::new(),
                 codex_home: None,
                 ibis: None,
             },

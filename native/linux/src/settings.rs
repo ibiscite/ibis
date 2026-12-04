@@ -107,7 +107,10 @@ impl Settings {
                                 preferences.push(preference);
                             }
                         }
-                        Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => (),
+                        Control::AiApp { .. }
+                        | Control::Status { .. }
+                        | Control::Text { .. }
+                        | Control::Action { .. } => (),
                     }
                 }
                 shown.add(&section);
@@ -494,6 +497,7 @@ impl PreferenceRow {
             }
             Control::Shortcut { .. }
             | Control::Library
+            | Control::AiApp { .. }
             | Control::Status { .. }
             | Control::Text { .. }
             | Control::Action { .. } => return None,

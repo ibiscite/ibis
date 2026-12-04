@@ -89,7 +89,7 @@ final class PickerStore: ObservableObject {
     private let beginCitationWrite: () -> ((PickerDeliverResult) -> UInt32)?
     private let acknowledgeNoticeShown: (PickerIntent) async throws -> Void
     private let now: () -> Date
-    private lazy var practiceEngine = engine.practiceConnection()
+    private lazy var practiceEngine = engine.separateConnection()
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
     private let nativePasteDecision: (Int32, Bool, Bool) -> IbisDelivery

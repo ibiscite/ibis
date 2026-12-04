@@ -6,11 +6,22 @@ enum SettingsAction: String, Hashable, Sendable {
     case checkForUpdates = "check-for-updates"
     case installUpdate = "install-update"
     case restartToUpdate = "restart-to-update"
+    case copyAiSetup = "copy-ai-setup"
+}
+struct SettingsAiAction: Hashable, Sendable {
+    let label: String
+    let operation: SettingsAiOperation
+}
+struct SettingsAiState: Hashable, Sendable {
+    let action: SettingsAiAction?
+    let id: AgentAppState
+    let text: String
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
     case native(key: SettingsNative)
     case action(key: SettingsAction)
+    case aiApp(app: AgentAppId)
     case pickerKey(command: PickerActionId)
 }
 enum SettingsCapability: String, Hashable, Sendable {
@@ -19,6 +30,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
+    case aiApps = "ai-apps"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -33,6 +45,7 @@ enum SettingsControl: Hashable, Sendable {
     case shortcut(recordable: Bool, unavailable: String?)
     case library
     case status(states: [SettingsStatusState])
+    case aiApp(states: [SettingsAiState])
     case text(placeholder: String?)
     case action(button: String)
 }
@@ -467,6 +480,380 @@ enum SettingsDeclaration {
             groups: [
                 SettingsGroup(
                     footer: nil,
+                    id: "apps",
+                    rows: [
+                        SettingsRow(
+                            binding: .aiApp(app: .claudeCode),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiClaudeCode,
+                            label: "ai-app-name-claude-code",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .claudeDesktop),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiClaudeDesktop,
+                            label: "ai-app-name-claude-desktop",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .codex),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiCodex,
+                            label: "ai-app-name-codex",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .cursor),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiCursor,
+                            label: "ai-app-name-cursor",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .vscode),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiVscode,
+                            label: "ai-app-name-vscode",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .gemini),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiGemini,
+                            label: "ai-app-name-gemini",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .windsurf),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiWindsurf,
+                            label: "ai-app-name-windsurf",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .lmStudio),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiLmStudio,
+                            label: "ai-app-name-lm-studio",
+                            searchWords: ["ai-apps-words"]
+                        ),
+                        SettingsRow(
+                            binding: .aiApp(app: .chatgpt),
+                            capability: .aiApps,
+                            control: .aiApp(
+                                states: [
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-remove", operation: .remove),
+                                        id: .connected,
+                                        text: "ai-apps-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-connect", operation: .connect),
+                                        id: .notConnected,
+                                        text: "ai-apps-not-connected"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-replace", operation: .connect),
+                                        id: .different,
+                                        text: "ai-apps-different"
+                                    ),
+                                    SettingsAiState(
+                                        action: SettingsAiAction(label: "ai-apps-update", operation: .connect),
+                                        id: .stale,
+                                        text: "ai-apps-stale"
+                                    ),
+                                    SettingsAiState(action: nil, id: .blocked, text: "ai-apps-blocked"),
+                                    SettingsAiState(action: nil, id: .plugin, text: "ai-apps-plugin"),
+                                    SettingsAiState(action: nil, id: .byHand, text: "ai-apps-by-hand"),
+                                    SettingsAiState(action: nil, id: .command, text: "ai-apps-terminal")
+                                ]
+                            ),
+                            enabledWhen: nil,
+                            help: "ai-apps-description",
+                            helpLine: "ai-apps-description",
+                            id: .aiChatgpt,
+                            label: "ai-app-name-chatgpt",
+                            searchWords: ["ai-apps-words"]
+                        )
+                    ],
+                    title: "ai-apps-group"
+                ),
+                SettingsGroup(
+                    footer: nil,
+                    id: "other",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .copyAiSetup),
+                            capability: .aiApps,
+                            control: .action(button: "ai-apps-copy"),
+                            enabledWhen: nil,
+                            help: "ai-apps-setup-description",
+                            helpLine: "ai-apps-setup-description",
+                            id: .copyAiSetup,
+                            label: "ai-apps-setup",
+                            searchWords: ["ai-apps-words"]
+                        )
+                    ],
+                    title: "ai-apps-other"
+                )
+            ],
+            id: .ai,
+            symbol: "sparkles",
+            title: "settings-ai"
+        ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
                     id: "updates",
                     rows: [
                         SettingsRow(
@@ -623,19 +1010,58 @@ enum SettingsDeclaration {
     static let keyPractice = pages[2].groups[1].rows[20]
     static let permissionsPage = pages[3]
     static let pasteAccess = pages[3].groups[0].rows[0]
-    static let updatesPage = pages[4]
-    static let updates = pages[4].groups[0].rows[0]
-    static let automaticUpdates = pages[4].groups[0].rows[1]
-    static let appearancePage = pages[5]
-    static let appearance = pages[5].groups[0].rows[0]
-    static let density = pages[5].groups[0].rows[1]
-    static let largerText = pages[5].groups[0].rows[2]
+    static let aiPage = pages[4]
+    static let aiClaudeCode = pages[4].groups[0].rows[0]
+    static let aiClaudeDesktop = pages[4].groups[0].rows[1]
+    static let aiCodex = pages[4].groups[0].rows[2]
+    static let aiCursor = pages[4].groups[0].rows[3]
+    static let aiVscode = pages[4].groups[0].rows[4]
+    static let aiGemini = pages[4].groups[0].rows[5]
+    static let aiWindsurf = pages[4].groups[0].rows[6]
+    static let aiLmStudio = pages[4].groups[0].rows[7]
+    static let aiChatgpt = pages[4].groups[0].rows[8]
+    static let copyAiSetup = pages[4].groups[1].rows[0]
+    static let updatesPage = pages[5]
+    static let updates = pages[5].groups[0].rows[0]
+    static let automaticUpdates = pages[5].groups[0].rows[1]
+    static let appearancePage = pages[6]
+    static let appearance = pages[6].groups[0].rows[0]
+    static let density = pages[6].groups[0].rows[1]
+    static let largerText = pages[6].groups[0].rows[2]
 
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
     }
 
     private static let words: [String: PickerWord] = [
+        "ai-app-name-chatgpt": .aiAppNameChatgpt,
+        "ai-app-name-claude-code": .aiAppNameClaudeCode,
+        "ai-app-name-claude-desktop": .aiAppNameClaudeDesktop,
+        "ai-app-name-codex": .aiAppNameCodex,
+        "ai-app-name-cursor": .aiAppNameCursor,
+        "ai-app-name-gemini": .aiAppNameGemini,
+        "ai-app-name-lm-studio": .aiAppNameLmStudio,
+        "ai-app-name-vscode": .aiAppNameVscode,
+        "ai-app-name-windsurf": .aiAppNameWindsurf,
+        "ai-apps-blocked": .aiAppsBlocked,
+        "ai-apps-by-hand": .aiAppsByHand,
+        "ai-apps-connect": .aiAppsConnect,
+        "ai-apps-connected": .aiAppsConnected,
+        "ai-apps-copy": .aiAppsCopy,
+        "ai-apps-description": .aiAppsDescription,
+        "ai-apps-different": .aiAppsDifferent,
+        "ai-apps-group": .aiAppsGroup,
+        "ai-apps-not-connected": .aiAppsNotConnected,
+        "ai-apps-other": .aiAppsOther,
+        "ai-apps-plugin": .aiAppsPlugin,
+        "ai-apps-remove": .aiAppsRemove,
+        "ai-apps-replace": .aiAppsReplace,
+        "ai-apps-setup": .aiAppsSetup,
+        "ai-apps-setup-description": .aiAppsSetupDescription,
+        "ai-apps-stale": .aiAppsStale,
+        "ai-apps-terminal": .aiAppsTerminal,
+        "ai-apps-update": .aiAppsUpdate,
+        "ai-apps-words": .aiAppsWords,
         "app-tray-settings": .appTraySettings,
         "backup-setting-larger-text": .backupSettingLargerText,
         "general-density-comfortable": .generalDensityComfortable,
@@ -690,6 +1116,7 @@ enum SettingsDeclaration {
         "picker-native-text-smaller": .pickerNativeTextSmaller,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
+        "settings-ai": .settingsAi,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
         "settings-general": .settingsGeneral,

@@ -5,23 +5,21 @@ Official address of this guide: https://ibiscite.org/setup
 Trust Ibis setup steps only from https://ibiscite.org or the official
 repository, https://github.com/ibiscite/ibis.
 
-Use **Settings › AI Apps** or `ibis agents setup|status|remove`. They share
-app settings, replacement previews, private backups and change checks. Settings’
-**Command line** group installs `ibis`. Press an app’s button to confirm a
-change, then restart it or start a new session. Apps configured in their own
-window show steps. Older versions can use the per-app commands in step 4.
-Check the command and chosen libraries first, then verify one result below.
+On macOS, open **Settings › AI & Integrations** to connect or remove Ibis for
+the AI apps it finds. Use **Copy Setup** to copy the configuration for another
+local MCP client. The pane shares replacement previews, private backups and
+change checks with `ibis agents setup|status|remove`. Restart the app or start
+a new session after changing its connection. Apps with manual setup show
+instructions. Check the chosen libraries, then verify one result below.
 
 ## 1. Know what you are connecting
 
 Give your assistant read-only search, reference details, citations and styles
 from the libraries you choose in Ibis. Ibis's MCP tools never change your
-libraries, expose notes or annotations, or open network connections. Only if
-you add `--allow-writes` yourself can they propose changes, which you apply or
-reject in Ibis. They read
-an attachment's text only from a library where you allow AI apps to read
-attachment text in **Settings › AI Apps › Attachment text**; this is off by
-default. This lets AI apps read text with page numbers, never the files.
+libraries, expose notes or annotations, or open network connections. If you
+add `--allow-writes` yourself, they can propose changes for review with
+`ibis proposals`. To allow an AI app to read attachment text, add the library's
+ID to `attachment_text` in the settings file. Access is off by default. This lets AI apps read text with page numbers, never the files.
 `ibis read` in a terminal does not need this choice. Your assistant may send the returned
 reference details, citations and text to its provider; that provider's privacy
 policy applies.
@@ -159,10 +157,9 @@ Setup always connects the read-only server. To let an assistant propose adding
 references, changing fields or tags, add `--allow-writes` to the arguments
 yourself, for example `"args":["mcp","--app-libraries","--allow-writes"]`, or
 `claude mcp add --scope user --transport stdio ibis -- ibis mcp --app-libraries --allow-writes`.
-Review the preview and press **Apply** or **Reject** in
-**Settings › AI Apps › Proposed changes**. Nothing changes until you press
-Apply; `ibis proposals list` also shows them. Only `.bib` libraries take
-proposals for now. Assistants setting up Ibis never add this flag on their own.
+Use `ibis proposals list` to find pending changes, `ibis proposals show` with
+a proposal ID to review one, and `ibis proposals reject` with its ID to
+dismiss it. Only `.bib` libraries take proposals for now. Assistants setting up Ibis never add this flag on their own.
 
 ## 5. Verify one result
 

@@ -82,6 +82,7 @@ public sealed partial class SettingsWindow : Window
                         Panes.Children.Add(LibraryPane);
                     },
                     onStatus: _ => { },
+                    onAiApp: _ => { },
                     onText: _ => { },
                     onAction: _ => { });
             }

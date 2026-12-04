@@ -66,6 +66,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
+        if model.pane == .ai { model.ai.refresh() }
         model.refreshPasteAccess()
         loginItem.refresh()
     }
@@ -177,6 +178,7 @@ final class SettingsModel: ObservableObject {
     private let applied: (SettingsResult, Bool) -> Void
     /// The updater, in builds that have one.
     let updates: UpdateStatus?
+    let ai: SettingsAiModel
     var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
@@ -185,6 +187,7 @@ final class SettingsModel: ObservableObject {
          updates: UpdateStatus? = nil,
          applied: @escaping (SettingsResult, Bool) -> Void) {
         self.engine = engine
+        self.ai = SettingsAiModel(engine: engine)
         self.updates = updates
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess

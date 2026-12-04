@@ -51,6 +51,12 @@ internal static class EngineMethods
     /// <summary>Change one setting or the library.</summary>
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
         new("settings/change", false, EngineContractJson.Default.SettingsChangeRequest, EngineContractJson.Default.SettingsResult);
+    /// <summary>Observe the AI apps on this computer.</summary>
+    internal static EngineMethod<SettingsAiRequest, SettingsAiResult> SettingsAi { get; } =
+        new("settings/ai", true, EngineContractJson.Default.SettingsAiRequest, EngineContractJson.Default.SettingsAiResult);
+    /// <summary>Connect or remove Ibis for the observed revision of one AI app.</summary>
+    internal static EngineMethod<SettingsAiChangeRequest, SettingsAiResult> SettingsAiChange { get; } =
+        new("settings/ai-change", false, EngineContractJson.Default.SettingsAiChangeRequest, EngineContractJson.Default.SettingsAiResult);
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
@@ -58,7 +64,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/ai", "settings/ai-change", "settings/search", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -80,6 +86,9 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
+[JsonSerializable(typeof(SettingsAiChangeRequest))]
+[JsonSerializable(typeof(SettingsAiRequest))]
+[JsonSerializable(typeof(SettingsAiResult))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
@@ -87,6 +96,84 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SettingsSearchResult))]
 [JsonSerializable(typeof(ShellError))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
+
+[JsonConverter(typeof(AgentAppIdConverter))]
+public enum AgentAppId { ClaudeCode, ClaudeDesktop, Codex, Cursor, Vscode, Gemini, Windsurf, LmStudio, Chatgpt }
+
+internal sealed class AgentAppIdConverter : JsonConverter<AgentAppId>
+{
+    internal static AgentAppId? Parse(string? wire) => wire switch
+    {
+        "claude-code" => AgentAppId.ClaudeCode,
+        "claude-desktop" => AgentAppId.ClaudeDesktop,
+        "codex" => AgentAppId.Codex,
+        "cursor" => AgentAppId.Cursor,
+        "vscode" => AgentAppId.Vscode,
+        "gemini" => AgentAppId.Gemini,
+        "windsurf" => AgentAppId.Windsurf,
+        "lm-studio" => AgentAppId.LmStudio,
+        "chatgpt" => AgentAppId.Chatgpt,
+        _ => null,
+    };
+
+    internal static string Wire(AgentAppId value) => value switch
+    {
+        AgentAppId.ClaudeCode => "claude-code",
+        AgentAppId.ClaudeDesktop => "claude-desktop",
+        AgentAppId.Codex => "codex",
+        AgentAppId.Cursor => "cursor",
+        AgentAppId.Vscode => "vscode",
+        AgentAppId.Gemini => "gemini",
+        AgentAppId.Windsurf => "windsurf",
+        AgentAppId.LmStudio => "lm-studio",
+        AgentAppId.Chatgpt => "chatgpt",
+        _ => throw new JsonException($"Unknown AgentAppId {value}"),
+    };
+
+    public override AgentAppId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown AgentAppId");
+
+    public override void Write(Utf8JsonWriter writer, AgentAppId value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(AgentAppStateConverter))]
+public enum AgentAppState { Connected, NotConnected, Stale, Different, Blocked, Plugin, ByHand, Command }
+
+internal sealed class AgentAppStateConverter : JsonConverter<AgentAppState>
+{
+    internal static AgentAppState? Parse(string? wire) => wire switch
+    {
+        "connected" => AgentAppState.Connected,
+        "not-connected" => AgentAppState.NotConnected,
+        "stale" => AgentAppState.Stale,
+        "different" => AgentAppState.Different,
+        "blocked" => AgentAppState.Blocked,
+        "plugin" => AgentAppState.Plugin,
+        "by-hand" => AgentAppState.ByHand,
+        "command" => AgentAppState.Command,
+        _ => null,
+    };
+
+    internal static string Wire(AgentAppState value) => value switch
+    {
+        AgentAppState.Connected => "connected",
+        AgentAppState.NotConnected => "not-connected",
+        AgentAppState.Stale => "stale",
+        AgentAppState.Different => "different",
+        AgentAppState.Blocked => "blocked",
+        AgentAppState.Plugin => "plugin",
+        AgentAppState.ByHand => "by-hand",
+        AgentAppState.Command => "command",
+        _ => throw new JsonException($"Unknown AgentAppState {value}"),
+    };
+
+    public override AgentAppState Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown AgentAppState");
+
+    public override void Write(Utf8JsonWriter writer, AgentAppState value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
 public enum AnsweringEngine { Daemon, Private, InProcess }
@@ -1746,6 +1833,50 @@ internal sealed class ScriptConverter : JsonConverter<Script>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record SettingsAiApp(
+    [property: JsonPropertyName("app"), JsonRequired] AgentAppId App,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision,
+    [property: JsonPropertyName("state"), JsonRequired] AgentAppState State,
+    [property: JsonPropertyName("value")] string? Value = null);
+
+public sealed partial record SettingsAiChangeRequest(
+    [property: JsonPropertyName("app"), JsonRequired] AgentAppId App,
+    [property: JsonPropertyName("operation"), JsonRequired] SettingsAiOperation Operation,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision);
+
+[JsonConverter(typeof(SettingsAiOperationConverter))]
+public enum SettingsAiOperation { Connect, Remove }
+
+internal sealed class SettingsAiOperationConverter : JsonConverter<SettingsAiOperation>
+{
+    internal static SettingsAiOperation? Parse(string? wire) => wire switch
+    {
+        "connect" => SettingsAiOperation.Connect,
+        "remove" => SettingsAiOperation.Remove,
+        _ => null,
+    };
+
+    internal static string Wire(SettingsAiOperation value) => value switch
+    {
+        SettingsAiOperation.Connect => "connect",
+        SettingsAiOperation.Remove => "remove",
+        _ => throw new JsonException($"Unknown SettingsAiOperation {value}"),
+    };
+
+    public override SettingsAiOperation Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown SettingsAiOperation");
+
+    public override void Write(Utf8JsonWriter writer, SettingsAiOperation value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record SettingsAiRequest;
+
+public sealed partial record SettingsAiResult(
+    [property: JsonPropertyName("apps"), JsonRequired] SettingsAiApp[] Apps,
+    [property: JsonPropertyName("setup"), JsonRequired] string Setup,
+    [property: JsonPropertyName("outcome")] string? Outcome = null);
+
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetShortcut), "set-shortcut")]
@@ -1885,7 +2016,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, AiClaudeCode, AiClaudeDesktop, AiCodex, AiCursor, AiVscode, AiGemini, AiWindsurf, AiLmStudio, AiChatgpt, CopyAiSetup, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1902,6 +2033,16 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
         "larger-text" => SettingsRowId.LargerText,
+        "ai-claude-code" => SettingsRowId.AiClaudeCode,
+        "ai-claude-desktop" => SettingsRowId.AiClaudeDesktop,
+        "ai-codex" => SettingsRowId.AiCodex,
+        "ai-cursor" => SettingsRowId.AiCursor,
+        "ai-vscode" => SettingsRowId.AiVscode,
+        "ai-gemini" => SettingsRowId.AiGemini,
+        "ai-windsurf" => SettingsRowId.AiWindsurf,
+        "ai-lm-studio" => SettingsRowId.AiLmStudio,
+        "ai-chatgpt" => SettingsRowId.AiChatgpt,
+        "copy-ai-setup" => SettingsRowId.CopyAiSetup,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -1939,6 +2080,16 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
         SettingsRowId.LargerText => "larger-text",
+        SettingsRowId.AiClaudeCode => "ai-claude-code",
+        SettingsRowId.AiClaudeDesktop => "ai-claude-desktop",
+        SettingsRowId.AiCodex => "ai-codex",
+        SettingsRowId.AiCursor => "ai-cursor",
+        SettingsRowId.AiVscode => "ai-vscode",
+        SettingsRowId.AiGemini => "ai-gemini",
+        SettingsRowId.AiWindsurf => "ai-windsurf",
+        SettingsRowId.AiLmStudio => "ai-lm-studio",
+        SettingsRowId.AiChatgpt => "ai-chatgpt",
+        SettingsRowId.CopyAiSetup => "copy-ai-setup",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",

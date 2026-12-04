@@ -28,6 +28,8 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
+    [EngineMethods.SettingsAi.Name] = turn => Decode(EngineMethods.SettingsAi, turn),
+    [EngineMethods.SettingsAiChange.Name] = turn => Decode(EngineMethods.SettingsAiChange, turn),
     [EngineMethods.SettingsSearch.Name] = turn => Decode(EngineMethods.SettingsSearch, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
 };
@@ -129,6 +131,13 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new SettingsChangeRequestChooseFile((string)sent["file"]!)),
     ["settings-change.set-key.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
+    ["settings-ai.json turn 0"] = (id, _) => Request(EngineMethods.SettingsAi, id, new SettingsAiRequest()),
+    ["settings-ai.json turn 1"] = (id, sent) => Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest(AgentAppId.Cursor, SettingsAiOperation.Connect, (string)sent["revision"]!)),
+    ["settings-ai.json turn 2"] = (id, sent) => Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest(AgentAppId.Cursor, SettingsAiOperation.Remove, (string)sent["revision"]!)),
+    ["settings-ai.json turn 3"] = (id, sent) => Request(EngineMethods.SettingsAiChange, id,
+        new SettingsAiChangeRequest(AgentAppId.Cursor, SettingsAiOperation.Remove, (string)sent["revision"]!)),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };

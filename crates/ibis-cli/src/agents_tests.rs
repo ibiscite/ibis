@@ -2,8 +2,8 @@ use super::*;
 use ibis_engine::test_support::AgentHome;
 use serde_json::Value;
 use std::fs;
-use std::path::Path;
-const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
+use std::path::{Path, PathBuf};
+const CHANGED: &str = "The app’s settings changed. Review the current connection before trying again.";
 use std::io::Cursor;
 
 fn run(home: &Home, args: &[&str], answers: &str, interactive: bool) -> (Result<DispatchResult, Failure>, String) {
@@ -76,7 +76,8 @@ fn desktop(home: &Home) -> PathBuf {
 
 #[test]
 fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
-    let home = AgentHome::new().unwrap();
+    let mut home = AgentHome::new().unwrap();
+    known_command(&mut home);
     let path = home.root.join(".cursor").join("mcp.json");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let own = r#"{"mcpServers":{"ibis":{"command":"ibis","args":["mcp","--file","invented.bib"]}}}"#;

@@ -30,7 +30,8 @@ yourself in the app. It has no account or crash-upload service. This page descri
   computer and not part of a settings backup. Text is held in memory for one
   request, never written to disk, and returned in bounded parts: at most five
   pages or 32 KiB, or ten passages. Ids name an attachment, never its path.
-  CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless **Allow attachment text outside the library’s folder** is enabled in **Settings › AI Apps › Attachment text** (`attachment_text_outside_library`, device-only and off by default).
+  CLI and MCP attachment text tools refuse files whose resolved path is outside the `.bib` library’s folder or Zotero’s storage folder unless `attachment_text_outside_library` is enabled in the settings file.
+  That option is device-only and off by default.
 - **Proposed changes:** only when an AI app's `ibis mcp` command includes
   `--allow-writes`, its tools can propose adding a reference, changing a
   reference's fields or adding and removing its tags. Each proposal is one
@@ -38,12 +39,9 @@ yourself in the app. It has no account or crash-upload service. This page descri
   and at most 100 waiting: what the AI app sent, after the same filter as every
   shared record (no notes, files or private links), the name the app gave
   itself, the library's id and, for a `.bib` file, its path, the reference's
-  key and title, and a fingerprint of the entry. Nothing in a library changes
-  until you apply the proposal in the Ibis app; the app shows the entry before
-  and after, refuses if it changed since, edits only that entry and keeps the
-  replaced file as `<file>.ibis-backup-N`. `ibis proposals` lists, shows and
-  rejects proposals but cannot apply them. Only `.bib` files take proposals;
-  Ibis does not change Zotero libraries.
+  key and title, and a fingerprint of the entry. Proposing a change leaves the
+  library untouched. Use `ibis proposals` to list, show and reject proposals.
+  Proposals target `.bib` files only.
   An AI app that can run commands can still edit files you can edit.
 - **A folder of PDFs:** `ibis sources keep --file FOLDER` reads each new PDF
   in the folder in a separate process and appends what the PDF says about
@@ -84,11 +82,12 @@ yourself in the app. It has no account or crash-upload service. This page descri
   on PATH, with a receipt and a `command-settled` marker in
   `~/.local/share/ibis`. Later launches leave the choice in Settings alone;
   Remove Command deletes the link and receipt.
-- **AI apps:** `ibis agents setup` and `remove`, run by you, add or remove
-  one `ibis` server entry in the AI apps' own settings files (or through their
-  own `mcp add` command), keeping a new `<file>.ibis-backup-N` copy of each file
-  they change. Backups are created privately and never replace an older backup.
-  They read those files only to find that entry, and send nothing.
+- **AI apps.** On macOS, **Settings › AI & Integrations** looks for supported
+  apps and their Ibis entry. Connecting or removing Ibis there or through
+  `ibis agents setup|remove` changes one server entry through the app’s CLI
+  or in its settings file. Each direct edit to an existing file keeps a
+  private `<file>.ibis-backup-N` copy. **Copy Setup** puts the local MCP
+  configuration on the clipboard. Ibis makes these changes locally.
 - **Settings:** `settings.json` holds library choices, formats, appearance,
   shortcuts, update consent, optional project names/paths and selections per
   app, and formats per app or website site name. Atomic saves use `.tmp`, `.bak` and a writer `.lock`. `apps.json` keeps

@@ -494,6 +494,10 @@ impl<'a> Connection<'a> {
                     .set_keys(saved.keys.iter().map(|key| (key.command, key.keys.clone())).collect());
                 Ok(saved)
             }),
+            ShellMethod::SettingsAi => answer::<shell_methods::SettingsAi>(params, |_| settings::native::read_ai()),
+            ShellMethod::SettingsAiChange => {
+                answer::<shell_methods::SettingsAiChange>(params, settings::native::change_ai)
+            }
             ShellMethod::SettingsSearch => {
                 answer::<shell_methods::SettingsSearch>(params, |request| Ok(settings::declaration::search(&request)))
             }

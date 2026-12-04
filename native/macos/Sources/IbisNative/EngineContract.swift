@@ -86,6 +86,20 @@ enum SettingsChangeMethod: PickerRPC {
     typealias Reply = SettingsResult
 }
 
+/// Observe the AI apps on this computer.
+enum SettingsAiMethod: ReconnectableRPC {
+    static let name = "settings/ai"
+    typealias Parameters = SettingsAiRequest
+    typealias Reply = SettingsAiResult
+}
+
+/// Connect or remove Ibis for the observed revision of one AI app.
+enum SettingsAiChangeMethod: PickerRPC {
+    static let name = "settings/ai-change"
+    typealias Parameters = SettingsAiChangeRequest
+    typealias Reply = SettingsAiResult
+}
+
 /// Settings rows matching typed words, ranked the same on every system.
 enum SettingsSearchMethod: ReconnectableRPC {
     static let name = "settings/search"
@@ -98,6 +112,29 @@ enum DiagnosticsReportMethod: ReconnectableRPC {
     static let name = "diagnostics/report"
     typealias Parameters = DiagnosticsRequest
     typealias Reply = DiagnosticsReport
+}
+
+enum AgentAppId: String, Codable, Hashable, Sendable {
+    case claudeCode = "claude-code"
+    case claudeDesktop = "claude-desktop"
+    case codex = "codex"
+    case cursor = "cursor"
+    case vscode = "vscode"
+    case gemini = "gemini"
+    case windsurf = "windsurf"
+    case lmStudio = "lm-studio"
+    case chatgpt = "chatgpt"
+}
+
+enum AgentAppState: String, Codable, Hashable, Sendable {
+    case connected = "connected"
+    case notConnected = "not-connected"
+    case stale = "stale"
+    case different = "different"
+    case blocked = "blocked"
+    case plugin = "plugin"
+    case byHand = "by-hand"
+    case command = "command"
 }
 
 enum AnsweringEngine: String, Codable, Hashable, Sendable {
@@ -329,6 +366,8 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourcePermission = "source-permission"
     case sourceFailed = "source-failed"
 }
+
+typealias Fingerprint = String
 
 struct FormDetails: Codable, Hashable, Sendable {
     let currentForm: CitationForm?
@@ -1151,6 +1190,33 @@ enum Script: String, Codable, Hashable, Sendable {
     case superscript = "superscript"
 }
 
+struct SettingsAiApp: Codable, Hashable, Sendable {
+    let app: AgentAppId
+    let revision: Fingerprint
+    let state: AgentAppState
+    let value: String?
+}
+
+struct SettingsAiChangeRequest: Codable, Hashable, Sendable {
+    let app: AgentAppId
+    let operation: SettingsAiOperation
+    let revision: Fingerprint
+}
+
+enum SettingsAiOperation: String, Codable, Hashable, Sendable {
+    case connect = "connect"
+    case remove = "remove"
+}
+
+struct SettingsAiRequest: Codable, Hashable, Sendable {
+}
+
+struct SettingsAiResult: Codable, Hashable, Sendable {
+    let apps: [SettingsAiApp]
+    let outcome: String?
+    let setup: String
+}
+
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
@@ -1308,6 +1374,16 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
     case largerText = "larger-text"
+    case aiClaudeCode = "ai-claude-code"
+    case aiClaudeDesktop = "ai-claude-desktop"
+    case aiCodex = "ai-codex"
+    case aiCursor = "ai-cursor"
+    case aiVscode = "ai-vscode"
+    case aiGemini = "ai-gemini"
+    case aiWindsurf = "ai-windsurf"
+    case aiLmStudio = "ai-lm-studio"
+    case aiChatgpt = "ai-chatgpt"
+    case copyAiSetup = "copy-ai-setup"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

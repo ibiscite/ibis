@@ -43,6 +43,16 @@ impl Home {
         command
     }
 
+    fn ai_program(&self, program: &Path) -> Command {
+        let root = self.0.path();
+        let mut command = self.program(program);
+        command
+            .env("USERPROFILE", root)
+            .env("PATH", root.join("bin"))
+            .env("CODEX_HOME", root.join("codex"));
+        command
+    }
+
     fn config(&self) -> PathBuf {
         if cfg!(target_os = "macos") {
             self.0.path().join("Library/Application Support")
@@ -999,7 +1009,67 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     reporting.close();
 
+    transcripts.push(("settings-ai", ai_settings_turns()));
     shell_replies::check_and_write(&transcripts);
+}
+
+fn ai_settings_turns() -> Vec<Value> {
+    let home = Home::new();
+    let root = home.0.path();
+    let cursor = root.join(".cursor/mcp.json");
+    std::fs::create_dir_all(cursor.parent().unwrap()).unwrap();
+    let other = json!({"mcpServers":{"other":{"command":"invented"}},"theme":"dark"});
+    std::fs::write(&cursor, other.to_string()).unwrap();
+    let bin = root.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    #[cfg(target_os = "macos")]
+    {
+        // Shadow supplemental system PATH locations without running any client.
+        use std::os::unix::fs::PermissionsExt;
+        for program in ["claude", "codex"] {
+            let marker = bin.join(program);
+            std::fs::write(&marker, "").unwrap();
+            std::fs::set_permissions(marker, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+    }
+    let binary = root.join(format!("ibis{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(IBIS, &binary).unwrap();
+    let mut engine = PrivateEngine::spawn(home.ai_program(&binary).arg("__picker_stdio"));
+
+    let cursor_row = |frames: &[Value]| {
+        frames[1]["engine"]["result"]["apps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|app| app["app"] == "cursor")
+            .unwrap()
+            .clone()
+    };
+    let request = |operation: &str, previous: &Value| json!({"operation":operation,"app":"cursor","revision":previous["revision"]});
+    let read = shell_turn(&mut engine, "settings/ai", json!({}));
+    let missing = cursor_row(&read);
+    assert_eq!(missing["state"], "not-connected");
+    let connect = shell_turn(&mut engine, "settings/ai-change", request("connect", &missing));
+    let connected = cursor_row(&connect);
+    assert_eq!(connected["state"], "connected");
+    let setup: Value = serde_json::from_str(read[1]["engine"]["result"]["setup"].as_str().unwrap()).unwrap();
+    let saved: Value = serde_json::from_slice(&std::fs::read(&cursor).unwrap()).unwrap();
+    assert_eq!(saved["mcpServers"]["ibis"], setup["mcpServers"]["ibis"]);
+    assert_eq!(saved["mcpServers"]["ibis"]["command"], json!(binary));
+    let refused = shell_turn(&mut engine, "settings/ai-change", request("remove", &missing));
+    assert_eq!(cursor_row(&refused), connected);
+    assert_eq!(
+        refused[1]["engine"]["result"]["outcome"],
+        "The app’s settings changed. Review the current connection before trying again."
+    );
+    let remove = shell_turn(&mut engine, "settings/ai-change", request("remove", &connected));
+    assert_eq!(cursor_row(&remove), missing);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&std::fs::read(cursor).unwrap()).unwrap(),
+        other
+    );
+    engine.close();
+    [read, connect, refused, remove].into_iter().flatten().collect()
 }
 
 /// The hand-written wire examples, each on a private engine of its own: the
@@ -1014,7 +1084,14 @@ fn shell_wire_examples_hold_on_a_private_engine() {
             ("$library".to_owned(), json!(library)),
             ("$missing".to_owned(), json!(home.0.path().join("missing.bib"))),
         ]);
-        let mut engine = PrivateEngine::start(&home);
+        let mut command = home.command();
+        if name.starts_with("settings-ai-") {
+            let root = home.0.path();
+            command
+                .env("PATH", root.join("bin"))
+                .env("CODEX_HOME", root.join("codex"));
+        }
+        let mut engine = PrivateEngine::spawn(command.arg("__picker_stdio"));
         for (index, frame) in frames.iter().enumerate() {
             let at = format!("{name} frame {index}");
             if let Some(shell) = frame.get("shell") {
@@ -1246,8 +1323,9 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
     const UNKNOWN: i64 = -32601;
     for mode in ["__picker_stdio", "__picker_daemon"] {
         let home = Home::new();
-        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let _daemon = (mode == "__picker_daemon")
+            .then(|| Process(home.ai_program(Path::new(IBIS)).arg("daemon").spawn().unwrap()));
+        let mut engine = PrivateEngine::spawn(home.ai_program(Path::new(IBIS)).arg(mode));
         let code = |engine: &mut PrivateEngine, method: &str| {
             engine.reply(method, json!({"invented":true}))["error"]["code"].clone()
         };
