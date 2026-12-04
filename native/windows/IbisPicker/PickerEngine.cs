@@ -43,6 +43,22 @@ internal sealed class PickerEngine : IDisposable
     // Allow less time for the local clipboard than the engine waits for an acknowledgement.
     private static readonly TimeSpan CopyGrantBudget = TimeSpan.FromSeconds(1);
     private readonly Process process;
+
+    /// <summary>The engine process still runs, so a delivery it granted is still held.</summary>
+    internal bool Running
+    {
+        get
+        {
+            try
+            {
+                return !process.HasExited;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
+    }
     private readonly Stream input;
     private readonly BufferedStream output;
     private int nextId;

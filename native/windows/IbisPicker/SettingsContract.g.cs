@@ -155,6 +155,7 @@ internal static partial class SettingsDeclaration {
             ["pasteTargetChanged"] = "The target app or window changed.",
             ["pasteSecureField"] = "This field hides what you type.",
             ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
+            ["pasteKeysHeld"] = "Pasted, but Ibis couldn’t release the keys it pressed. Press and release Ctrl before you type.",
         },
     };
 }

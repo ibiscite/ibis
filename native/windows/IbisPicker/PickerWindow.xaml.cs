@@ -34,6 +34,8 @@ public sealed partial class PickerWindow : Window
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
+    // The capture a queued reopen is for, so a stale open does not queue another.
+    private NativeCapture? reopenFor;
     private bool pasteReady;
     private PickerNotice? notice;
     private PickerPreviewResult? preview;
@@ -159,6 +161,7 @@ public sealed partial class PickerWindow : Window
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
+        NativeCapture? captured = capture;
         pasteReady = false;
         try
         {
@@ -169,7 +172,6 @@ public sealed partial class PickerWindow : Window
             // Only an authoritative Settings reply can distinguish an absent
             // saved library from a settings file that the engine cannot read.
             string? sample = confirmed.Libraries.Length == 0 ? Path.Combine(AppContext.BaseDirectory, "sample.bib") : null;
-            var captured = capture;
             openedFor = captured;
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
@@ -209,7 +211,14 @@ public sealed partial class PickerWindow : Window
             ShowSearchGlyph(opened.SearchGlyph);
         }
 
-        if (ready && opened is not null && state is not null)
+        if (captured != capture)
+        {
+            // A summon since this open began is for another app: its rows and
+            // notice come from the open for that app, never from this reply.
+            if (reopenFor != capture)
+                OpenForTarget();
+        }
+        else if (ready && opened is not null && state is not null)
         {
             ShowFormats(opened.Formats);
             Show(state, currentInput: true);
@@ -253,6 +262,7 @@ public sealed partial class PickerWindow : Window
     /// <summary>A new showing starts a new search for the app now in front, as on the Mac.</summary>
     private void OpenForTarget()
     {
+        reopenFor = capture;
         queryRevision++;
         inputRevision++;
         InvalidatePreview();
@@ -531,10 +541,10 @@ public sealed partial class PickerWindow : Window
                 {
                     // The paste waits for the captured window to come back in front.
                     hidden = true;
-                    HidePopup();
+                    HidePopup(returnFocus: true);
                 }
                 return receipt;
-            }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt)), closing.Token);
+            }, async receipt => delivered = await Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token);
         }
         catch (PickerRequestException)
         {
@@ -564,7 +574,9 @@ public sealed partial class PickerWindow : Window
         if (hidden)
         {
             // A paste that became a copy says why, though the picker has gone.
-            if (delivered is { } outcome && outcome != Delivery.Pasted)
+            if (delivered == Delivery.PastedKeysHeld)
+                notificationArea?.Notify(SettingsDeclaration.Text("pasteKeysHeld"));
+            else if (delivered is { } outcome && outcome != Delivery.Pasted)
                 notificationArea?.Notify(Copied(outcome));
         }
         else if (input == inputRevision && active)

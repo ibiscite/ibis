@@ -60,10 +60,12 @@ impl PasteKeys {
             count @ 1..=3 => {
                 self.control = true;
                 self.v = count == 2;
-                // Once V went down with Ctrl, the app has the paste: saying
-                // it only copied would invite a second paste by hand. Keys
-                // left down outrank it, so the person hears about them.
-                self.release(send, wait, warn) && count >= 2
+                self.release(send, wait, warn);
+                // Once V went down with Ctrl, the app has the paste, whether or
+                // not the keys came back up: saying it only copied would invite
+                // a second paste by hand. Keys still down stay pending, for the
+                // caller to report and the next delivery to release first.
+                count >= 2
             }
             _ => false,
         }

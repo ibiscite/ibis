@@ -153,12 +153,19 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup()
+    private void HidePopup(bool returnFocus = false)
     {
         ClearCopyConfirmation();
+        bool shown = AppWindow.IsVisible;
+        // Before hiding, while the picker still has the keyboard, so the paste
+        // never has to take it back from the background.
+        if (returnFocus && shown)
+            NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
-        NativePaste.Hidden();
+        // One end per showing: a paste counts the showing it was copied in.
+        if (shown)
+            NativePaste.Hidden();
     }
 
     private void ReleasePopupShortcut()

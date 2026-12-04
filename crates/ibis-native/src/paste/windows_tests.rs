@@ -509,10 +509,14 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
         desk.input_results
             .borrow_mut()
             .extend(std::iter::repeat_n(0, 3 * releases));
-        assert_eq!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("key-release-failed")
-        );
+        let delivered = deliver_ticket(&desk, &ticket(), consent(true));
+        // Once V went down the app has the paste: it is reported as pasted, never
+        // as copied with a prompt to paste again, and the keys stay pending.
+        if prefix >= 2 {
+            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {prefix}");
+        } else {
+            assert_eq!(delivered, copied("key-release-failed"));
+        }
         assert!(desk.control_down.get());
         assert_eq!(desk.v_down.get(), prefix == 2);
         assert!(desk.keys_unreleased());

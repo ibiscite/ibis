@@ -23,6 +23,7 @@ internal enum Delivery
     PasteUnavailable = 8,
     ClipboardChanged = 12,
     ElevatedApp = 13,
+    PastedKeysHeld = 14,
 }
 
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the
@@ -96,12 +97,31 @@ internal static class NativePaste
         }
     }
 
+    /// <summary>As the picker hides for a paste, while it still has the keyboard: give it to the captured window.</summary>
+    internal static void ReturnFocus() => ibis_native_return_focus();
+
     /// <summary>The picker has hidden: the presentation it was shown for has ended.</summary>
     internal static void Hidden() => ibis_native_hidden();
 
-    /// <summary>After the picker hid: paste into the captured window if every check still holds.
-    /// Waits for the app, so call it off the UI thread.</summary>
-    internal static Delivery Paste(uint receipt) => (Delivery)ibis_native_paste(receipt);
+    /// <summary>After the picker hid: paste into the captured window if every check still holds and
+    /// <paramref name="engineHoldsGrant"/> says the engine still holds the delivery, both when the paste decides and
+    /// as the keys go out. Waits for the app, so call it off the UI thread.</summary>
+    internal static Delivery Paste(uint receipt, Func<bool> engineHoldsGrant)
+    {
+        PeerOpen open = _ => engineHoldsGrant();
+        try
+        {
+            return (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+        }
+        finally
+        {
+            GC.KeepAlive(open);
+        }
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private delegate bool PeerOpen(nuint context);
 
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct Utf8(nint Data, nuint Length);
@@ -119,8 +139,11 @@ internal static class NativePaste
     private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste);
 
     [DllImport(Library, ExactSpelling = true)]
+    private static extern void ibis_native_return_focus();
+
+    [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_hidden();
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern int ibis_native_paste(uint receipt);
+    private static extern int ibis_native_paste(uint receipt, nint peerOpen, nuint context);
 }

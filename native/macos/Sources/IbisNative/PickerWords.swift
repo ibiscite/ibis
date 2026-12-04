@@ -93,6 +93,7 @@ enum PickerWord {
     case paste
     case pasteAccessibilityRequired
     case pasteCopyOnly
+    case pasteKeysHeld
     case pasteNeedsAccess
     case pasteNoPermission
     case pasteNoTarget
@@ -316,6 +317,7 @@ enum PickerWords {
             .paste: "Paste into {IBIS_VALUE}",
             .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
             .pasteCopyOnly: "Automatic paste is unavailable in this app.",
+            .pasteKeysHeld: "Pasted, but Ibis couldn’t release the keys it pressed. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .pasteNoPermission: "Ibis needs your OK to paste.",
             .pasteNoTarget: "There’s no app to paste into.",

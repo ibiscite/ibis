@@ -47,7 +47,14 @@ fn choice_for(generation: u64) -> Result<Option<AppPaste>, CopyReason> {
     }
 }
 
-struct Picker;
+/// Whether the engine still holds the delivery's grant; the picker answers
+/// from its engine connection. Called on the paste's own thread.
+pub type IbisPeerOpen = extern "C" fn(context: usize) -> bool;
+
+#[derive(Default)]
+struct Picker {
+    peer: Option<(IbisPeerOpen, usize)>,
+}
 
 impl Host for Picker {
     fn picker_hwnd(&self) -> Option<usize> {
@@ -67,6 +74,10 @@ impl Host for Picker {
     }
 
     fn warn_key_release(&self) {}
+
+    fn delivery_active(&self) -> bool {
+        self.peer.is_some_and(|(open, context)| open(context))
+    }
 }
 
 #[repr(C)]
@@ -230,6 +241,15 @@ pub unsafe extern "C" fn ibis_native_write(
         .unwrap_or(0)
 }
 
+/// As the picker hides for a paste, while it still has the keyboard: give it
+/// to the captured window.
+// SAFETY: This unique symbol only acts on process-local state and the window
+// captured by this process.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_return_focus() {
+    windows::return_focus(&Picker::default());
+}
+
 /// The picker has hidden: the presentation it copied in has ended.
 // SAFETY: This unique symbol only changes process-local state.
 #[unsafe(no_mangle)]
@@ -251,6 +271,8 @@ pub enum IbisDelivery {
     PasteUnavailable = 8,
     ClipboardChanged = 12,
     ElevatedApp = 13,
+    /// Pasted, but keys Ibis pressed are still down: no second paste is asked for.
+    PastedKeysHeld = 14,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -279,14 +301,21 @@ impl From<CopyReason> for IbisDelivery {
     }
 }
 
-/// After `ibis_native_hidden`: give the captured window the keyboard back and
-/// press Ctrl+V once, only if every proof still holds. Waits for the app, so
-/// call it off the UI thread. A receipt of 0 only releases keys.
-// SAFETY: This unique symbol takes a value token only.
+/// After `ibis_native_hidden`: wait for the captured window to have the
+/// keyboard and press Ctrl+V once, only if every proof still holds and
+/// `peer_open` says the engine still holds the grant, both when delivery
+/// decides and as the keys go out. Waits for the app, so call it off the UI
+/// thread. A receipt of 0 only releases keys.
+// SAFETY: This unique symbol takes a value token, and a callback with its
+// context that the caller keeps valid for the call.
 #[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_paste(receipt: u32) -> IbisDelivery {
+pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen>, context: usize) -> IbisDelivery {
     let ticket = (receipt != 0).then(|| TARGET.take_ticket(Some(receipt))).flatten();
-    match windows::deliver_copy(&Picker, || Some(true), ticket) {
+    let picker = Picker {
+        peer: peer_open.map(|open| (open, context)),
+    };
+    match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
+        Delivered::Pasted { .. } if windows::keys_pending() => IbisDelivery::PastedKeysHeld,
         Delivered::Pasted { .. } => IbisDelivery::Pasted,
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
@@ -381,6 +410,10 @@ mod tests {
 
     #[test]
     fn a_missing_receipt_only_copies() {
-        assert_ne!(ibis_native_paste(0), IbisDelivery::Pasted);
+        extern "C" fn open(_: usize) -> bool {
+            true
+        }
+        assert_ne!(ibis_native_paste(0, Some(open), 0), IbisDelivery::Pasted);
+        assert_ne!(ibis_native_paste(0, None, 0), IbisDelivery::Pasted);
     }
 }
