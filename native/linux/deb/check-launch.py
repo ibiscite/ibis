@@ -110,9 +110,7 @@ def prove():
                 window, pid = check.wait(window_for_installed_app, "desktop entry did not open the installed picker")
                 child = check.wait(lambda: engine_child(pid), "installed picker did not start its adjacent engine")
                 args = Path(f"/proc/{child}/cmdline").read_bytes().split(b"\0")
-                invocation = [os.fsencode(engine), b"__picker_stdio"]
-                if nightly:
-                    invocation.append(b"--nightly")
+                invocation = [os.fsencode(engine), b"__picker_daemon"]
                 assert args == [*invocation, b""]
 
                 check.output("xdotool", "windowactivate", "--sync", window)

@@ -1,12 +1,13 @@
 //! Picker keys in the engine's grammar (`Control+Shift+c`), as GTK reads,
 //! writes and shows them.
 use gtk::gdk;
+use ibis_core::contract::picker::PickerActionId;
 
 /// Engine commands this picker runs from a key, and the application action each runs.
-pub const ACTIONS: [(&str, &str); 3] = [
-    ("settings", "app.settings"),
-    ("copy", "app.copy"),
-    ("choose-library", "app.choose-library"),
+pub const ACTIONS: [(PickerActionId, &str); 3] = [
+    (PickerActionId::Settings, "app.settings"),
+    (PickerActionId::Copy, "app.copy"),
+    (PickerActionId::ChooseLibrary, "app.choose-library"),
 ];
 
 /// Keys that only modify another wait for the key they modify.

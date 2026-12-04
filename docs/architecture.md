@@ -40,7 +40,7 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
 | `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`). |
-| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio`, a child with its own engine, and reads its replies with the core and engine types (`src/engine.rs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_daemon`, which relays to the warm engine, and sends and reads its turns with the core and engine types (`src/engine.rs`). |
 
 Documents are parsed in `ibis __document`. Those readers are behind the
 `documents` feature, enabled by the CLI
@@ -72,9 +72,12 @@ reports changed; a read that would start over (Zotero restarted, sharing back
 on) runs whole on an engine of its own, which the next opening without a
 citation in progress takes up. A slow, closed or refusing Zotero never delays
 the picker or its copies.
-The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
-picker still starts its own `ibis __picker_stdio` child.
-[M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.
+The WinUI and GTK pickers reach the daemon through `ibis __picker_daemon`.
+Every picker reads and writes the Nightly app's settings folder, the one
+`--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's
+hidden window opens again on its connection, so the warm engine checks the
+library and resumes the search; a connection that ended while hidden starts
+again once and resumes there, never replaying a copy or a settings change.
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the

@@ -1,9 +1,9 @@
-use crate::engine::{SettingsState, absolute_filename};
+use crate::engine::absolute_filename;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
-use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile};
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsFile, SettingsResult};
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{self, Action, Binding, Control, Platform, Row};
 use std::cell::{Cell, RefCell};
@@ -257,7 +257,7 @@ impl Settings {
         self.shortcut.set_subtitle(&value);
     }
 
-    pub fn saved(&self, state: &SettingsState) {
+    pub fn saved(&self, state: &SettingsResult) {
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
@@ -287,15 +287,10 @@ impl Settings {
         self.choose.set_sensitive(true);
     }
 
-    /// The engine refused the chosen file: its reason, or a general failure, shows under the library.
-    pub fn reject(&self, reason: Option<&str>) {
-        match reason {
-            Some(reason) => {
-                self.problem.set_title(reason);
-                self.problem.set_visible(true);
-            }
-            None => show_problem(&self.problem, "settings-choice-failed"),
-        }
+    /// The engine refused the chosen library, in its own words.
+    pub fn reject(&self, text: &str) {
+        self.problem.set_title(text);
+        self.problem.set_visible(true);
         self.choose.set_sensitive(true);
         self.choose.grab_focus();
     }
@@ -480,7 +475,7 @@ impl KeyRows {
         }
     }
 
-    fn saved(&self, state: &SettingsState) {
+    fn saved(&self, state: &SettingsResult) {
         for row in &self.rows {
             let saved = state.keys.iter().find(|key| key.command == row.command);
             row.shown.replace(
