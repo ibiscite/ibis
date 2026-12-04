@@ -239,7 +239,6 @@ impl<H: Host> TicketDesk for Win<'_, H> {
 
     fn picker_hidden(&self) -> bool {
         // This guard runs under LastTarget and KEYS immediately before input.
-        // Tauri is_visible() waits for the UI thread and would invert IPC's lock.
         self.picker.as_ref().is_some_and(|picker| {
             picker.IsWindow() && picker.GetWindowThreadProcessId().1 == std::process::id() && !picker.IsWindowVisible()
         })

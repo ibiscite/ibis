@@ -8,7 +8,7 @@ import { sharedKeys } from "../website/shared.mjs";
 
 // Like the page-control tests, run the real script against a small synthetic DOM.
 const keys = await sharedKeys();
-const iconScript = stripTypeScriptTypes(await readFile(new URL("../apps/desktop/src/icon-art.ts", import.meta.url), "utf8")).replaceAll(/^export /gm, "");
+const iconScript = stripTypeScriptTypes(await readFile(new URL("../website/shared/icon-art.ts", import.meta.url), "utf8")).replaceAll(/^export /gm, "");
 const demoScript = (await readFile(new URL("../website/demo.js", import.meta.url), "utf8")).replaceAll(/^import .*;\n/gm, "").replace("export function setupDemo", "function setupDemo");
 const template = await readFile(new URL("../website/pages/home.html", import.meta.url), "utf8");
 const labels = Object.fromEntries([...template.match(/<figure class="picker"[\s\S]*?>/)[0].matchAll(/data-([\w-]+)="([^"]*)"/g)]
@@ -117,7 +117,7 @@ test("copy confirms once in the shelf and paste keeps the copied value through l
 });
 
 test("the website uses exactly the desktop's bundled invented references", async () => {
-  const samples = JSON.parse(await readFile(new URL("../apps/desktop/src-tauri/resources/samples.csljson", import.meta.url), "utf8"));
+  const samples = JSON.parse(await readFile(new URL("../crates/ibis-engine/resources/samples.csljson", import.meta.url), "utf8"));
   assert.equal(samples.length, 3);
   assert.deepEqual(references, samples.map(sample => ({
     key: sample["citation-key"], kind: sample.type === "book" ? "book" : "article",

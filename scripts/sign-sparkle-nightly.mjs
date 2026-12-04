@@ -20,7 +20,7 @@ if (publicKey.export({ format: "jwk" }).x !== Buffer.from(plist("SUPublicEDKey")
   throw new Error("Sparkle signing key does not match the native Nightly public key");
 }
 
-const version = explicitVersion ?? execFileSync(process.execPath, ["scripts/update-feed.mjs", "version"], { encoding: "utf8" }).trim();
+const version = explicitVersion ?? execFileSync(process.execPath, ["scripts/release-version.mjs", "version"], { encoding: "utf8" }).trim();
 const build = version.split(".").at(-1);
 const feedURL = plist("SUFeedURL");
 const runSigner = (args, failure) => {

@@ -12,8 +12,7 @@ On the Mac, Ibis is a native AppKit/SwiftUI app
 ([0065](../decisions/0065-one-warm-engine-thin-shells.md), amended
 2026-11-26): there, use Apple's standard controls at their own metrics rather
 than measuring and copying them. Windows (WinUI 3) and Linux (GTK 4 with
-libadwaita) follow in that order under [0066](../decisions/0066-native-shells-use-system-parts.md)
-and the [native cutover policy](../decisions/0065-one-warm-engine-thin-shells.md#tauri-maintenance-and-native-cutover).
+libadwaita) follow in that order under [0066](../decisions/0066-native-shells-use-system-parts.md).
 
 ### The native recipe
 
@@ -289,34 +288,24 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 
 ## Platform building blocks
 
-| Block | Rule | Current Tauri owner |
-| --- | --- | --- |
-| Windows and toolbars | Use the system window controls and keep working content clear of them. Group related toolbar commands and give the primary action its own place. Keep the window title meaningful to the current view. [Windows](https://developer.apple.com/design/human-interface-guidelines/windows), [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) | `panel.rs`, `settings_window.rs`, `ui/Frame`, `ui/Window.css` |
-| Settings and sidebar | Open Settings with `⌘,`. On the Mac, use the standard `Settings` scene: a toolbar of tabs, each a grouped `Form`, until Settings has a page per library, then a leading sidebar with search. Use short labels, grouped rows, inset dividers and a detail line where the label needs it. Separate navigation groups with space. [Settings](https://developer.apple.com/design/human-interface-guidelines/settings), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) | `ui/SideNavigation`, `ui/SettingsSearch`, `Section`, `Group` and `Row` in `ui/Layout.tsx` |
-| Search and lists | Name what the field finds, show results on input and make clearing discoverable. Keep row alignment and geometry through hover, focus and selection. [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields), [Focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection) | `ui/SearchBar`, `ui/Option`, `ui/Band` |
-| Menus and pop-ups | Use short command names and an ellipsis when the command needs more input. Dim unavailable menu commands and use checkmarks for their state. A pop-up shows the current choice from a list of mutually exclusive values. [Menus](https://developer.apple.com/design/human-interface-guidelines/menus), [Pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) | `ui/Menu`, `ui/PopupButton`, `ui/Layer`, native `menu_bar.rs` |
-| Popovers and sheets | Keep brief detail adjacent to the control that opened it. Use a window-modal sheet for a scoped task. Use a panel when the person needs to watch the results while editing. Give modal tasks one clear route to finish and one to cancel. [Popovers](https://developer.apple.com/design/human-interface-guidelines/popovers), [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets) | `ui/Drawer`, `ui/Sheet`, `ui/ViewFrame`, `ui/layers` |
-| Buttons and selection controls | Use a distinct style for the primary action. Use switches for prominent on/off settings, checkboxes for independent choices and radio buttons when a few exclusive options benefit from being shown together. [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles) | `ui/Button`, `ui/IconButton`, `ui/Switch`, `ui/Segmented` |
-| Status and empty states | Use inline status for ordinary feedback and reserve alerts for critical information that needs an answer. Give a blank screen one clear next step. Use words or symbols as well as colour. [Feedback](https://developer.apple.com/design/human-interface-guidelines/feedback), [Writing](https://developer.apple.com/design/human-interface-guidelines/writing) | `ui/NoticeSlot`, `ui/Status`, `ui/ChoiceList`, `ui/UndoNotice` |
-| Materials and colour | Place system material at the window or floating control layer. Keep content legible over it. Use semantic system colours and preserve their meaning in each appearance. [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) | `native_feel.rs`, `nativeAccent.ts`, `--layer-base`, `--layer-overlay`, `--layer-view` |
-| Motion | Make transitions brief and interruptible. Keep focus and selection instant. Under Reduce Motion, use a short fade or show the end state immediately. [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) | `--dur-*`, `--ease-*`, `ui/Overlay`, `ui/ViewFrame` |
-
-In the Tauri shell, the picker’s window uses native material. `native_feel`
-uses Liquid Glass on supported systems, falls back to popover vibrancy where
-appropriate and uses an opaque surface with Increase Contrast or Reduce
-Transparency. The WKWebView uses a surface tint for readable text and its
-overlay blur samples the app’s own content. Settings is opaque. In an
-AppKit/SwiftUI shell, use the platform’s control styles, materials and scroll
-edge effects directly. The same hierarchy and accessibility rules apply.
+| Block | Rule |
+| --- | --- |
+| Windows and toolbars | Use the system window controls and keep working content clear of them. Group related toolbar commands and give the primary action its own place. Keep the window title meaningful to the current view. [Windows](https://developer.apple.com/design/human-interface-guidelines/windows), [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars) |
+| Settings and sidebar | Open Settings with `⌘,`. On the Mac, use the standard `Settings` scene: a toolbar of tabs, each a grouped `Form`, until Settings has a page per library, then a leading sidebar with search. Use short labels, grouped rows, inset dividers and a detail line where the label needs it. Separate navigation groups with space. [Settings](https://developer.apple.com/design/human-interface-guidelines/settings), [Sidebars](https://developer.apple.com/design/human-interface-guidelines/sidebars) |
+| Search and lists | Name what the field finds, show results on input and make clearing discoverable. Keep row alignment and geometry through hover, focus and selection. [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields), [Focus and selection](https://developer.apple.com/design/human-interface-guidelines/focus-and-selection) |
+| Menus and pop-ups | Use short command names and an ellipsis when the command needs more input. Dim unavailable menu commands and use checkmarks for their state. A pop-up shows the current choice from a list of mutually exclusive values. [Menus](https://developer.apple.com/design/human-interface-guidelines/menus), [Pop-up buttons](https://developer.apple.com/design/human-interface-guidelines/pop-up-buttons) |
+| Popovers and sheets | Keep brief detail adjacent to the control that opened it. Use a window-modal sheet for a scoped task. Use a panel when the person needs to watch the results while editing. Give modal tasks one clear route to finish and one to cancel. [Popovers](https://developer.apple.com/design/human-interface-guidelines/popovers), [Sheets](https://developer.apple.com/design/human-interface-guidelines/sheets) |
+| Buttons and selection controls | Use a distinct style for the primary action. Use switches for prominent on/off settings, checkboxes for independent choices and radio buttons when a few exclusive options benefit from being shown together. [Buttons](https://developer.apple.com/design/human-interface-guidelines/buttons), [Toggles](https://developer.apple.com/design/human-interface-guidelines/toggles) |
+| Status and empty states | Use inline status for ordinary feedback and reserve alerts for critical information that needs an answer. Give a blank screen one clear next step. Use words or symbols as well as colour. [Feedback](https://developer.apple.com/design/human-interface-guidelines/feedback), [Writing](https://developer.apple.com/design/human-interface-guidelines/writing) |
+| Materials and colour | Place system material at the window or floating control layer. Keep content legible over it. Use semantic system colours and preserve their meaning in each appearance. [Materials](https://developer.apple.com/design/human-interface-guidelines/materials), [Color](https://developer.apple.com/design/human-interface-guidelines/color), [Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/) |
+| Motion | Make transitions brief and interruptible. Keep focus and selection instant. Under Reduce Motion, use a short fade or show the end state immediately. [Motion](https://developer.apple.com/design/human-interface-guidelines/motion) |
 
 ## macOS reference measurements
 
 These are Apple reference values, measured at 1× on macOS 27.2.1. AppKit
 values come from [`macos-metrics.swift`](../macos-metrics.swift) and
 [`macos-controls.swift`](../macos-controls.swift). Capture values come from
-System Settings. Ibis’s implemented values live in
-[`tokens.css`](../../apps/desktop/src/tokens.css). For native controls, let
-AppKit or SwiftUI supply the metrics for the running system.
+System Settings. Use AppKit and SwiftUI for native control metrics.
 
 ### Type
 
@@ -333,8 +322,7 @@ AppKit or SwiftUI supply the metrics for the running system.
 | Footnote and captions | 10 / 13 | Regular or Medium | |
 
 Apple recommends 13 pt by default and a 10 pt minimum for custom type on
-macOS. The native app uses these styles as they are; the Tauri app keeps
-Ibis’s 12 px floor.
+macOS. Use the system text styles.
 See [Typography](https://developer.apple.com/design/human-interface-guidelines/typography)
 and [Ibis accessibility](foundations.md#accessibility).
 
@@ -377,17 +365,14 @@ grouping of controls around the search field.
 
 1. Name the system counterpart and read its HIG page. Check its behaviour in
    the running system at the relevant control size and appearance.
-2. Use a shared part or semantic token in Tauri and a standard control in
-   AppKit/SwiftUI where it fits. Measure a missing reference before choosing
+2. Use the standard AppKit or SwiftUI control where it fits. Measure a missing reference before choosing
    new metrics. Record the source and macOS version alongside the reference.
 3. Review the smallest window with an invented long German title, many authors
    and Arabic text. Include light and dark appearances, right-to-left layout,
    Larger Text, 200% text, Increase Contrast, Reduce Transparency and Reduce
    Motion. Check that keyboard focus stays visible and the next key works as
    soon as the control appears.
-4. Use the Tauri design and ownership tests for shared tokens and the canvas
-   for behaviour it can observe. Exercise the same visible outcomes with
-   platform UI checks and VoiceOver in a native shell. Record any deliberate
+4. Exercise the visible outcomes with platform UI checks and VoiceOver. Record any deliberate
    departure in [Design](../design.md#where-ibis-departs-from-macos).
 5. On a major macOS release and its first point release, rerun the AppKit
    measurement scripts, recapture System Settings, Spotlight and a system menu,
