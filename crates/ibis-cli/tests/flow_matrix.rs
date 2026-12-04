@@ -273,8 +273,8 @@ fn switching_apps(matrix: &mut Matrix) {
         let mut reply = picker.typed("vale");
         if let Some(format) = remember {
             reply = picker.call(
-                "picker/format",
-                json!({"expected":state(&reply)["format_scope"],"remember":format}),
+                "picker/change-format",
+                json!({"action":"remember","expected":state(&reply)["format_scope"],"format":format}),
             );
         }
         let shown = seen(&reply);
@@ -303,8 +303,8 @@ fn formats(matrix: &mut Matrix) {
     picker.open(VS_CODE, None, false);
     let reply = picker.typed("vale");
     let remembered = picker.call(
-        "picker/format",
-        json!({"expected":state(&reply)["format_scope"],"remember":"apa"}),
+        "picker/change-format",
+        json!({"action":"remember","expected":state(&reply)["format_scope"],"format":"apa"}),
     );
     matrix.check(
         setup,
@@ -322,8 +322,8 @@ fn formats(matrix: &mut Matrix) {
         expect(&once, "applies to this paste only", "a one-time format"),
     );
     let forgot = picker.call(
-        "picker/format",
-        json!({"expected":state(&once)["format_scope"],"forget":true}),
+        "picker/change-format",
+        json!({"action":"forget","expected":state(&once)["format_scope"]}),
     );
     matrix.check(
         setup,
