@@ -67,8 +67,8 @@
   ],
   "nightly": [
     {
-      "text": "Nightly is the native Mac app",
-      "note": "On Windows and Linux, use the newest numbered release."
+      "text": "Nightly is Mac only for now",
+      "note": "Windows and Linux users can install Ibis 0.3.13 until native Nightlies are available."
     },
     {
       "text": "Automatic updates for Mac Nightly",

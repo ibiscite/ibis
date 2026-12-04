@@ -2,7 +2,7 @@
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
 use super::{Drafts, PickerDraft, PickerPractice, PickerSession};
-use crate::citations::{SessionError, SessionId};
+use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
 use crate::recents::{List, SessionReferences};
@@ -10,7 +10,7 @@ use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload, PreparedZoteroReload};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef, Language};
+use ibis_core::contract::{EngineError, ErrorCode, ItemRef, Language};
 use ibis_core::destination::AppId;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -637,21 +637,22 @@ impl<'a> Connection<'a> {
     fn read_format(&mut self) -> Result<PickerState, EngineError> {
         let owner = self.owner();
         let scope = super::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
-        self.set_scope(&owner, scope)
+        Ok(self.set_scope(scope))
     }
 
     fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
         let owner = self.owner();
         let scope = super::change_format(request, &owner, self.target.as_ref(), self.site.as_ref())?;
-        self.set_scope(&owner, scope)
+        Ok(self.set_scope(scope))
     }
 
-    fn set_scope(&mut self, owner: &Owner, scope: PickerFormatScope) -> Result<PickerState, EngineError> {
-        let read = owner.read();
-        let saved = read.cites().map_err(crate::settings_backup::settings_code)?;
-        let state = self.session.set_scope(&self.engine, scope, saved);
+    fn set_scope(&mut self, scope: PickerFormatScope) -> PickerState {
+        if self.session.scope() != Some(&scope) {
+            self.engine.citations().invalidate(SessionId::PICKER);
+        }
+        let state = self.session.set_scope(&self.engine, scope);
         self.keep();
-        Ok(state)
+        state
     }
 
     fn diagnostics(
@@ -718,7 +719,11 @@ impl<'a> Connection<'a> {
             // A copy-only connection is never granted a paste, whatever it asks.
             self.paste_at_opening && may_paste,
             target.map(|app| (app, self.target_identity.as_deref())),
-            |saved| session.context_is_current(saved, target, site),
+            |saved| {
+                session
+                    .scope()
+                    .is_some_and(|scope| super::scope_is_current(scope, saved, target, site))
+            },
             |result: PickerDeliverResult| {
                 pasting = result.paste;
                 // The shell keeps the restart fence until its last native effect.
@@ -743,12 +748,6 @@ impl<'a> Connection<'a> {
                     self.session.forget_preview();
                 }
                 Ok(Turned::Delivered)
-            }
-            Err(error) if error == SessionError::from(CitationError::ChangedItem) => {
-                self.session.forget_preview();
-                Ok(Turned::Reply(Err(
-                    self.refusal(EngineError::citation(CitationError::ChangedItem))
-                )))
             }
             Err(error) => {
                 self.services.problems.note(method, error.problem());

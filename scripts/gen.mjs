@@ -4,7 +4,6 @@
 //   node scripts/gen.mjs --check   # fail, naming each one, if any is stale
 //   node scripts/gen.mjs --docs  # write the native cutover ledger page
 //   node scripts/gen.mjs --native  # write the native shell bindings
-//   node scripts/gen.mjs --headless # write everything except the Tauri bindings
 // Each crate writes its own files from an ignored test into one temporary
 // folder. This script places them and builds the client bindings and Settings
 // declarations from those files.
@@ -24,15 +23,14 @@ import { readLedger, renderLedger } from "./native-parity.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 const nativeWriter = ["ibis-engine", ["--test", "native_generation"], "write_native_inputs"];
-const headlessWriters = [
+const allWriters = [
   ["ibis-core", ["--test", "engine_contract"], "write_schema_snapshot"],
   ["ibis", ["--lib"], "mcp::tools::write_tool_list"],
   ["ibis", ["--lib"], "generated::write_generated"],
   nativeWriter,
 ];
 const writers = {
-  all: [...headlessWriters, ["ibis-desktop", ["--bin", "ibis-desktop"], "bindings::tests::export_contract"]],
-  headless: headlessWriters,
+  all: allWriters,
   native: [nativeWriter],
   docs: [],
 };
@@ -59,7 +57,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
-    for (const id of ["open", "choose", "chooseLibrary", "useLibrary", "copyCitation", "settings", "quit"]) {
+    for (const id of ["open", "choose", "settings", "quit"]) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker menu label for ${language}: ${id}`);
       words[id] = label;
@@ -81,7 +79,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const cli = section(read(OUTPUTS.cli), BEGIN, END, made("cli-options.md"));
   const surface = made("cli-surface.json");
   const errors = JSON.parse(surface).errors.map(({ code, exit }) => `| ${exit} | \`${code}\` |\n`).join("");
-  const files = {
+  return {
     [OUTPUTS.engineSchema]: made("engine-contract.schema.json"),
     [OUTPUTS.mcpTools]: made("mcp-tools.json"),
     [OUTPUTS.cliSchema]: made("cli-schema.json"),
@@ -89,12 +87,6 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     ...native,
     [OUTPUTS.cli]: section(cli, "<!-- gen:errors -->", "<!-- /gen:errors -->", `\n| Exit | Error code |\n| --- | --- |\n${errors}\n`),
   };
-  if (target === "all") {
-    const desktop = JSON.parse(made("desktop-contract.json"));
-    desktop.constants.TAURI_SETTINGS = JSON.parse(made("tauri-settings.json"));
-    files[OUTPUTS.bindings] = bindings(desktop);
-  }
-  return files;
 }
 
 /** Replace exactly one marked section, refusing missing or repeated markers. */
@@ -104,127 +96,6 @@ function section(source, begin, end, content) {
   }
   const start = source.indexOf(begin) + begin.length;
   return `${source.slice(0, start)}\n${content}${source.slice(source.indexOf(end))}`;
-}
-
-// --- JSON Schema, as schemars writes it, to TypeScript ---------------------
-
-const identifier = /^[A-Za-z_$][\w$]*$/;
-const property = (name) => (identifier.test(name) ? name : JSON.stringify(name));
-
-function doc(text, indent = "") {
-  if (!text) return "";
-  const lines = text.trim().split("\n");
-  if (lines.length === 1) return `${indent}/** ${lines[0]} */\n`;
-  return `${indent}/**\n${lines.map((line) => `${indent} * ${line}`.trimEnd()).join("\n")}\n${indent} */\n`;
-}
-
-function union(parts) {
-  const unique = [...new Set(parts)];
-  return unique.length === 1 ? unique[0] : unique.join(" | ");
-}
-
-function reference(ref) {
-  const name = ref.replace(/^#\/\$defs\//, "");
-  if (name === ref) throw new Error(`unsupported $ref ${ref}`);
-  return name;
-}
-
-/** One schema as a TypeScript type. */
-export function type(schema, indent = "") {
-  if (schema === true || schema === undefined || schema === null) return "unknown";
-  if (schema === false) return "never";
-  if (schema["x-ibis-opaque"]) return `{ readonly __${schema["x-ibis-opaque"]}: unique symbol }`;
-  if (schema.$ref) return reference(schema.$ref);
-  if ("const" in schema) return JSON.stringify(schema.const);
-  if (schema.enum) return union(schema.enum.map((value) => JSON.stringify(value)));
-  for (const keyword of ["oneOf", "anyOf"]) {
-    if (!schema[keyword]) continue;
-    // Shared properties (an internally tagged enum's) apply to every variant.
-    const { [keyword]: variants, description: _, ...shared } = schema;
-    return union(variants.map((variant) => type(Object.keys(shared).length ? merge(shared, variant) : variant, indent)));
-  }
-  if (schema.allOf) return schema.allOf.map((part) => type(part, indent)).join(" & ");
-  const kinds = Array.isArray(schema.type) ? schema.type : schema.type ? [schema.type] : [];
-  if (kinds.length > 1) return union(kinds.map((kind) => type({ ...schema, type: kind }, indent)));
-  switch (kinds[0]) {
-    case "string":
-      return "string";
-    case "integer":
-    case "number":
-      return "number";
-    case "boolean":
-      return "boolean";
-    case "null":
-      return "null";
-    case "array":
-      if (schema.prefixItems) return `[${schema.prefixItems.map((item) => type(item, indent)).join(", ")}]`;
-      return list(type(schema.items, indent));
-    case "object":
-    case undefined:
-      return schema.properties || kinds[0] ? object(schema, indent) : "unknown";
-    default:
-      throw new Error(`unsupported type ${schema.type}`);
-  }
-}
-
-const list = (element) => (/^[\w"]+$/.test(element) ? `${element}[]` : `(${element})[]`);
-
-function merge(shared, variant) {
-  const merged = { ...shared, ...variant };
-  if (shared.properties || variant.properties) {
-    merged.type = "object";
-    merged.properties = { ...shared.properties, ...variant.properties };
-    merged.required = [...(shared.required ?? []), ...(variant.required ?? [])];
-  }
-  return merged;
-}
-
-function object(schema, indent) {
-  const properties = Object.entries(schema.properties ?? {});
-  const extra = schema.additionalProperties;
-  if (properties.length === 0) {
-    if (extra === false) return "Record<string, never>";
-    return `{ [key: string]: ${extra && extra !== true ? type(extra, indent) : "unknown"} }`;
-  }
-  const required = new Set(schema.required ?? []);
-  const inner = `${indent}\t`;
-  const lines = properties.map(
-    ([name, value]) =>
-      `${doc(value.description, inner)}${inner}${property(name)}${required.has(name) ? "" : "?"}: ${type(value, inner)};`,
-  );
-  return `{\n${lines.join("\n")}\n${indent}}`;
-}
-
-/** The desktop's commands, constants and types as `src/bindings.ts`. */
-export function bindings(contract) {
-  const definitions = { ...contract.output };
-  for (const [name, schema] of Object.entries(contract.input)) {
-    if (name in definitions && JSON.stringify(definitions[name]) !== JSON.stringify(schema)) {
-      throw new Error(`${name} differs between what the app sends and what it receives; give the input its own type`);
-    }
-    definitions[name] = schema;
-  }
-  const commands = contract.commands.map(({ name, docs, args, returns }) => {
-    const camel = name.replace(/_(.)/g, (_, letter) => letter.toUpperCase());
-    const parameters = args.map(([arg, schema]) => `${arg}: ${type(schema, "\t")}`).join(", ");
-    const payload = args.length ? `, { ${args.map(([arg]) => arg).join(", ")} }` : "";
-    const result = returns === null ? "void" : type(returns, "\t");
-    return `${doc(docs, "\t")}\t${camel}: (${parameters}) => __TAURI_INVOKE<${result}>("${name}"${payload}),\n`;
-  });
-  const constants = Object.entries(contract.constants).map(
-    ([name, value]) => `export const ${name} = ${JSON.stringify(value)} as const;\n`,
-  );
-  const types = Object.keys(definitions)
-    .sort()
-    .map((name) => `${doc(definitions[name].description)}export type ${name} = ${type(definitions[name])};\n`);
-  return [
-    "// Generated by `node scripts/gen.mjs` from the desktop's commands. Do not edit.\n\n",
-    'import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";\n\n',
-    `export const commands = {\n${commands.join("")}};\n\n`,
-    constants.join("\n"),
-    "\n",
-    types.join("\n"),
-  ].join("");
 }
 
 // --- Running ----------------------------------------------------------------
@@ -266,13 +137,13 @@ function run(check, target) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { values } = parseArgs({
     options: {
-      check: { type: "boolean" }, headless: { type: "boolean" },
+      check: { type: "boolean" },
       native: { type: "boolean" }, docs: { type: "boolean" },
     },
   });
-  const targets = ["headless", "native", "docs"].filter((target) => values[target]);
+  const targets = ["native", "docs"].filter((target) => values[target]);
   if (targets.length > 1) {
-    console.error("Choose at most one of --headless, --native and --docs.");
+    console.error("Choose at most one of --native and --docs.");
     process.exitCode = 2;
   } else {
     run(values.check, targets[0] ?? "all");

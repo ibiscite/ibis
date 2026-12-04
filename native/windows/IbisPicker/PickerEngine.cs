@@ -22,9 +22,6 @@ public sealed partial record PickerState
 public sealed partial record PickerRow
 {
     public string? Byline => Bylines.FirstOrDefault();
-    public string? SourceMark => SearchRow?.Candidates is { Length: > 1 } candidates
-        ? string.Join(" · ", candidates.DistinctBy(candidate => candidate.LibraryId).Select(candidate => candidate.SourceLabel))
-        : null;
 
     public override string ToString() => Title;
 }

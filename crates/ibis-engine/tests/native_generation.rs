@@ -50,9 +50,5 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         directory.join("settings-declarations.json"),
         serde_json::to_vec(&settings)?,
     )?;
-    fs::write(
-        directory.join("tauri-settings.json"),
-        serde_json::to_vec(&declaration::tauri::layout())?,
-    )?;
     Ok(())
 }

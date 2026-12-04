@@ -233,9 +233,8 @@ final class EngineClient: @unchecked Sendable {
                 }
                 self.deliveries.record(app: app, result: delivered)
                 return delivered
-            } catch let rejection as Rejected {
+            } catch is Rejected {
                 self.deliveries.record(app: app, result: nil)
-                if rejection.data.citationError == .changedItem { throw rejection }
                 throw DaemonError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)

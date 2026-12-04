@@ -64,7 +64,7 @@ impl Home {
     fn socket_path(&self) -> PathBuf {
         let name = format!(
             "{}.sock",
-            Endpoint::namespace(&self.config(), &Endpoint::installation(Path::new(IBIS), None))
+            Endpoint::namespace(&self.config(), &Endpoint::installation(Path::new(IBIS)))
         );
         if cfg!(target_os = "linux") {
             return self.0.path().join("ibis").join(name);
@@ -1855,7 +1855,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
 fn each_installation_keeps_its_own_engine_and_an_update_in_place_shares_one() {
     let home = Home::new();
     let config = home.config();
-    let at = |program: &Path| Endpoint::namespace(&config, &Endpoint::installation(program, None));
+    let at = |program: &Path| Endpoint::namespace(&config, &Endpoint::installation(program));
     let here = at(Path::new(IBIS));
     assert_eq!(here.len(), 16, "a short name keeps socket paths and pipe names valid");
     // Another build in the same folder is an update in place: the same engine.
@@ -1867,21 +1867,7 @@ fn each_installation_keeps_its_own_engine_and_an_update_in_place_shares_one() {
         here,
         Endpoint::namespace(
             &home.0.path().join("isolated"),
-            &Endpoint::installation(Path::new(IBIS), None)
+            &Endpoint::installation(Path::new(IBIS))
         )
     );
-    // An AppImage mounts anew at every launch; its image file is the installation,
-    // so two images in one folder stay apart and each launch finds the same engine.
-    let folder = home.0.path().join("Applications");
-    let image =
-        |name: &str| Endpoint::installation(Path::new("/tmp/.mount_random/usr/bin/ibis"), Some(folder.join(name)));
-    assert_eq!(image("Ibis.AppImage"), image("Ibis.AppImage"));
-    assert_ne!(image("Ibis.AppImage"), image("Ibis-Nightly.AppImage"));
-    // A command linked elsewhere joins the installation it points at.
-    #[cfg(unix)]
-    {
-        let link = home.0.path().join("ibis");
-        std::os::unix::fs::symlink(IBIS, &link).unwrap();
-        assert_eq!(at(&link), here);
-    }
 }

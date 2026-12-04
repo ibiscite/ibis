@@ -169,50 +169,6 @@ public sealed partial record BuildIdentity(
     [property: JsonPropertyName("platform"), JsonRequired] string Platform,
     [property: JsonPropertyName("version"), JsonRequired] string Version);
 
-public sealed partial record CandidateKeyCheck(
-    [property: JsonPropertyName("lines"), JsonRequired] ulong[] Lines,
-    [property: JsonPropertyName("status"), JsonRequired] CandidateKeyStatus Status,
-    [property: JsonPropertyName("doubt")] Doubt? Doubt = null);
-
-[JsonConverter(typeof(CandidateKeyStatusConverter))]
-public enum CandidateKeyStatus { In, Missing, CouldNotCheck, Repeated, MayNameAnother }
-
-internal sealed class CandidateKeyStatusConverter : JsonConverter<CandidateKeyStatus>
-{
-    internal static CandidateKeyStatus? Parse(string? wire) => wire switch
-    {
-        "in" => CandidateKeyStatus.In,
-        "missing" => CandidateKeyStatus.Missing,
-        "could-not-check" => CandidateKeyStatus.CouldNotCheck,
-        "repeated" => CandidateKeyStatus.Repeated,
-        "may-name-another" => CandidateKeyStatus.MayNameAnother,
-        _ => null,
-    };
-
-    internal static string Wire(CandidateKeyStatus value) => value switch
-    {
-        CandidateKeyStatus.In => "in",
-        CandidateKeyStatus.Missing => "missing",
-        CandidateKeyStatus.CouldNotCheck => "could-not-check",
-        CandidateKeyStatus.Repeated => "repeated",
-        CandidateKeyStatus.MayNameAnother => "may-name-another",
-        _ => throw new JsonException($"Unknown CandidateKeyStatus {value}"),
-    };
-
-    public override CandidateKeyStatus Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CandidateKeyStatus");
-
-    public override void Write(Utf8JsonWriter writer, CandidateKeyStatus value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-public sealed partial record CandidateOutput(
-    [property: JsonPropertyName("candidate"), JsonRequired] SearchCandidate Candidate,
-    [property: JsonPropertyName("confirmed"), JsonRequired] bool Confirmed,
-    [property: JsonPropertyName("check")] CandidateKeyCheck? Check = null,
-    [property: JsonPropertyName("refusal")] CitationError? Refusal = null,
-    [property: JsonPropertyName("text")] string? Text = null);
-
 [JsonConverter(typeof(CheckNameConverter))]
 public enum CheckName { Settings, LibraryIds, Libraries, SourceAdapters }
 
@@ -270,34 +226,6 @@ internal sealed class CheckStatusConverter : JsonConverter<CheckStatus>
         (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CheckStatus");
 
     public override void Write(Utf8JsonWriter writer, CheckStatus value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
-public sealed partial record CitationAlternative(
-    [property: JsonPropertyName("choices"), JsonRequired] LibraryChoice[] Choices,
-    [property: JsonPropertyName("outcome"), JsonRequired] CitationAlternativeKind Outcome);
-
-[JsonConverter(typeof(CitationAlternativeKindConverter))]
-public enum CitationAlternativeKind { ChooseLibrary }
-
-internal sealed class CitationAlternativeKindConverter : JsonConverter<CitationAlternativeKind>
-{
-    internal static CitationAlternativeKind? Parse(string? wire) => wire switch
-    {
-        "choose-library" => CitationAlternativeKind.ChooseLibrary,
-        _ => null,
-    };
-
-    internal static string Wire(CitationAlternativeKind value) => value switch
-    {
-        CitationAlternativeKind.ChooseLibrary => "choose-library",
-        _ => throw new JsonException($"Unknown CitationAlternativeKind {value}"),
-    };
-
-    public override CitationAlternativeKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown CitationAlternativeKind");
-
-    public override void Write(Utf8JsonWriter writer, CitationAlternativeKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
 
@@ -560,38 +488,6 @@ public sealed partial record DisplayRun(
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
 
-[JsonConverter(typeof(DoubtConverter))]
-public enum Doubt { Fields, LetterCase, Alias, Helper, Commented }
-
-internal sealed class DoubtConverter : JsonConverter<Doubt>
-{
-    internal static Doubt? Parse(string? wire) => wire switch
-    {
-        "fields" => Doubt.Fields,
-        "letter-case" => Doubt.LetterCase,
-        "alias" => Doubt.Alias,
-        "helper" => Doubt.Helper,
-        "commented" => Doubt.Commented,
-        _ => null,
-    };
-
-    internal static string Wire(Doubt value) => value switch
-    {
-        Doubt.Fields => "fields",
-        Doubt.LetterCase => "letter-case",
-        Doubt.Alias => "alias",
-        Doubt.Helper => "helper",
-        Doubt.Commented => "commented",
-        _ => throw new JsonException($"Unknown Doubt {value}"),
-    };
-
-    public override Doubt Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown Doubt");
-
-    public override void Write(Utf8JsonWriter writer, Doubt value, JsonSerializerOptions options) =>
-        writer.WriteStringValue(Wire(value));
-}
-
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
 
@@ -826,13 +722,6 @@ internal sealed class LanguageConverter : JsonConverter<Language>
     public override void Write(Utf8JsonWriter writer, Language value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record LibraryChoice(
-    [property: JsonPropertyName("candidates"), JsonRequired] CandidateOutput[] Candidates,
-    [property: JsonPropertyName("item"), JsonRequired] ulong Item,
-    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
-    [property: JsonPropertyName("revision"), JsonRequired] string Revision,
-    [property: JsonPropertyName("row_id"), JsonRequired] string RowId);
 
 [JsonConverter(typeof(LibraryKindConverter))]
 public enum LibraryKind { Zotero, File, Snapshot, Adapter, Folder }
@@ -1238,9 +1127,6 @@ public sealed partial record PickerFormsRequest(
 [JsonDerivedType(typeof(PickerIntentRemove), "remove")]
 [JsonDerivedType(typeof(PickerIntentReorder), "reorder")]
 [JsonDerivedType(typeof(PickerIntentDetails), "details")]
-[JsonDerivedType(typeof(PickerIntentChooseSource), "choose-source")]
-[JsonDerivedType(typeof(PickerIntentCancelSource), "cancel-source")]
-[JsonDerivedType(typeof(PickerIntentSelectSource), "select-source")]
 [JsonDerivedType(typeof(PickerIntentKeepOrder), "keep-order")]
 [JsonDerivedType(typeof(PickerIntentUseFormat), "use-format")]
 [JsonDerivedType(typeof(PickerIntentUndo), "undo")]
@@ -1268,12 +1154,6 @@ public sealed partial record PickerIntentReorder(
 public sealed partial record PickerIntentDetails(
     [property: JsonPropertyName("details"), JsonRequired] PickerDetails Details,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
-public sealed partial record PickerIntentChooseSource(
-    [property: JsonPropertyName("item"), JsonRequired] ulong Item) : PickerIntent;
-public sealed partial record PickerIntentCancelSource : PickerIntent;
-public sealed partial record PickerIntentSelectSource(
-    [property: JsonPropertyName("item"), JsonRequired] ulong Item,
-    [property: JsonPropertyName("selection"), JsonRequired] RowSelection Selection) : PickerIntent;
 public sealed partial record PickerIntentKeepOrder(
     [property: JsonPropertyName("on"), JsonRequired] bool On) : PickerIntent;
 public sealed partial record PickerIntentUseFormat(
@@ -1538,11 +1418,10 @@ public sealed partial record PickerPreviewResult(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket,
     [property: JsonPropertyName("warnings"), JsonRequired] PickerWarning[] Warnings,
-    [property: JsonPropertyName("alternative")] CitationAlternative? Alternative = null,
     [property: JsonPropertyName("problem")] PickerStatus? Problem = null);
 
 [JsonConverter(typeof(PickerProblemKindConverter))]
-public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice }
+public enum PickerProblemKind { NoLibrary, LibraryMissing, LibraryUnreadable, LibraryRefreshFailed, LibraryWarnings, UnmatchedReference, ProjectBibliographyRequired, FormatUnavailable, InvalidLocator, InvalidCitation, NoSelection, OrderUnavailable, NothingToUndo, NoDraft, NoMissingFile, TextSizeLimit, NoSearch, NoNotice }
 
 internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKind>
 {
@@ -1554,6 +1433,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         "library-refresh-failed" => PickerProblemKind.LibraryRefreshFailed,
         "library-warnings" => PickerProblemKind.LibraryWarnings,
         "unmatched-reference" => PickerProblemKind.UnmatchedReference,
+        "project-bibliography-required" => PickerProblemKind.ProjectBibliographyRequired,
         "format-unavailable" => PickerProblemKind.FormatUnavailable,
         "invalid-locator" => PickerProblemKind.InvalidLocator,
         "invalid-citation" => PickerProblemKind.InvalidCitation,
@@ -1576,6 +1456,7 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
         PickerProblemKind.LibraryRefreshFailed => "library-refresh-failed",
         PickerProblemKind.LibraryWarnings => "library-warnings",
         PickerProblemKind.UnmatchedReference => "unmatched-reference",
+        PickerProblemKind.ProjectBibliographyRequired => "project-bibliography-required",
         PickerProblemKind.FormatUnavailable => "format-unavailable",
         PickerProblemKind.InvalidLocator => "invalid-locator",
         PickerProblemKind.InvalidCitation => "invalid-citation",
@@ -1613,7 +1494,6 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("first_author")] string? FirstAuthor = null,
     [property: JsonPropertyName("item_type")] string? ItemType = null,
     [property: JsonPropertyName("journal")] string? Journal = null,
-    [property: JsonPropertyName("search_row")] SearchRow? SearchRow = null,
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowKindConverter))]
@@ -1821,10 +1701,6 @@ public sealed partial record ProblemNote(
     [property: JsonPropertyName("code"), JsonRequired] string Code,
     [property: JsonPropertyName("method"), JsonRequired] string Method);
 
-public sealed partial record RowSelection(
-    [property: JsonPropertyName("record_id"), JsonRequired] string RecordId,
-    [property: JsonPropertyName("revision"), JsonRequired] string Revision);
-
 [JsonConverter(typeof(ScriptConverter))]
 public enum Script { Normal, Subscript, Superscript }
 
@@ -1853,13 +1729,6 @@ internal sealed class ScriptConverter : JsonConverter<Script>
         writer.WriteStringValue(Wire(value));
 }
 
-public sealed partial record SearchCandidate(
-    [property: JsonPropertyName("fingerprint"), JsonRequired] string Fingerprint,
-    [property: JsonPropertyName("library_id"), JsonRequired] string LibraryId,
-    [property: JsonPropertyName("record_id"), JsonRequired] string RecordId,
-    [property: JsonPropertyName("source_label"), JsonRequired] string SourceLabel,
-    [property: JsonPropertyName("key")] string? Key = null);
-
 [JsonConverter(typeof(SearchGlyphConverter))]
 public enum SearchGlyph { Bird, Magnifier, None }
 
@@ -1887,13 +1756,6 @@ internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
     public override void Write(Utf8JsonWriter writer, SearchGlyph value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
-
-public sealed partial record SearchRow(
-    [property: JsonPropertyName("candidates"), JsonRequired] SearchCandidate[] Candidates,
-    [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
-    [property: JsonPropertyName("representative"), JsonRequired] string Representative,
-    [property: JsonPropertyName("doi")] string? Doi = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsChangeRequestSet), "set")]

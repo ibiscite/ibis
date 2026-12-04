@@ -47,13 +47,6 @@ pub struct Server {
 }
 impl Server {
     pub fn new() -> Self {
-        Self::with_item(json!({"itemType":"book","date":"2026","citationKey":"Synthetic2026","creators":[]}))
-    }
-
-    pub fn with_item(mut item: serde_json::Value) -> Self {
-        item["key"] = json!("SYNTH234");
-        item["version"] = json!(1);
-        item["dateModified"] = json!("2026-10-26T12:00:00Z");
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -69,9 +62,7 @@ impl Server {
         let malformed = malformed_response.clone();
         let group_warning = Arc::new(AtomicBool::new(false));
         let warn_group = group_warning.clone();
-        let title = Arc::new(Mutex::new(
-            item["title"].as_str().unwrap_or("Invented atlas").to_owned(),
-        ));
+        let title = Arc::new(Mutex::new("Invented atlas".to_owned()));
         let item_title = title.clone();
         let added = Arc::new(Mutex::new(None::<serde_json::Value>));
         let added_item = added.clone();
@@ -153,15 +144,11 @@ impl Server {
                 } else if let Some(second) = second.clone().filter(|_| request.contains("SYNTH567")) {
                     let mut items = vec![json!({"key":"SYNTH567","version":2,"data":second})];
                     if request.contains("SYNTH234") {
-                        let mut item = item.clone();
-                        item["title"] = json!(*item_title.lock().unwrap());
-                        items.insert(0, json!({"key":"SYNTH234","version":1,"data":item}));
+                        items.insert(0, json!({"key":"SYNTH234","version":1,"data":json!({"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"})}));
                     }
                     json!(items)
                 } else {
-                    let mut item = item.clone();
-                    item["title"] = json!(*item_title.lock().unwrap());
-                    json!([{"key":"SYNTH234","version":1,"data":item}])
+                    json!([{"key":"SYNTH234","version":1,"data":{"key":"SYNTH234","version":1,"itemType":"book","title":*item_title.lock().unwrap(),"date":"2026","citationKey":"Synthetic2026","creators":[],"dateModified":"2026-10-26T12:00:00Z"}}])
                 };
                 if !inventory
                     && !children
