@@ -344,15 +344,22 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let searchFocused = store.searchField?.hasFocus == true
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab moves to the next control, as everywhere on the Mac; ⇧↩ adds. Shift-Tab moves to
-            // the footer's last control. Neither leaves search when nothing can take the keyboard.
+            // the footer's last control, and stays in search when nothing can take the keyboard.
             if modifiers.isEmpty {
-                if !event.isARepeat { store.focusAfterSearch() }
+                // Practice and setup have their own controls; AppKit moves among them.
+                return event.isARepeat || store.focusAfterSearch()
             } else if let command = store.matchingAction(character, modifiers: modifiers) {
                 store.run(command, repeating: event.isARepeat)
             }
             return true
         }
         if isReturn {
+            if modifiers == [.shift], searchFocused {
+                // The engine adds what it highlights once earlier keys are answered, so a quick
+                // ↓ ⇧↩ ↩ adds the row the person moved to.
+                if !event.isARepeat { store.add() }
+                return true
+            }
             if modifiers.isEmpty, searchFocused {
                 if !event.isARepeat { submit() }
                 return true

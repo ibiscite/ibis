@@ -144,12 +144,19 @@ final class PickerAppearanceTests: XCTestCase {
 
     func testALongNoticeWrapsInsteadOfCuttingItsFix() {
         let grid = PickerGrid(s: 1)
-        let short = PickerNoticeLine.height(text: "Copied.", actions: ["Turn On Pasting…"], dismiss: true, grid: grid)
+        let short = PickerNoticeLine.height(text: "Copied.", actions: ["Turn On Pasting…"], dismiss: true, grid: grid,
+                                            width: grid.width)
         XCTAssertEqual(short, grid.status)
         let long = String(repeating: "Zotero is open but not sharing its library with other apps ", count: 2)
-        let wrapped = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: grid)
+        let wrapped = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: grid,
+                                              width: grid.width)
         XCTAssertGreaterThan(wrapped, grid.status)
         XCTAssertLessThan(wrapped, 2 * grid.status)
+        // A narrower panel or larger words need another line, up to three.
+        let larger = PickerGrid(s: 1.5)
+        let narrow = PickerNoticeLine.height(text: long, actions: ["Open Zotero Settings"], dismiss: true, grid: larger,
+                                             width: 720)
+        XCTAssertGreaterThan(narrow - larger.status, wrapped - grid.status)
     }
 
     @MainActor

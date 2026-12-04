@@ -16,7 +16,7 @@ struct PickerNoticeLine: View {
                 .frame(width: grid.icon)
                 .accessibilityHidden(true)
             Text(text)
-                .lineLimit(2)
+                .lineLimit(PickerNoticeLine.maximumLines)
                 .fixedSize(horizontal: false, vertical: true)
                 .help(text)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -36,18 +36,26 @@ struct PickerNoticeLine: View {
         .frame(height: store.noticeHeight(grid))
     }
 
-    /// A notice wraps onto a second line rather than cut its own fix short. The band's height
-    /// comes from measuring the words against the room its buttons leave.
-    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid) -> CGFloat {
+    static let maximumLines = 3
+
+    /// A notice wraps rather than cut its own fix short. The band's height comes from laying
+    /// the words out in the room the buttons leave at the panel's real width. Buttons are
+    /// measured generously, so the words never get more room than they will have.
+    static func height(text: String, actions: [String], dismiss: Bool, grid: PickerGrid, width: CGFloat) -> CGFloat {
         let font = grid.fieldFont(.quiet)
-        let actionFont = NSFont.systemFont(ofSize: font.pointSize * 13 / 12, weight: .medium)
+        let actionFont = NSFont.systemFont(ofSize: max(12, 13 * grid.s), weight: .medium)
         let gap = grid.title - grid.edge - grid.icon
-        let buttons = actions.reduce(0) { width, title in
-            width + gap + ceil((title as NSString).size(withAttributes: [.font: actionFont]).width) + 16 * grid.s
+        let buttons = actions.reduce(0) { total, title in
+            total + gap + ceil((title as NSString).size(withAttributes: [.font: actionFont]).width) + 20 * grid.s
         } + (dismiss ? gap + 22 * grid.s : 0)
-        let room = grid.width - grid.title - grid.trailing - buttons
-        let wraps = (text as NSString).size(withAttributes: [.font: font]).width > room
-        return grid.status + (wraps ? ceil(font.ascender - font.descender + font.leading) : 0)
+        let room = max(1, width - grid.title - grid.trailing - buttons)
+        let laidOut = (text as NSString).boundingRect(
+            with: NSSize(width: room, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font]
+        )
+        let line = ceil(font.ascender - font.descender + font.leading)
+        let lines = min(maximumLines, max(1, Int((laidOut.height / line).rounded(.up))))
+        return grid.status + CGFloat(lines - 1) * line
     }
 
     private func action(_ command: PickerCommand) -> some View {

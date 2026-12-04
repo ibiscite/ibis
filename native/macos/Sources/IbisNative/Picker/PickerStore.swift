@@ -731,7 +731,7 @@ final class PickerStore: ObservableObject {
         send(.highlight(item: item))
     }
 
-    /// Tab: what is typed and highlighted joins the citation; the field clears.
+    /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
         guard !practicing, !rows.isEmpty, editing == nil else { return }
         query = ""

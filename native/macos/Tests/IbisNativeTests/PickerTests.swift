@@ -504,16 +504,15 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        // Down moves the highlight; ⇧↩ adds it and search keeps the keyboard.
+        // Down moves the highlight; ⇧↩ adds it and clears the field for the next search.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
         try send("\r", key: 36, flags: [.shift], to: panel)
+        XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
-        store.type("")
-        try await eventually { store.settled && store.query.isEmpty }
 
         // ⌘L opens the page popover for the citation; Escape closes it.
         try send("l", key: 37, flags: [.command], to: panel)
@@ -722,8 +721,7 @@ final class PickerTests: XCTestCase {
         try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
         XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
-        store.type("")
-        try await eventually { store.settled && store.query.isEmpty }
+        XCTAssertEqual(store.query, "")
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
@@ -734,6 +732,24 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
+    func testAnAddRightAfterAMoveAddsTheRowMovedTo() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        defer { store.dismiss() }
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count > 1 }
+        let second = store.rows[1].id
+        // ↓ then ⇧↩ before the engine answers the move.
+        store.move(1)
+        store.add()
+        try await eventually { store.settled && !store.added.isEmpty }
+        XCTAssertEqual(store.added.map(\.row.id), [second])
     }
 
     @MainActor

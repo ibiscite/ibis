@@ -46,7 +46,8 @@ extension PickerStore {
         // The close button is a symbol, except on the login offer, where it reads Not Now.
         let dismiss = commands.contains(.dismissNotice) && engineNotice?.prompt != .openAtLogin
         let titled = commands.filter { $0 != .dismissNotice || !dismiss }.map { title($0) }
-        return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid)
+        return PickerNoticeLine.height(text: text, actions: titled, dismiss: dismiss, grid: grid,
+                                       width: panel.map { $0.frame.width > 0 ? $0.frame.width : grid.width } ?? grid.width)
     }
 
     @discardableResult
