@@ -300,9 +300,7 @@ pub(crate) fn prepare_resolved(
     )
 }
 
-/// A document's citations as one sequence: `clusters` are the indices of
-/// `request.items` each citation holds, in document order, and `notes` the
-/// number of the footnote or endnote each citation is in (0 in the text).
+/// A document's citations as one sequence, `clusters` in document order.
 /// Citations, never entries; numbers, year letters, positions and a note
 /// style's first and subsequent notes follow the whole document.
 pub(crate) fn prepare_document(
@@ -310,18 +308,17 @@ pub(crate) fn prepare_document(
     request: &CitationRequest,
     limits: &Limits,
     resolved: &ResolvedOutput,
-    clusters: &[Vec<usize>],
-    notes: &[u32],
+    clusters: &[crate::Cluster],
 ) -> Result<Prepared, FormatError> {
     let mut seen = vec![false; request.items.len()];
-    for index in clusters.iter().flatten() {
+    for index in clusters.iter().flat_map(|cluster| &cluster.items) {
         // Every item in exactly one citation, in order.
         if seen.get(*index).copied() != Some(false) {
             return Err(FormatError::InvalidRequest);
         }
         seen[*index] = true;
     }
-    if clusters.iter().any(Vec::is_empty) || seen.contains(&false) || notes.len() != clusters.len() {
+    if clusters.iter().any(|cluster| cluster.items.is_empty()) || seen.contains(&false) {
         return Err(FormatError::InvalidRequest);
     }
     prepare_with(
@@ -331,7 +328,7 @@ pub(crate) fn prepare_document(
         resolved,
         CitableFields::new,
         CitationRepresentations::Clipboard,
-        Some((clusters, notes)),
+        Some(clusters),
     )
 }
 
@@ -342,7 +339,7 @@ fn prepare_with(
     resolved: &ResolvedOutput,
     project_fields: FieldProjection,
     representations: CitationRepresentations,
-    clusters: Option<(&[Vec<usize>], &[u32])>,
+    clusters: Option<&[crate::Cluster]>,
 ) -> Result<Prepared, FormatError> {
     let style = &*resolved.style;
     let traits = style.traits;
@@ -373,9 +370,9 @@ fn prepare_with(
     let entry = |form: CitationForm| matches!(form, CitationForm::BibliographyOnly | CitationForm::Full);
     let document = clusters.is_some();
     let mut cluster_size = vec![request.items.len(); request.items.len()];
-    for cluster in clusters.into_iter().flat_map(|(clusters, _)| clusters) {
-        for index in cluster {
-            cluster_size[*index] = cluster.len();
+    for cluster in clusters.into_iter().flatten() {
+        for index in &cluster.items {
+            cluster_size[*index] = cluster.items.len();
         }
     }
     let bibliography = !document
@@ -633,9 +630,8 @@ fn prepare_with(
     }
     let language = locale.clone().unwrap_or_else(|| style.language.clone());
     let mut body = json!({"style":style.rules,"numeric":traits.numeric,"sentence_titles":style.sentence_titles,"items":items,"cites":cites,"affixes":affixes,"bibliography":bibliography,"keep_order":request.keep_order,"locale":locale});
-    if let Some((clusters, notes)) = clusters {
+    if let Some(clusters) = clusters {
         body["clusters"] = json!(clusters);
-        body["notes"] = json!(notes);
     }
     let json = String::from_utf8(bounded_json(&body, limits.input_bytes)?).map_err(|_| FormatError::InvalidRequest)?;
     // Each placeholder (in its cite and in the affix list) must be the only

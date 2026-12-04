@@ -1,11 +1,17 @@
-//! The shell's subset of the existing framed picker stream.
+//! The shell's side of the picker connection: typed turns over the engine's
+//! shell methods, relayed to the warm engine by `ibis __picker_daemon`.
 use ibis_core::contract::ItemRef;
-use ibis_core::contract::picker::PickerNoticeSurface;
-use ibis_core::contract::settings::{
-    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsLibrary, SettingsReadRequest,
+use ibis_core::contract::picker::{
+    DeliveryId, PickerAction, PickerActionId, PickerDeliverRequest, PickerIntent, PickerNoticeCopyReason,
+    PickerNoticeSurface, PickerOpenRequest, PickerOpenResult, PickerPresentation, PickerRow, PickerScreen, PickerState,
+    ShellError,
 };
-use ibis_engine::{PickerMethod, catalogue, protocol};
-use serde::Deserialize;
+use ibis_core::contract::settings::{
+    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
+    SettingsResult,
+};
+use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
+use serde::Serialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io::{self, BufReader};
@@ -18,13 +24,10 @@ impl Process {
         let binary = std::env::current_exe()?.with_file_name("ibis");
         let mut command = Command::new(binary);
         command
-            .arg("__picker_stdio")
+            .arg("__picker_daemon")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        if cfg!(feature = "nightly") {
-            command.arg("--nightly");
-        }
         let mut child = Process(command.spawn()?);
         let input = child.0.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let output = BufReader::new(child.0.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?);
@@ -61,9 +64,13 @@ pub struct Stream {
 }
 
 pub enum Turn {
-    Open(Option<String>),
+    /// Open the picker; `resume` continues the session a summon left.
+    Open(Option<String>, bool),
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetKey(PickerActionId, Option<String>),
+    OpenSettingsFile,
+    ResetSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -73,184 +80,108 @@ pub enum Turn {
 }
 
 pub enum Reply {
-    Opened(Opened, Option<Box<SettingsState>>),
-    Settings(SettingsState),
-    State(State),
+    Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
+    Settings(SettingsResult),
+    /// The settings file is there for its editor, even when it cannot be read.
+    SettingsFile(SettingsFile),
+    State(Box<PickerState>),
     Copy(String),
 }
 
-#[derive(Deserialize)]
-pub struct SettingsState {
-    pub preferences: Preferences,
-    pub libraries: Vec<SettingsLibrary>,
-    pub library_extensions: Vec<String>,
+pub type Row = PickerRow;
+
+/// One of the actions the engine offers on this screen.
+pub fn action(screen: &PickerScreen, id: PickerActionId) -> Option<&PickerAction> {
+    screen.actions.iter().find(|action| action.id == id)
+}
+pub type Preview = ibis_core::contract::picker::PickerPreviewResult;
+
+/// The date column; the engine leaves `date_text` out when the row hides its year.
+pub fn row_date(row: &PickerRow) -> Option<&str> {
+    date(row.date_text.as_deref())
 }
 
-#[derive(Deserialize)]
-pub struct Opened {
-    pub library_extensions: Vec<String>,
-    pub formats: Vec<Format>,
-    paste_enabled: bool,
-    pub libraries: Vec<OpenedLibrary>,
-    pub state: State,
-}
-
-#[derive(Deserialize)]
-pub struct OpenedLibrary {
-    pub condition: String,
-}
-
-#[derive(Deserialize)]
-pub struct State {
-    pub format: Option<String>,
-    pub query: String,
-    pub sections: Vec<Section>,
-    pub highlight: Option<ItemRef>,
-    pub preview: Option<Preview>,
-    pub notice: Option<Status>,
-    pub screen: Screen,
-}
-
-#[derive(Deserialize)]
-pub struct Screen {
-    actions: Vec<Action>,
-    empty: Option<Empty>,
-    pub format_name: String,
-    pub format_context: Option<String>,
-    pub format_accessibility_label: String,
-}
-
-impl Screen {
-    pub fn action(&self, id: &str) -> Option<&Action> {
-        self.actions.iter().find(|action| action.id == id)
-    }
-
-    pub fn empty_text(&self) -> Option<&str> {
-        self.empty.as_ref().map(|empty| empty.title.as_str())
-    }
-}
-
-#[derive(Deserialize)]
-pub struct Action {
-    id: String,
-    pub label: String,
-    pub enabled: bool,
-}
-
-#[derive(Deserialize)]
-struct Empty {
-    title: String,
-}
-
-#[derive(Deserialize)]
-pub struct Format {
-    pub id: String,
-    pub name: String,
-    pub group: String,
-}
-
-#[derive(Deserialize)]
-pub struct Section {
-    pub rows: Vec<Row>,
-}
-
-#[derive(Deserialize, PartialEq)]
-pub struct Row {
-    pub id: ItemRef,
-    pub title: Option<String>,
-    pub bylines: Vec<String>,
-    pub year: Option<String>,
-    pub date_text: Option<String>,
-}
-
-impl Row {
-    pub fn date(&self) -> Option<&str> {
-        [self.date_text.as_deref(), self.year.as_deref()]
-            .into_iter()
-            .flatten()
-            .map(str::trim)
-            .find(|date| !date.is_empty())
-    }
-}
-
-#[derive(Clone, Deserialize)]
-pub struct Preview {
-    pub ticket: String,
-    pub content_hash: String,
-    pub text: String,
-}
-
-#[derive(Deserialize)]
-pub struct Status {
-    pub text: String,
-}
-
-#[derive(Deserialize)]
-struct Grant {
-    text: String,
+fn date(date_text: Option<&str>) -> Option<&str> {
+    date_text.map(str::trim).filter(|date| !date.is_empty())
 }
 
 impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
-            Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
+            Turn::Open(file, resume) => self
+                .open(file, resume)
+                .map(|opened| Reply::Opened(Box::new(opened), None)),
             Turn::ReadSettings => self
-                .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
+                .call::<shell_methods::SettingsRead>(&SettingsReadRequest::Read {})
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
-                .change_settings(SettingsChangeRequest::Set { key, value })
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::Set { key, value })
+                .map(Reply::Settings),
+            Turn::SetKey(command, binding) => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .map(Reply::Settings),
+            Turn::OpenSettingsFile => self
+                .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
+                .map(Reply::SettingsFile),
+            Turn::ResetSettings => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
-                let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;
-                self.open(None)
-                    .map(|opened| Reply::Opened(opened, Some(Box::new(saved))))
+                let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
+                self.open(None, false)
+                    .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
-            Turn::Search(query) => self.act(json!({ "intent": "type", "query": query })),
-            Turn::Move(step) => self.act(json!({ "intent": "move", "step": step })),
-            Turn::Highlight(item) => self.act(json!({ "intent": "highlight", "item": item })),
-            Turn::UseFormat(id) => self.act(json!({ "intent": "use-format", "id": id })),
+            Turn::Search(query) => self.act(&PickerIntent::Type { query }),
+            Turn::Move(step) => self.act(&PickerIntent::Move { step }),
+            Turn::Highlight(item) => self.act(&PickerIntent::Highlight { item }),
+            Turn::UseFormat(id) => self.act(&PickerIntent::UseFormat { id: Some(id) }),
             Turn::Copy(preview, delivery) => {
-                let grant: Grant = self.request(
-                    "picker/deliver",
-                    json!({
-                        "ticket": preview.ticket, "content_hash": preview.content_hash,
-                        "paste": false, "delivery": delivery,
-                    }),
-                )?;
+                let grant = self.call::<shell_methods::Deliver>(&PickerDeliverRequest {
+                    ticket: preview.ticket,
+                    content_hash: preview.content_hash,
+                    paste: false,
+                    delivery: DeliveryId::try_from(delivery).map_err(|_| io::ErrorKind::InvalidData)?,
+                })?;
                 Ok(Reply::Copy(grant.text))
             }
         }
     }
 
-    fn open(&mut self, file: Option<String>) -> io::Result<Opened> {
-        let mut opened: Opened = self.request(
-            "picker/open",
-            json!({ "file": file, "language": catalogue::language() }),
-        )?;
-        let copy = if opened.paste_enabled { "copy-only" } else { "paste-off" };
-        opened.state = self.request(
-            "picker/act",
-            json!({
-                "intent": "presentation",
-                "presentation": {
-                    "copy": copy, "notice_surface": PickerNoticeSurface::CopyOnlyStatus, "text_percent": 100,
-                },
-            }),
-        )?;
+    fn open(&mut self, file: Option<String>, resume: bool) -> io::Result<PickerOpenResult> {
+        let mut opened = self.call::<shell_methods::Open>(&PickerOpenRequest {
+            file,
+            app: None,
+            identity: None,
+            site: None,
+            language: catalogue::language(),
+            reload: false,
+            resume,
+        })?;
+        let copy = if opened.paste_enabled {
+            PickerNoticeCopyReason::CopyOnly
+        } else {
+            PickerNoticeCopyReason::PasteOff
+        };
+        opened.state = self.call::<shell_methods::Act>(&PickerIntent::Presentation {
+            presentation: PickerPresentation {
+                copy: Some(copy),
+                notice_surface: PickerNoticeSurface::CopyOnlyStatus,
+                target_name: None,
+                zotero_presence: None,
+                has_previous_zotero: false,
+            },
+        })?;
         Ok(opened)
     }
 
-    fn change_settings(&mut self, request: SettingsChangeRequest) -> io::Result<SettingsState> {
-        self.request(PickerMethod::SettingsChange.as_str(), json!(request))
+    fn act(&mut self, intent: &PickerIntent) -> io::Result<Reply> {
+        self.call::<shell_methods::Act>(intent)
+            .map(|state| Reply::State(Box::new(state)))
     }
 
-    fn act(&mut self, params: Value) -> io::Result<Reply> {
-        self.request("picker/act", params).map(Reply::State)
-    }
-
-    fn request<T: serde::de::DeserializeOwned>(&mut self, method: &str, params: Value) -> io::Result<T> {
+    fn call<M: ShellRow>(&mut self, params: &impl Serialize) -> io::Result<M::Result> {
         self.id += 1;
-        let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params });
+        let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": M::METHOD.as_str(), "params": params });
         protocol::write_frame(&mut self.input, &request).map_err(io::Error::other)?;
         let reply = protocol::read_response_frame(&mut self.output)
             .map_err(io::Error::other)?
@@ -263,13 +194,15 @@ impl Stream {
     }
 }
 
-/// The result of the reply to request `id`; a refusal is `InvalidInput`.
+/// The result of the reply to request `id`. A refusal is `InvalidInput`
+/// carrying the engine's finished words.
 fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Result<T> {
     if reply["jsonrpc"] != "2.0" || reply["id"] != id {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    if reply.get("error").is_some() {
-        return Err(io::ErrorKind::InvalidInput.into());
+    if let Some(error) = reply.get_mut("error") {
+        let refusal: ShellError = serde_json::from_value(error["data"].take()).map_err(io::Error::other)?;
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, refusal.text));
     }
     serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
 }
@@ -284,6 +217,7 @@ pub fn absolute_filename(path: &OsStr) -> io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::picker::{PickerDeliverResult, PickerLibraryCondition};
 
     #[test]
     fn library_warning_stays_visible_with_a_copyable_match() {
@@ -337,11 +271,11 @@ mod tests {
             .unwrap();
         let reply = serde_json::to_value(reply).unwrap();
         assert_eq!(reply["notice"]["kind"], "problem");
-        let state: State = serde_json::from_value(reply).unwrap();
+        let state: PickerState = serde_json::from_value(reply).unwrap();
 
         assert_eq!(state.sections.iter().flat_map(|section| &section.rows).count(), 1);
         assert_eq!(state.notice.unwrap().text, "1 entry to check");
-        assert!(state.screen.action("copy").unwrap().enabled);
+        assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
         assert_eq!(state.preview.unwrap().text, "[@lantern]");
     }
 
@@ -380,10 +314,10 @@ mod tests {
         // Every reply to a method this picker sends decodes, or is refused as a refusal.
         for ((name, index), (method, id, reply)) in &turns {
             let decoded = match method.as_str() {
-                "settings/read" | "settings/change" => decode::<SettingsState>(reply.clone(), *id).map(drop),
-                "picker/open" => decode::<Opened>(reply.clone(), *id).map(drop),
-                "picker/act" => decode::<State>(reply.clone(), *id).map(drop),
-                "picker/deliver" => decode::<Grant>(reply.clone(), *id).map(drop),
+                "settings/read" | "settings/change" => decode::<SettingsResult>(reply.clone(), *id).map(drop),
+                "picker/open" => decode::<PickerOpenResult>(reply.clone(), *id).map(drop),
+                "picker/act" => decode::<PickerState>(reply.clone(), *id).map(drop),
+                "picker/deliver" => decode::<PickerDeliverResult>(reply.clone(), *id).map(drop),
                 _ => continue,
             };
             match decoded {
@@ -399,28 +333,28 @@ mod tests {
             (reply.clone(), *id)
         };
         let (reply, id) = turn("settings-change.choose-file", 0);
-        let settings: SettingsState = decode(reply, id).unwrap();
+        let settings: SettingsResult = decode(reply, id).unwrap();
         assert_eq!(settings.libraries[0].name, "invented.bib");
         assert!(!settings.libraries[0].missing);
         let (reply, id) = turn("picker-open", 0);
-        let opened: Opened = decode(reply, id).unwrap();
-        assert_eq!(opened.libraries[0].condition, "ready");
+        let opened: PickerOpenResult = decode(reply, id).unwrap();
+        assert!(opened.libraries[0].condition == PickerLibraryCondition::Ready);
         assert!(!opened.formats.is_empty());
         let (reply, id) = turn("picker-act", 0);
-        let lantern: State = decode(reply, id).unwrap();
+        let lantern: PickerState = decode(reply, id).unwrap();
         let titles: Vec<_> = lantern
             .sections
             .iter()
             .flat_map(|section| &section.rows)
-            .map(|row| row.title.as_deref())
+            .map(|row| row.title.as_str())
             .collect();
-        assert!(titles.contains(&Some("Invented Lantern")), "{titles:?}");
+        assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
         assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
         let (reply, id) = turn("picker-deliver", 0);
-        let grant: Grant = decode(reply, id).unwrap();
+        let grant: PickerDeliverResult = decode(reply, id).unwrap();
         assert_eq!(grant.text, "[@lantern; @bridge]");
         let (reply, id) = turn("picker-deliver", 1);
-        let after: State = decode(reply, id).unwrap();
+        let after: PickerState = decode(reply, id).unwrap();
         assert_eq!(after.preview.unwrap().text, "[@lantern]");
         for refused in [
             "settings-change.refused",
@@ -428,11 +362,10 @@ mod tests {
             "picker-act.refused-in-practice",
         ] {
             let (reply, id) = turn(refused, 0);
-            assert_eq!(
-                decode::<Value>(reply, id).unwrap_err().kind(),
-                io::ErrorKind::InvalidInput,
-                "{refused}"
-            );
+            let error = decode::<Value>(reply, id).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{refused}");
+            // The engine's finished words, never a shell's own.
+            assert!(!error.to_string().is_empty(), "{refused}");
         }
         // A reply to another request is never taken for this one.
         let (reply, id) = turn("picker-open", 0);
@@ -443,23 +376,15 @@ mod tests {
     }
 
     #[test]
-    fn row_date_prefers_date_text_and_leaves_undated_rows_quiet() {
-        for (date_text, year, expected) in [
-            (Some("2026-03-04"), Some("2026"), Some("2026-03-04")),
-            (Some("read 2026-03-04"), None, Some("read 2026-03-04")),
-            (None, Some("2026"), Some("2026")),
-            (Some(" "), Some("2026"), Some("2026")),
-            (None, None, None),
+    fn row_date_shows_only_the_engine_date_text() {
+        // The raw year stays in the reply for search; a row with its year hidden shows none.
+        for (date_text, expected) in [
+            (Some("2026-03-04"), Some("2026-03-04")),
+            (Some("read 2026-03-04"), Some("read 2026-03-04")),
+            (Some(" "), None),
+            (None, None),
         ] {
-            let row: Row = serde_json::from_value(json!({
-                "id": { "library": "test-library", "key": "lanterns" },
-                "title": "A guide to lanterns",
-                "bylines": [],
-                "date_text": date_text,
-                "year": year
-            }))
-            .unwrap();
-            assert_eq!(row.date(), expected);
+            assert_eq!(date(date_text), expected);
         }
     }
 }

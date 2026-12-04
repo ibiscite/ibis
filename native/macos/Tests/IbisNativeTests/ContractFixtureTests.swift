@@ -65,13 +65,17 @@ final class ContractFixtureTests: XCTestCase {
         switch turn.method {
         case PickerCapturePolicyMethod.name: return try reply(PickerCapturePolicyMethod.self)
         case PickerOpenMethod.name: return try reply(PickerOpenMethod.self)
+        case PickerPracticeOpenMethod.name: return try reply(PickerPracticeOpenMethod.self)
         case PickerPracticeMethod.name: return try reply(PickerPracticeMethod.self)
         case PickerActMethod.name: return try reply(PickerActMethod.self)
         case PickerFormatMethod.name: return try reply(PickerFormatMethod.self)
+        case PickerChangeFormatMethod.name: return try reply(PickerChangeFormatMethod.self)
         case PickerFormsMethod.name: return try reply(PickerFormsMethod.self)
         case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)
         case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
         case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
+        case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
+        case SettingsFileMethod.name: return try reply(SettingsFileMethod.self)
         case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
         default: throw UnknownMethod()
         }

@@ -17,7 +17,7 @@ final class StatusItemMenuTests: XCTestCase {
         shortcuts.restore(saved.shortcut)
         guard shortcuts.active == working else { throw XCTSkip("The fixture shortcut is already in use.") }
 
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _ in }
         let window = try XCTUnwrap(settings.window)
         shortcuts.beginRecording()
         let reserved = try XCTUnwrap(NSEvent.keyEvent(

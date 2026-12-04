@@ -3,6 +3,7 @@ use crate::catalogue::{self, Audience};
 use crate::citations::{SessionError, SessionId};
 use crate::{Cancellation, Engine, health, outputs, recents, settings};
 use ibis_core::contract::picker::*;
+use ibis_core::contract::settings as settings_contract;
 use ibis_core::contract::*;
 use ibis_core::destination::{AppId, Decision, PastePermission, System, Target, decide};
 use ibis_core::model::strip_markup;
@@ -11,13 +12,14 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 mod actions;
+pub mod connection;
 mod draft;
 mod format_scope;
 mod practice;
 mod session;
 mod words;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, PickerDraft, PickerResume};
-pub use format_scope::{change_format, scope_is_current};
+pub use format_scope::{change_format, read_format, scope_is_current};
 pub use practice::PickerPractice;
 pub use session::{NoticeMemory, PickerSession};
 pub use words::shell_words;
@@ -135,6 +137,16 @@ pub fn open_result(
                 "picker-native-library-missing",
                 PickerFix::LocateLibrary,
             ),
+            // Zotero runs without sharing: the fix is in Zotero itself.
+            PickerLibraryCondition::Unreadable
+                if error.is_some_and(|error| error.reason == Some(ErrorReason::ZoteroSharingOff)) =>
+            {
+                (
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::OpenZotero,
+                )
+            }
             PickerLibraryCondition::Unreadable => (
                 PickerProblemKind::LibraryUnreadable,
                 "picker-native-library-unreadable",
@@ -180,7 +192,6 @@ pub fn open_result(
             problem: problem.clone(),
             problem_detail,
             target_app: app.map(|app| app.id.clone()),
-            text_percent: if settings.portable.larger_text() { 150 } else { 100 },
         },
     );
     let status = problem.into_iter().collect();
@@ -233,7 +244,7 @@ pub fn open_result(
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         appearance: settings.portable.appearance(),
         density: settings.portable.density(),
-        larger_text: settings.portable.larger_text(),
+        text_size: settings.portable.text_size(),
     }
 }
 
@@ -278,7 +289,35 @@ pub struct PickerOpening {
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
     pub target_app: Option<String>,
-    pub text_percent: u16,
+}
+
+/// What settings choose for the picker, read at each opening and after each
+/// settings change.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PickerChoices {
+    /// Each command's keys; a command missing here has its default keys.
+    pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub text_size: settings_contract::TextSize,
+    pub details: RowDetails,
+}
+
+/// Which details a result row shows beside its title. Rows keep every
+/// fact for Peek, search and screen readers; only the shown lines change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RowDetails {
+    pub authors: bool,
+    pub year: bool,
+    pub venue: bool,
+}
+
+impl Default for RowDetails {
+    fn default() -> Self {
+        Self {
+            authors: settings::DEFAULTS.row_authors,
+            year: settings::DEFAULTS.row_year,
+            venue: settings::DEFAULTS.row_venue,
+        }
+    }
 }
 
 impl PickerOpening {
@@ -438,7 +477,7 @@ fn journal_details(csl: &Csl, journal: Option<&str>) -> Option<String> {
     }
 }
 
-fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
+fn row(item: &SnapshotObject, language: Language, details: RowDetails) -> Option<PickerRow> {
     let LibraryObject::Record(record) = &item.object else {
         return None;
     };
@@ -477,8 +516,16 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         })
     } else {
         summary.year.clone()
+    }
+    .filter(|_| details.year);
+    // A web page's site stands where a venue would, so the venue switch hides both.
+    let (venue, site) = if details.venue { (venue, site) } else { (None, None) };
+    let authors = if details.authors {
+        summary.authors.as_slice()
+    } else {
+        &[]
     };
-    let (full_byline, bylines) = bylines(&summary.authors, date_text.as_deref(), venue, site, language);
+    let (full_byline, bylines) = bylines(authors, date_text.as_deref(), venue, site, language);
     let kind_label = if item_type == "article-journal" {
         word(language, "picker-native-journal-article", &[])
     } else {
@@ -489,10 +536,31 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
             short
         }
     };
+    let citation_key = record
+        .citation_key()
+        .ok()
+        .flatten()
+        .map(str::to_owned)
+        // A CSL-JSON record's own id, without the snapshot's prefix.
+        .or_else(|| {
+            Some(
+                record
+                    .id
+                    .key
+                    .strip_prefix("record:")
+                    .unwrap_or(&record.id.key)
+                    .to_owned(),
+            )
+        });
+    let title = summary
+        .title
+        .filter(|title| !title.trim().is_empty())
+        .or_else(|| citation_key.clone().filter(|key| !key.is_empty()))
+        .unwrap_or_else(|| word(language, "picker-native-untitled", &[]));
     Some(PickerRow {
         id: record.id.clone(),
         cite: item.fingerprints.cite.clone(),
-        title: summary.title,
+        title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
         author_count: summary.authors.len(),
         authors: summary.authors.into_iter().map(|author| author.name).collect(),
@@ -502,32 +570,17 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
         kind: kind(item_type),
         kind_label,
         item_type: summary.item_type,
-        citation_key: record
-            .citation_key()
-            .ok()
-            .flatten()
-            .map(str::to_owned)
-            // A CSL-JSON record's own id, without the snapshot's prefix.
-            .or_else(|| {
-                Some(
-                    record
-                        .id
-                        .key
-                        .strip_prefix("record:")
-                        .unwrap_or(&record.id.key)
-                        .to_owned(),
-                )
-            }),
+        citation_key,
         full_byline,
         bylines,
         match_reasons: Vec::new(),
     })
 }
 
-fn search_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
+fn search_row(hit: &crate::service::SearchHit, language: Language, details: RowDetails) -> Option<PickerRow> {
     use ibis_core::search::MatchField::*;
 
-    let mut row = row(&hit.item, language)?;
+    let mut row = row(&hit.item, language, details)?;
     if hit.partial {
         row.match_reasons.push(word(language, "picker-closest-match", &[]));
     } else if hit.typo {
@@ -591,6 +644,7 @@ pub(crate) fn search(
     typed: &str,
     recent: &[ItemRef],
     language: Language,
+    details: RowDetails,
     cancel: &Cancellation,
 ) -> Result<PickerSearchResult, EngineError> {
     if typed.len() > 64 * 1024 {
@@ -633,10 +687,10 @@ pub(crate) fn search(
             result
                 .hits
                 .iter()
-                .filter_map(|hit| row(&hit.item, language))
+                .filter_map(|hit| row(&hit.item, language, details))
                 .collect::<Vec<_>>()
         });
-        let row = best.and_then(|hit| row(&hit.item, language));
+        let row = best.and_then(|hit| row(&hit.item, language, details));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
@@ -688,7 +742,10 @@ pub(crate) fn search(
         .filter(|(_, items)| !items.is_empty())
         .map(|(kind, items)| PickerSection {
             kind,
-            rows: items.into_iter().filter_map(|(item, _)| row(item, language)).collect(),
+            rows: items
+                .into_iter()
+                .filter_map(|(item, _)| row(item, language, details))
+                .collect(),
         })
         .collect();
         (sections, None, health::SourceHealth::of(&libraries))
@@ -706,7 +763,11 @@ pub(crate) fn search(
         } else {
             PickerSectionKind::Best
         };
-        let rows = result.hits.iter().filter_map(|hit| search_row(hit, language)).collect();
+        let rows = result
+            .hits
+            .iter()
+            .filter_map(|hit| search_row(hit, language, details))
+            .collect();
         (vec![PickerSection { kind, rows }], Some(total), result.source_health)
     };
     status.extend(source_status(health, language));
@@ -770,7 +831,7 @@ pub(crate) fn preview(
             subject: item
                 .as_ref()
                 .and_then(|id| entries.iter().find(|entry| entry.row.id == *id))
-                .and_then(|entry| entry.row.title.clone()),
+                .map(|entry| entry.row.title.clone()),
             text: native_message(language, &problem.info.message)
                 .unwrap_or_else(|| word(language, "picker-native-citation-unavailable", &[])),
             fix,

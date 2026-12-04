@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, ZoteroPresence};
+use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, FormatFrom};
 use schemars::JsonSchema;
@@ -45,7 +45,7 @@ pub struct PickerOpenResult {
     pub copy_confirmation: String,
     pub appearance: Appearance,
     pub density: Density,
-    pub larger_text: bool,
+    pub text_size: TextSize,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -135,6 +135,8 @@ pub enum PickerProblemKind {
     TextSizeLimit,
     NoSearch,
     NoNotice,
+    /// Pasting needs the person's permission, which only they can give.
+    PasteNotAllowed,
 }
 
 impl PickerProblemKind {
@@ -168,6 +170,10 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+    /// Zotero runs without sharing: open it to turn sharing on.
+    OpenZotero,
+    /// Ask for the permission to paste: the system's own steps and a guide.
+    AllowPaste,
 }
 
 impl PickerFix {
@@ -180,6 +186,8 @@ impl PickerFix {
             Self::ChooseFormat => "picker-change-format",
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
+            Self::OpenZotero => "picker-open-zotero",
+            Self::AllowPaste => "picker-allow-paste",
         }
     }
 }
@@ -189,7 +197,8 @@ pub struct PickerRow {
     pub id: ItemRef,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
-    pub title: Option<String>,
+    /// The record's title, else its citation key, else the word for untitled.
+    pub title: String,
     pub authors: Vec<String>,
     pub first_author: Option<String>,
     pub author_count: usize,
@@ -276,7 +285,6 @@ pub struct PickerPresentation {
     pub copy: Option<PickerNoticeCopyReason>,
     #[serde(default)]
     pub notice_surface: PickerNoticeSurface,
-    pub text_percent: u16,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
@@ -305,7 +313,7 @@ pub struct PickerScreen {
     pub paste: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerActionId {
     RespondToNotice,
@@ -324,12 +332,15 @@ pub enum PickerActionId {
     Reload,
     LargerText,
     SmallerText,
+    ResetTextSize,
     Settings,
+    Actions,
     Copy,
     Deliver,
     ClearSearch,
     Practice,
     FocusFooter,
+    AllowPaste,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -339,7 +350,8 @@ pub struct PickerAction {
     pub group: Option<String>,
     pub enabled: bool,
     pub refusal: Option<PickerStatus>,
-    pub macos_key: Option<String>,
+    /// Every key for this command on the running system, the one to show first.
+    pub keys: Vec<String>,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
@@ -510,7 +522,7 @@ pub enum PickerNoticeKind {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeAction {
     Fix,
-    StartOver,
+    Undo,
     Respond,
 }
 
@@ -547,10 +559,16 @@ pub enum NoticeFeedback {
     Dismissed,
 }
 
+/// Open the practice, apart from any library.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPracticeOpenRequest {
+    pub language: Language,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerPracticeRequest {
-    Open { language: Language },
     Type { query: String },
     Move { step: i32 },
     Highlight { item: ItemRef },
@@ -584,12 +602,34 @@ pub struct PickerFormatScope {
     pub requires_bibliography: bool,
 }
 
+/// Read the session again, with the format scope its destination has now.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PickerChangeFormatRequest {
-    pub expected: Option<PickerFormatScope>,
-    pub remember: Option<String>,
-    pub forget: Option<bool>,
+pub struct PickerFormatRequest {}
+
+/// Remember or forget the format for the captured destination, if the scope
+/// the shell saw is still current.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerChangeFormatRequest {
+    Remember {
+        expected: PickerFormatScope,
+        format: String,
+    },
+    Forget {
+        expected: PickerFormatScope,
+    },
+}
+
+/// A shell method's refusal: its kind, why, and the words the shell shows, in
+/// the picker's language. Every shell decodes this one type; none chooses words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellError {
+    pub code: super::ErrorCode,
+    pub reason: Option<super::ErrorReason>,
+    pub citation_error: Option<super::CitationError>,
+    /// What went wrong and what to do, as the person reads it.
+    pub text: String,
 }
 
 /// The current user policy for one app, before an operating-system capture.

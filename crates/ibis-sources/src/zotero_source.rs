@@ -533,17 +533,21 @@ impl ZoteroSource {
                     }
                     _ => None,
                 })
+                .map(|code| (code, None))
                 .chain(
-                    snapshot
-                        .better_bibtex_unknown
-                        .then_some(WarningCode::CitationKeysUnavailable),
+                    snapshot.better_bibtex_unknown.then_some((
+                        WarningCode::CitationKeysUnavailable,
+                        snapshot
+                            .better_bibtex_unmoved
+                            .then_some(crate::WarningCause::KeysNotMoved),
+                    )),
                 )
-                .map(|code| SourceWarning {
+                .map(|(code, cause)| SourceWarning {
                     code,
                     line: None,
                     key: None,
                     entry: None,
-                    cause: None,
+                    cause,
                     field: None,
                 })
                 .collect();
@@ -608,9 +612,9 @@ impl ZoteroSource {
         mode: ZoteroMode,
         cancelled: &impl Fn() -> bool,
     ) -> Result<Arc<LoadedLibrary>, ZoteroError> {
-        // Better BibTeX may hold a key that disagrees with an item's Extra
-        // key. While its keys are unknown, an item without Zotero's own key
-        // keeps no key at all, so key output stays refused for it.
+        // While Better BibTeX's keys are unknown, an item keeps only Zotero's
+        // own key or a key pinned in Extra, which Better BibTeX always uses;
+        // an item with neither keeps no key, so key output stays refused.
         let keys_unknown = warnings
             .iter()
             .any(|warning| warning.code == WarningCode::CitationKeysUnavailable);
@@ -627,7 +631,7 @@ impl ZoteroSource {
                             .record
                             .citation_keys
                             .iter()
-                            .any(|key| key.source == CitationKeySource::Zotero)
+                            .any(|key| matches!(key.source, CitationKeySource::Zotero | CitationKeySource::Extra))
                     {
                         mapped.record.citation_keys.clear();
                     }
@@ -1437,12 +1441,16 @@ mod tests {
 
     #[test]
     fn closed_reads_publish_better_bibtex_keys_and_say_when_they_are_unknown() {
-        for unknown in [false, true] {
+        for (unknown, extra) in [(false, ""), (true, ""), (true, "Citation Key: Invented2026")] {
             let item = closed::ClosedItem {
                 data: closed::RawItem {
                     key: "SYNTH001".into(),
                     item_type: "book".into(),
-                    fields: [("title".into(), "Invented atlas".into())].into(),
+                    fields: [
+                        ("title".into(), "Invented atlas".into()),
+                        ("extra".into(), extra.into()),
+                    ]
+                    .into(),
                     better_bibtex_keys: vec!["Invented2026".into()],
                     ..Default::default()
                 },
@@ -1466,6 +1474,7 @@ mod tests {
                 }],
                 warnings: vec![],
                 better_bibtex_unknown: unknown,
+                better_bibtex_unmoved: false,
                 owner: 0,
                 attachments: None,
             };
@@ -1473,11 +1482,15 @@ mod tests {
                 .publish_closed(&snapshot, None, &|| false)
                 .unwrap()
                 .remove(0);
-            // Unknown keys leave an item without Zotero's own key keyless.
-            let expected = if unknown {
-                vec![]
-            } else {
-                vec![("Invented2026".into(), CitationKeySource::BetterBibtex)]
+            // Unknown keys leave an item with neither Zotero's own key nor
+            // one pinned in Extra keyless.
+            let expected = match (unknown, extra) {
+                (true, "") => vec![],
+                (true, _) => vec![
+                    ("Invented2026".into(), CitationKeySource::Extra),
+                    ("Invented2026".into(), CitationKeySource::BetterBibtex),
+                ],
+                _ => vec![("Invented2026".into(), CitationKeySource::BetterBibtex)],
             };
             assert_eq!(keys(&loaded), expected);
             assert_eq!(unavailable(&loaded), unknown);
@@ -1704,6 +1717,7 @@ mod tests {
                 ],
                 warnings: vec![],
                 better_bibtex_unknown: false,
+                better_bibtex_unmoved: false,
                 owner,
                 attachments: None,
             };
@@ -1824,6 +1838,7 @@ mod tests {
             libraries: vec![closed_library(1, None, "Invented atlas", "")],
             warnings: vec![closed::ClosedWarning::NewerThanTested],
             better_bibtex_unknown: false,
+            better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
         };
@@ -1891,6 +1906,7 @@ mod tests {
             ],
             warnings: vec![],
             better_bibtex_unknown: false,
+            better_bibtex_unmoved: false,
             owner: 0,
             attachments: Some(vec![
                 attachment("PDF00001", 1, Some(2)),
@@ -2028,6 +2044,7 @@ mod tests {
             ],
             warnings: vec![],
             better_bibtex_unknown: false,
+            better_bibtex_unmoved: false,
             owner: 0,
             attachments: None,
         };

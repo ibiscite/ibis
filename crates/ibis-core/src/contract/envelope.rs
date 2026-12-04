@@ -198,6 +198,8 @@ pub enum ErrorReason {
     NoAnswer,
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
+    /// No library was named, and the Ibis app here has none chosen.
+    NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
     ZoteroSharingOff,
     /// Zotero is closed and which profile to read is not settled; name one.
@@ -212,7 +214,8 @@ pub enum ErrorReason {
     CsvTemplate,
     /// Nothing has the key in what was read, and a library was too large to read whole.
     LibraryCutShort,
-    /// Neither the file's name nor its contents identify a supported library format.
+    /// The file is not a library Ibis reads: its name and contents make no
+    /// supported library format, or it is a folder, not text, or not reference data.
     UnknownFormat,
     /// Two records a request sends share an `id`, `1` and `"1"` included.
     DuplicateRecord,

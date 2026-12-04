@@ -63,7 +63,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
@@ -147,7 +147,7 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerResumesAfterLosingFocusAndStartsOverWithCommandDelete() async throws {
+    func testPickerResumesAfterLosingFocusAndStartsOverFromTheMenu() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -171,8 +171,9 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.added.first?.note, "p. 12")
         XCTAssertEqual(store.added.first?.details.prefix, "see")
         XCTAssertEqual(store.highlight, store.rows.last?.id)
-        let command = try keyEvent("\u{7f}", key: UInt16(kVK_Delete), flags: [.command], to: panel)
-        XCTAssertTrue(panel.routeKey(command))
+        // Start Over has no key: ⌘⌫ stays the text field's own.
+        XCTAssertNil(store.matchingAction("\u{7f}", modifiers: [.command]))
+        XCTAssertTrue(store.run(.startOver))
         try await eventually { store.settled && store.resumed == nil }
         XCTAssertTrue(store.query.isEmpty)
         XCTAssertTrue(store.added.isEmpty)
@@ -259,6 +260,13 @@ final class PickerTests: XCTestCase {
         try await eventually { store.canRun(.deliver) && store.rows.count == 2 }
         store.type("invented")
         try await eventually { store.settled && store.rows.count == 2 }
+        // Tab moves the keyboard to the next control and adds nothing.
+        try await panel.waitForFocus("search has the keyboard with results") { search.hasFocus }
+        try send("\t", key: UInt16(kVK_Tab), flags: [], to: panel)
+        try await eventually { panel.keyboardFocus?.wrappedValue == .format }
+        XCTAssertTrue(store.added.isEmpty)
+        XCTAssertEqual(store.query, "invented")
+        panel.keyboardFocus?.wrappedValue = nil
         store.add()
         try await eventually { store.settled && store.added.count == 1 }
 
@@ -497,12 +505,12 @@ final class PickerTests: XCTestCase {
         }
         try await checkHeight()
 
-        // Down moves the highlight; Tab adds it and clears the field for the next search.
+        // Down moves the highlight; ⇧↩ adds it and clears the field for the next search.
         let first = store.highlight
         try send("\u{f701}", key: 125, to: panel) // Down
         try await eventually { store.settled && store.highlight != first }
         let added = try XCTUnwrap(store.highlight)
-        try send("\t", key: 48, to: panel)
+        try send("\r", key: 36, flags: [.shift], to: panel)
         XCTAssertEqual(store.query, "")
         try await eventually { store.settled && store.added.map(\.row.id) == [added] }
         XCTAssertTrue(search.hasFocus)
@@ -518,10 +526,11 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
 
-        for _ in 0..<10 {
+        // ⌘= steps through the saved sizes and stops at the largest.
+        for _ in 0..<3 {
             try send("=", key: 24, flags: [.command], to: panel)
         }
-        XCTAssertEqual(store.scale, 2)
+        XCTAssertEqual(store.textSize, .larger)
         try await eventually { panel.frame.width > 700 }
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame))
@@ -560,7 +569,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         _ = try await engine.setPreference(.density, .choice(Density.compact))
-        _ = try await engine.setPreference(.largerText, .boolean(true))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
@@ -711,9 +720,10 @@ final class PickerTests: XCTestCase {
 
         store.type("north")
         try await eventually { store.settled && store.canRun(.deliver) }
-        try send("\t", key: UInt16(kVK_Tab), to: panel)
+        try send("\r", key: UInt16(kVK_Return), flags: [.shift], to: panel)
         try await eventually { store.settled && store.added.count == 1 }
-        XCTAssertTrue(search.hasFocus, "Tab in search adds the highlighted reference.")
+        XCTAssertTrue(search.hasFocus, "⇧↩ in search adds the highlighted reference.")
+        XCTAssertEqual(store.query, "")
 
         try shiftTab()
         try await panel.waitForFocus("Shift-Tab moves to Actions after an addition") {
@@ -724,6 +734,24 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(panel.pickerIsOpen)
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         XCTAssertFalse(panel.pickerIsOpen)
+    }
+
+    @MainActor
+    func testAnAddRightAfterAMoveAddsTheRowMovedTo() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        defer { store.dismiss() }
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.settled && store.libraryReady }
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count > 1 }
+        let second = store.rows[1].id
+        // ↓ then ⇧↩ before the engine answers the move.
+        store.move(1)
+        store.add()
+        try await eventually { store.settled && !store.added.isEmpty }
+        XCTAssertEqual(store.added.map(\.row.id), [second])
     }
 
     @MainActor
@@ -743,7 +771,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.delivery] != nil }
 
         let reload: [(PickerControl, () throws -> Void)] = [
-            (.format, { try self.send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
+            (.format, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
             (.actions, {
                 let menu = store.actionsMenu { store.run($0) }
                 let item = try XCTUnwrap(menu.item(withTitle: PickerWords.text(.reload)))
@@ -860,11 +888,11 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
-    func testNoticeActionsRestoreTypingAndReturnWithKeyboardOrMouse() async throws {
+    func testNoticeActionsRestoreTypingAndReturnFromKeysOrAPress() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let cases: [(PickerCommand, Bool)] = [(.dismissNotice, false), (.respondToNotice, false), (.dismissNotice, true)]
-        for (command, useMouse) in cases {
+        for (command, pressed) in cases {
             let fixture = try Fixture()
             try fixture.identifyDaemon()
             var deliveries = 0
@@ -883,19 +911,17 @@ final class PickerTests: XCTestCase {
                 store.libraryReady && store.settled && store.engineNotice?.prompt == .openAtLogin && store.anchors[.status] != nil
             }
             let search = try XCTUnwrap(panel.searchField)
-            let control: PickerControl = useMouse ? .actions : .notice(command)
+            let control: PickerControl = pressed ? .actions : .notice(command)
             try await panel.focus(control)
 
-            if useMouse {
-                let line = try XCTUnwrap(store.anchors[.status])
-                let grid = PickerGrid(s: store.scale)
-                let height = try XCTUnwrap(panel.contentView?.bounds.height)
-                let location = NSPoint(x: line.maxX - grid.trailing - 24 * grid.s, y: height - line.midY)
-                try click(at: location, in: panel)
+            if pressed {
+                // SwiftUI draws the bordered notice button itself, so press it as a click does,
+                // while focus sits elsewhere.
+                store.run(command)
             } else {
                 try send(" ", key: UInt16(kVK_Space), to: panel)
             }
-            try await panel.waitForFocus("search returns after notice action \(command), mouse click \(useMouse)") {
+            try await panel.waitForFocus("search returns after notice action \(command), pressed \(pressed)") {
                 store.settled && store.engineNotice?.prompt != .openAtLogin && search.hasFocus
             }
 
@@ -904,20 +930,5 @@ final class PickerTests: XCTestCase {
             try send("\r", key: UInt16(kVK_Return), to: panel)
             try await eventually { deliveries == 1 }
         }
-    }
-
-    @MainActor
-    private func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
-        if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
-        window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
-    }
-
-    @MainActor
-    private func keyEvent(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags, to window: NSWindow) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
-            isARepeat: false, keyCode: key
-        ))
     }
 }

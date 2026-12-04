@@ -25,6 +25,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case allowPaste
         case settings
         case about
+        /// The updater's item, with the action its title named when the menu showed it.
+        case update(SettingsAction?)
         case quit
     }
 
@@ -127,15 +129,15 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
 
     let menu = NSMenu()
     private let snapshot: () -> Snapshot
-    private let restartItem: () -> NSMenuItem?
+    private let updateEntry: () -> UpdateStatus.MenuEntry?
     private let perform: (Action) -> Void
     private weak var button: NSStatusBarButton?
     private var tracking = false
 
-    init(snapshot: @escaping () -> Snapshot, restartItem: @escaping () -> NSMenuItem? = { nil },
+    init(snapshot: @escaping () -> Snapshot, updateEntry: @escaping () -> UpdateStatus.MenuEntry? = { nil },
          perform: @escaping (Action) -> Void) {
         self.snapshot = snapshot
-        self.restartItem = restartItem
+        self.updateEntry = updateEntry
         self.perform = perform
         super.init()
         menu.autoenablesItems = false
@@ -191,8 +193,8 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         if state.pasteEnabled, !state.pasteGranted { add(PickerWords.text(.allowPaste), action: .allowPaste) }
         add(PickerWords.text(.settings), action: .settings, key: ",", modifiers: .command)
+        if let entry = updateEntry() { add(entry.title, action: .update(entry.action)).isEnabled = entry.isEnabled }
         add(PickerWords.text(.about), action: .about)
-        if let item = restartItem() { menu.addItem(item) }
         menu.addItem(.separator())
         add(PickerWords.text(.quit), action: .quit, key: "q", modifiers: .command)
     }
@@ -203,12 +205,14 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         menu.addItem(item)
     }
 
-    private func add(_ title: String, action: Action, key: String = "", modifiers: NSEvent.ModifierFlags = []) {
+    @discardableResult
+    private func add(_ title: String, action: Action, key: String = "", modifiers: NSEvent.ModifierFlags = []) -> NSMenuItem {
         let item = NSMenuItem(title: title, action: #selector(activate(_:)), keyEquivalent: key)
         item.keyEquivalentModifierMask = modifiers
         item.representedObject = action
         item.target = self
         menu.addItem(item)
+        return item
     }
 
     @objc private func activate(_ item: NSMenuItem) {

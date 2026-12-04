@@ -37,10 +37,10 @@ the Rust crates are not published and their APIs may change before 1.0
 | `crates/ibis-engine` | Typed methods, source lifecycle, prepared citations and citation sessions, settings owner, recents, frame and result budgets. Speaks no transport. |
 | `crates/ibis-cli` | The `ibis` executable, its JSON-RPC server and MCP runtime over the engine's public calls, its same-user daemon and the child processes for PDFs, documents and built-in source adapters. Depends on core and engine, and enables the EndNote reader, the document readers and the PDF reader in `ibis-sources` for those processes. |
 | `crates/ibis-native` | Native paste with no window toolkit: the target capture, its proofs and their platform calls, and every `unsafe` block they need. The host supplies windows, the paste setting and the keyboard layout. Depends on core only. |
-| `crates/ibis-native-ffi` | The Mac picker’s in-process C ABI and the macOS clipboard writer. It uses `ibis-os` to verify and answer the CLI’s toggle request. |
+| `crates/ibis-native-ffi` | The pickers’ in-process C ABI: the Mac app’s static library with the macOS clipboard writer, and the WinUI picker’s `ibis_native_ffi.dll` with the Windows capture, clipboard write and checked paste. On the Mac it uses `ibis-os` to verify and answer the CLI’s toggle request. |
 | `native/macos` | The native Mac app. AppKit owns the window and shortcut, SwiftUI presents the picker, and the daemon handles the library and citations. |
-| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`). |
-| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_stdio`, a child with its own engine, and reads its replies with the core and engine types (`src/engine.rs`). |
+| `native/windows` | The WinUI 3 picker and Settings. Starts `ibis.exe __picker_daemon`, which relays the framed picker stream between its pipes and the warm engine (`IbisPicker/PickerEngine.cs`), and loads `ibis_native_ffi.dll` to paste (`IbisPicker/NativePaste.cs`). |
+| `native/linux` | The GTK 4 and libadwaita picker and Settings. Starts `ibis __picker_daemon`, which relays to the warm engine, and sends and reads its turns with the core and engine types (`src/engine.rs`). |
 
 Documents are parsed in `ibis __document`. Those readers are behind the
 `documents` feature, enabled by the CLI
@@ -60,9 +60,24 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
-The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
-picker still starts its own `ibis __picker_stdio` child.
-[M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.
+Native shells call the shell section of the same method table. The engine
+answers each picker connection (`ibis_engine::picker::connection`); the daemon
+and `__picker_stdio` keep only framing, the delivery fence and the
+acknowledgement deadline. Every `picker/open` starts a check of the open
+library beside the reply, one at a time per process, so a reference added in
+a running Zotero is found as the person types. The check only reads: the
+connection takes up what it found at the next search or opening, so every
+other turn acts on the rows the shell last showed. It reads only what Zotero
+reports changed; a read that would start over (Zotero restarted, sharing back
+on) runs whole on an engine of its own, which the next opening without a
+citation in progress takes up. A slow, closed or refusing Zotero never delays
+the picker or its copies.
+The WinUI and GTK pickers reach the daemon through `ibis __picker_daemon`.
+Every picker reads and writes the Nightly app's settings folder, the one
+`--app-libraries` reads (`settings::Channel`). A summon of the GTK picker's
+hidden window opens again on its connection, so the warm engine checks the
+library and resumes the search; a connection that ended while hidden starts
+again once and resumes there, never replaying a copy or a settings change.
 
 - Linux uses a `0700` directory at `$XDG_RUNTIME_DIR/ibis`. macOS uses a
   `0700` directory at `$TMPDIR/ibis-<uid>` with a short `/tmp` path when the
@@ -81,7 +96,7 @@ picker still starts its own `ibis __picker_stdio` child.
   identity before dispatch. A newer client of the same installation asks an
   older daemon to finish accepted work, then starts the replacement. Clients reconnect with backoff
   after a crash. A lost reply to a write leaves its outcome uncertain.
-  The private Settings RPC has separate methods for reads and changes. Native
+  The private Settings and picker format RPCs have separate methods for reads and changes. Native
   Mac Settings retries reads and discovery on reconnect. If a change reply is
   lost, the client can read back the exact requested value to confirm the
   write. It sends the change once.

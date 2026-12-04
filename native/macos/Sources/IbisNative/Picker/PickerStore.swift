@@ -43,6 +43,8 @@ final class PickerStore: ObservableObject {
     @Published private var failure: Failure?
     private var shownPrompt: (UInt64, NoticePrompt)?
     private var availableNoticeOffers: [NoticePrompt] = []
+    /// A staged update the next picker may offer to restart into.
+    private var updateReady = false
     private var completedNoticeDeliveries: UInt64?
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
@@ -50,7 +52,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
-    private var previousResultsHeight: CGFloat?
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -59,7 +60,10 @@ final class PickerStore: ObservableObject {
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
-    @Published var textPercent = 100
+    @Published var textSize: TextSize = .default
+    /// The size the engine last confirmed, and the newest size step still waiting for it.
+    private var savedSize: TextSize = .default
+    private var sizeStep = 0
 
     var anchors: [Anchor: CGRect] = [:]
     var choosingLibrary = false
@@ -73,6 +77,8 @@ final class PickerStore: ObservableObject {
     var didDeliver: (() -> Void)?
     /// The citation was copied rather than pasted; the text says what to do next.
     var didCopy: ((String) -> Void)?
+    /// Settings the picker saved itself, such as a text size from ⌘+.
+    var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
     var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
@@ -117,7 +123,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var selectionSeed = false
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
-    private var hasTemporaryTextSize = false
     private let announcer = PickerAnnouncer()
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
@@ -144,7 +149,13 @@ final class PickerStore: ObservableObject {
 
     // MARK: What the views read
 
-    var scale: CGFloat { CGFloat(textPercent) / 100 }
+    var scale: CGFloat {
+        switch textSize {
+        case .smaller: 0.85
+        case .default: 1
+        case .larger: 1.5
+        }
+    }
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
@@ -239,7 +250,7 @@ final class PickerStore: ObservableObject {
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
-        case .startOver: startOver()
+        case .undo: undo()
         case .respond:
             if let prompt = notice.prompt {
                 send(.noticeFeedback(feedback: .answered, opening: notice.opening, prompt: prompt))
@@ -260,10 +271,19 @@ final class PickerStore: ObservableObject {
         updateNoticeContext()
     }
 
+    /// An update is staged, or no longer is: the engine may offer Restart to Update once.
+    func offerUpdate(_ ready: Bool) {
+        guard ready != updateReady else { return }
+        updateReady = ready
+        updateNoticeContext()
+    }
+
     private func updateNoticeContext() {
         guard opening != nil, libraryReady, !isOpening, !practicing else { return }
         let deliveries = completedNoticeDeliveries ?? loginOffer?.completedDeliveries ?? 0
-        send(.noticeContext(completedDeliveries: deliveries, offers: availableNoticeOffers, tip: false))
+        let offers = updateReady && !availableNoticeOffers.contains(.restartToUpdate)
+            ? [.restartToUpdate] + availableNoticeOffers : availableNoticeOffers
+        send(.noticeContext(completedDeliveries: deliveries, offers: offers, tip: false))
     }
 
     private func upperBands(_ grid: PickerGrid) -> CGFloat {
@@ -271,24 +291,17 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (hasNotice ? grid.status : 0) + (showsFooter || practicing ? 1 + grid.footer : 0)
+        noticeHeight(grid) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
-    /// The panel's height follows its content, as Spotlight's does.
+    /// The panel keeps one height while it is open: the field, a results band and the footer.
+    /// A hint or a notice takes its room from the results, so nothing jumps as results change.
     func height(_ grid: PickerGrid) -> CGFloat {
-        var height = upperBands(grid) + lowerBands(grid)
-        if let empty = screen?.empty { height += 1 + emptyHeight(empty.kind, grid: grid) }
-        else if showsList { height += 1 + resultsLayout(in: .zero, grid: grid).preferredHeight }
-        return ceil(height)
+        ceil(grid.header + 1 + max(PickerResultsLayout.band(grid: grid, density: density), grid.empty) + 1 + grid.footer)
     }
 
-    private func emptyHeight(_ state: PickerEmptyKind, grid: PickerGrid) -> CGFloat {
-        if state == .noMatches, let previousResultsHeight { return previousResultsHeight * grid.s }
-        return grid.empty
-    }
-
-    func emptyViewport(_ state: PickerEmptyKind, in size: CGSize, grid: PickerGrid) -> CGFloat {
-        min(emptyHeight(state, grid: grid), max(0, size.height - upperBands(grid) - 1 - lowerBands(grid)))
+    func emptyViewport(in size: CGSize, grid: PickerGrid) -> CGFloat {
+        max(0, size.height - upperBands(grid) - 1 - lowerBands(grid))
     }
 
     func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
@@ -317,7 +330,6 @@ final class PickerStore: ObservableObject {
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
-        previousResultsHeight = nil
         let (site, selection) = capture()
         if let loginOffer {
             availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
@@ -384,8 +396,7 @@ final class PickerStore: ObservableObject {
                 // A draft or early keystroke can hide the original selection.
                 if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
                 refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
-                let openingTextPercent = hasTemporaryTextSize ? textPercent : (opened.largerText ? 150 : 100)
-                let context = presentation(textPercent: openingTextPercent)
+                let context = presentation()
                 let presented = try await engine.act(.presentation(presentation: context))
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
@@ -396,11 +407,12 @@ final class PickerStore: ObservableObject {
                 catalog = opened
                 appearance = opened.appearance
                 density = opened.density
-                if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
+                textSize = opened.textSize
+                savedSize = opened.textSize
                 isOpening = false
                 query = presented.query
                 apply(presented)
-                let updated = presentation(textPercent: openingTextPercent)
+                let updated = presentation()
                 if context.copy != updated.copy { send(.presentation(presentation: updated)) }
                 shownPrompt = nil
                 updateNoticeContext()
@@ -484,24 +496,49 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func applySettings(_ settings: SettingsResult, resetTextSize: Bool) {
+    func applySettings(_ settings: SettingsResult) {
         appearance = settings.preferences.appearance
         density = settings.preferences.density
-        if resetTextSize { hasTemporaryTextSize = false }
-        if !hasTemporaryTextSize { textPercent = settings.preferences.largerText ? 150 : 100 }
+        textSize = settings.preferences.textSize
+        savedSize = settings.preferences.textSize
     }
 
-    private func presentation(textPercent: Int) -> PickerPresentation {
+    private func presentation() -> PickerPresentation {
         PickerPresentation(copy: PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision),
                            hasPreviousZotero: hasPreviousZotero, noticeSurface: .delivery,
                            targetName: pinnedDestination?.name ?? targetName,
-                           textPercent: UInt64(textPercent), zoteroPresence: discoveredZotero)
+                           zoteroPresence: discoveredZotero)
     }
 
-    func changeSize(_ offset: Int) {
-        hasTemporaryTextSize = true
-        textPercent = min(200, max(100, textPercent + offset))
-        send(.presentation(presentation: presentation(textPercent: textPercent)))
+    /// Saves the next size in the order Settings lists them; the engine's
+    /// reply redraws the picker and its actions.
+    func changeSize(_ step: Int) {
+        let sizes = SettingsDeclaration.textSizes
+        guard let here = sizes.firstIndex(of: textSize) else { return }
+        saveSize(sizes[min(max(here + step, 0), sizes.count - 1)])
+    }
+
+    func resetSize() { saveSize(.default) }
+
+    private func saveSize(_ size: TextSize) {
+        guard size != textSize else { return }
+        sizeStep += 1
+        let step = sizeStep
+        textSize = size
+        Task { [engine] in
+            _ = try? await engine.setPreference(.textSize, .string(size.rawValue))
+            // Read back what the file holds: a refused write or a reset meanwhile wins over this step,
+            // and only the newest step redraws.
+            let saved = try? await engine.readSettings()
+            guard step == sizeStep else { return }
+            guard let saved else {
+                textSize = savedSize
+                return
+            }
+            applySettings(saved)
+            didSaveSettings?(saved)
+            send(.presentation(presentation: presentation()))
+        }
     }
 
     // MARK: Practice
@@ -530,7 +567,7 @@ final class PickerStore: ObservableObject {
             do {
                 await closing?.value
                 try Task.checkCancellation()
-                let reply = try await practiceEngine.practice(.open(language: opening.language))
+                let reply = try await practiceEngine.openPractice(opening.language)
                 try Task.checkCancellation()
                 isOpening = false
                 practiceResult = reply
@@ -692,6 +729,8 @@ final class PickerStore: ObservableObject {
                 }
                 failure = .operation(error)
                 pendingReturn = nil
+                // An add waiting behind a refused search or move would take the wrong row.
+                outbox.removeAll { if case .add = $0 { true } else { false } }
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -721,11 +760,6 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
         let previous = state
-        if showsList, next.sections.allSatisfy({ $0.rows.isEmpty }) {
-            let layout = resultsLayout
-            let height = layout.viewport.height > 0 ? layout.viewport.height : layout.preferredHeight
-            previousResultsHeight = height / scale
-        }
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
@@ -745,9 +779,11 @@ final class PickerStore: ObservableObject {
         send(.highlight(item: item))
     }
 
-    /// Tab: what is typed and highlighted joins the citation; the field clears.
+    /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
         guard !practicing, !rows.isEmpty, editing == nil else { return }
+        // A row already added stays as it is, and so does the search.
+        if settled, let highlight, isAdded(highlight) { return }
         query = ""
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -871,7 +907,7 @@ final class PickerStore: ObservableObject {
             ? IbisTargetChanged
             : nativePasteDecision(targetPID ?? 0, enabled, copyPreservingSelection)
         if updateNotice, pasteDecision != previous {
-            send(.presentation(presentation: presentation(textPercent: textPercent)))
+            send(.presentation(presentation: presentation()))
         }
     }
 
@@ -880,7 +916,9 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false) {
-        deliver(copyOnly: copyOnly, shown: pasteDecision)
+        // A footer still waiting for the engine says Copy, so this Return copies.
+        let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
+        deliver(copyOnly: copyOnly, shown: shown)
     }
 
     private func deliver(copyOnly: Bool, shown: IbisDelivery?) {
@@ -892,6 +930,7 @@ final class PickerStore: ObservableObject {
         }
         if practicing { completePractice(); return }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
+        let footer = pasteDecision
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
@@ -924,7 +963,9 @@ final class PickerStore: ObservableObject {
                     let reason = result == IbisCopied && !copyOnly && current != IbisPasted
                         ? current ?? result : result
                     didCopy?(PickerPasteFeedback.copied(reason))
-                    if !copyOnly, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                    // Only a paste that macOS refused asks for access. A Return under Copy copies and
+                    // says so; the notice's Turn On Pasting… opens the guide.
+                    if request.paste, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
                         needsPasteAccess?()
                     } else {
                         didDeliver?()
@@ -943,6 +984,11 @@ final class PickerStore: ObservableObject {
             if delivery == attempt {
                 delivery = nil
                 isDelivering = false
+                // The picker is still open after a failed Return: its footer catches up with
+                // the decision checked at Return, so the next Return does what it says.
+                if pasteDecision != footer {
+                    send(.presentation(presentation: presentation()))
+                }
             }
         }
     }
@@ -963,7 +1009,7 @@ final class PickerStore: ObservableObject {
 
     /// The session as the engine holds it now, read without changing it.
     private func refreshState(_ attempt: UUID) async {
-        guard let opening, let saved = try? await engine.changeFormat(.readOnly, for: opening),
+        guard let opening, let saved = try? await engine.readFormat(for: opening),
               delivery == attempt else { return }
         apply(saved)
     }
@@ -975,14 +1021,14 @@ final class PickerStore: ObservableObject {
         send(.useFormat(id: id))
     }
 
-    func rememberFormat(_ id: String) { changeFormat(remember: id, forget: nil) }
-    func forgetFormat() { changeFormat(remember: nil, forget: true) }
+    func rememberFormat(_ id: String) { changeFormat { .remember(expected: $0, format: id) } }
+    func forgetFormat() { changeFormat { .forget(expected: $0) } }
 
-    private func changeFormat(remember: String?, forget: Bool?) {
+    private func changeFormat(_ change: (PickerFormatScope) -> PickerChangeFormatRequest) {
         guard canRun(.format), let opening, let scope = formatScope, scope.project == nil,
               scope.remembersFor != nil else { return }
         isChangingFormat = true
-        let request = PickerChangeFormatRequest(expected: scope, forget: forget, remember: remember)
+        let request = change(scope)
         Task {
             do {
                 let next = try await engine.changeFormat(request, for: opening)
@@ -991,7 +1037,7 @@ final class PickerStore: ObservableObject {
             } catch {
                 isChangingFormat = false
                 failure = .operation(error)
-                if let saved = try? await engine.changeFormat(.readOnly, for: opening) { apply(saved) }
+                if let saved = try? await engine.readFormat(for: opening) { apply(saved) }
             }
         }
     }
@@ -1121,7 +1167,7 @@ extension PickerDetails {
 
 func pickerError(_ error: Error) -> String {
     (error as? DaemonError)?.errorDescription
-        ?? (error as? EngineClient.Rejected)?.zoteroDescription
+        ?? (error as? EngineClient.Rejected)?.data.text
         ?? PickerWords.text(.requestFailed)
 }
 

@@ -16,6 +16,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
+/// The settings every native picker reads and writes.
+const PICKER_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
 
 struct Home(tempfile::TempDir);
 
@@ -885,8 +887,34 @@ fn shell_replies_are_captured_for_the_shells() {
         "settings-change.refused",
         shell_turn(engine, "settings/change", missing),
     ));
+    let notes = home.0.path().join("notes.txt");
+    std::fs::write(&notes, "just some invented words\n").unwrap();
+    let not_a_library = json!({"operation":"choose-file","file":notes});
+    transcripts.push((
+        "settings-change.not-a-library",
+        shell_turn(engine, "settings/change", not_a_library),
+    ));
     let dark = json!({"operation":"set","key":"appearance","value":"dark"});
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
+    let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
+    transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+    transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
+    let reset = json!({"operation":"reset-all"});
+    let turn = shell_turn(engine, "settings/change", reset);
+    assert_eq!(
+        reply(&turn)["result"]["preferences"]["appearance"],
+        "system",
+        "{turn:?}"
+    );
+    assert!(
+        reply(&turn)["result"]["libraries"][0].is_object(),
+        "the library stays: {turn:?}"
+    );
+    transcripts.push(("settings-change.reset-all", turn));
+    transcripts.push((
+        "settings-search",
+        shell_turn(engine, "settings/search", json!({"query":"library"})),
+    ));
     let app = json!({"app":"com.example.writer"});
     transcripts.push((
         "picker-capture-policy",
@@ -902,7 +930,16 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
-    transcripts.push(("picker-format", shell_turn(engine, "picker/format", json!({}))));
+    let format = shell_turn(engine, "picker/format", json!({}));
+    let expected = reply(&format)["result"]["format_scope"].clone();
+    assert!(expected["remembers_for"].is_string(), "{format:?}");
+    transcripts.push(("picker-format", format));
+    // Remembering the format in use keeps later turns' text as it was.
+    let remember = json!({"action":"remember","format":expected["format"],"expected":expected});
+    transcripts.push((
+        "picker-change-format",
+        shell_turn(engine, "picker/change-format", remember),
+    ));
     transcripts.push((
         "picker-act.add",
         shell_turn(engine, "picker/act", json!({"intent":"add"})),
@@ -937,8 +974,11 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-practice.refused",
         shell_turn(engine, "picker/practice", complete.clone()),
     ));
-    let practice = json!({"action":"open","language":"en-US"});
-    transcripts.push(("picker-practice", shell_turn(engine, "picker/practice", practice)));
+    let practice = json!({"language":"en-US"});
+    transcripts.push((
+        "picker-practice-open",
+        shell_turn(engine, "picker/practice-open", practice),
+    ));
     let dismiss = json!({"intent":"dismiss"});
     transcripts.push((
         "picker-act.refused-in-practice",
@@ -1001,6 +1041,28 @@ fn shell_wire_examples_hold_on_a_private_engine() {
     }
 }
 
+/// A library chosen in a native picker is the one the command line and MCP
+/// read with `--app-libraries`: both name the same settings file.
+#[test]
+fn a_library_chosen_in_the_picker_is_the_apps_library() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(&library, "@book{lantern,title={Invented Lantern},year={2026}}\n").unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
+    assert!(chosen.get("result").is_some(), "{chosen}");
+    engine.close();
+    assert!(home.config().join(PICKER_PROFILE).join("settings.json").is_file());
+
+    let output = home
+        .command()
+        .args(["search", "lantern", "--app-libraries", "--keys"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "lantern");
+}
+
 /// A refusal reaches the diagnostics report as its method and `Problem` code,
 /// before the turn flattens it, and the open library only by kind and counts.
 #[test]
@@ -1037,7 +1099,8 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
 
 /// The same picker turns, from search through Copy, on an engine of the
 /// shell's own and through the relay: the same citation, refusals and
-/// outcomes. The relay copies only even when it falls back to a private engine.
+/// outcomes. Outside Windows the relay copies only, even when it falls back to
+/// a private engine; on Windows it pastes, holding the delivery fence.
 #[test]
 fn a_warm_picker_copies_as_the_private_engine_does() {
     use ibis_core::destination::{AppId, AppPaste, System};
@@ -1063,7 +1126,9 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         ("__picker_daemon", true),
         ("__picker_daemon", false),
     ] {
-        let copy_only = mode == "__picker_daemon";
+        let relay = mode == "__picker_daemon";
+        // The WinUI picker pastes through the relay; the others only copy.
+        let copy_only = relay && system != System::Windows;
         let home = Home::new();
         let library = home.0.path().join("invented.bib");
         std::fs::write(
@@ -1075,7 +1140,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             ),
         )
         .unwrap();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         std::fs::create_dir_all(&profile).unwrap();
         let settings = profile.join("settings.json");
         std::fs::write(
@@ -1089,8 +1154,8 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             .unwrap();
         let paste_lock = profile.join("apps.json.delivery.lock");
         std::fs::remove_file(&paste_lock).unwrap();
-        let _daemon = copy_only.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
-        let _held = if copy_only && !warm {
+        let _daemon = relay.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let _held = if relay && !warm {
             (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
         } else {
             Vec::new()
@@ -1139,6 +1204,20 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
         let mut engine = PrivateEngine::start_with_mode(&home, mode);
         engine.call("picker/open", open);
         let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
+        if warm && system == System::Windows {
+            // Someone else holds the delivery fence: the relay refuses the turn
+            // itself rather than lend the engine their fence for it.
+            let fence = std::fs::read_dir(home.0.path().join("cache").join("ibis"))
+                .unwrap()
+                .map(|entry| entry.unwrap().path().join("delivery"))
+                .find(|path| path.exists())
+                .expect("the relay's delivery fence");
+            let holder = std::fs::OpenOptions::new().read(true).write(true).open(&fence).unwrap();
+            holder.try_lock().unwrap();
+            let busy = engine.reply("picker/deliver", deliver(&preview, '7'));
+            assert_eq!(refusal(&busy), "cancelled", "{busy}");
+            drop(holder);
+        }
         let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
         write_frame(&mut engine.input, &json!(true)).unwrap();
         engine.call("picker/act", search("bridge"));
@@ -1169,6 +1248,48 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     assert_eq!(outcomes[0], outcomes[2]);
     assert_eq!(outcomes[0]["recorded"], json!([0, 1, 1, 2]), "{}", outcomes[0]);
     assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
+}
+
+/// Which methods a picker connection answers: every shell method and nothing
+/// else, on its own engine and on the warm one; while practising, only an
+/// opening or the practice.
+#[test]
+fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
+    use ibis_engine::ShellMethod;
+    const UNKNOWN: i64 = -32601;
+    for mode in ["__picker_stdio", "__picker_daemon"] {
+        let home = Home::new();
+        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let code = |engine: &mut PrivateEngine, method: &str| {
+            engine.reply(method, json!({"invented":true}))["error"]["code"].clone()
+        };
+        for method in ShellMethod::ALL {
+            assert_ne!(
+                code(&mut engine, method.as_str()),
+                UNKNOWN,
+                "{mode} {}",
+                method.as_str()
+            );
+        }
+        for method in ["search", "cite", "schema", "picker/unknown"] {
+            assert_eq!(code(&mut engine, method), UNKNOWN, "{mode} {method}");
+        }
+        engine.call("picker/practice-open", json!({"language":"en-US"}));
+        for method in ShellMethod::ALL {
+            let answered = matches!(
+                method,
+                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+            );
+            assert_eq!(
+                code(&mut engine, method.as_str()) != UNKNOWN,
+                answered,
+                "{mode} {} while practising",
+                method.as_str()
+            );
+        }
+        engine.close();
+    }
 }
 
 #[cfg(unix)]
@@ -1215,7 +1336,7 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
     let home = Home::new();
     let library = home.library();
     let older = home.older_build();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(
         profile.join("settings.json"),
@@ -1288,7 +1409,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     for saved_library in [false, true] {
         let home = Home::new();
         let file = home.library();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         let paths = ["settings.json", "recents.json", "picker-draft.json", "deliveries.json"];
         let saved_files = || {
             paths.map(|name| match std::fs::read(profile.join(name)) {
@@ -1340,12 +1461,9 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let refused = engine.reply(
-            "picker/practice",
-            json!({"action":"open","language":"en-US","file":file}),
-        );
+        let refused = engine.reply("picker/practice-open", json!({"language":"en-US","file":file}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let opened = engine.call("picker/practice", json!({"action":"open","language":"en-US"}));
+        let opened = engine.call("picker/practice-open", json!({"language":"en-US"}));
         assert!(opened["preview"].is_null());
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
@@ -1416,13 +1534,63 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 }
 
 #[test]
+fn settings_changes_reach_the_open_picker_and_practice() {
+    let home = Home::new();
+    let file = home.library();
+    let mut engine = PrivateEngine::start(&home);
+    let set = |key: &str, value: Value| json!({"operation":"set","key":key,"value":value});
+    let size_actions = |state: &Value| {
+        let actions = state["screen"]["actions"].as_array().unwrap();
+        ["larger-text", "smaller-text", "reset-text-size"].map(|id| {
+            actions
+                .iter()
+                .find(|action| action["id"] == id)
+                .map(|action| action["enabled"].clone())
+        })
+    };
+    engine.call("settings/change", json!({"operation":"choose-file","file":file}));
+    engine.call("settings/change", set("text_size", json!("larger")));
+    let ordinary = engine.call("picker/open", json!({"language":"en-US"}));
+    let practice = engine.call("picker/practice-open", json!({"language":"en-US"}));
+    assert_eq!(size_actions(&practice["state"]), size_actions(&ordinary["state"]));
+    assert_eq!(
+        size_actions(&practice["state"])[0],
+        Some(json!(false)),
+        "Larger is already chosen"
+    );
+
+    // A row detail turned off reaches the rows already found.
+    engine.call("picker/open", json!({"language":"en-US"}));
+    let search = json!({"intent":"type","query":"lantern"});
+    let found = engine.call("picker/act", search.clone());
+    let byline = |state: &Value| state["sections"][0]["rows"][0]["bylines"].clone();
+    assert_ne!(byline(&found), json!([]));
+    engine.call("settings/change", set("row_authors", json!(false)));
+    // The preview already shown still delivers.
+    let shown = &found["preview"];
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket": shown["ticket"], "content_hash": shown["content_hash"],
+            "paste": false, "delivery":"0123456789abcdef0123456789abcdee"
+        }),
+    );
+    assert_eq!(grant["text"], shown["text"]);
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
+    assert_eq!(byline(&moved), json!([]));
+
+    engine.close();
+}
+
+#[test]
 fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     use ibis_core::destination::{AppId, AppPaste, System};
     use ibis_engine::grants::Grants;
     use std::fs;
 
     let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     fs::create_dir_all(&profile).unwrap();
     let settings = profile.join("settings.json");
     let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
@@ -1496,7 +1664,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
     };
     let app = AppId { system, id: id.into() };
     let identity = "1".repeat(64);
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let grants = Grants::beside(&settings);
     Owner::open(settings)
         .change(|saved| {
@@ -1726,7 +1894,7 @@ fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
     let home = Home::new();
     let library = home.library();
     let delivery = "0123456789abcdef0123456789abcdef";
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,
         id: PASTE_TARGET.into(),
@@ -1752,7 +1920,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
 
     let home = Home::new();
     let library = home.library();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     let settings = profile.join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,
@@ -1819,4 +1987,35 @@ fn each_installation_keeps_its_own_engine_and_an_update_in_place_shares_one() {
             &Endpoint::installation(Path::new(IBIS))
         )
     );
+}
+
+/// Settings refuses a file that is not a library with a reason the shell can word.
+#[test]
+fn choosing_a_file_that_is_not_a_library_says_why() {
+    let home = Home::new();
+    let mut engine = PrivateEngine::start(&home);
+    let cases: [(&str, &[u8]); 4] = [
+        ("notes.txt", b"just some invented words\n"),
+        ("data.json", b"{\"not\":\"csl\"}"),
+        ("picture.png", &[0x89, 0x50, 0x4e, 0x47, 0, 0, 0xff, 0xfe]),
+        ("folder", b""),
+    ];
+    for (name, bytes) in cases {
+        let file = home.0.path().join(name);
+        if name == "folder" {
+            std::fs::create_dir(&file).unwrap();
+        } else {
+            std::fs::write(&file, bytes).unwrap();
+        }
+        let reply = engine.reply("settings/change", json!({"operation":"choose-file","file":file}));
+        let error = &reply["error"]["data"];
+        assert_eq!(error["reason"], "unknown-format", "{name}: {reply}");
+        assert!(
+            error["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("Choose another file")),
+            "{name}: {reply}"
+        );
+    }
+    engine.close();
 }

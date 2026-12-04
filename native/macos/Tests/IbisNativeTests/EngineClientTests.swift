@@ -52,7 +52,7 @@ final class EngineClientTests: XCTestCase {
                                         reload: nil, resume: nil, site: nil)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
-        let practice = try await picker.practice(.open(language: .enUS))
+        let practice = try await picker.openPractice(.enUS)
         XCTAssertEqual(practice.state.query, "")
         let search = try await picker.practice(.type(query: "lantern"))
         XCTAssertEqual(search.preview?.text, "(Vale, 2024) [Sample]")
@@ -161,10 +161,10 @@ final class EngineClientTests: XCTestCase {
         case "$request" in
           *shortcut*)
             echo write >> "$(dirname "$0")/calls"
-            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
+            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
-            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"version":"fixture"}}' ;;
+            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}' ;;
         esac
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -186,7 +186,7 @@ final class EngineClientTests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsFormConfirmsLostPreferenceReplyBeforeResettingZoom() async throws {
+    func testSettingsFormConfirmsLostPreferenceReply() async throws {
         let fixture = try Fixture()
         let helper = fixture.root.appendingPathComponent("preferences-engine")
         let calls = fixture.root.appendingPathComponent("calls")
@@ -206,38 +206,72 @@ final class EngineClientTests: XCTestCase {
               echo drop >> "$calls"
               exit 0
             fi
-            preferences='"preferences":{"appearance":"dark","density":"comfortable","larger_text":true,"paste":false,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"dark","density":"comfortable","text_size":"larger","row_authors":true,"row_year":true,"row_venue":true,"paste":false,"give_back_clipboard":false}'
           else
-            preferences='"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false}'
           fi
           echo read >> "$calls"
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-          reply='{"jsonrpc":"2.0","id":'"$id"',"result":{'"$preferences"',"libraries":[],"library_extensions":[],"version":"fixture"}}'
+          reply='{"jsonrpc":"2.0","id":'"$id"',"result":{'"$preferences"',"libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}'
           printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         done
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        var textResets: [Bool] = []
-        let preferences = NativePreferences(engine: fixture.client(binary: helper)) { _, resetText in
-            textResets.append(resetText)
-        }
+        var applied = 0
+        let preferences = SettingsModel(engine: fixture.client(binary: helper), defaults: TestDefaults()) { _ in applied += 1 }
         preferences.read()
         try await eventually { !preferences.busy }
-        XCTAssertEqual(preferences.saved?.preferences.largerText, false)
+        XCTAssertEqual(preferences.saved?.preferences.textSize, .default)
 
-        preferences.change(.largerText, .boolean(true))
+        preferences.change(.textSize, .choice(TextSize.larger))
         try await eventually { !preferences.busy }
-        XCTAssertEqual(preferences.saved?.preferences.largerText, true)
+        XCTAssertEqual(preferences.saved?.preferences.textSize, .larger)
         XCTAssertNil(preferences.problem)
-        XCTAssertEqual(textResets, [false, true])
+        XCTAssertEqual(applied, 2)
 
         // The engine saved something, but not the requested value.
         preferences.change(.paste, .boolean(true))
         try await eventually { !preferences.busy }
         XCTAssertEqual(preferences.problem, PickerWords.text(.settingsSaveFailed))
         XCTAssertEqual(preferences.saved?.preferences.paste, false)
-        XCTAssertEqual(textResets, [false, true, false])
+        XCTAssertEqual(applied, 3)
         XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\ndrop\ndrop\nread\nwrite\nread\nread\n")
+    }
+
+    @MainActor
+    func testAdvancedRowsOpenTheSettingsFileAndResetKeepsTheLibrary() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.chooseLibrary(fixture.library)
+        _ = try await engine.setPreference(.paste, .boolean(false))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
+        var opened: [URL] = []
+        var applied: [SettingsResult] = []
+        let preferences = SettingsModel(engine: engine, defaults: TestDefaults(), openFile: { opened.append($0) }) {
+            applied.append($0)
+        }
+
+        preferences.openSettingsFile()
+        try await eventually { !preferences.busy && !opened.isEmpty }
+        XCTAssertEqual(opened.map(\.lastPathComponent), ["settings.json"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.settings.path))
+
+        preferences.resetAll()
+        try await eventually { !preferences.busy && applied.count == 1 }
+        let reset = try XCTUnwrap(preferences.saved)
+        XCTAssertTrue(reset.preferences.paste)
+        XCTAssertEqual(reset.preferences.textSize, .default)
+        XCTAssertEqual(reset.libraries.count, 1, "the library stays chosen")
+
+        // A file that no longer reads can still be opened for repair, and is left as it was.
+        try "{ incomplete".write(to: fixture.settings, atomically: true, encoding: .utf8)
+        preferences.read()
+        try await eventually { !preferences.busy && preferences.saved == nil && preferences.file?.note != nil }
+        XCTAssertNotNil(preferences.problem)
+        preferences.openSettingsFile()
+        try await eventually { opened.count == 2 }
+        XCTAssertEqual(try String(contentsOf: fixture.settings, encoding: .utf8), "{ incomplete")
     }
 
     @MainActor
@@ -289,7 +323,7 @@ final class EngineClientTests: XCTestCase {
         discovery=''
         [ "$operation" != discover ] || discovery=',"zotero_presence":"available"'
         id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","larger_text":false,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"version":"fixture"'"$discovery"'}}'
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"'"$discovery"'}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
@@ -347,7 +381,7 @@ final class EngineClientTests: XCTestCase {
         let text = fixture.opening
         let initial = try await client.open(text).formatScope
         let storedReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: initial, forget: nil, remember: "modern-language-association"), for: text
+            .remember(expected: initial, format: "modern-language-association"), for: text
         )
         let stored = try XCTUnwrap(storedReply.formatScope)
         XCTAssertEqual(stored.format, "modern-language-association")
@@ -363,7 +397,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(latex.remembersFor, "overleaf.com")
         XCTAssertNil(latex.rememberedFor)
         let savedSiteReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: latex, forget: nil, remember: "pandoc"), for: overleaf
+            .remember(expected: latex, format: "pandoc"), for: overleaf
         )
         let savedSite = try XCTUnwrap(savedSiteReply.formatScope)
         XCTAssertEqual(savedSite.rememberedFor, "overleaf.com")
@@ -372,7 +406,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNil(docs.rememberedFor)
         do {
             _ = try await client.changeFormat(
-                PickerChangeFormatRequest(expected: savedSite, forget: true, remember: nil), for: overleaf
+                .forget(expected: savedSite), for: overleaf
             )
             XCTFail("An earlier opening must never change the new destination.")
         } catch { }
@@ -383,7 +417,7 @@ final class EngineClientTests: XCTestCase {
         let reopened = try await otherClient.open(overleaf).formatScope
         XCTAssertEqual(reopened, savedSite)
         let resetReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: reopened, forget: true, remember: nil), for: overleaf
+            .forget(expected: reopened), for: overleaf
         )
         let reset = try XCTUnwrap(resetReply.formatScope)
         XCTAssertEqual(reset, latex)
@@ -395,7 +429,7 @@ final class EngineClientTests: XCTestCase {
         let preview = try XCTUnwrap(search.preview)
         XCTAssertNil(preview.problem)
         let changedReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: originalApp, forget: nil, remember: "apa"), for: text
+            .remember(expected: originalApp, format: "apa"), for: text
         )
         let changed = try XCTUnwrap(changedReply.formatScope)
         do {
@@ -409,7 +443,7 @@ final class EngineClientTests: XCTestCase {
         } catch let error as DaemonError {
             XCTAssertEqual(error, .changed)
         }
-        let refreshed = try await client.changeFormat(.readOnly, for: text).formatScope
+        let refreshed = try await client.readFormat(for: text).formatScope
         XCTAssertEqual(refreshed, changed)
     }
 
@@ -419,13 +453,14 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let client = fixture.client()
         let initial = try await client.readSettings()
-        XCTAssertEqual(initial.preferences.density, .compact)
+        XCTAssertEqual(initial.preferences.density, .comfortable)
         XCTAssertTrue(initial.preferences.paste)
         XCTAssertNil(initial.shortcut)
         let shortcut = "Control+Alt+Shift+Command+F18"
         _ = try await client.setPreference(.appearance, .string(Appearance.dark.rawValue))
         _ = try await client.setPreference(.density, .string(Density.comfortable.rawValue))
-        _ = try await client.setPreference(.largerText, .boolean(true))
+        _ = try await client.setPreference(.textSize, .choice(TextSize.larger))
+        _ = try await client.setPreference(.rowVenue, .boolean(false))
         _ = try await client.setPreference(.paste, .boolean(false))
         let saved = try await client.setShortcut(shortcut)
         XCTAssertEqual(saved.preferences.density, .comfortable)
@@ -438,7 +473,7 @@ final class EngineClientTests: XCTestCase {
         let opened = try await reader.open(fixture.opening)
         XCTAssertEqual(opened.appearance, .dark)
         XCTAssertEqual(opened.density, .comfortable)
-        XCTAssertTrue(opened.largerText)
+        XCTAssertEqual(opened.textSize, .larger)
         XCTAssertFalse(opened.pasteEnabled)
         _ = try await reader.setShortcut(nil)
         let reset = try await client.readSettings()

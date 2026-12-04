@@ -25,6 +25,9 @@ choice recorded in #2137.
    and ends by teaching the shortcut. macOS asks for paste permission at the
    first real paste. This replaces the native rule that offered practice only
    with no library.
+   2026-12-04: on first run, when no library is saved, every shell opens a
+   Welcome window with the engine's four steps (library, paste, shortcut, try
+   it), also in the Help menu; practice in the picker stays as the try-it step.
 4. **Faster interface work.** Separate risky effects from ordinary UI work
    so review can focus on the security boundary. The review gate is retired
    by [0075](0075-solo-project.md); see

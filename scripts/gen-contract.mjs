@@ -5,10 +5,15 @@
 
 const identifier = /^[a-zA-Z_]\w*$/;
 const SCALARS = new Set(["boolean", "string", "integer"]);
+// How a method's turn runs: a read may be sent again after a reconnect; a
+// change or a held delivery never is.
+const TURNS = new Set(["read", "change", "held"]);
 
 /**
  * The methods and named types of a contract, from each method's request and
- * reply schemas. Types are sorted by name.
+ * reply schemas and its refusal's. Each method keeps its wire name, turn and
+ * catalogue line.
+ * Types are sorted by name.
  *
  * Property types: `{ kind: "ref", name }`, `{ kind: "optional", inner }`,
  * `{ kind: "array", inner }`, `{ kind: "string" }`, `{ kind: "boolean" }` and
@@ -80,7 +85,10 @@ export function contractShapes(methods) {
       return { kind: "union", tag, variants: schema.oneOf.map((part) =>
         ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
     }
-    if (schema.type === "object" && schema.properties) return { kind: "record", fields: fields(schema) };
+    // A record with no fields is a closed object, such as a request with no parameters.
+    if (schema.type === "object" && (schema.properties || schema.additionalProperties === false)) {
+      return { kind: "record", fields: fields({ properties: {}, ...schema }) };
+    }
     const kinds = scalarKinds(schema);
     if (kinds) return { kind: "scalars", kinds };
     return { kind: "alias", type: property(schema) };
@@ -103,7 +111,11 @@ export function contractShapes(methods) {
     return tags.length === 1 ? tags[0] : undefined;
   }
 
-  const calls = methods.map(({ method, params, result }) => ({ method, params: root(params), result: root(result) }));
+  const calls = methods.map(({ method, turn, docs, params, result, error }) => {
+    if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
+    if (!error) throw new Error(`${method} needs a refusal schema`);
+    return { method, turn, docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
+  });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));
   return { methods: calls, types };

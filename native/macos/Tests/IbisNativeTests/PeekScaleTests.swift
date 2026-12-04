@@ -38,8 +38,8 @@ final class PeekScaleTests: XCTestCase {
         }
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
-        let visible = CGRect(x: screen.visibleFrame.midX - 640, y: screen.visibleFrame.midY - 450,
-                             width: 1280, height: 900)
+        // The display's own area, so placement and the window server agree on every machine.
+        let visible = screen.visibleFrame
 
         for appearance in [Appearance.light, .dark] {
             try await checkPeek(appearance: appearance, screen: screen, visible: visible)
@@ -56,7 +56,7 @@ final class PeekScaleTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         _ = try await engine.setPreference(.appearance, .choice(appearance))
-        _ = try await engine.setPreference(.largerText, .boolean(false))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.default))
         let store = PickerStore(engine: engine, file: fixture.library)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults(), visibleFrame: { _ in visible })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
@@ -77,6 +77,8 @@ final class PeekScaleTests: XCTestCase {
             panel.sendEvent(event)
         }
 
+        func enabled(_ id: PickerActionId) -> Bool? { store.state?.screen.actions.first { $0.id == id }?.enabled }
+
         let first = try XCTUnwrap(store.rows.first?.id)
         let second = try XCTUnwrap(store.rows.last?.id)
         try press("y", key: 16, flags: .command)
@@ -94,8 +96,10 @@ final class PeekScaleTests: XCTestCase {
             XCTAssertTrue(visible.contains(peek.frame))
             let expected = PanelPlacement.beside(size: peek.frame.size, anchor: panel.frame, within: visible,
                                                  direction: NSApp.userInterfaceLayoutDirection)
-            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1)
-            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1)
+            let placed = "\(appearance), scale \(scale): visible \(visible), picker \(panel.frame), Peek \(peek.frame)"
+                + ", Peek fits \(peek.contentView?.fittingSize ?? .zero)"
+            XCTAssertEqual(peek.frame.minX, expected.minX, accuracy: 1, placed)
+            XCTAssertEqual(peek.frame.minY, expected.minY, accuracy: 1, placed)
             XCTAssertEqual(peek.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]),
                            appearance == .light ? .aqua : .darkAqua)
             XCTAssertTrue(panel.isKeyWindow)
@@ -104,12 +108,17 @@ final class PeekScaleTests: XCTestCase {
         }
 
         var heights: [CGFloat] = []
-        for scale: CGFloat in [1, 1.5, 2] {
+        for scale: CGFloat in [1, 1.5, 0.85] {
             if scale == 1.5 {
-                let saved = try await engine.setPreference(.largerText, .boolean(true))
-                store.applySettings(saved, resetTextSize: true)
-            } else if scale == 2 {
-                for _ in 0..<5 { try press("=", key: 24, flags: .command) }
+                // ⌘= steps to the next size and saves it; a second press stays at the largest.
+                for _ in 0..<2 { try press("=", key: 24, flags: .command) }
+                // The engine saved it: its next reply turns Larger Text off.
+                try await eventually { store.settled && enabled(.largerText) == false }
+                let larger = try await engine.readSettings()
+                XCTAssertEqual(larger.preferences.textSize, .larger)
+            } else if scale == 0.85 {
+                let saved = try await engine.setPreference(.textSize, .choice(TextSize.smaller))
+                store.applySettings(saved)
             }
             XCTAssertEqual(store.peek, first)
             XCTAssertEqual(store.scale, scale)
@@ -126,14 +135,17 @@ final class PeekScaleTests: XCTestCase {
         }
         // System line metrics vary with point size.
         XCTAssertEqual(heights[1], heights[0] * 1.5, accuracy: heights[0] * 0.1)
-        XCTAssertEqual(heights[2], heights[0] * 2, accuracy: heights[0] * 0.1)
+        XCTAssertEqual(heights[2], heights[0] * 0.85, accuracy: heights[0] * 0.1)
 
         let saved = try await engine.setPreference(.density, .choice(Density.compact))
-        store.applySettings(saved, resetTextSize: false)
-        XCTAssertEqual(store.scale, 2)
-        try await checkFrame(scale: 2)
-        try press("-", key: 27, flags: .command)
-        XCTAssertEqual(store.scale, 1.9)
-        try await checkFrame(scale: 1.9)
+        store.applySettings(saved)
+        XCTAssertEqual(store.scale, 0.85)
+        try await checkFrame(scale: 0.85)
+        try press("0", key: 29, flags: .command)
+        XCTAssertEqual(store.scale, 1)
+        try await checkFrame(scale: 1)
+        try await eventually { store.settled && enabled(.resetTextSize) == false }
+        let reset = try await engine.readSettings()
+        XCTAssertEqual(reset.preferences.textSize, .default)
     }
 }

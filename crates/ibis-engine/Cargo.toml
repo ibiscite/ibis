@@ -32,6 +32,8 @@ unic-langid = "0.9.6"
 # A pack of references travels as one zip file (#1953); stored entries only.
 zip = { version = "9.0.5", default-features = false }
 tempfile = "3.27.0"
+# Zotero's document preferences are checked as XML before Ibis writes them back.
+quick-xml = "=0.42.0"
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # Publish a finished pack directory without replacing an occupied name.
