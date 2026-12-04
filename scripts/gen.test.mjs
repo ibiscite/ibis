@@ -115,6 +115,17 @@ test("a Settings control variant is emitted for both native languages", () => {
   assert.match(nativeSettings(schema, pages, {}, true), /Match\(System\.Action<Choice> onChoice, System\.Action<Switch> onSwitch\)/);
   row.control.default = "true";
   assert.throws(() => nativeSettings(schema, pages, {}), /invalid settings boolean/);
+  row.control.default = true;
+
+  // The Welcome window's steps reuse the rows, in one value beside the pages.
+  const onboarding = { title: "welcome", steps: [{ id: "library", rows: [row] }] };
+  assert.throws(() => nativeSettings(schema, pages, {}, false, new Set(), onboarding), /needs the Onboarding type/);
+  schema.$defs.Onboarding = record({ title: string, steps: array(ref("OnboardingStep")) });
+  schema.$defs.OnboardingStep = record({ id: string, rows: array(ref("SettingsRow")) });
+  assert.match(nativeSettings(schema, pages, {}, false, new Set(), onboarding),
+    /static let onboarding = Onboarding\(\s*title: "welcome",\s*steps: \[\s*OnboardingStep\(/);
+  assert.match(nativeSettings(schema, pages, {}, true, new Set(), onboarding),
+    /internal static readonly Onboarding Onboarding = new Onboarding\(\s*"welcome",\s*\[\s*new OnboardingStep\(/);
 });
 
 test("Swift words reject distinct ids with the same generated identifier", () => {

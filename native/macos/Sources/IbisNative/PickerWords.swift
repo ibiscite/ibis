@@ -178,6 +178,19 @@ enum PickerWord {
     case lookTextSize
     case lookTextSizeDescription
     case lookTextSizeLine
+    case onboardingBack
+    case onboardingDone
+    case onboardingNext
+    case onboardingPasteLine
+    case onboardingPasteTitle
+    case onboardingProgress
+    case onboardingShortcutLine
+    case onboardingShortcutTitle
+    case onboardingTitle
+    case onboardingTryHelp
+    case onboardingTryLabel
+    case onboardingTryLine
+    case onboardingTryTitle
     case paletteWordsChooseSource
     case pickerFindSourceUnnamed
     case pickerLibraryRegion
@@ -225,6 +238,8 @@ enum PickerWord {
     case settingsUpdatesReady
     case settingsUpdatesRestart
     case settingsUpdatesWords
+    case setupSourcesLine
+    case setupSourcesTitle
     case shortcutsActionTextSize
     case shortcutsDescription
     case shortcutsUseDefault
@@ -419,6 +434,19 @@ enum PickerWords {
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .lookTextSizeLine: "Bigger words in Ibis and in Settings.",
+            .onboardingBack: "Back",
+            .onboardingDone: "Done",
+            .onboardingNext: "Continue",
+            .onboardingPasteLine: "macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.",
+            .onboardingPasteTitle: "Let Ibis paste for you",
+            .onboardingProgress: "Step {IBIS_VALUE} of {IBIS_COUNT}",
+            .onboardingShortcutLine: "Press the shortcut wherever you write. Choose another if an app already uses it.",
+            .onboardingShortcutTitle: "Open Ibis from any app",
+            .onboardingTitle: "Welcome to Ibis",
+            .onboardingTryHelp: "Opens Ibis, as the shortcut does.",
+            .onboardingTryLabel: "Search your library",
+            .onboardingTryLine: "Type a few words of a title or an author, then press Return.",
+            .onboardingTryTitle: "Try it",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
             .pickerFindSourceUnnamed: "Find…",
             .pickerLibraryRegion: "Library",
@@ -466,6 +494,8 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
+            .setupSourcesLine: "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
+            .setupSourcesTitle: "Where do your references live?",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",

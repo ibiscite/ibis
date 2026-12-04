@@ -178,14 +178,16 @@ private struct SettingsPaneView: View {
 
 /// One declared row, drawn by its kind of control. Its values come from the engine,
 /// or for a native row from macOS, so a new row of an existing kind needs no Swift.
-/// Each row shows its short help line; the longer help is its tooltip.
-private struct SettingsRowView: View {
+/// Each row shows its short help line; the longer help is its tooltip. Settings and
+/// the Welcome window both draw rows with it.
+struct SettingsRowView: View {
     let row: SettingsRow
     @ObservedObject var model: SettingsModel
     @ObservedObject var shortcuts: OpeningShortcuts
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let fixLibrary: (PickerFix) -> Void
+    @Environment(\.openPicker) private var openPicker
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
@@ -332,6 +334,7 @@ private struct SettingsRowView: View {
         case .allowPaste: model.openPasteAccess()
         case .chooseLibrary: fixLibrary(.chooseLibrary)
         case .checkForUpdates, .installUpdate, .restartToUpdate: model.updates?.perform(action)
+        case .openPicker: openPicker()
         }
     }
 }

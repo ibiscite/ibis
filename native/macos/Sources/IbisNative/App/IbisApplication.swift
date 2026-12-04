@@ -85,6 +85,33 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         settingsWindow = window
         return window
     }
+    private var welcomeWindow: WelcomeWindow?
+
+    private var welcome: WelcomeWindow {
+        if let welcomeWindow { return welcomeWindow }
+        let window = WelcomeWindow(
+            engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
+            updates: updates.status ?? ReviewState.requested?.updateStatus,
+            chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
+            reloadLibrary: { [weak self] in self?.store.reload() },
+            openPicker: { [weak self] in
+                // Once the welcome has closed and Ibis has stepped back, the picker opens over that app.
+                Task { @MainActor in
+                    await Task.yield()
+                    self?.toggle()
+                }
+            },
+            applied: { [weak self] saved, resetText in
+                guard let self else { return }
+                store.applySettings(saved, resetTextSize: resetText)
+                menuState.appliedSettings(saved)
+                statusMenu.update()
+            }
+        )
+        welcomeWindow = window
+        return window
+    }
+
     private lazy var updates = AppUpdates(picker: { [weak self] in
         guard let self else { return nil }
         return (panel, store)
@@ -156,10 +183,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let requests = launchToggleRequests ?? []
         launchToggleRequests = nil
         if let state = ReviewState.requested {
-            Task { await state.run(panel: panel, settings: settings) }
+            Task { await state.run(panel: panel, settings: settings, welcome: { [unowned self] in welcome }) }
         } else {
-            showPicker(for: .launch(event: event, pendingToggle: !requests.isEmpty,
-                                    afterUpdate: afterUpdate != nil, showRequested: launch.show))
+            open(for: .launch(event: event, pendingToggle: !requests.isEmpty,
+                              afterUpdate: afterUpdate != nil, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }
         updates.status?.changed = { [weak self] in self?.updateChanged() }
@@ -199,6 +226,24 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         if hasVisibleWindows, settingsWindow?.window?.isMainWindow == true { return true }
         showPicker(for: .reopen)
         return false
+    }
+
+    /// Ibis opened by itself: the Welcome window on first run, when no library is
+    /// saved yet, and the picker otherwise. A library file given at launch is a library.
+    private func open(for request: PickerOpening) {
+        guard request.shouldShow else { return }
+        guard launch.file == nil else { return showPicker(for: request) }
+        Task {
+            let saved = try? await engine.readSettings()
+            if let saved, WelcomeWindow.isFirstRun(saved), !panel.pickerIsOpen { showWelcome() }
+            else { showPicker(for: request) }
+        }
+    }
+
+    @objc private func showWelcome() {
+        guard !updates.restarting else { return }
+        activateAppWindow()
+        welcome.showWindow(nil)
     }
 
     private func showPicker(for request: PickerOpening) {
@@ -263,6 +308,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         windowItem.submenu = windows
         root.addItem(windowItem)
         let help = NSMenu(title: PickerWords.text(.helpMenu))
+        help.addItem(item(SettingsDeclaration.text(SettingsDeclaration.onboarding.title), action: #selector(showWelcome)))
         help.addItem(item(PickerWords.text(.copyDiagnostics), action: #selector(copyDiagnostics)))
         let helpItem = NSMenuItem()
         helpItem.submenu = help
@@ -447,7 +493,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         chooser.canChooseDirectories = false
         chooser.allowsMultipleSelection = false
         chooser.directoryURL = missing?.deletingLastPathComponent()
-        let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions ?? [] : settings.libraryExtensions)
+        // Settings knows the extensions once it has read; the Welcome window asks Zotero discovery first.
+        let supported = extensions ?? (window == nil ? store.catalog?.libraryExtensions : settingsWindow?.libraryExtensions) ?? []
         chooser.allowedContentTypes = supported.compactMap { UTType(filenameExtension: $0) }
         if window == nil { activateTitledWindow() }
         let fromSettings = window != nil
@@ -483,6 +530,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 statusMenu.update()
                 store.useSavedLibrary()
                 settingsWindow?.didSelectLibrary(saved)
+                welcomeWindow?.didSelectLibrary(saved)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
                     else { panel.summon() }

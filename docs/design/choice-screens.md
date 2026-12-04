@@ -1,18 +1,47 @@
 # First run and choice screens
 
-## Native Mac first run
+## Welcome window
 
-On the first picker opening with no detected library, Return starts **Try
-Sample References**. Type `lantern`, use the arrow keys to select a result,
-and press Return to confirm the citation in Ibis. **Use Your Own Library**
-or ⇧⌘O opens the library chooser from any step. Cancel returns to the
-library choices. Escape closes the picker and ends the exercise. A later
-paste into a writing app follows that app's permission flow. [Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+On first run, when no library is saved yet, Ibis opens the Welcome window
+instead of the picker (the maintainer, 2026-12-04, choice A; decision
+[0071](../decisions/0071-native-consolidation.md) point 3). Help › **Welcome to
+Ibis** opens it again at its first step. A library file given at launch is a
+library, so it does not welcome.
 
-Each later step comes when it is needed, never as a setup checklist (the
-maintainer, 2026-11-29): the library right after the practice; paste permission
-at the first real paste (the helper card on the Mac, the RemoteDesktop prompt on
-GNOME and Plasma, nothing on Windows); Open at Login offered once after the
+The engine declares the steps in `onboarding` beside the Settings panes, so
+every shell shows the same four in the same order, each a title, a line and
+Settings rows drawn by the Settings renderers. A row's status and fix come
+from the engine there as in Settings, and a step whose rows a system cannot
+offer keeps its words.
+
+1. **Where do your references live?** The library row: choose Zotero or a file,
+   or see the saved library's status and its one fix.
+2. **Let Ibis paste for you.** On the Mac, the paste switch and paste access:
+   **Open System Settings** opens the guide, and nothing asks macOS by
+   appearing. Off, or not yet allowed, Ibis copies and you press ⌘V. On Windows
+   and Linux the step explains copying with Ctrl+V.
+3. **Open Ibis from any app.** The shortcut row, which records a new shortcut
+   on the Mac.
+4. **Try it.** **Open Ibis** ends the welcome and opens the picker over the app
+   the person returns to. With no library yet, the picker offers its practice
+   with sample references.
+
+Continue and Back move between steps, Done or Escape closes the window, and a
+dot row with "Step 2 of 4" shows the place.
+
+## The picker's first opening
+
+With no library chosen, the picker itself still starts with the library
+choices below. Return starts **Try Sample References**. Type `lantern`, use the
+arrow keys to select a result, and press Return to confirm the citation in
+Ibis. **Use Your Own Library** or ⇧⌘O opens the library chooser from any step.
+Cancel returns to the library choices. Escape closes the picker and ends the
+exercise. A later paste into a writing app follows that app's permission flow.
+[Native onboarding](https://github.com/ibiscite/ibis/issues/2136).
+
+Beyond the Welcome window, each step comes when it is needed: paste permission
+at the first real paste (the helper card on the Mac, the RemoteDesktop prompt
+on GNOME and Plasma, nothing on Windows); Open at Login offered once after the
 third citation ([#2285](https://github.com/ibiscite/ibis/issues/2285)). Windows
 and Linux follow the same order.
 

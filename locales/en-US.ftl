@@ -1058,6 +1058,36 @@ setup-samples-help = Three invented ones to try
 setup-sample-label = Sample
 setup-sample-title = Sample references
 setup-sample-search-help = Search for “lantern”, choose the lantern gardens reference, then press Enter.
+# The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
+onboarding-title = Welcome to Ibis
+onboarding-progress = Step { $value } of { $count }
+onboarding-back = Back
+onboarding-next = Continue
+onboarding-done = Done
+onboarding-paste-title =
+    { $platform ->
+        [macos] Let Ibis paste for you
+       *[other] You paste with Ctrl+V
+    }
+onboarding-paste-line =
+    { $platform ->
+        [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
+       *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
+    }
+onboarding-shortcut-title = Open Ibis from any app
+onboarding-shortcut-line =
+    { $platform ->
+        [macos] Press the shortcut wherever you write. Choose another if an app already uses it.
+       *[other] Press the shortcut wherever you write. Your system’s settings can change it.
+    }
+onboarding-try-title = Try it
+onboarding-try-line =
+    { $platform ->
+        [macos] Type a few words of a title or an author, then press Return.
+       *[other] Type a few words of a title or an author, then press Enter.
+    }
+onboarding-try-label = Search your library
+onboarding-try-help = Opens Ibis, as the shortcut does.
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.

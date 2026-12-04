@@ -44,6 +44,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const settings = JSON.parse(made("settings-declarations.json"));
   const settingsPages = Object.fromEntries(Object.entries(settings).map(([platform, languages]) =>
     [platform, languages["en-US"].pages]));
+  const onboarding = (platform) => settings[platform]["en-US"].onboarding;
   const settingsWords = (platform) => Object.fromEntries(Object.entries(settings[platform]).map(([language, settings]) =>
     [language, settings.words]));
   const macWords = settingsWords("macos");
@@ -75,9 +76,9 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   const native = {
     [OUTPUTS.engineSwift]: swiftBindings(pickerSchema),
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
-    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes),
+    [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes, onboarding("macos")),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
-    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes),
+    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes, onboarding("windows")),
   };
   if (target === "native") return native;
 
