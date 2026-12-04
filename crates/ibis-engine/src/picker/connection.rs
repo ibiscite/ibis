@@ -13,10 +13,11 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::AppId;
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// What every connection of one engine process shares.
@@ -25,8 +26,8 @@ pub struct Services<'a> {
     pub engine: &'a (dyn Fn() -> Result<Engine, EngineError> + Sync),
     /// The one settings owner of a settings file.
     pub settings: &'a (dyn Fn(PathBuf) -> Arc<Owner> + Sync),
-    /// Recent citations, opened by the first connection.
-    pub history: &'a OnceLock<History>,
+    /// Recent citations, one list per settings file.
+    pub histories: &'a Histories,
     /// The latest refusals, for the diagnostics report.
     pub problems: &'a Problems,
 }
@@ -56,14 +57,28 @@ pub enum Turned {
     Draining,
 }
 
+/// The recent citations of each settings profile a process has opened.
+#[derive(Default)]
+pub struct Histories(Mutex<BTreeMap<PathBuf, Arc<History>>>);
+
+impl Histories {
+    fn of(&self, settings: &Path) -> Arc<History> {
+        let mut histories = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        histories
+            .entry(settings.to_path_buf())
+            .or_insert_with(|| Arc::new(History::open(settings)))
+            .clone()
+    }
+}
+
 /// The recent citations of one settings profile.
-pub struct History {
+struct History {
     refs: SessionReferences,
     enabled: Mutex<bool>,
 }
 
 impl History {
-    pub fn open(path: &Path) -> Self {
+    fn open(path: &Path) -> Self {
         let enabled = Self::wanted(path);
         let refs = SessionReferences::default();
         *refs.lock() = List::open(path.with_file_name("recents.json"), enabled);
@@ -223,8 +238,8 @@ impl<'a> Connection<'a> {
         (self.services.settings)(self.settings.clone())
     }
 
-    fn history(&self) -> &History {
-        self.services.history.get_or_init(|| History::open(&self.settings))
+    fn history(&self) -> Arc<History> {
+        self.services.histories.of(&self.settings)
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {

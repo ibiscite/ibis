@@ -16,6 +16,7 @@
 #![cfg(test)]
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
+use ibis_core::destination::AppId;
 use ibis_engine::picker::connection::{self, Turned};
 use ibis_engine::{Engine, ShellMethod, settings};
 use proptest::prelude::*;
@@ -164,19 +165,35 @@ impl Reply {
     }
 }
 
+/// What one process's picker connections share; one per case, dropped with it.
+#[derive(Default)]
+struct Shared {
+    histories: connection::Histories,
+    problems: ibis_engine::diagnostics::Problems,
+}
+
+fn engine() -> Result<Engine, EngineError> {
+    Engine::new()
+}
+
+fn owner(path: PathBuf) -> Arc<settings::Owner> {
+    Arc::new(settings::Owner::open(path))
+}
+
 /// The engine's own picker connection, as the daemon serves it, over a
 /// library of invented records and a settings file of its own.
-struct Connection {
+struct Connection<'s> {
     _dir: tempfile::TempDir,
     library: PathBuf,
-    inner: connection::Connection<'static>,
+    recents: PathBuf,
+    inner: connection::Connection<'s>,
     /// Every Return sent, and those that wrote a citation.
     deliveries: u64,
     delivered: u64,
 }
 
-impl Connection {
-    fn new() -> Self {
+impl<'s> Connection<'s> {
+    fn new(shared: &'s Shared) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let library = dir.path().join("invented.csljson");
         let record = |key: &str, kind: &str, title: &str, family: &str, given: &str, year: i32| {
@@ -213,16 +230,16 @@ impl Connection {
             ),
         ]);
         std::fs::write(&library, serde_json::to_vec(&records).unwrap()).unwrap();
-        // A process's shared services, one set per connection here.
         let services = connection::Services {
-            engine: Box::leak(Box::new(Engine::new)),
-            settings: Box::leak(Box::new(|path| Arc::new(settings::Owner::open(path)))),
-            history: Box::leak(Box::default()),
-            problems: Box::leak(Box::default()),
+            engine: &engine,
+            settings: &owner,
+            histories: &shared.histories,
+            problems: &shared.problems,
         };
         let access = connection::Access::Private { paste: false };
         let inner = connection::Connection::new(services, access, dir.path().join("settings.json")).unwrap();
         Self {
+            recents: dir.path().join("recents.json"),
             _dir: dir,
             library,
             inner,
@@ -257,8 +274,9 @@ impl Connection {
         self.call(ShellMethod::ChangeFormat, serde_json::to_value(request).unwrap())
     }
 
-    /// `picker/deliver`, copying: the written text, once the shell wrote it.
-    fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<String> {
+    /// `picker/deliver`, copying: the written text and, from the recent
+    /// citations the copy saved, the references it cited.
+    fn deliver(&mut self, ticket: &str, content_hash: &str) -> Option<(String, Vec<ItemRef>)> {
         self.deliveries += 1;
         let request = json!({"ticket": ticket, "content_hash": content_hash, "paste": false,
             "delivery": format!("{:032x}", self.deliveries)});
@@ -270,7 +288,15 @@ impl Connection {
         match turned {
             Ok(Turned::Delivered) => {
                 self.delivered += 1;
-                written
+                // A copy puts its references first in the app's recent list, in order.
+                let app = AppId {
+                    system: ibis_engine::SYSTEM,
+                    id: APP.into(),
+                };
+                let recent = ibis_engine::recents::List::open(self.recents.clone(), true)
+                    .ids(Some(&app.normalized()))
+                    .to_vec();
+                Some((written?, recent))
             }
             Ok(Turned::Reply(Err(_))) => None,
             _ => unreachable!("a copy is granted or refused"),
@@ -285,8 +311,8 @@ impl Connection {
 }
 
 /// The session under test, the replies it sent, and what the promises remember.
-struct Model {
-    connection: Connection,
+struct Model<'s> {
+    connection: Connection<'s>,
     replies: Vec<Reply>,
     /// The references, in order, Undo brings back while it is offered.
     undo_to: Option<Vec<ItemRef>>,
@@ -298,9 +324,9 @@ struct Model {
     log: Vec<String>,
 }
 
-impl Model {
-    fn new() -> Self {
-        let mut connection = Connection::new();
+impl<'s> Model<'s> {
+    fn new(shared: &'s Shared) -> Self {
+        let mut connection = Connection::new(shared);
         let opened = connection.open(false);
         // Every invented reference's identity, found the way a person finds it.
         let items = KEYS
@@ -457,9 +483,9 @@ impl Model {
                     let delivered = self.connection.deliver(&ticket, &hash);
                     self.newest_spent = true;
                     match delivered {
-                        Some(written) => {
+                        Some((written, recent)) => {
                             prop_assert!(live, "ticket: a spent ticket delivered again");
-                            self.check_seen(&before, &written, &text)?;
+                            self.check_seen(&before, &written, &recent, &text)?;
                             self.undo_to = None;
                             self.cleared = true;
                         }
@@ -478,7 +504,7 @@ impl Model {
                     let current = !self.newest_spent && newest == Some((&ticket, &hash));
                     let delivered = self.connection.deliver(&ticket, &hash);
                     match delivered {
-                        Some(written) => {
+                        Some((written, recent)) => {
                             prop_assert!(
                                 current,
                                 "ticket: revision {}'s ticket delivered after revision {}",
@@ -486,9 +512,9 @@ impl Model {
                                 before.revision
                             );
                             self.newest_spent = true;
-                            self.check_seen(&old, &written, &text)?;
+                            self.check_seen(&old, &written, &recent, &text)?;
                             let shown = before.preview.as_ref().map_or("", |(_, _, text)| text);
-                            self.check_seen(&before, &written, shown)?;
+                            self.check_seen(&before, &written, &recent, shown)?;
                             self.cleared = true;
                             self.undo_to = None;
                         }
@@ -525,10 +551,16 @@ impl Model {
     }
 
     /// Seen: what was written is exactly the citation the reply showed.
-    /// Seen: the delivery wrote the text the reply showed, which names each of
-    /// its invented references in order.
-    fn check_seen(&self, reply: &Reply, written: &str, text: &str) -> Result<(), TestCaseError> {
+    /// Seen: the delivery wrote the text the reply showed, and cited its
+    /// references in order, the first of the app's recent citations.
+    fn check_seen(&self, reply: &Reply, written: &str, recent: &[ItemRef], text: &str) -> Result<(), TestCaseError> {
         prop_assert_eq!(written, text, "seen: revision {} showed other text", reply.revision);
+        prop_assert_eq!(
+            recent.get(..reply.citation.len()),
+            Some(reply.citation.as_slice()),
+            "seen: revision {} showed other references",
+            reply.revision
+        );
         Ok(())
     }
 
@@ -572,7 +604,8 @@ proptest! {
 
     #[test]
     fn random_picker_sessions_keep_their_promises(ops in prop::collection::vec(op(), 1..48)) {
-        let mut model = Model::new();
+        let shared = Shared::default();
+        let mut model = Model::new(&shared);
         for op in ops {
             let step = model.step(op);
             if let Err(error) = step {
@@ -585,7 +618,8 @@ proptest! {
 /// The promises hold on a session that delivers, undoes and holds a dead ticket.
 #[test]
 fn a_fixed_session_delivers_undoes_and_refuses_a_dead_ticket() {
-    let mut model = Model::new();
+    let shared = Shared::default();
+    let mut model = Model::new(&shared);
     let steps = [
         Op::Type(TYPED.iter().position(|typed| *typed == "lanterns").unwrap()),
         Op::Add,
@@ -609,7 +643,8 @@ fn a_fixed_session_delivers_undoes_and_refuses_a_dead_ticket() {
 /// the shown ticket: the citation must still deliver.
 #[test]
 fn remembering_the_format_in_use_keeps_the_citation_deliverable() {
-    let mut model = Model::new();
+    let shared = Shared::default();
+    let mut model = Model::new(&shared);
     let format = model
         .newest()
         .scope
@@ -633,7 +668,8 @@ fn remembering_the_format_in_use_keeps_the_citation_deliverable() {
 /// the ticket shown before it: a late Return cannot drop what was just typed.
 #[test]
 fn a_blocked_citation_withdraws_the_ticket_shown_before() {
-    let mut model = Model::new();
+    let shared = Shared::default();
+    let mut model = Model::new(&shared);
     let typed = |text: &str| Op::Type(TYPED.iter().position(|typed| *typed == text).unwrap());
     let steps = [typed("fen"), Op::Toggle(3), typed("vale; fen"), Op::DeliverOld(1)];
     for op in steps {
@@ -648,7 +684,8 @@ fn a_blocked_citation_withdraws_the_ticket_shown_before() {
 /// Start Over discards the citation, and with it the ticket it showed.
 #[test]
 fn start_over_withdraws_the_ticket_shown_before() {
-    let mut model = Model::new();
+    let shared = Shared::default();
+    let mut model = Model::new(&shared);
     let steps = [
         Op::Type(TYPED.iter().position(|typed| *typed == "vale").unwrap()),
         Op::StartOver,

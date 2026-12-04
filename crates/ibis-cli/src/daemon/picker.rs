@@ -151,7 +151,7 @@ pub(crate) fn serve(
     let services = Services {
         engine: &engine,
         settings: &settings,
-        history: &host.picker_history,
+        histories: &host.picker_histories,
         problems: &host.problems,
     };
     let unfenced = match &access {
