@@ -89,28 +89,6 @@ struct BuildIdentity: Codable, Hashable, Sendable {
     let version: DiagnosticToken
 }
 
-struct CandidateKeyCheck: Codable, Hashable, Sendable {
-    let doubt: Doubt?
-    let lines: [UInt64]
-    let status: CandidateKeyStatus
-}
-
-enum CandidateKeyStatus: String, Codable, Hashable, Sendable {
-    case `in` = "in"
-    case missing = "missing"
-    case couldNotCheck = "could-not-check"
-    case repeated = "repeated"
-    case mayNameAnother = "may-name-another"
-}
-
-struct CandidateOutput: Codable, Hashable, Sendable {
-    let candidate: SearchCandidate
-    let check: CandidateKeyCheck?
-    let confirmed: Bool
-    let refusal: CitationError?
-    let text: String?
-}
-
 enum CheckName: String, Codable, Hashable, Sendable {
     case settings = "settings"
     case libraryIds = "library-ids"
@@ -123,44 +101,6 @@ enum CheckStatus: String, Codable, Hashable, Sendable {
     case findings = "findings"
     case failed = "failed"
     case notChecked = "not-checked"
-}
-
-struct CitationAlternative: Codable, Hashable, Sendable {
-    let choices: [LibraryChoice]
-    let outcome: CitationAlternativeKind
-}
-
-enum CitationAlternativeKind: String, Codable, Hashable, Sendable {
-    case chooseLibrary = "choose-library"
-}
-
-enum CitationError: String, Codable, Hashable, Sendable {
-    case emptySelection = "empty-selection"
-    case tooManyItems = "too-many-items"
-    case tooManyKeys = "too-many-keys"
-    case tooManyRecords = "too-many-records"
-    case tooManyRecordItems = "too-many-record-items"
-    case invalidTooManyItems = "invalid-too-many-items"
-    case invalidLocator = "invalid-locator"
-    case invalidRichText = "invalid-rich-text"
-    case outputTooLarge = "output-too-large"
-    case unsupportedForm = "unsupported-form"
-    case missingItem = "missing-item"
-    case changedItem = "changed-item"
-    case missingKey = "missing-key"
-    case missingDetails = "missing-details"
-    case missingDoi = "missing-doi"
-    case ambiguousKey = "ambiguous-key"
-    case conflictingKey = "conflicting-key"
-    case invalidKey = "invalid-key"
-    case unsupportedOutput = "unsupported-output"
-    case unsupportedTimestamp = "unsupported-timestamp"
-    case invalidLocale = "invalid-locale"
-    case cancelled = "cancelled"
-    case formatterUnavailable = "formatter-unavailable"
-    case annotationMismatch = "annotation-mismatch"
-    case notCitable = "not-citable"
-    case notFromZotero = "not-from-zotero"
 }
 
 enum CitationForm: String, Codable, Hashable, Sendable {
@@ -274,14 +214,6 @@ struct DisplayTree: Codable, Hashable, Sendable {
     let nodes: [DisplayNode]
 }
 
-enum Doubt: String, Codable, Hashable, Sendable {
-    case fields = "fields"
-    case letterCase = "letter-case"
-    case alias = "alias"
-    case helper = "helper"
-    case commented = "commented"
-}
-
 enum ErrorCode: String, Codable, Hashable, Sendable {
     case usage = "usage"
     case badInput = "bad-input"
@@ -334,8 +266,6 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case sourceFailed = "source-failed"
 }
 
-typealias Fingerprint = String
-
 struct FormDetails: Codable, Hashable, Sendable {
     let currentForm: CitationForm?
     let forms: [FormOption]
@@ -374,22 +304,6 @@ struct ItemRef: Codable, Hashable, Sendable {
 
 enum Language: String, Codable, Hashable, Sendable {
     case enUS = "en-US"
-}
-
-struct LibraryChoice: Codable, Hashable, Sendable {
-    let candidates: [CandidateOutput]
-    let item: UInt64
-    let reference: String
-    let revision: Fingerprint
-    let rowId: String
-
-    enum CodingKeys: String, CodingKey {
-        case candidates = "candidates"
-        case item = "item"
-        case reference = "reference"
-        case revision = "revision"
-        case rowId = "row_id"
-    }
 }
 
 typealias LibraryId = String
@@ -646,9 +560,6 @@ enum PickerIntent: Encodable, Hashable, Sendable {
     case remove(item: ItemRef)
     case reorder(item: ItemRef, step: Int64)
     case details(details: PickerDetails, item: ItemRef)
-    case chooseSource(item: UInt64)
-    case cancelSource
-    case selectSource(item: UInt64, selection: RowSelection)
     case keepOrder(on: Bool)
     case useFormat(id: String?)
     case undo
@@ -666,7 +577,6 @@ enum PickerIntent: Encodable, Hashable, Sendable {
         case item = "item"
         case step = "step"
         case details = "details"
-        case selection = "selection"
         case on = "on"
         case id = "id"
         case completedDeliveries = "completed_deliveries"
@@ -706,15 +616,6 @@ enum PickerIntent: Encodable, Hashable, Sendable {
             try container.encode("details", forKey: .intent)
             try container.encode(details, forKey: .details)
             try container.encode(item, forKey: .item)
-        case let .chooseSource(item):
-            try container.encode("choose-source", forKey: .intent)
-            try container.encode(item, forKey: .item)
-        case .cancelSource:
-            try container.encode("cancel-source", forKey: .intent)
-        case let .selectSource(item, selection):
-            try container.encode("select-source", forKey: .intent)
-            try container.encode(item, forKey: .item)
-            try container.encode(selection, forKey: .selection)
         case let .keepOrder(on):
             try container.encode("keep-order", forKey: .intent)
             try container.encode(on, forKey: .on)
@@ -940,7 +841,6 @@ struct PickerPresentation: Codable, Hashable, Sendable {
 }
 
 struct PickerPreviewResult: Codable, Hashable, Sendable {
-    let alternative: CitationAlternative?
     let contentHash: String
     let display: DisplayTree
     let problem: PickerStatus?
@@ -949,7 +849,6 @@ struct PickerPreviewResult: Codable, Hashable, Sendable {
     let warnings: [PickerWarning]
 
     enum CodingKeys: String, CodingKey {
-        case alternative = "alternative"
         case contentHash = "content_hash"
         case display = "display"
         case problem = "problem"
@@ -966,6 +865,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case libraryRefreshFailed = "library-refresh-failed"
     case libraryWarnings = "library-warnings"
     case unmatchedReference = "unmatched-reference"
+    case projectBibliographyRequired = "project-bibliography-required"
     case formatUnavailable = "format-unavailable"
     case invalidLocator = "invalid-locator"
     case invalidCitation = "invalid-citation"
@@ -995,7 +895,6 @@ struct PickerRow: Codable, Hashable, Sendable {
     let kind: PickerRowKind
     let kindLabel: String
     let matchReasons: [String]
-    let searchRow: SearchRow?
     let title: String?
     let year: String?
 
@@ -1014,7 +913,6 @@ struct PickerRow: Codable, Hashable, Sendable {
         case kind = "kind"
         case kindLabel = "kind_label"
         case matchReasons = "match_reasons"
-        case searchRow = "search_row"
         case title = "title"
         case year = "year"
     }
@@ -1176,50 +1074,16 @@ struct ProblemNote: Codable, Hashable, Sendable {
 
 typealias RecordId = String
 
-struct RowSelection: Codable, Hashable, Sendable {
-    let recordId: String
-    let revision: Fingerprint
-
-    enum CodingKeys: String, CodingKey {
-        case recordId = "record_id"
-        case revision = "revision"
-    }
-}
-
 enum Script: String, Codable, Hashable, Sendable {
     case normal = "normal"
     case `subscript` = "subscript"
     case superscript = "superscript"
 }
 
-struct SearchCandidate: Codable, Hashable, Sendable {
-    let fingerprint: Fingerprint
-    let key: String?
-    let libraryId: LibraryId
-    let recordId: String
-    let sourceLabel: String
-
-    enum CodingKeys: String, CodingKey {
-        case fingerprint = "fingerprint"
-        case key = "key"
-        case libraryId = "library_id"
-        case recordId = "record_id"
-        case sourceLabel = "source_label"
-    }
-}
-
 enum SearchGlyph: String, Codable, Hashable, Sendable {
     case bird = "bird"
     case magnifier = "magnifier"
     case none = "none"
-}
-
-struct SearchRow: Codable, Hashable, Sendable {
-    let candidates: [SearchCandidate]
-    let doi: String?
-    let id: String
-    let reference: String
-    let representative: String
 }
 
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
