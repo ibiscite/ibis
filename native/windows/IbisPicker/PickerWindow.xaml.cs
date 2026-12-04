@@ -1,6 +1,7 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System.ComponentModel;
@@ -48,6 +49,7 @@ public sealed partial class PickerWindow : Window
     private bool menuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
+    private long announcedCountRevision = -1;
     private long queryRevision;
     private long inputRevision;
     private long libraryRevision;
@@ -229,7 +231,7 @@ public sealed partial class PickerWindow : Window
         {
             ShowScreen(state?.Screen);
             SetNotice(state?.Notice);
-            Status.Text = libraryProblem == notice?.Text ? "" : libraryProblem ?? "";
+            SetStatus(libraryProblem == notice?.Text ? "" : libraryProblem ?? "");
         }
 
         opening = false;
@@ -578,7 +580,7 @@ public sealed partial class PickerWindow : Window
             if (!closing.IsCancellationRequested && input == inputRevision)
             {
                 SetNotice(null);
-                Status.Text = "Nothing was copied. Search again.";
+                SetStatus("Nothing was copied. Search again.");
             }
             return;
         }
@@ -591,7 +593,7 @@ public sealed partial class PickerWindow : Window
             // The engine spent the ticket even though the clipboard refused it.
             await Act(engine, new PickerIntentMove(0), queryRevision, input);
             if (!closing.IsCancellationRequested && input == inputRevision)
-                Status.Text = "Nothing was copied. Try again.";
+                SetStatus("Nothing was copied. Try again.");
             return;
         }
 
@@ -677,7 +679,7 @@ public sealed partial class PickerWindow : Window
                 catch (PickerRequestException refusal)
                 {
                     if (!closing.IsCancellationRequested)
-                        Status.Text = refusal.Error.Text;
+                        SetStatus(refusal.Error.Text);
                 }
             }
         }
@@ -722,7 +724,14 @@ public sealed partial class PickerWindow : Window
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
-                Status.Text = state.Screen.Empty?.Title ?? state.CountLabel ?? "";
+                if (state.Screen.Empty is { } empty)
+                    SetStatus(empty.Title);
+                else
+                {
+                    Status.Text = state.CountLabel ?? "";
+                    if (Status.Text.Length > 0 && announcedCountRevision != queryRevision)
+                        _ = AnnounceCount(Status.Text, queryRevision);
+                }
             }
 
             preview = currentInput && state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
@@ -732,6 +741,27 @@ public sealed partial class PickerWindow : Window
         {
             applying = false;
         }
+    }
+
+    private void SetStatus(string message)
+    {
+        if (Status.Text == message)
+            return;
+
+        Status.Text = message;
+        if (message.Length > 0 && AppWindow.IsVisible)
+            FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    private async Task AnnounceCount(string message, long query)
+    {
+        await Task.Delay(300);
+        if (closing.IsCancellationRequested || !AppWindow.IsVisible ||
+            query != queryRevision || query == announcedCountRevision || Status.Text != message)
+            return;
+
+        announcedCountRevision = query;
+        FrameworkElementAutomationPeer.CreatePeerForElement(Status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     private void InvalidatePreview()
@@ -773,14 +803,16 @@ public sealed partial class PickerWindow : Window
 
         NoticeBar.ActionButton = action;
         NoticeBar.IsClosable = false;
-        if (NoticeBar.IsOpen && NoticeBar.Message == message && NoticeBar.Severity == severity)
-            return;
-
-        // Opening the InfoBar announces its content, including a replacement message.
-        NoticeBar.IsOpen = false;
+        bool changed = NoticeBar.Message != message;
         NoticeBar.Message = message;
         NoticeBar.Severity = severity;
-        NoticeBar.IsOpen = true;
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
+        // The InfoBar announces its opening. Send replacements through the same activity.
+        if (!NoticeBar.IsOpen)
+            NoticeBar.IsOpen = true;
+        else if (changed && AppWindow.IsVisible)
+            peer?.RaiseNotificationEvent(AutomationNotificationKind.Other,
+                AutomationNotificationProcessing.CurrentThenMostRecent, message, "InfoBarOpenedActivityId");
     }
 
     private static bool IsEngineError(Exception error) =>
