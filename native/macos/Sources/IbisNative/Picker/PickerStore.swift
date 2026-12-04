@@ -880,7 +880,9 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false) {
-        deliver(copyOnly: copyOnly, shown: pasteDecision)
+        // A footer still waiting for the engine says Copy, so this Return copies.
+        let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
+        deliver(copyOnly: copyOnly, shown: shown)
     }
 
     private func deliver(copyOnly: Bool, shown: IbisDelivery?) {
@@ -892,6 +894,7 @@ final class PickerStore: ObservableObject {
         }
         if practicing { completePractice(); return }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
+        let footer = pasteDecision
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
@@ -924,7 +927,9 @@ final class PickerStore: ObservableObject {
                     let reason = result == IbisCopied && !copyOnly && current != IbisPasted
                         ? current ?? result : result
                     didCopy?(PickerPasteFeedback.copied(reason))
-                    if !copyOnly, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                    // Only a paste that macOS refused asks for access. A Return under Copy copies and
+                    // says so; the notice's Turn On Pasting… opens the guide.
+                    if request.paste, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
                         needsPasteAccess?()
                     } else {
                         didDeliver?()
@@ -943,6 +948,11 @@ final class PickerStore: ObservableObject {
             if delivery == attempt {
                 delivery = nil
                 isDelivering = false
+                // The picker is still open after a failed Return: its footer catches up with
+                // the decision checked at Return, so the next Return does what it says.
+                if pasteDecision != footer {
+                    send(.presentation(presentation: presentation(textPercent: textPercent)))
+                }
             }
         }
     }

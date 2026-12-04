@@ -63,7 +63,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _, _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
