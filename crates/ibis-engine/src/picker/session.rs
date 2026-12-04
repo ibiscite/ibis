@@ -3,6 +3,7 @@
 //! draws the state each reply carries; it keeps only windows, focus and keys.
 use super::{DRAFT_KEPT_FOR, PickerResume, PickerSearchResult, preview, problem_status, search, word};
 use crate::catalogue;
+use crate::citations::SessionId;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
@@ -253,10 +254,13 @@ impl PickerSession {
         self.scope.as_ref()
     }
 
-    /// A remembered format changed: the one used once gives way to it.
+    /// A remembered format changed: the one used once gives way to it. The
+    /// change withdraws the shown ticket, so the citation is drawn again even
+    /// when it reads the same.
     pub fn set_scope(&mut self, engine: &Engine, scope: PickerFormatScope) -> PickerState {
         self.scope = Some(scope);
         self.held = None;
+        self.rendered = None;
         self.refresh(engine)
     }
 
@@ -691,7 +695,10 @@ impl PickerSession {
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())
             }
             _ => {
+                // Nothing can be delivered now, so neither can a ticket shown
+                // before, even one Start Over or a delivery already let go of.
                 self.rendered = None;
+                engine.citations().invalidate(SessionId::PICKER);
                 None
             }
         };

@@ -1,1 +1,0 @@
-{"transcript":[{"shell":{"id":18,"jsonrpc":"2.0","method":"picker/act","params":{"intent":"dismiss"}}},{"engine":{"error":{"code":-32601,"data":{"code":"usage","focus":"request","message":{"args":{},"id":"error-usage"},"recovery":{"action":"edit-input"}},"message":"Method not found"},"id":18,"jsonrpc":"2.0"}}]}

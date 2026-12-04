@@ -168,7 +168,7 @@ def missing_library_evidence(snapshot, name):
     retained = retained_snapshot_fragments(snapshot, name)
     return {key: fragment if type(fragment) is bool else fragment in text for key, fragment in {
         "failed_source_named": f"The library could not be opened: {name}",
-        "retention_explained": "the library file is unavailable; download any online-only file to this computer first; keeping the last loaded references",
+        "retention_explained": "the library file was moved, renamed or removed; keeping the last loaded references",
         "recovery_action": "Choose it again or reconnect the drive.",
         # The footer says the library moved or was not updated; its detail, read by
         # screen readers, keeps the retained count. Names are isolated (U+2068/9).

@@ -6,16 +6,41 @@ const CHANGED: &str = "its settings changed while Ibis was working; nothing was 
 use std::io::Cursor;
 
 /// An invented home with no real app settings in it.
-fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("ibis-agents-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+fn home(name: &str) -> TestHome {
+    let dir = tempfile::Builder::new()
+        .prefix(&format!("ibis-agents-{name}-"))
+        .tempdir()
+        .unwrap();
+    let root = dir.path().to_path_buf();
     fs::create_dir_all(root.join("bin")).unwrap();
-    Home {
-        config: Some(root.join("config")),
-        path: vec![root.join("bin")],
-        codex_home: None,
-        ibis: None,
-        root,
+    TestHome {
+        home: Home {
+            config: Some(root.join("config")),
+            path: vec![root.join("bin")],
+            codex_home: None,
+            ibis: None,
+            root,
+        },
+        _dir: dir,
+    }
+}
+
+/// A home whose folder is deleted when the test ends.
+struct TestHome {
+    home: Home,
+    _dir: tempfile::TempDir,
+}
+
+impl std::ops::Deref for TestHome {
+    type Target = Home;
+    fn deref(&self) -> &Home {
+        &self.home
+    }
+}
+
+impl std::ops::DerefMut for TestHome {
+    fn deref_mut(&mut self) -> &mut Home {
+        &mut self.home
     }
 }
 

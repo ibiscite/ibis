@@ -34,7 +34,7 @@ has its own page; read only the one your change touches:
 
 1. **One anatomy everywhere.** Search, the list with its heading line, then the delivery bar (the citation, the one action, More), in that order, at every size; layouts fold, never reorder. Details opened on purpose rise from the bar in a drawer between them.
 2. **A familiar Ibis on every system.** The native apps share layout hierarchy, labels and interaction outcomes, with controls and key conventions from each desktop ([decision 0066](decisions/0066-native-shells-use-system-parts.md), point 7). The Tauri app keeps one macOS-first design until each system's native app replaces it (see [Per platform](design/foundations.md#per-platform)).
-3. **Readable first.** Nothing smaller than 12 px; secondary text (helper lines, the bar, a row's byline) passes 4.5:1 on every surface, in light and dark, and with Increase Contrast.
+3. **Readable first.** In the Tauri app nothing is smaller than 12 px; the native apps use the system's text styles and semantic colours ([decision 0066](decisions/0066-native-shells-use-system-parts.md#the-mac-apps-parts)). Secondary text (helper lines, the bar, a row's byline) passes 4.5:1 on every surface, in light and dark, and with Increase Contrast.
 4. **Easy to hit.** Every target is at least 32 px, 44 px under `pointer: coarse`, whatever the drawn size.
 5. **Show less, reveal more.** Things appear when useful and fold one key away; no modes, no "advanced" switch. A search jump waits for its control to load and yields when the person moves elsewhere.
 6. **Say what happened.** Every action ends in a visible result: copied, pasted, or why not. A refused library file is a failed open with a way to choose another; only a successful read can say the library is empty. Colour is never the only signal. Nothing asks "are you sure?"; destructive actions apply at once with an 8 s Undo [D16].
@@ -62,17 +62,17 @@ Anything not listed follows Apple. A new departure is added here in the same cha
 | Where | Apple | Ibis |
 | --- | --- | --- |
 | Hit areas | Regular controls are 24 pt | Drawn at Apple's size, hit area at least 32 px (menu rows keep 24) |
-| Smallest text | 10 and 11 pt captions | Nothing under 12 px |
-| Secondary text | Semantic secondary label ink | Native Settings derives its secondary ink from the system label. The picker uses opaque inks derived from that label over glass. Both keep 4.5:1. The Tauri shell uses 60% black in light appearance on glass without vibrancy. |
+| Smallest text | 10 and 11 pt captions | Tauri app only: nothing under 12 px |
+| Secondary text | Semantic secondary label ink | Tauri app only: 60% black in light appearance on glass without vibrancy. The native app uses the system's semantic colours. |
 | Native Settings › Appearance | macOS draws the selected segment with system accent and ink that can fall below 4.5:1 | The picture check excludes only the selected **System** label when its fill differs from both unselected appearance options |
 | Native Settings search | macOS draws the empty search field's placeholder in a distinct ink that can fall below 4.5:1 | The picture check excludes only **Search Settings** in the empty search field |
 | Accent | System accent | Follow the Mac by default, or **Ibis scarlet** |
 | Citation colour | None | The scarlet beak marks the citation; its text stays in the text colours [C14] |
 | Large buttons | Capsules on macOS 26 | Rounded rectangles at every size |
-| Search icon | Magnifier | The Ibis mark, as Alfred shows its hat |
-| In-window menus | `NSMenu` | Ibis's own, matching native metrics; the format and More are a searchable palette, as Raycast's; menu bar, tray and right-click stay native |
+| Search icon | Magnifier | The Ibis bird by default, as Alfred shows its hat; Settings offers the magnifier or none |
+| In-window menus | `NSMenu` | Tauri app only: Ibis's own, matching native metrics; the format and More are a searchable palette. The native app uses system pop-ups and menus |
 | Window size | Content decides | One steady size while open [C10] |
-| Key caps | Shortcuts only in menus | Caps in the delivery bar and key lists; Settings writes keys as menus do |
+| Key caps | Shortcuts only in menus | Tauri app only: caps in the delivery bar and key lists. The native app shows keys in menus and help tags |
 | Focus ring | A translucent keyboard focus colour | Solid accent text, so it keeps 3:1 on every surface |
 
 ## The model

@@ -6,9 +6,7 @@ import XCTest
 final class LoginOfferTests: XCTestCase {
     @MainActor
     func testDeliveryCountRecordsOnlyCompletedPastesAndIntentionalCopies() throws {
-        let suite = "IbisNativeTests.LoginOffer.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults()
         let item = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
         let offer = LoginOffer(loginItem: item, defaults: defaults)
 
@@ -32,9 +30,7 @@ final class LoginOfferTests: XCTestCase {
     func testPickerOffersLoginAfterThreeRealDeliveriesAndRemembersDismissal() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let suite = "IbisNativeTests.LoginOffer.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults()
         var actual = SMAppService.Status.notRegistered
         let item = LoginItem(readStatus: { actual }, register: {
             XCTFail("Not Now should leave the login item alone.")

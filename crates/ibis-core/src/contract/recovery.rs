@@ -244,6 +244,8 @@ impl EngineError {
                 ErrorReason::DamagedEntry => R::ReviewLibrary,
                 ErrorReason::MissingFile => R::LocateFile,
                 ErrorReason::FileReadTimeout => R::Retry,
+                ErrorReason::OnlineOnlyFile => R::DownloadFile,
+                ErrorReason::FileChanging | ErrorReason::FilePermission => R::Retry,
                 ErrorReason::AppMissing | ErrorReason::NotIbis => R::UpgradeIbis,
                 ErrorReason::NoAnswer => R::Retry,
                 ErrorReason::SettingsReadTimeout => R::Retry,

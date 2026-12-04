@@ -88,6 +88,12 @@ daemon with a parser and a descendant running. The existing Windows Rust CI
 job runs these tests and the named pipe's SID and first-instance tests. Unix
 unit tests exercise directory permissions and peer UID comparisons.
 
+Every native shell turn is captured from a private engine into
+`target/shell-replies` on each run (`cargo test -p ibis --locked --test daemon shell_replies`)
+and never committed; the Mac, WinUI and GTK decoder tests read that corpus and
+check behaviour, not bytes. The small hand-written examples in
+[`fixtures/shell-wire`](../fixtures/shell-wire) are the wire contract for refusals and the held delivery.
+
 Committed pictures are the visual spec: CI rejects missing/extra pictures, dimension changes, or more than 0.01% differing pixels (pixelmatch threshold 0.1); failures attach actuals and diffs.
 To accept a visual change, run `bash scripts/update-picture-baselines.sh RUN_ID` on the failed run, review the PNGs and commit them with the change.
 Baselines come only from that pinned CI image, never from a local render; an empty baseline folder fails until seeded this way.
@@ -102,7 +108,7 @@ predecessor and attaches changed style IDs to the release notes.
 Confirm paste permission survives the first real native Nightly update.
 
 Real-app journeys and the installed-update qualification are specified in the
-headers of `scripts/smoke-native.py`, `scripts/update-e2e.py` and
+headers of `scripts/smoke-native.py` and
 `scripts/mac-update-e2e.sh`; hosted runner
 coverage is in [compatibility](compatibility.md#platforms-tested-and-targeted),
 and paste permission survival in [signing](code-signing.md#qualification-before-claiming-permission-survival).
@@ -138,11 +144,11 @@ regression at the layer that owns the cause.
 
 ## Where checks run
 
-[`check.sh`](../scripts/check.sh) runs the parts selected by `ci-plan.mjs --local` against `origin/main` for the current platform. It installs locked desktop dependencies when selected. Install system packages first; fidelity needs Pandoc and lint fails on warnings. Hosted CI adds other platforms, native GUI tests, the picture gate, actionlint, dependency policy and release checks.
+Hosted CI and the merge queue gate merges; local runs are for development ([the local-first loop](development.md#the-local-first-loop)). [`check.sh`](../scripts/check.sh) with no arguments runs the parts selected by `ci-plan.mjs --local` against `origin/main` for the current platform, for an Ubuntu machine that wants CI's selection before pushing; `check.sh PART` runs one part. It installs locked desktop dependencies when selected. Install system packages first; fidelity needs Pandoc and lint fails on warnings. Hosted CI adds other platforms, native GUI tests, the picture gate, actionlint, dependency policy and release checks.
 
 [CI](../.github/workflows/ci.yml) runs for repository PRs and pushes to main. Push a testable draft and check its head's run before visual signoff or final review. After changing the PR base to main, push a commit to start builds for that base. Use `ci:full` before the next push to request full CI. A new push supersedes the previous build.
 
-**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules and manual runs get full CI. Forks cannot pass **CI result**. See [landing](development.md#landing) for the title and freeze gates.
+**CI result** requires selected jobs to pass and unselected jobs to skip. Script tests, dependency policy and commit identities always run. The planner selects checks for affected inputs, including the native shells and the full generated bindings when their inputs change. Markdown and website copy get link, decision index and content checks. Unknown or shared paths, main, schedules, manual runs and `CI_SELECTION=full` get full CI. A newer push cancels superseded PR checks. Forks cannot pass **CI result**. See [landing](development.md#landing) for the title and freeze gates.
 
 For a new workspace crate, run:
 
@@ -154,8 +160,8 @@ Runner images are pinned in the workflows under the [latest OS policy](decisions
 
 - **Main push CI** gates Nightly publication. A red or pending head keeps the preceding Nightly.
 - **Daily CI** adds WebKit evidence, fuzzing and shuffled Vitest. Use the logged seed to reproduce a failure or run `bash scripts/ci-flake-hunt.sh 3`. A failure updates the daily tracking issue.
-- **[Nightly qualification](../.github/workflows/nightly.yml)** verifies package attestations against one Nightly head and runs installed journeys on all three platforms. It reports failures on main without blocking merges or publication. While the Windows and Linux Nightly is paused (`NIGHTLY_TAURI` in `preview.yml`), it qualifies the Mac alone. The hosted Mac grants paste only to the staged bundle and reports hidden memory and wake-ups against the [release budgets](decisions/0032-release-gates.md). Shortcut latency needs a real desktop.
-- **[Retry lost runners](../.github/workflows/retry-lost-runners.yml)** retries once if the only failure is infrastructure loss before a job completes. Jobs that ran and failed require diagnosis.
+- **[Nightly qualification](../.github/workflows/nightly.yml)** verifies package attestations against one Nightly head and runs the installed Mac journey. It reports failures on main without blocking merges or publication. The hosted Mac grants paste only to the staged bundle and reports hidden memory and wake-ups against the [release budgets](decisions/0032-release-gates.md). Shortcut latency needs a real desktop.
+- **[Retry lost runners](../.github/workflows/retry-lost-runners.yml)** retries once if the only failure is infrastructure loss before a job completes. Jobs that ran and failed require diagnosis. The merge queue drops a pull request as soon as its group fails, so a failed group is not rerun; instead `ci-ubuntu-deps.sh` retries a failed mirror refresh or install once after a minute before it exits 75.
 
 Run CI and Nightly qualification manually on main before stable release. [Preview](../.github/workflows/preview.yml) runs full builds, signing and install/start checks. Nix and syntax-tool workflows confirm after merge. RustSec advisories block dependency changes and publication and fail the weekly check. See [RELEASING.md](../RELEASING.md).
 

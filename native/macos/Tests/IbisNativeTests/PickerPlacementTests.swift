@@ -14,9 +14,7 @@ final class PickerPlacementTests: XCTestCase {
     private let header: CGFloat = 56
 
     func testOpeningRestoresEachDisplaysDragAcrossLaunches() throws {
-        let suite = "PickerPlacementTests.\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = TestDefaults()
         var placement = PickerPlacement(defaults: defaults)
         let first = CGRect(origin: CGPoint(x: 180, y: 350), size: size)
         let second = CGRect(origin: CGPoint(x: -970, y: 290), size: size)

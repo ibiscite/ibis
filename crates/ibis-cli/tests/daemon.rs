@@ -3,6 +3,7 @@
 
 mod private_home;
 mod readiness;
+mod shell_replies;
 
 use ibis::daemon::{Connection, Endpoint};
 use ibis_engine::protocol::{read_response_frame, write_frame};
@@ -791,13 +792,11 @@ impl PrivateEngine {
     }
 
     fn start_with_mode(home: &Home, mode: &str) -> Self {
-        let mut child = home
-            .command()
-            .arg(mode)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+        Self::spawn(home.command().arg(mode))
+    }
+
+    fn spawn(command: &mut Command) -> Self {
+        let mut child = spawn_copy(command.stdin(Stdio::piped()).stdout(Stdio::piped()));
         let input = child.stdin.take().unwrap();
         let output = BufReader::new(child.stdout.take().unwrap());
         Self {
@@ -834,14 +833,12 @@ impl PrivateEngine {
     }
 }
 
-/// The golden shell turns, one file each: a transcript of the frames the
-/// shell and the engine exchange, in order, with values that change between
-/// runs replaced by fixed invented ones.
-const SHELL_REPLIES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-replies");
-const FIXED_LIBRARY: &str = "/invented/library.bib";
-const FIXED_MISSING: &str = "/invented/missing.bib";
-const FIXED_HOME: &str = "/invented/home";
-const FIXED_VERSION: &str = "0.0.0-fixture";
+/// The invented library the shell turns run on.
+const LANTERN: &str = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
+const BRIDGE: &str = concat!(
+    "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
+    "journal={Invented Review},year={2024},pages={4--9}}\n",
+);
 
 /// One request and its reply, as transcript entries.
 fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Value> {
@@ -854,19 +851,14 @@ fn shell_turn(engine: &mut PrivateEngine, method: &str, params: Value) -> Vec<Va
 }
 
 /// Every shell turn a native app sends, and one refusal per method family,
-/// captured from a private engine on an invented library. Run with
-/// `IBIS_BLESS=1` to rewrite them after a reviewed contract change; review
-/// the fixture diff as a behaviour change.
+/// captured from a private engine on an invented library, checked against the
+/// engine's types and written to `target/shell-replies` for the shells'
+/// decoders. Nothing is committed: each run makes its own.
 #[test]
-fn shell_replies_match_their_fixtures() {
+fn shell_replies_are_captured_for_the_shells() {
     let home = Home::new();
     let library = home.0.path().join("invented.bib");
-    let lantern = "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n";
-    let bridge = concat!(
-        "@article{bridge,title={Invented Bridge},author={Fen, Mira and Oro, Teo},",
-        "journal={Invented Review},year={2024},pages={4--9}}\n",
-    );
-    std::fs::write(&library, format!("{lantern}{bridge}")).unwrap();
+    std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
     let mut private = PrivateEngine::start(&home);
     let engine = &mut private;
     let mut transcripts: Vec<(&str, Vec<Value>)> = Vec::new();
@@ -934,7 +926,7 @@ fn shell_replies_match_their_fixtures() {
     transcripts.push(("picker-deliver", held));
 
     // The library changes on disk after the preview was made.
-    std::fs::write(&library, format!("{}{bridge}", lantern.replace("2026", "2027"))).unwrap();
+    std::fs::write(&library, format!("{}{BRIDGE}", LANTERN.replace("2026", "2027"))).unwrap();
     transcripts.push((
         "picker-deliver.refused",
         shell_turn(engine, "picker/deliver", deliver(&preview)),
@@ -960,8 +952,7 @@ fn shell_replies_match_their_fixtures() {
     ));
     private.close();
 
-    // The report on an engine of its own, before any library or refusal, so
-    // it is the same on every run.
+    // The report on an engine of its own, before any library or refusal.
     let report_home = Home::new();
     let mut reporting = PrivateEngine::start(&report_home);
     let shell = json!({
@@ -981,68 +972,32 @@ fn shell_replies_match_their_fixtures() {
     ));
     reporting.close();
 
-    // Values that change from run to run become fixed invented ones. Paths
-    // are replaced wherever they appear, the library before the folder it
-    // sits in. The version and the values a run derives (tickets, content
-    // hashes, the library id taken from its path and the fingerprints made
-    // with it) are replaced only as whole values, numbered as they appear.
-    let folders = [
-        (library.to_string_lossy().into_owned(), FIXED_LIBRARY),
-        (missing_file.to_string_lossy().into_owned(), FIXED_MISSING),
-        (home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
-        (report_home.0.path().to_string_lossy().into_owned(), FIXED_HOME),
-        // The diagnostics report names the build and the system it runs on.
-        (ibis_core::VERSION.to_owned(), FIXED_VERSION),
-        (ibis_engine::diagnostics::platform(), "invented-platform"),
-    ];
-    let mut whole = std::collections::BTreeMap::from([(ibis_core::VERSION.to_owned(), FIXED_VERSION.to_owned())]);
-    for frame in transcripts.iter().flat_map(|(_, frames)| frames) {
-        for key in ["ticket", "content_hash", "library", "cite", "copy_confirmation"] {
-            let mut found = Vec::new();
-            collect(&frame["engine"]["result"], key, &mut found);
-            for value in found {
-                let count = whole.len();
-                whole.entry(value).or_insert_with(|| match key {
-                    "ticket" => format!("ticket-{count}"),
-                    "library" => format!("lib_{count:032x}"),
-                    // It names the paste keys of the system the test runs on.
-                    "copy_confirmation" => "Copied. Press the paste keys to paste.".to_owned(),
-                    _ => format!("{count:064x}"),
-                });
+    shell_replies::check_and_write(&transcripts);
+}
+
+/// The hand-written wire examples, each on a private engine of its own: the
+/// refusals and the held delivery the shells rely on.
+#[test]
+fn shell_wire_examples_hold_on_a_private_engine() {
+    for (name, frames) in shell_replies::examples() {
+        let home = Home::new();
+        let library = home.0.path().join("invented.bib");
+        std::fs::write(&library, format!("{LANTERN}{BRIDGE}")).unwrap();
+        let mut aliases = std::collections::BTreeMap::from([
+            ("$library".to_owned(), json!(library)),
+            ("$missing".to_owned(), json!(home.0.path().join("missing.bib"))),
+        ]);
+        let mut engine = PrivateEngine::start(&home);
+        for (index, frame) in frames.iter().enumerate() {
+            let at = format!("{name} frame {index}");
+            if let Some(shell) = frame.get("shell") {
+                write_frame(&mut engine.input, &shell_replies::fill(shell, &aliases, &at)).unwrap();
+            } else {
+                let reply = read_response_frame(&mut engine.output).unwrap().unwrap();
+                shell_replies::expect(&frame["engine"], &reply, &mut aliases, &at);
             }
         }
-    }
-
-    let update = std::env::var_os("IBIS_BLESS").is_some();
-    let folder = Path::new(SHELL_REPLIES);
-    let mut expected = std::collections::BTreeSet::new();
-    let mut changed = Vec::new();
-    for (name, frames) in transcripts {
-        let file = folder.join(format!("{name}.json"));
-        let mut fixture = json!({"transcript":frames});
-        replace_strings(&mut fixture, &folders, &whole);
-        let mut bytes = ibis_engine::wire::encode(&fixture, ibis_engine::protocol::MAX_RESPONSE_BYTES).unwrap();
-        bytes.push(b'\n');
-        if update {
-            std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(&file, &bytes).unwrap();
-        } else if std::fs::read(&file).unwrap_or_default() != bytes {
-            changed.push(format!("{name}: {}", String::from_utf8_lossy(&bytes)));
-        }
-        expected.insert(file.file_name().unwrap().to_owned());
-    }
-    assert!(
-        changed.is_empty(),
-        "shell replies changed; review them, then rerun with IBIS_BLESS=1\n{}",
-        changed.join("\n")
-    );
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let name = entry.unwrap().file_name();
-        if update && !expected.contains(&name) {
-            std::fs::remove_file(folder.join(&name)).unwrap();
-        } else {
-            assert!(expected.contains(&name), "{name:?} is no longer captured; delete it");
-        }
+        engine.close();
     }
 }
 
@@ -1080,94 +1035,234 @@ fn the_diagnostics_report_keeps_refusals_and_never_library_text() {
     }
 }
 
-fn collect(value: &Value, key: &str, found: &mut Vec<String>) {
-    match value {
-        Value::Object(object) => {
-            for (name, value) in object {
-                match value.as_str() {
-                    Some(text) if name == key => found.push(text.to_owned()),
-                    _ => collect(value, key, found),
-                }
-            }
-        }
-        Value::Array(values) => values.iter().for_each(|value| collect(value, key, found)),
-        _ => {}
-    }
-}
-
-fn replace_strings(value: &mut Value, folders: &[(String, &str)], whole: &std::collections::BTreeMap<String, String>) {
-    match value {
-        Value::String(text) => {
-            if let Some(fixed) = whole.get(text.as_str()) {
-                fixed.clone_into(text);
-            }
-            for (from, to) in folders {
-                if text.contains(from.as_str()) {
-                    *text = text.replace(from.as_str(), to);
-                }
-            }
-        }
-        Value::Object(object) => object
-            .values_mut()
-            .for_each(|value| replace_strings(value, folders, whole)),
-        Value::Array(values) => values
-            .iter_mut()
-            .for_each(|value| replace_strings(value, folders, whole)),
-        _ => {}
-    }
-}
-
-/// A preview connection (the daemon relay) answers opening, intents and
-/// practice, and refuses every other shell method, and notice feedback, as
-/// `usage`.
+/// The same picker turns, from search through Copy, on an engine of the
+/// shell's own and through the relay: the same citation, refusals and
+/// outcomes. The relay copies only even when it falls back to a private engine.
 #[test]
-fn a_preview_picker_connection_answers_only_opening_intents_and_practice() {
+fn a_warm_picker_copies_as_the_private_engine_does() {
+    use ibis_core::destination::{AppId, AppPaste, System};
+    use ibis_engine::grants::Grants;
+
+    let system = ibis_engine::SYSTEM;
+    let id = match system {
+        System::Macos => "com.apple.TextEdit",
+        System::Windows => "winword.exe",
+        _ => "org.example.InventedEditor",
+    };
+    let identity = "1".repeat(64);
+    let deliver = |preview: &Value, delivery: char| {
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+            "delivery":delivery.to_string().repeat(32)
+        })
+    };
+    let refusal = |reply: &Value| reply["error"]["data"]["code"].clone();
+    let mut outcomes = Vec::new();
+    for (mode, warm) in [
+        ("__picker_stdio", false),
+        ("__picker_daemon", true),
+        ("__picker_daemon", false),
+    ] {
+        let copy_only = mode == "__picker_daemon";
+        let home = Home::new();
+        let library = home.0.path().join("invented.bib");
+        std::fs::write(
+            &library,
+            concat!(
+                "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
+                "@book{bridge,title={Invented Bridge},author={Fen, Mira},year={2024}}\n",
+                "@book{harbor,title={Invented Harbor},author={Oro, Teo},year={2025}}\n",
+            ),
+        )
+        .unwrap();
+        let profile = home.config().join("com.ibiscite.ibis.native");
+        std::fs::create_dir_all(&profile).unwrap();
+        let settings = profile.join("settings.json");
+        std::fs::write(
+            &settings,
+            json!({"schema_version":2,"paste":true,"recent_citations":true}).to_string(),
+        )
+        .unwrap();
+        let app = AppId { system, id: id.into() };
+        Grants::beside(&settings)
+            .set_choice(&app, AppPaste::Paste, Some(identity.clone()))
+            .unwrap();
+        let paste_lock = profile.join("apps.json.delivery.lock");
+        std::fs::remove_file(&paste_lock).unwrap();
+        let _daemon = copy_only.then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let _held = if copy_only && !warm {
+            (0..32).map(|_| home.connect(Path::new(IBIS))).collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let pid = warm.then(|| home.connect(Path::new(IBIS)).status().pid);
+        let open = json!({"app":id,"identity":identity,"file":library,"language":"en-US"});
+        let search = |query: &str| json!({"intent":"type","query":query});
+
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let report = engine.call("diagnostics/report", json!({}));
+        assert_eq!(report["engine"], if warm { "daemon" } else { "private" });
+        engine.call("picker/open", open.clone());
+        let lantern = engine.call("picker/act", search("lantern"))["preview"].clone();
+        let bridge = engine.call("picker/act", search("bridge"))["preview"].clone();
+        // A preview the search has moved past is refused before any grant.
+        let stale = refusal(&engine.reply("picker/deliver", deliver(&lantern, '1')));
+        // The shell's write fails: nothing is recorded and the ticket is spent.
+        let refused = engine.call("picker/deliver", deliver(&bridge, '2'));
+        assert_eq!(refused["text"], bridge["text"]);
+        write_frame(&mut engine.input, &json!(false)).unwrap();
+        let spent = refusal(&engine.reply("picker/deliver", deliver(&bridge, '3')));
+        let after_refusal = recorded(&profile);
+        let renewed = engine.call("picker/act", search("bridge"))["preview"].clone();
+        assert_ne!(renewed["ticket"], bridge["ticket"]);
+        let copied = engine.call("picker/deliver", deliver(&renewed, '4'));
+        assert_eq!(copied["text"], renewed["text"]);
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+        let after_copy = engine.call("picker/act", search("lantern"));
+        assert!(after_copy["preview"]["ticket"].is_string(), "{after_copy}");
+        let after_copy = recorded(&profile);
+        engine.close();
+
+        // The shell goes away between the grant and its word on the write.
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        engine.call("picker/open", open.clone());
+        let preview = engine.call("picker/act", search("lantern"))["preview"].clone();
+        let unanswered = engine.call("picker/deliver", deliver(&preview, '5'));
+        assert_eq!(unanswered["text"], preview["text"]);
+        let PrivateEngine { mut child, .. } = engine;
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let after_disconnect = recorded(&profile);
+
+        // The next connection finds the same engine and copies afresh. The
+        // reference left unanswered above must still be missing at the end.
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        engine.call("picker/open", open);
+        let preview = engine.call("picker/act", search("harbor"))["preview"].clone();
+        let fresh = engine.call("picker/deliver", deliver(&preview, '6'));
+        write_frame(&mut engine.input, &json!(true)).unwrap();
+        engine.call("picker/act", search("bridge"));
+        engine.close();
+        if let Some(pid) = pid {
+            assert_eq!(home.connect(Path::new(IBIS)).status().pid, pid);
+        }
+
+        let pasted = [&refused, &copied, &unanswered, &fresh].map(|grant| grant["paste"].as_bool().unwrap());
+        if copy_only {
+            assert_eq!(pasted, [false; 4], "a copy-only connection was granted a paste");
+            assert!(!profile.join("deliveries.json").exists());
+            // Even where native paste is unavailable, a copy-only delivery
+            // must leave the app's paste permission alone.
+            assert!(!paste_lock.exists(), "a copy-only delivery leased paste permission");
+        } else {
+            // The same requests paste on the private engine wherever the
+            // system can, so the warm refusal above is not vacuous.
+            assert_eq!(pasted.contains(&true), system != System::Linux, "{pasted:?}");
+        }
+        outcomes.push(json!({
+            "lantern":lantern["text"],"bridge":bridge["text"],"harbor":fresh["text"],
+            "stale":stale,"spent":spent,
+            "recorded":[after_refusal, after_copy, after_disconnect, recorded(&profile)],
+        }));
+    }
+    assert_eq!(outcomes[0], outcomes[1]);
+    assert_eq!(outcomes[0], outcomes[2]);
+    assert_eq!(outcomes[0]["recorded"], json!([0, 1, 1, 2]), "{}", outcomes[0]);
+    assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
+    use std::os::unix::net::UnixListener;
+
+    let home = Home::new();
+    assert!(home.endpoint().connect(Path::new(IBIS)).is_err());
+    let socket = home.socket_path();
+    let listener = UnixListener::bind(&socket).unwrap();
+    let older = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(READINESS_TIMEOUT)).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let hello = read_response_frame(&mut reader).unwrap().unwrap();
+        if !matches!(hello["mode"].as_str(), Some("rpc" | "cli")) {
+            // The older process closes the connection on an unknown mode.
+            return false;
+        }
+        write_frame(
+            &mut stream,
+            &json!({"different-build":{"protocol":1,"version":ibis_core::VERSION,"modified_ns":0,"bytes":0}}),
+        )
+        .unwrap();
+        assert_eq!(read_response_frame(&mut reader).unwrap(), Some(json!("drain")));
+        drop(listener);
+        std::fs::remove_file(socket).unwrap();
+        write_frame(&mut stream, &json!("draining")).unwrap();
+        true
+    });
+
+    let mut engine = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let report = engine.call("diagnostics/report", json!({}));
+    engine.close();
+    assert!(older.join().unwrap(), "the older daemon never received a drain");
+    assert_eq!(report["engine"], "daemon", "{report}");
+}
+
+/// A drain from a newer build waits for a delivery's acknowledgement: the
+/// write the shell reports is recorded, and only then does the connection end.
+#[test]
+fn a_warm_picker_delivery_finishes_before_a_drain() {
     let home = Home::new();
     let library = home.library();
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    home.connect(Path::new(IBIS));
-    let mut preview = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    let open = json!({"file":library,"language":"en-US"});
-    let search = json!({"intent":"type","query":"lantern"});
-    let feedback = json!({"intent":"notice-feedback","opening":0,"prompt":"open-at-login","feedback":"dismissed"});
-    let deliver = json!({"ticket":"x","content_hash":"x","paste":false,"delivery":"0123456789abcdef0123456789abcdef"});
-    let turns = [
-        ("picker/open", open.clone(), "answered"),
-        ("picker/act", search.clone(), "answered"),
-        ("picker/act", feedback, "usage"),
-        (
-            "picker/practice",
-            json!({"action":"open","language":"en-US"}),
-            "answered",
-        ),
-        // Opening again leaves the practice, so the refusals below are the preview gate's.
-        ("picker/open", open, "answered"),
-        ("picker/act", search, "answered"),
-        ("picker/format", json!({}), "usage"),
-        (
-            "picker/forms",
-            json!({"ticket":"x","content_hash":"x","item":0}),
-            "usage",
-        ),
-        ("picker/capture-policy", json!({"app":"com.example.writer"}), "usage"),
-        ("picker/deliver", deliver, "usage"),
-        ("settings/read", json!({"operation":"read"}), "usage"),
-        (
-            "settings/change",
-            json!({"operation":"set","key":"appearance","value":"dark"}),
-            "usage",
-        ),
-    ];
-    for (method, params, expected) in turns {
-        let label = format!("{method} {params}");
-        let reply = preview.reply(method, params);
-        let outcome = match &reply["error"] {
-            Value::Null => "answered",
-            error => error["data"]["code"].as_str().unwrap_or("unknown"),
-        };
-        assert_eq!(outcome, expected, "{label}: {reply}");
+    let older = home.older_build();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        json!({"schema_version":2,"recent_citations":true}).to_string(),
+    )
+    .unwrap();
+    let _daemon = Process(spawn_copy(home.program(&older).arg("daemon")));
+    home.connect(&older);
+    let mut engine = PrivateEngine::spawn(home.program(&older).arg("__picker_daemon"));
+    engine.call(
+        "picker/open",
+        json!({"app":"org.example.InventedEditor","file":library,"language":"en-US"}),
+    );
+    let preview = engine.call("picker/act", json!({"intent":"type","query":"lantern"}))["preview"].clone();
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":false,
+            "delivery":"0123456789abcdef0123456789abcdef"
+        }),
+    );
+    assert_eq!(grant["text"], preview["text"]);
+    let drained = home.endpoint().connect(Path::new(IBIS));
+    assert_eq!(
+        drained.err().map(|error| error.kind()),
+        Some(std::io::ErrorKind::WouldBlock)
+    );
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    // The drained engine ends the connection after the turn, so the relay
+    // has nowhere to send the next one.
+    let next = json!({"jsonrpc":"2.0","id":9,"method":"picker/act","params":{"intent":"type","query":"bridge"}});
+    write_frame(&mut engine.input, &next).unwrap();
+    assert!(read_response_frame(&mut engine.output).unwrap().is_none());
+    assert_eq!(recorded(&profile), 1);
+}
+
+/// How many references the picker has recorded as cited, in every app.
+fn recorded(profile: &Path) -> usize {
+    match std::fs::read(profile.join("recents.json")) {
+        Ok(bytes) => serde_json::from_slice::<Vec<(String, Vec<Value>)>>(&bytes)
+            .unwrap()
+            .iter()
+            .map(|(_, items)| items.len())
+            .sum(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(error) => panic!("{error}"),
     }
-    preview.close();
 }
 
 #[test]
@@ -1186,49 +1281,6 @@ fn native_settings_read_back_a_change_whose_reply_was_lost() {
     let saved = reconnected.call("settings/read", json!({"operation":"read"}));
     assert_eq!(saved["preferences"]["paste"], false);
     reconnected.close();
-}
-
-#[test]
-fn picker_preview_preserves_the_full_pickers_saved_citation() {
-    let home = Home::new();
-    let library = home.0.path().join("invented.bib");
-    std::fs::write(
-        &library,
-        concat!(
-            "@book{lantern,title={Invented Lantern},author={Vale, Ada},year={2026}}\n",
-            "@book{bridge,title={Invented Bridge},author={Fen, Mira},year={2024}}\n",
-        ),
-    )
-    .unwrap();
-    let open = |resume| json!({"file":library,"language":"en-US","resume":resume});
-    let add = |engine: &mut PrivateEngine, query| {
-        engine.call("picker/act", json!({"intent":"type","query":query}));
-        engine.call("picker/act", json!({"intent":"add"}))
-    };
-
-    let mut full = PrivateEngine::start(&home);
-    full.call("picker/open", open(false));
-    let original = add(&mut full, "lantern");
-    full.close();
-    assert_eq!(original["preview"]["text"], "(Vale, 2026)");
-    let path = home.config().join("com.ibiscite.ibis.native/picker-draft.json");
-    let saved = std::fs::read(&path).unwrap();
-
-    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
-    home.connect(Path::new(IBIS));
-    let mut preview = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-    preview.call("picker/open", open(false));
-    assert_eq!(std::fs::read(&path).unwrap(), saved);
-    let temporary = add(&mut preview, "bridge");
-    preview.close();
-    assert_eq!(temporary["preview"]["text"], "(Fen, 2024)");
-    assert_eq!(std::fs::read(&path).unwrap(), saved);
-
-    let mut full = PrivateEngine::start(&home);
-    let restored = full.call("picker/open", open(true));
-    full.close();
-    assert_eq!(restored["state"]["citation"], original["citation"]);
-    assert_eq!(restored["state"]["preview"]["text"], "(Vale, 2026)");
 }
 
 #[test]
@@ -1268,6 +1320,15 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         } else {
             Value::Null
         };
+        if saved_library {
+            // The delivery acknowledgement queues a background write. Wait for
+            // its atomic publication before taking the pre-practice snapshot.
+            let history = profile.join("recents.json");
+            wait_for("the delivery to save recent citations", READINESS_TIMEOUT, || {
+                std::fs::metadata(&history).map(|_| ())
+            })
+            .unwrap();
+        }
         let before = saved_files();
         for (name, contents) in paths[..3].iter().zip(&before) {
             assert_eq!(

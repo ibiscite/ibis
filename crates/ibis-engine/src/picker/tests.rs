@@ -837,6 +837,40 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
+fn the_footer_takes_the_keyboard_only_while_it_is_shown() {
+    let focus_footer = |state: &PickerState| {
+        let action = state
+            .screen
+            .actions
+            .iter()
+            .find(|action| action.id == PickerActionId::FocusFooter)
+            .unwrap();
+        assert_eq!(action.label, "Focus Picker Footer");
+        assert_eq!(action.macos_key.as_deref(), Some("Shift+Tab"));
+        action.enabled
+    };
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    assert!(focus_footer(&act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"zzznevermatched"})
+    )));
+
+    let none = picker.open(
+        &engine,
+        PickerOpening::default(),
+        scope("apa"),
+        Vec::new(),
+        Language::English,
+        None,
+    );
+    assert!(!focus_footer(&none));
+    let (_practice, practice) = PickerSession::open_practice(&engine, Language::English);
+    assert!(!focus_footer(&practice));
+}
+
+#[test]
 fn picker_open_names_the_library_and_offers_its_fix() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("references.bib");

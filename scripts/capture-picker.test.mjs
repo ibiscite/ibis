@@ -6,7 +6,6 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { nightlyConfig } from "./update-feed.mjs";
 
 // The observer, sudo, the display and screenshots are replaced; the script,
 // its trap and the shell that runs it are real. Each stub is written before
@@ -71,17 +70,15 @@ test("only the Linux offline observer is elevated, and capture keeps failures", 
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "bin"));
   for (const [name, body] of Object.entries(stubs)) writeFileSync(join(dir, "bin", name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 });
-  const config = join(dir, "nightly.conf.json");
-  writeFileSync(config, JSON.stringify(nightlyConfig("0.1.2-nightly.20261028000000", "linux")));
   const cases = [["Linux", 0, 0, 0], ["Linux", 42, 0, 42], ["Linux", 0, 73, 73], ["macOS", 0, 0, 0], ["macOS", 42, 0, 42]];
   // The EXIT trap signals each app without waiting for it, so every case has
   // its own app and start signal.
-  const runs = cases.map(([system], index) => {
+  const runs = cases.map((_, index) => {
     const target = `synthetic-${index}`;
     mkdirSync(join(dir, `target/${target}/release`), { recursive: true });
     const started = join(dir, `started-${index}`);
     assert.equal(spawnSync("mkfifo", [started]).status, 0);
-    const app = join(dir, `target/${target}/release/${system === "Linux" ? "ibis-nightly" : "ibis-desktop"}`);
+    const app = join(dir, `target/${target}/release/ibis-desktop`);
     writeFileSync(app, `#!/bin/sh\nprintf 'app %s\\n' "$OBSERVER_ELEVATED" > '${started}'\nexec sleep 30\n`, { mode: 0o755 });
     return { target, started };
   });
@@ -91,7 +88,7 @@ test("only the Linux offline observer is elevated, and capture keeps failures", 
     const scenario = `${system} (observer exit ${sample}, sudo exit ${sudo})`;
     const { status, signal, stderr, log } = await capture({
       cwd: dir,
-      env: { ...process.env, PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, TARGET: runs[index].target, CONFIG: system === "Linux" ? config : "", RUNNER_OS: system, CALLS: calls, APP_STARTED: runs[index].started, OBSERVER_ELEVATED: "0", SAMPLE_STATUS: String(sample), SUDO_STATUS: String(sudo) },
+      env: { ...process.env, PATH: `${join(dir, "bin")}${delimiter}${process.env.PATH}`, TARGET: runs[index].target, RUNNER_OS: system, CALLS: calls, APP_STARTED: runs[index].started, OBSERVER_ELEVATED: "0", SAMPLE_STATUS: String(sample), SUDO_STATUS: String(sudo) },
     }, calls, scenario);
     assert.equal(status, expected, `${scenario}: exit ${status}, signal ${signal}\n${stderr}\n${log}`);
     const lines = log.trim().split("\n");

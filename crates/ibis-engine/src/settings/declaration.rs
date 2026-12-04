@@ -87,6 +87,7 @@ pub enum PageId {
 pub enum RowId {
     Shortcut,
     Paste,
+    GiveBackClipboard,
     PasteAccess,
     LoginItem,
     Library,
@@ -186,6 +187,16 @@ const fn row(preference: Preference) -> Row {
             },
             Capability::NativePaste,
         ),
+        Preference::GiveBackClipboard => (
+            RowId::GiveBackClipboard,
+            "picker-native-settings-give-back",
+            "picker-native-settings-give-back-description",
+            &["picker-native-settings-give-back-words"] as &[_],
+            Control::Switch {
+                default: DEFAULTS.give_back_clipboard,
+            },
+            Capability::NativePaste,
+        ),
     };
     Row {
         id,
@@ -224,6 +235,7 @@ fn pages() -> Vec<Page> {
                     title: Some("general-paste-title"),
                     rows: vec![
                         row(Preference::Paste),
+                        row(Preference::GiveBackClipboard),
                         Row {
                             id: RowId::PasteAccess,
                             label: "picker-native-settings-paste-access",
@@ -378,7 +390,12 @@ impl Control {
                     key: Preference::SearchGlyph,
                 } => Ok(DesktopControl::SearchGlyphChoice { options, default }),
                 Binding::Preference {
-                    key: Preference::Appearance | Preference::Density | Preference::LargerText | Preference::Paste,
+                    key:
+                        Preference::Appearance
+                        | Preference::Density
+                        | Preference::LargerText
+                        | Preference::Paste
+                        | Preference::GiveBackClipboard,
                 }
                 | Binding::Native { .. }
                 | Binding::Action { .. } => Err(DeclarationError::NoDesktopControl(row)),
@@ -535,7 +552,7 @@ mod tests {
                 .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
                 .collect();
             if matches!(platform, Platform::MacOS) {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert_eq!(paste_rows, [RowId::Paste, RowId::GiveBackClipboard, RowId::PasteAccess]);
                 assert!(declaration.words["general-paste-description"].contains("⌘V"));
             } else {
                 assert!(paste_rows.is_empty());

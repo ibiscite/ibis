@@ -58,7 +58,7 @@ final class StagedUpdate {
     private static let failureKey = "lastUpdateFailure"
     private let restartAllowed: () -> Bool
     private let isIdle: () -> Bool
-    private let defaults: UserDefaults
+    private let defaults: PreferenceStore
     private let interval: TimeInterval
     private var install: (() -> Void)?
     private var timer: Timer?
@@ -67,7 +67,7 @@ final class StagedUpdate {
     /// `canRestart` says no citation is in progress; `isIdle` adds that nobody
     /// is working in Ibis at all.
     init(canRestart: @escaping () -> Bool, isIdle: @escaping () -> Bool,
-         defaults: UserDefaults = .standard, interval: TimeInterval = 60) {
+         defaults: PreferenceStore = UserDefaults.standard, interval: TimeInterval = 60) {
         restartAllowed = canRestart
         self.isIdle = isIdle
         self.defaults = defaults
@@ -119,7 +119,7 @@ final class StagedUpdate {
         defaults.set(["domain": error.domain, "code": error.code, "date": now], forKey: Self.failureKey)
     }
 
-    static func lastFailure(defaults: UserDefaults = .standard) -> Failure? {
+    static func lastFailure(defaults: PreferenceStore = UserDefaults.standard) -> Failure? {
         guard let record = defaults.dictionary(forKey: failureKey), let domain = record["domain"] as? String,
               let code = record["code"] as? Int, let date = record["date"] as? Date else { return nil }
         return Failure(domain: domain, code: code, date: date)

@@ -12,8 +12,8 @@ Then run `bash scripts/check.sh desktop-deps` for Tauri or `bash scripts/cloud-s
 
 1. **Pick.** Read the tracking issue's Direction and ordered Backlog. Run `git fetch origin --prune` and `node scripts/inflight.mjs`. Take the first unclaimed issue in your area. Preserve others’ work and resume an open PR on its branch. Start work only from the Backlog or a task the coordinator gives; never open new issues.
 2. **Claim.** Use `bash scripts/land.sh start NAME N` for one branch from `origin/main`, one worktree with its own Cargo target and one draft PR with `Closes #N`. Keep an agent-assigned branch name and open its draft directly where needed.
-3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft. Put the failing signal and next command in the Handoff.
-4. **Hand off** on every push or pause. Record what's left, the next command and blockers in the PR's Handoff. Keep resumption details in GitHub or the repo. Use Waiting for dependencies on the maintainer, a machine or review.
+3. **Build** inside the issue's paths. A recoverable red required check, conflict or shared-file blocker in your area comes before opening another dependent draft.
+4. **When blocked,** add one `Blocked:` line to the PR body naming the failing check or the wait (the maintainer, a machine or a dependency). Nothing else needs recording on each push.
 5. **Finish.** Run `bash scripts/land.sh end NAME` after merge or `bash scripts/land.sh end --merged` for clean merged sessions. Link superseded PRs to their replacements. Put findings and follow-ups as one line each on the running list in #2474.
 
 ## Working in parallel
@@ -51,8 +51,9 @@ order.
 
 ## The local-first loop
 
-- Run one [focused check](testing.md#local-commands) while working. Related changes go in one pull request. Commit in batches and run `bash scripts/check.sh` before each push.
-- Push with `bash scripts/land.sh` when ready to land. Start independent work from `origin/main` or dependent work from the branch head. CI reports back. Never sleep or poll for CI.
+- While working, run [focused checks](testing.md#local-commands) for what you changed. On the shared Mac that means Swift and focused Rust (`cargo check -p CRATE`, one test filter) only; heavy suites run on Ubuntu (`bash scripts/check.sh` runs CI's selection there) or on hosted CI.
+- Related changes go in one pull request. Commit and push in batches. `bash scripts/land.sh` runs only cheap checks, pushes and arms auto-merge.
+- Hosted CI and the merge queue gate every merge. Nobody waits on CI: start independent work from `origin/main` or dependent work from the branch head. Never sleep or poll for CI.
 - Reproduce hosted failures on the affected platform. After three failing rounds, land the verified part and record the remainder in one line on the issue.
 
 ## One command per job
@@ -75,12 +76,11 @@ order.
 | Check the newest native Nightly package on a Mac | `bash scripts/hands-on-macos.sh` |
 | Install the native Mac app you build to /Applications | `bash scripts/native-macos.sh install` |
 | Install it and open the picker on the review library | `bash scripts/native-macos.sh dev` |
-| Run the checks CI would run for this branch | `bash scripts/check.sh` |
-| Land: those checks, push, squash auto-merge | `bash scripts/land.sh` |
+| Run CI's selection for this branch (Ubuntu) | `bash scripts/check.sh` |
+| Land: cheap checks, push, auto-merge | `bash scripts/land.sh` |
 | Remove the session after its PR merges | `bash scripts/land.sh end NAME` |
 | Remove clean, merged sessions together | `bash scripts/land.sh end --merged` |
 
-Local builds default to nonincremental compilation in `land.sh`. Use `CARGO_INCREMENTAL=1` when repeated builds justify the disk use.
 Use the [repo skills](../.agents/skills/) for verification, review, audit and diagnosis. Git for Windows needs `core.symlinks=true` for Claude Code's skill links.
 
 ## Where work runs
@@ -91,8 +91,8 @@ Use the [repo skills](../.agents/skills/) for verification, review, audit and di
 
 ## Landing
 
-[`land.sh`](../scripts/land.sh) checks a clean named branch locally, pushes, marks the draft ready and requests squash auto-merge. It can reuse a passing local gate at the same clean head and merge base in the same worktree. Keep the worktree until merge.
-**CI result** and **Pull request conventions** must pass on the PR. The merge queue runs CI on the combined tree.
+[`land.sh`](../scripts/land.sh) takes a clean named branch, checks the title, commit identities and, when Rust files changed, Rust formatting, then pushes, marks the draft ready and arms auto-merge for that exact head. The merge queue sets the merge method. Keep the worktree until merge.
+**CI result** and **Pull request conventions** must pass on the PR and again on the merge group, where the queue runs CI on the combined tree.
 Restore red main first with the smallest verified fix or revert and record the cause on its issue that day. `land.sh` blocks other titles while main's latest finished push CI is red. Repository rules forbid direct pushes to main and force-pushes, with force-push exceptions for Release Please and Dependabot.
 
 Public text states the result plainly and leaves out the conversation and maintainer quotes. Issue titles describe outcomes, with one `type:` label and a milestone. PR titles use Conventional Commits and become release notes. Use `Closes #N`, sign off and disclose AI assistance in commit trailers.
@@ -100,7 +100,7 @@ Public text states the result plainly and leaves out the conversation and mainta
 ## Landing pitfalls
 
 - Refresh a branch by merging `origin/main` only to resolve a conflict or fix a real integration failure. The merge queue tests the combined tree.
-- Risky changes (signing, publishing, the updater, paste and delivery, permissions, diagnostics privacy) get one independent model review before merge. Fix every P1 and P2. It is a habit, not a CI gate. Sol reviews major work only, with one fix round.
+- Risky changes (signing, publishing, the updater, paste and delivery, permissions, diagnostics privacy) get one independent model review before auto-merge is armed. Fix every P1 and P2. It is a habit, not a CI gate. Sol reviews major work only, with one fix round.
 - Cargo and Claude Code read configuration above nested worktrees. Test changes to `.cargo/config.toml` or `CLAUDE.md` in a checkout outside the primary one. Repository scans use `git ls-files` or respect `.gitignore`.
 
 ## Working with the maintainer

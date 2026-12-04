@@ -17,6 +17,7 @@ extension SettingsPreferences {
         case .density: .string(density.rawValue)
         case .largerText: .boolean(largerText)
         case .paste: .boolean(paste)
+        case .giveBackClipboard: .boolean(giveBackClipboard)
         }
     }
 }

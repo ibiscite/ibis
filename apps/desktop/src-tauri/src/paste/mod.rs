@@ -7,21 +7,9 @@
 use std::ops::Deref;
 
 use ibis_core::destination::{AppId, AppPaste, Decision, PastePermission, lookup};
-#[cfg(target_os = "windows")]
-use ibis_core::destination::{CopyReason, System};
-#[cfg(test)]
-use ibis_native::paste::queries;
-#[cfg(any(target_os = "windows", test))]
-use ibis_native::paste::queries::QueryWorker;
 pub(crate) use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, capture};
 #[cfg(target_os = "windows")]
-use ibis_native::paste::{
-    DeliveryTicket, key_release_failed,
-    keys::{PasteEvent, PasteKeys},
-    queries::{PasswordQueries, display_name},
-    tickets::{TicketDesk, deliver_ticket},
-    windows::Window,
-};
+use ibis_native::paste::{DeliveryTicket, windows::Window};
 use ibis_native::paste::{SYSTEM, intended_paste, policy_decision};
 use tauri::{AppHandle, Manager};
 
@@ -30,11 +18,9 @@ use tauri::{AppHandle, Manager};
 mod macos {
     pub(super) use ibis_native::paste::macos::{accessibility_granted, request_accessibility};
 }
-#[cfg(test)]
-mod notepad_test;
 pub(crate) mod permission;
 #[cfg(target_os = "windows")]
-mod windows;
+pub(crate) mod windows;
 
 /// The app the picker was last opened from, and the owner every clipboard
 /// write of the app goes through for its token.
@@ -157,7 +143,7 @@ pub(crate) fn capture(app: &AppHandle) -> Option<String> {
     #[cfg(target_os = "windows")]
     let generation = app.state::<crate::picker::PickerGeneration>().current();
     #[cfg(target_os = "windows")]
-    let (front, window) = windows::capture();
+    let (front, window) = ibis_native::paste::windows::capture();
     #[cfg(target_os = "linux")]
     let front = None;
     #[cfg(not(target_os = "windows"))]
@@ -246,15 +232,7 @@ pub(crate) fn take_copy(app: &AppHandle, token: Option<u32>) -> Option<DeliveryT
 
 #[cfg(target_os = "windows")]
 pub(crate) fn deliver_copy(app: &AppHandle, _text: &str, ticket: Option<DeliveryTicket<Window>>) -> Delivered {
-    let desk = windows::Win::new(app);
-    // Missing/stale receipts must not strand keys from an earlier copy.
-    if !desk.release_keys() {
-        return key_release_failed();
-    }
-    let Some(ticket) = ticket else {
-        return Delivered::copied(CopyReason::PasteUnavailable);
-    };
-    deliver_ticket(&desk, &ticket, || paste_setting(app))
+    ibis_native::paste::windows::deliver_copy(&windows::TauriHost(app), || paste_setting(app), ticket)
 }
 
 /// Paste into the captured app when it is safe to; the notice then says what happened.
