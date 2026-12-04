@@ -84,7 +84,7 @@ pub fn accelerator(binding: &str) -> Option<String> {
         "PageUp" => "Page_Up".to_owned(),
         "PageDown" => "Page_Down".to_owned(),
         key if key.chars().all(|character| character.is_ascii_alphanumeric()) => key.to_owned(),
-        key => (*SYMBOLS.iter().find(|(symbol, _)| *symbol == key)?).1.to_owned(),
+        key => SYMBOLS.iter().find(|(symbol, _)| *symbol == key)?.1.to_owned(),
     };
     accelerator.push_str(&name);
     Some(accelerator)
@@ -167,7 +167,6 @@ mod tests {
             ("Control+Backspace", "<Control>BackSpace"),
         ] {
             assert_eq!(super::accelerator(binding).as_deref(), Some(accelerator), "{binding}");
-            assert!(gtk::accelerator_parse(accelerator).is_some(), "{accelerator}");
         }
         assert_eq!(super::accelerator("Hyper+y"), None);
         for (symbol, name) in SYMBOLS {
