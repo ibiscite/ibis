@@ -197,8 +197,8 @@ impl TicketDesk for Fake {
     fn clipboard_sequence(&self) -> Option<u32> {
         self.sequence.get()
     }
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
-        self.post_when_ready(pid, key, ready)
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+        self.post_when_ready(pid, key, || ready() && last())
     }
 }
 

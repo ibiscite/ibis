@@ -23,7 +23,9 @@ internal enum Delivery
     PasteUnavailable = 8,
     ClipboardChanged = 12,
     ElevatedApp = 13,
-    PastedKeysHeld = 14,
+    PastedCtrlHeld = 14,
+    PastedVHeld = 15,
+    PastedCtrlAndVHeld = 16,
 }
 
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the

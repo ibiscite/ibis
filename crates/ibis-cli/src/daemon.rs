@@ -306,6 +306,27 @@ impl Connection {
         self.framed.receive()
     }
 
+    /// The daemon closed its end, looked for up to `wait`. Nothing it sent is
+    /// consumed; a connection that fails counts as closed.
+    #[cfg(target_os = "windows")]
+    fn closed_within(&mut self, wait: Duration) -> bool {
+        use std::io::BufRead;
+        if self
+            .framed
+            .reader
+            .get_mut()
+            .set_timeouts(Some(wait), WRITE_TIMEOUT)
+            .is_err()
+        {
+            return true;
+        }
+        let closed = match self.framed.reader.fill_buf() {
+            Ok(waiting) => waiting.is_empty(),
+            Err(error) => !matches!(error.kind(), io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock),
+        };
+        closed || self.framed.session().is_err()
+    }
+
     pub(super) fn exchange<T: DeserializeOwned>(&mut self, request: impl Serialize) -> io::Result<T> {
         #[cfg(unix)]
         let _operation = self.framed.writer.settle_on_interrupt()?;
@@ -648,8 +669,8 @@ pub fn picker_daemon() -> io::Result<()> {
 /// Relay the shell's frames in order. A granted delivery waits for the
 /// shell's word that its clipboard write ended and passes it on; a shell that
 /// never gives it closes the connection, as on the private engine's streams.
-/// A pasting relay holds ence's delivery lock from the request until that
-/// word, as the macOS app does around its own turn.
+/// A pasting relay holds the endpoint's delivery lock from the request until
+/// that word, as the macOS app does around its own turn.
 fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
     use ibis_engine::PickerMethod;
@@ -679,7 +700,8 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
                 let reply: Value = engine.exchange(frame)?;
                 if deliver && reply.get("result").is_some() {
                     shell.send_in_time(&reply)?;
-                    engine.send(&Value::Bool(shell.acknowledgement()?))?;
+                    let acknowledged = acknowledgement_while_granted(&mut shell, &mut engine)?;
+                    engine.send(&Value::Bool(acknowledged))?;
                 } else {
                     shell.send(&reply)?;
                 }
@@ -689,6 +711,25 @@ fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<(
         }
     }
     Ok(())
+}
+
+/// The shell's word on a granted delivery. The grant lives in the daemon, so
+/// a daemon that quits meanwhile ends this relay at once, fence held to the
+/// end: the shell, which pastes only while this process runs, sees the grant
+/// gone before the fence lets another engine start.
+fn acknowledgement_while_granted(shell: &mut picker::Pipes, engine: &mut Connection) -> io::Result<bool> {
+    let until = picker::deadline();
+    loop {
+        if let Some(acknowledged) = shell.acknowledgement_by(until, Duration::from_millis(20))? {
+            return Ok(acknowledged);
+        }
+        #[cfg(target_os = "windows")]
+        if engine.closed_within(Duration::from_millis(5)) {
+            std::process::exit(1);
+        }
+        #[cfg(not(target_os = "windows"))]
+        let _ = &engine;
+    }
 }
 
 /// A picker engine of the shell's own over its standard streams, for when the

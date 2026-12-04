@@ -263,6 +263,9 @@ public sealed partial class PickerWindow : Window
     private void OpenForTarget()
     {
         reopenFor = capture;
+        // The earlier app's rows go now, so a failed open cannot leave them up.
+        Results.ItemsSource = Array.Empty<PickerRow>();
+        shownQueryRevision = -1;
         queryRevision++;
         inputRevision++;
         InvalidatePreview();
@@ -574,8 +577,15 @@ public sealed partial class PickerWindow : Window
         if (hidden)
         {
             // A paste that became a copy says why, though the picker has gone.
-            if (delivered == Delivery.PastedKeysHeld)
-                notificationArea?.Notify(SettingsDeclaration.Text("pasteKeysHeld"));
+            string? held = delivered switch
+            {
+                Delivery.PastedCtrlHeld => "pasteCtrlHeld",
+                Delivery.PastedVHeld => "pasteVHeld",
+                Delivery.PastedCtrlAndVHeld => "pasteCtrlAndVHeld",
+                _ => null,
+            };
+            if (held is not null)
+                notificationArea?.Notify(SettingsDeclaration.Text(held));
             else if (delivered is { } outcome && outcome != Delivery.Pasted)
                 notificationArea?.Notify(Copied(outcome));
         }

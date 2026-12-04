@@ -170,10 +170,10 @@ fn clipboard_still_free() -> bool {
     seen.is_some() && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window)) && sequence() == seen
 }
 
-/// Keys from a paste that could not all be released, which the next delivery
-/// releases first.
-pub fn keys_pending() -> bool {
-    KEYS.lock().map_or(true, |keys| keys.pending())
+/// Ctrl and V, each still down from a paste that could not release it; the
+/// next delivery releases them first.
+pub fn keys_pending() -> (bool, bool) {
+    KEYS.lock().map_or((true, true), |keys| (keys.control, keys.v))
 }
 
 fn send_inputs(events: &[PasteEvent]) -> u32 {
@@ -309,7 +309,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         sequence()
     }
 
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
             send_paste(
@@ -320,6 +320,7 @@ impl<H: Host> TicketDesk for Win<'_, H> {
                         && ready()
                         && clipboard_still_free()
                         && self.host.delivery_active()
+                        && last()
                 },
                 || self.host.warn_key_release(),
             )

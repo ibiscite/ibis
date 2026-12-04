@@ -271,8 +271,11 @@ pub enum IbisDelivery {
     PasteUnavailable = 8,
     ClipboardChanged = 12,
     ElevatedApp = 13,
-    /// Pasted, but keys Ibis pressed are still down: no second paste is asked for.
-    PastedKeysHeld = 14,
+    /// Pasted, but Ctrl, V or both that Ibis pressed are still down. The
+    /// words name the keys and never ask for a second paste.
+    PastedCtrlHeld = 14,
+    PastedVHeld = 15,
+    PastedCtrlAndVHeld = 16,
 }
 
 impl From<CopyReason> for IbisDelivery {
@@ -315,8 +318,12 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
         peer: peer_open.map(|open| (open, context)),
     };
     match windows::deliver_copy(&picker, || picker.delivery_active().then_some(true), ticket) {
-        Delivered::Pasted { .. } if windows::keys_pending() => IbisDelivery::PastedKeysHeld,
-        Delivered::Pasted { .. } => IbisDelivery::Pasted,
+        Delivered::Pasted { .. } => match windows::keys_pending() {
+            (false, false) => IbisDelivery::Pasted,
+            (true, false) => IbisDelivery::PastedCtrlHeld,
+            (false, true) => IbisDelivery::PastedVHeld,
+            (true, true) => IbisDelivery::PastedCtrlAndVHeld,
+        },
         Delivered::Copied {
             reason: CopiedReason::Decided(reason),
         } => reason.into(),
