@@ -68,31 +68,6 @@ internal static partial class SettingsDeclaration {
             [
                 new SettingsGroup(
                     null,
-                    "startup",
-                    [
-                        new SettingsRow(
-                            new SettingsBinding.Native(SettingsNative.LoginItem),
-                            SettingsCapability.LoginItem,
-                            new SettingsControl.Toggle(false),
-                            null,
-                            "general-login-description",
-                            "general-login-description",
-                            SettingsRowId.LoginItem,
-                            "general-login-label",
-                            ["settings-startup-words"]
-                        )
-                    ],
-                    "settings-startup"
-                )
-            ],
-            SettingsPageId.General,
-            "Setting",
-            "settings-general"
-        ),
-        new SettingsPage(
-            [
-                new SettingsGroup(
-                    null,
                     "source",
                     [
                         new SettingsRow(
@@ -527,8 +502,6 @@ internal static partial class SettingsDeclaration {
             ["app-tray-settings"] = "Settings…",
             ["general-density-comfortable"] = "Comfortable",
             ["general-density-compact"] = "Compact",
-            ["general-login-description"] = "Keeps the shortcut ready after a restart.",
-            ["general-login-label"] = "Start when you sign in",
             ["general-rows-description"] = "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             ["onboarding-back"] = "Back",
             ["onboarding-done"] = "Done",
@@ -570,7 +543,6 @@ internal static partial class SettingsDeclaration {
             ["picker-reload-library"] = "Reload Library",
             ["picker-undo"] = "Undo",
             ["settings-density-words"] = "rows spacing compact comfortable list size",
-            ["settings-general"] = "General",
             ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
@@ -588,8 +560,6 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",
             ["settings-shortcuts"] = "Shortcuts",
-            ["settings-startup"] = "Startup",
-            ["settings-startup-words"] = "startup launch restart login",
             ["setup-samples"] = "Try Sample References",
             ["setup-sources-line"] = "Ibis finds a reference and pastes its citation where you’re typing. It only reads your library, never changes it.",
             ["setup-sources-title"] = "Where do your references live?",
