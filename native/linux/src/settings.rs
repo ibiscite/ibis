@@ -406,7 +406,10 @@ impl KeyRows {
                     .map_or_else(|| word("shortcuts-not-assigned"), |key| shown(key)),
             );
             row.reset.set_visible(saved.is_some_and(|key| key.custom));
-            let refusal = state.key_refusal.as_deref().filter(|_| self.asked.get() == Some(row.command));
+            let refusal = state
+                .key_refusal
+                .as_deref()
+                .filter(|_| self.asked.get() == Some(row.command));
             row.row.set_subtitle(refusal.unwrap_or(&row.help_line));
         }
         self.record(self.recording.get());
@@ -472,7 +475,11 @@ fn shown(binding: &str) -> String {
             other => other.to_owned(),
         })
         .collect();
-    parts.push(if key.chars().count() == 1 { key.to_uppercase() } else { key.to_owned() });
+    parts.push(if key.chars().count() == 1 {
+        key.to_uppercase()
+    } else {
+        key.to_owned()
+    });
     parts.join("+")
 }
 
@@ -683,7 +690,10 @@ mod tests {
         let control_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         assert_eq!(binding(gdk::Key::C, control_shift), "Control+Shift+C");
         assert_eq!(binding(gdk::Key::F8, gdk::ModifierType::empty()), "F8");
-        assert_eq!(binding(gdk::Key::BackSpace, gdk::ModifierType::ALT_MASK), "Alt+Backspace");
+        assert_eq!(
+            binding(gdk::Key::BackSpace, gdk::ModifierType::ALT_MASK),
+            "Alt+Backspace"
+        );
         let saved = ibis_engine::keys::Binding::parse(&binding(gdk::Key::C, control_shift)).unwrap();
         assert_eq!(saved.to_string(), "Control+Shift+c");
         assert_eq!(shown("Control+Shift+c"), "Ctrl+Shift+C");
@@ -713,7 +723,14 @@ mod tests {
                     }
                     Control::Shortcut { .. } => settings.shortcut.title(),
                     Control::Library => settings.library.title(),
-                    _ => panic!("Linux draws {:?} through a preference row", row.id),
+                    Control::Toggle { .. } | Control::Choice { .. } => {
+                        let Binding::Preference { key } = row.binding else {
+                            panic!("{:?} saves no preference", row.id);
+                        };
+                        let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
+                        preference.row.title()
+                    }
+                    _ => panic!("Linux draws no {:?}", row.id),
                 };
                 assert_eq!(title.as_str(), declaration.words[row.label]);
             }

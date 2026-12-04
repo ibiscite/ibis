@@ -763,10 +763,12 @@ impl Picker {
                         .is_none_or(|library| library.condition != "ready");
                     if let Some(saved) = saved {
                         picker.file.take();
-                        picker
-                            .pending
-                            .borrow_mut()
-                            .retain(|input| matches!(input, Input::ReadSettings | Input::SetPreference(..) | Input::SetKey(..)));
+                        picker.pending.borrow_mut().retain(|input| {
+                            matches!(
+                                input,
+                                Input::ReadSettings | Input::SetPreference(..) | Input::SetKey(..)
+                            )
+                        });
                         picker.search.set_text("");
                         if let Some(view) = picker.settings.get() {
                             view.saved(&saved);
