@@ -212,3 +212,19 @@ extension PickerStore {
 extension PreferenceValue {
     static func choice<Choice: RawRepresentable<String>>(_ choice: Choice) -> Self { .string(choice.rawValue) }
 }
+
+/// Sends one key press straight to a window, as AppKit delivers it.
+@MainActor
+func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
+    if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
+    window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
+}
+
+@MainActor
+func keyEvent(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags, to window: NSWindow) throws -> NSEvent {
+    try XCTUnwrap(NSEvent.keyEvent(
+        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
+        isARepeat: false, keyCode: key
+    ))
+}
