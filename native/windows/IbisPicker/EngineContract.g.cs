@@ -80,6 +80,7 @@ internal static class EngineMethods
 [JsonSerializable(typeof(SettingsChangeRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
+[JsonSerializable(typeof(ShellError))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
 
 [JsonConverter(typeof(AnsweringEngineConverter))]
