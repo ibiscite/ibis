@@ -1,34 +1,33 @@
 import AppKit
 import SwiftUI
 
-/// A text button on picker glass. Inline links keep the readable label ink
-/// and use an underline for the action affordance.
+/// A text button on picker glass: a small bordered button for an action in a notice or an
+/// empty state, the default button, or a borderless footer command.
 struct PickerTextAction: View {
-    enum Style { case link, prominent, command, menu }
+    enum Style { case bordered, prominent, command, menu }
 
     @Environment(\.isEnabled) private var isEnabled
 
     let title: String
     let grid: PickerGrid
     let style: Style
-    let key: String?
     let icon: NSImage?
     let perform: () -> Void
 
-    init(_ title: String, grid: PickerGrid, style: Style = .link, key: String? = nil,
+    /// Keys are never drawn beside a button: they live in its help tag and in menus.
+    init(_ title: String, grid: PickerGrid, style: Style = .bordered,
          icon: NSImage? = nil, perform: @escaping () -> Void) {
         self.title = title
         self.grid = grid
         self.style = style
-        self.key = key
         self.icon = icon
         self.perform = perform
     }
 
     var body: some View {
         switch style {
-        case .link:
-            button.buttonStyle(.link)
+        case .bordered:
+            button.buttonStyle(.bordered).controlSize(.small)
         case .prominent:
             button.buttonStyle(.borderedProminent).tint(PickerGrid.selectionFill)
         case .command, .menu:
@@ -49,13 +48,12 @@ struct PickerTextAction: View {
                         .pickerSymbol(.chevron, grid)
                         .accessibilityHidden(true)
                 }
-                if let key { KeyCap(key, grid: grid, selected: isEnabled && style == .prominent, enabled: isEnabled) }
             }
         }
     }
     @ViewBuilder private var label: some View {
-        let text = Text(title).underline(style == .link).font(grid.textFont(.action)).lineLimit(1)
-        if style == .prominent { text }
+        let text = Text(title).font(grid.textFont(.action)).lineLimit(1)
+        if style == .prominent || style == .bordered { text }
         else { text.foregroundStyle(grid.textColor(isEnabled ? .action : .quiet)) }
     }
 

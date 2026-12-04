@@ -9,31 +9,13 @@ extension PreferenceValue {
 }
 
 extension SettingsPreferences {
-    /// The saved value of one row, as the engine takes it back.
+    /// The saved value of one row, as the engine takes it back. Read by key, so a new preference needs no Swift.
     func value(_ key: SettingsPreference) -> PreferenceValue {
-        switch key {
-        case .searchGlyph: .string(searchGlyph.rawValue)
-        case .appearance: .string(appearance.rawValue)
-        case .density: .string(density.rawValue)
-        case .largerText: .boolean(largerText)
-        case .paste: .boolean(paste)
-        case .giveBackClipboard: .boolean(giveBackClipboard)
-        }
+        guard let data = try? JSONEncoder().encode(self),
+              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data),
+              let value = values[key.rawValue] else { return .boolean(false) }
+        return value
     }
-}
-
-private protocol ReconnectableRPC: PickerRPC {}
-extension SettingsReadMethod: ReconnectableRPC {}
-extension DiagnosticsReportMethod: ReconnectableRPC {}
-extension PickerCapturePolicyMethod: ReconnectableRPC {}
-extension PickerOpenMethod: ReconnectableRPC {}
-extension PickerFormsMethod: ReconnectableRPC {}
-// These methods are retried only for the opening and read-only turns above the wire.
-extension PickerPracticeMethod: ReconnectableRPC {}
-extension PickerFormatMethod: ReconnectableRPC {}
-
-extension PickerChangeFormatRequest {
-    static let readOnly = Self(expected: nil, forget: nil, remember: nil)
 }
 
 /// Blocking file descriptors and daemon launches stay on one utility queue.
@@ -81,15 +63,19 @@ final class EngineClient: @unchecked Sendable {
 
     /// A practice opening is safe to retry. The sample lives on that connection,
     /// so subsequent turns fail on a lost link and never recreate or replay it.
+    func openPractice(_ language: Language) async throws -> PickerPracticeResult {
+        try await onQueue {
+            let opened = try self.read(PickerPracticeOpenMethod.self, PickerPracticeOpenRequest(language: language),
+                                       restoring: false)
+            self.lastOpening = nil
+            self.practicing = true
+            self.restoredSession = false
+            return opened
+        }
+    }
+
     func practice(_ request: PickerPracticeRequest) async throws -> PickerPracticeResult {
         try await onQueue {
-            if case .open = request {
-                let opened = try self.read(PickerPracticeMethod.self, request, restoring: false)
-                self.lastOpening = nil
-                self.practicing = true
-                self.restoredSession = false
-                return opened
-            }
             guard let socket = self.socket, !self.restoredSession else { throw DaemonError.changed }
             do {
                 return try self.exchange(PickerPracticeMethod.self, request, on: socket)
@@ -132,12 +118,19 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The session as the engine holds it now, with its destination's format scope.
+    func readFormat(for opening: PickerOpenRequest) async throws -> PickerState {
+        try await onQueue {
+            guard self.lastOpening == opening else { throw DaemonError.changed }
+            return try self.read(PickerFormatMethod.self, PickerFormatRequest())
+        }
+    }
+
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
             guard self.lastOpening == opening else { throw DaemonError.changed }
-            if request == .readOnly { return try self.read(PickerFormatMethod.self, request) }
             do {
-                return try self.exchange(PickerFormatMethod.self, request, on: self.connect(restoring: true))
+                return try self.exchange(PickerChangeFormatMethod.self, request, on: self.connect(restoring: true))
             } catch let error as Rejected {
                 throw error
             } catch {
@@ -336,27 +329,12 @@ final class EngineClient: @unchecked Sendable {
         let error: Rejected?
     }
 
+    /// A refusal: its JSON-RPC kind and the engine's error, words included.
     struct Rejected: Decodable, LocalizedError {
-        struct Details: Decodable {
-            let reason: String?
-        }
-
         let code: Int
-        let data: Details?
+        let data: ShellError
 
-        var errorDescription: String? { zoteroDescription ?? PickerWords.text(.requestFailed) }
-
-        var zoteroDescription: String? {
-            switch data?.reason {
-            case "zotero-sharing-off": PickerWords.text(.zoteroSharingOff)
-            case "zotero-profile-needed": PickerWords.text(.zoteroProfileNeeded)
-            case "zotero-needs-opening": PickerWords.text(.zoteroNeedsOpening)
-            case "zotero-not-found": PickerWords.text(.zoteroNotFound)
-            case "zotero-no-space": PickerWords.text(.zoteroNoSpace)
-            case "source-library-not-found": PickerWords.text(.previousZoteroGroupUnavailable)
-            default: nil
-            }
-        }
+        var errorDescription: String? { data.text }
     }
 
     private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink) throws -> M.Reply {

@@ -79,6 +79,10 @@ reason-not-ibis = The program given as the Ibis app is not Ibis.
 reason-no-answer = The Ibis app started but did not answer.
     .cli = Open Ibis once by hand, then try again.
 reason-settings-read-timeout = Reading the Ibis app’s library settings timed out.
+reason-no-library-chosen = No library is chosen in Ibis on this computer.
+    .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
+    .agent = Ask the person to open Ibis and choose their Zotero library or a reference file.
+    .app = Choose a library.
 reason-zotero-sharing-off = Zotero is open but is not sharing your library with other apps.
     .cli = In Zotero, open Settings, Advanced, and turn on Allow other applications on this computer to communicate with Zotero.
     .agent = Ask the person to turn on Allow other applications in Zotero’s Advanced settings.
@@ -486,6 +490,49 @@ app-command-source-not-opened = The source could not be opened. Try again.
 settings-pages = Settings pages
 settings-general = General
 settings-shortcuts = Shortcuts
+settings-startup = Startup
+settings-shortcut-line = Opens Ibis from any app.
+settings-library-ready =
+    { $count ->
+        [one] Ready · { $count } reference
+       *[other] Ready · { $count } references
+    }
+settings-library-missing = Can’t find this file
+settings-library-unreadable = Can’t read this library
+settings-library-sharing-off = Zotero isn’t sharing it
+settings-library-not-opened = Opens with the picker
+settings-permissions = Permissions
+settings-permission-words = permission accessibility privacy security allow access
+settings-ai = AI & Integrations
+settings-updates = Updates
+settings-updates-words = update upgrade version new release nightly
+settings-updates-check = Check for updates
+settings-updates-check-description = Ibis looks for a newer version on GitHub a few times a day.
+# $value is a time the app shows, such as 10:14.
+settings-updates-checked = Last checked { $value }
+settings-updates-never = Not checked yet
+settings-updates-checking = Checking…
+# $value is the new version, such as 0.5.
+settings-updates-available = Ibis { $value } is available
+# $value is the new version, such as 0.5.
+settings-updates-downloading = Downloading Ibis { $value }…
+settings-updates-failed = Couldn’t check. Ibis tries again later.
+# $value is the new version, such as 0.5.
+settings-updates-ready = Ibis { $value } is ready
+settings-updates-check-now = Check Now
+settings-updates-restart = Restart to Update
+settings-updates-install = Install and Relaunch
+settings-updates-automatic = Keep Ibis up to date
+settings-updates-automatic-line = Installs a new version while you are not using Ibis.
+settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-paste-access-line =
+    { $platform ->
+        [macos] Lets Ibis press ⌘V in the app you came from.
+       *[other] Lets Ibis press Ctrl+V in the app you came from.
+    }
+picker-native-settings-give-back-line = Puts back what you had copied, a second after a paste.
+look-text-size-line = Bigger words in Ibis and in Settings.
+settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
 
@@ -1810,7 +1857,10 @@ mcp-error-form = form must be one of the values in this tool’s input schema.
 mcp-error-records-or-items = Give records or items, not both; for_app needs items.
 mcp-error-records-order = keep_order needs items; it is not supported with records.
 mcp-error-records = records must be a list of CSL-JSON objects, each with an id and a type.
-mcp-error-manuscript-kind = kind must be markdown, latex or typst.
+mcp-error-manuscript-kind = kind must be markdown, latex or typst, and goes only with text.
+mcp-error-quotation = quotation must be true or false.
+mcp-error-quotation-locator = a quotation needs its page or other locator; ask the person where in the source it is, then send it as locator.
+mcp-error-manuscript-path = Send the manuscript as text with its kind, or as the absolute path of a saved file.
 mcp-error-set = set must be a list of CSL-JSON objects, the records of a reference set.
 mcp-error-item = each item must be an object with a ref from search.
 mcp-error-locator = the locator is not readable; write it like "p. 12", "ch. 3" or "12-14".
@@ -1821,9 +1871,10 @@ mcp-error-limit = limit must be a whole number, 1 or more; at most { $limit } re
 mcp-error-unknown-argument = { $tool } has no argument '{ $name }'; it takes: { $names }.
 mcp-error-format = format must be one of: { $formats }.
 mcp-error-text = { $name } must be text.
+mcp-error-affix = { $name } is longer than 1,000 characters; keep it to a few words.
+mcp-error-quotation-lost = item { $number } is a quotation, and this format or style cannot show its locator; choose one that prints pages.
 mcp-error-number-range = { $name } must be a whole number from 1 to { $limit }.
 mcp-error-number-minimum = { $name } must be a whole number, 0 or more.
-mcp-error-include-receipt = include_receipt must be true or false.
 mcp-error-stale-reference = This reference changed since search returned it; search again and check it is the one you meant.
 mcp-error-attachment-text = The user has not let AI apps read attachment text from this library. Tell them; they can allow it for this library in Ibis settings.
 mcp-error-no-library = No library is open. Ask the user to choose a library in Ibis, or to start `ibis mcp` with --file or --zotero, and then start a new session.
@@ -2091,7 +2142,7 @@ cli-check-set-unreadable = Couldn’t read the reference set: { $reason }.
 cli-check-file-missing = nothing is at that path
 cli-check-file-not-local = it is not a plain file on this computer
 cli-check-file-timed-out = reading it took too long
-cli-check-file-unsupported = Ibis reads Markdown, Quarto, R Markdown, LaTeX and Typst manuscripts, and CSL-JSON reference sets
+cli-check-file-unsupported = Ibis reads Markdown, Quarto, R Markdown, LaTeX, Typst, Word and OpenDocument manuscripts, and CSL-JSON reference sets
 cli-check-file-too-large = the file is too large to read
 cli-check-file-not-text = the file is not UTF-8 text
 cli-check-file-damaged = the file is not valid of its kind
@@ -2117,6 +2168,7 @@ cli-check-quote-not-found = The quotation is not in the cited reference’s text
 cli-check-quote-on-other-page = The quotation is not on the cited page; it is on { $pages }
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page was not checked
 cli-check-quote-unchecked = The cited reference has no attachment whose text could be read
+cli-check-quote-without-locator = The quotation is cited without a page or other locator
 cli-citation-language = note: written in { $language }.
 cli-library-stale-note = (last successful read; refresh failed)
 cli-library-watch-note = (changes are not picked up automatically)
@@ -2209,16 +2261,10 @@ picker-native-choose-hint = Choose Zotero or a library file to search.
 picker-native-choose-to-search = Choose a library to search
 picker-native-use-previous-zotero = Use Zotero from Previous Nightly
 picker-native-previous-zotero-unreadable = Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.
-picker-native-previous-zotero-group-unavailable = A Zotero group from the previous Nightly is unavailable. Choose another library.
 picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
-picker-native-settings-saved-source = Saved library
-picker-native-settings-session-source = Library for this session
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-settings-source-missing = File is missing
-picker-native-settings-source-unreadable = File could not be opened
-picker-native-settings-source-unchecked = Checked when the picker opens
 picker-native-library-missing = { $name } can’t be found
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
@@ -2263,6 +2309,7 @@ picker-native-paste-secure-input = Secure Keyboard Entry is on.
 picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
+picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
 picker-native-copied-with-reason = Copied. { $reason } Press ⌘V to paste.
@@ -2295,12 +2342,6 @@ picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
-picker-native-search-glyph = Search field symbol
-picker-native-search-glyph-help = Choose the symbol shown at the start of the picker’s search field.
-picker-native-search-glyph-bird = Ibis bird
-picker-native-search-glyph-magnifier = Magnifying glass
-picker-native-search-glyph-none = None
-picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }

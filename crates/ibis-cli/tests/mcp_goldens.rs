@@ -123,7 +123,6 @@ fn arguments(request: &CitationRequest) -> Option<Value> {
     let mut arguments = json!({
         "items": request.items.iter().map(|item| json!({"ref": mcp::reference(&item.item)})).collect::<Vec<_>>(),
         "form": request.form,
-        "include_receipt": true,
     });
     match &request.output {
         output @ OutputSpec::Key { .. } if request.keep_order || request.items.len() < 2 => {

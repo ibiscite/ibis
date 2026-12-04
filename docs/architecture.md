@@ -60,6 +60,18 @@ it on demand. The public socket protocol uses the same JSON-RPC dispatcher
 and method table as `ibis serve --stdio`. The CLI uses the engine's typed
 replies for its terminal output. Each `ibis mcp` still speaks MCP over stdio
 to its AI app and relays that session to the daemon's existing MCP runtime.
+Native shells call the shell section of the same method table. The engine
+answers each picker connection (`ibis_engine::picker::connection`); the daemon
+and `__picker_stdio` keep only framing, the delivery fence and the
+acknowledgement deadline. Every `picker/open` starts a check of the open
+library beside the reply, one at a time per process, so a reference added in
+a running Zotero is found as the person types. The check only reads: the
+connection takes up what it found at the next search or opening, so every
+other turn acts on the rows the shell last showed. It reads only what Zotero
+reports changed; a read that would start over (Zotero restarted, sharing back
+on) runs whole on an engine of its own, which the next opening without a
+citation in progress takes up. A slow, closed or refusing Zotero never delays
+the picker or its copies.
 The WinUI picker reaches the daemon through `ibis __picker_daemon`; the GTK
 picker still starts its own `ibis __picker_stdio` child.
 [M1](../ROADMAP.md#m1-one-contract-for-all-shells) plans to move it.
@@ -81,7 +93,7 @@ picker still starts its own `ibis __picker_stdio` child.
   identity before dispatch. A newer client of the same installation asks an
   older daemon to finish accepted work, then starts the replacement. Clients reconnect with backoff
   after a crash. A lost reply to a write leaves its outcome uncertain.
-  The private Settings RPC has separate methods for reads and changes. Native
+  The private Settings and picker format RPCs have separate methods for reads and changes. Native
   Mac Settings retries reads and discovery on reconnect. If a change reply is
   lost, the client can read back the exact requested value to confirm the
   write. It sends the change once.
@@ -352,14 +364,19 @@ do not maintain separate output vocabularies.
 the cross-process lock and perform atomic saves. Backup validation and preparation
 are shared; desktop owns dialogs and single-use restore previews.
 
-The engine's Settings declaration owns the pages, rows, controls and Fluent
-messages. Every row declares a capability. The engine returns the rows the
-native shell supports and resolves their wording for its platform and language.
+The engine's Settings declaration owns the panes (with each system's icon),
+groups, rows, one help line and a longer tooltip per row, search words,
+controls and Fluent messages. A shell draws each row by its control kind
+(toggle, choice, shortcut, library, status, text, action), so a setting of a
+kind the shell already draws needs no shell code. Every row declares a
+capability and may be dimmed until a switch is on; the engine returns the panes
+and rows the shell supports, leaves out empty panes, and resolves their wording
+for its platform and language. A status row lists its states, each with its
+words and at most one fix. Each saved library comes back from `settings/read`
+with one status line and at most one fix, a `PickerFix` id with its label.
 `scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
 against the schema. Mac Settings search indexes the same rows as the form,
-including help and choice labels. If the saved Search field symbol ID is
-unfamiliar, the engine supplies the effective symbol for the picker. Settings
-leaves the choice unselected and keeps Libraries available.
+including help and choice labels.
 
 The engine chooses one output: the selected project, the app's remembered format, the person's
 format for its kind (keys or documents), then a suggestion, naming its source. Key formats come first: an app Ibis does not list is suggested the engine's default key output; Word, LibreOffice and other listed document apps a style.

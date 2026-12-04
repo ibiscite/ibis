@@ -58,20 +58,6 @@ final class LibrarySources: ObservableObject {
         return saved.missing ? .missing : nil
     }
 
-    var sessionLibrary: PickerLibrary? {
-        guard let sessionFile, let library = opened?.libraries.first, library.isFile(at: sessionFile) else { return nil }
-        return library
-    }
-
-    var sessionCondition: PickerLibraryCondition? {
-        if let sessionLibrary { return sessionLibrary.condition }
-        if saved?.missing == true, let file = saved?.file,
-           URL(fileURLWithPath: file).standardizedFileURL == sessionFile?.standardizedFileURL {
-            return .missing
-        }
-        return nil
-    }
-
     var missingFile: URL? {
         guard savedCondition == .missing else { return nil }
         return saved?.file.map(URL.init(fileURLWithPath:))

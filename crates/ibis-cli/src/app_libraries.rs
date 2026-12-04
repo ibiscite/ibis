@@ -6,20 +6,10 @@
 //! backup, a default or another app's settings when the chosen one is unusable.
 
 use crate::{Failure, human::cli};
-use ibis_core::contract::ErrorCode;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_engine::request::ZoteroLibrary;
 use ibis_engine::settings::{self, LibrarySetting, PrimaryRead, SettingsError};
 use std::path::{Path, PathBuf};
-
-pub(crate) const STABLE_PROFILE: (&str, &str) = ("com.ibiscite.ibis", "Ibis");
-pub(crate) const NIGHTLY_PROFILE: (&str, &str) = (
-    if cfg!(target_os = "macos") {
-        "com.ibiscite.ibis.native"
-    } else {
-        "com.ibiscite.ibis.nightly"
-    },
-    "Ibis Nightly",
-);
 
 /// What the app chose, and where that choice was read.
 #[derive(Debug)]
@@ -30,12 +20,18 @@ pub(crate) struct AppLibraries {
     pub zotero_profile: Option<String>,
 }
 
+/// Nothing to read: an agent learns this, not that its call was wrong.
+fn unchosen() -> EngineError {
+    EngineError::because(ErrorCode::Usage, ErrorReason::NoLibraryChosen)
+}
+
 pub(crate) fn load() -> Result<AppLibraries, Failure> {
-    let missing = || Failure::new(ErrorCode::Usage, cli("cli-app-settings-missing", &[]));
+    let missing = || Failure::explained(unchosen(), cli("cli-app-settings-missing", &[]));
     let directory = ibis_engine::identity::config_dir().ok_or_else(missing)?;
     // The first saved profile wins, even when its settings cannot be used.
-    for (identifier, app) in [STABLE_PROFILE, NIGHTLY_PROFILE] {
-        if let Some(chosen) = read(app, &directory.join(identifier).join("settings.json"))? {
+    for channel in [settings::Channel::Stable, settings::Channel::Nightly] {
+        let path = directory.join(channel.profile()).join("settings.json");
+        if let Some(chosen) = read(channel.app(), &path)? {
             return Ok(chosen);
         }
     }
@@ -88,8 +84,8 @@ fn read(app: &'static str, path: &Path) -> Result<Option<AppLibraries>, Failure>
     })?;
     let (files, zotero) = match settings.portable.library.clone() {
         None => {
-            return Err(Failure::new(
-                ErrorCode::Usage,
+            return Err(Failure::explained(
+                unchosen(),
                 cli("cli-app-library-unchosen", &[("app", app)]),
             ));
         }

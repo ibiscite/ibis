@@ -5,6 +5,7 @@
 #[cfg(unix)]
 mod readiness;
 
+use ibis_engine::settings::Channel;
 use ibis_engine::test_support::TestHome;
 use serde_json::{Value, json};
 use std::io::Write;
@@ -12,18 +13,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
-const STABLE: &str = "com.ibiscite.ibis";
-const WINDOWS_LINUX_NIGHTLY: &str = "com.ibiscite.ibis.nightly";
-const NATIVE_MAC: &str = "com.ibiscite.ibis.native";
-const NIGHTLY: &str = if cfg!(target_os = "macos") {
-    NATIVE_MAC
-} else {
-    WINDOWS_LINUX_NIGHTLY
-};
+const STABLE: &str = Channel::Stable.profile();
+/// The folder every native picker writes its chosen library to.
+const NIGHTLY: &str = Channel::Nightly.profile();
+/// The Nightly's folder on the other systems, which is never read here.
 const OTHER_NIGHTLY: &str = if cfg!(target_os = "macos") {
-    WINDOWS_LINUX_NIGHTLY
+    "com.ibiscite.ibis.nightly"
 } else {
-    NATIVE_MAC
+    "com.ibiscite.ibis.native"
 };
 
 /// A home of its own for each scenario, so no real settings are ever read.

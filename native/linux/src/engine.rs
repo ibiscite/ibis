@@ -2,9 +2,9 @@
 use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::PickerNoticeSurface;
 use ibis_core::contract::settings::{
-    Preference, PreferenceType, Preferences, SearchGlyph, SettingsChangeRequest, SettingsReadRequest,
+    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsLibrary, SettingsReadRequest,
 };
-use ibis_engine::{PickerMethod, catalogue, protocol};
+use ibis_engine::{ShellMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -63,7 +63,7 @@ pub struct Stream {
 pub enum Turn {
     Open(Option<String>),
     ReadSettings,
-    SetSearchGlyph(SearchGlyph),
+    SetPreference(Preference, PreferenceValue),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -82,20 +82,12 @@ pub enum Reply {
 #[derive(Deserialize)]
 pub struct SettingsState {
     pub preferences: Preferences,
-    pub libraries: Vec<SavedLibrary>,
+    pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
 }
 
 #[derive(Deserialize)]
-pub struct SavedLibrary {
-    pub name: String,
-    pub file: Option<String>,
-    pub missing: bool,
-}
-
-#[derive(Deserialize)]
 pub struct Opened {
-    pub search_glyph: SearchGlyph,
     pub library_extensions: Vec<String>,
     pub formats: Vec<Format>,
     paste_enabled: bool,
@@ -105,8 +97,6 @@ pub struct Opened {
 
 #[derive(Deserialize)]
 pub struct OpenedLibrary {
-    pub name: String,
-    pub file: Option<String>,
     pub condition: String,
 }
 
@@ -167,7 +157,7 @@ pub struct Section {
 #[derive(Deserialize, PartialEq)]
 pub struct Row {
     pub id: ItemRef,
-    pub title: Option<String>,
+    pub title: String,
     pub bylines: Vec<String>,
     pub year: Option<String>,
     pub date_text: Option<String>,
@@ -205,13 +195,10 @@ impl Stream {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
             Turn::ReadSettings => self
-                .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
+                .request(ShellMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
-            Turn::SetSearchGlyph(glyph) => self
-                .change_settings(SettingsChangeRequest::Set {
-                    key: Preference::SearchGlyph,
-                    value: glyph.value(),
-                })
+            Turn::SetPreference(key, value) => self
+                .change_settings(SettingsChangeRequest::Set { key, value })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;
@@ -254,7 +241,7 @@ impl Stream {
     }
 
     fn change_settings(&mut self, request: SettingsChangeRequest) -> io::Result<SettingsState> {
-        self.request(PickerMethod::SettingsChange.as_str(), json!(request))
+        self.request(ShellMethod::SettingsChange.as_str(), json!(request))
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {
@@ -425,9 +412,9 @@ mod tests {
             .sections
             .iter()
             .flat_map(|section| &section.rows)
-            .map(|row| row.title.as_deref())
+            .map(|row| row.title.as_str())
             .collect();
-        assert!(titles.contains(&Some("Invented Lantern")), "{titles:?}");
+        assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
         assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: Grant = decode(reply, id).unwrap();
