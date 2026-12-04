@@ -38,8 +38,9 @@ struct SettingsLibrarySources: View {
             if let name { Text(name) }
             Group {
                 if let path {
-                    Text(verbatim: (path as NSString).abbreviatingWithTildeInPath)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // One line, shortened in the middle as Finder does, so the file name stays visible.
+                    let shown = (path as NSString).abbreviatingWithTildeInPath
+                    Text(verbatim: shown).lineLimit(1).truncationMode(.middle).help(shown)
                 }
                 if let detail { Text(detail) }
             }
