@@ -1111,7 +1111,7 @@ fn a_paste_that_needs_permission_offers_to_turn_on_pasting() {
         let state = act(
             &mut picker,
             &engine,
-            json!({"intent":"presentation","presentation":{"copy":reason,"text_percent":100}}),
+            json!({"intent":"presentation","presentation":{"copy":reason}}),
         );
         let notice = state.notice.unwrap();
         assert!(matches!(notice.kind, PickerNoticeKind::Copy));
