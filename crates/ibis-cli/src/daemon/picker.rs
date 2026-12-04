@@ -617,10 +617,13 @@ fn serve_turns(
                                     copy: waiting.clipboard,
                                 });
                                 let text = grant.text.clone();
-                                wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
                                 // The editor hears once the shell's own copy is done, so
-                                // nothing the answer sets off can interrupt that copy.
-                                let written = wire.acknowledgement();
+                                // nothing the answer sets off can interrupt that copy. The
+                                // person chose: it hears even when the shell has gone.
+                                let written = serde_json::to_value(grant)
+                                    .map_err(io::Error::from)
+                                    .and_then(|grant| wire.send(&rpc::success(&id, grant)))
+                                    .and_then(|()| wire.acknowledgement());
                                 editors.answer(*request, &text);
                                 return written;
                             }

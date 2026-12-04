@@ -176,12 +176,15 @@ final class PickerStore: ObservableObject {
         !optionHeld && screen?.paste == true && (pinnedDestination?.decision ?? pasteDecision) == IbisPasted
     }
 
+    /// Return sends the citation to the editor that asked, as the engine's bar says.
+    private var namesItsDestination: Bool { showsPaste || opening?.editor != nil }
+
     var deliveryTitle: String {
-        (showsPaste ? screen?.barTitle : action(.copy)?.label) ?? ""
+        (namesItsDestination ? screen?.barTitle : action(.copy)?.label) ?? ""
     }
 
     var deliveryShortTitle: String {
-        (showsPaste ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
+        (namesItsDestination ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
     }
 
     var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }

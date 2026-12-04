@@ -14,8 +14,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 /// A waiting shell asks again after this long with nothing new. A shell that
-/// quit is noticed then, so the port stays open at most this long after it.
-const WAIT: Duration = Duration::from_secs(10);
+/// quit is noticed then, so while listening the port stays open at most this
+/// long after it.
+const WAIT_LISTENING: Duration = Duration::from_secs(10);
+/// With nothing listening, under the shells' 30-second read timeout.
+const WAIT_IDLE: Duration = Duration::from_secs(25);
 
 pub(crate) struct Editors {
     owner: Arc<Owner>,
@@ -169,9 +172,14 @@ impl Editors {
     /// Wait for a request to begin or end, or for a while.
     pub(crate) fn wait(&self, after: u64) -> PickerEditorWaitResult {
         let state = locked(&self.state);
+        let wait = if state.listening.is_some() {
+            WAIT_LISTENING
+        } else {
+            WAIT_IDLE
+        };
         let (state, _) = self
             .changed
-            .wait_timeout_while(state, WAIT, |state| state.generation == after)
+            .wait_timeout_while(state, wait, |state| state.generation == after)
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         PickerEditorWaitResult {
             generation: state.generation,
