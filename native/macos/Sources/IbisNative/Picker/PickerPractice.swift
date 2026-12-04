@@ -27,9 +27,10 @@ struct PickerPracticeLine: View {
             }
             Spacer(minLength: 0)
             if result?.preview != nil, result?.completed == nil {
-                PickerTextAction(PickerWords.text(.practiceConfirm), grid: grid, style: .prominent, key: "↩") {
+                PickerTextAction(PickerWords.text(.practiceConfirm), grid: grid, style: .prominent) {
                     store.deliver()
                 }
+                .help(PickerWords.text(.practiceConfirm) + "  ↩")
                 .disabled(result?.state.query != store.query)
                 .accessibilityHint(PickerWords.text(.returnKey))
             }

@@ -11,16 +11,15 @@ struct PickerTextAction: View {
     let title: String
     let grid: PickerGrid
     let style: Style
-    let key: String?
     let icon: NSImage?
     let perform: () -> Void
 
-    init(_ title: String, grid: PickerGrid, style: Style = .bordered, key: String? = nil,
+    /// Keys are never drawn beside a button: they live in its help tag and in menus.
+    init(_ title: String, grid: PickerGrid, style: Style = .bordered,
          icon: NSImage? = nil, perform: @escaping () -> Void) {
         self.title = title
         self.grid = grid
         self.style = style
-        self.key = key
         self.icon = icon
         self.perform = perform
     }
@@ -49,7 +48,6 @@ struct PickerTextAction: View {
                         .pickerSymbol(.chevron, grid)
                         .accessibilityHidden(true)
                 }
-                if let key { KeyCap(key, grid: grid, selected: isEnabled && style == .prominent, enabled: isEnabled) }
             }
         }
     }

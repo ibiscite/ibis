@@ -648,13 +648,13 @@ private struct Footer: View {
             .layoutPriority(1)
             .anchor(.delivery)
 
-            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command, key: "⌘K",
+            PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
                              perform: store.openActionsMenu)
             .disabled(store.isOpening)
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerWords.text(.actionsTitle))
+            .help(PickerWords.text(.actionsTitle) + "  ⌘K")
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
@@ -670,9 +670,9 @@ private struct Footer: View {
     }
 
     private func deliveryButton(_ title: String) -> some View {
-        PickerTextAction(title, grid: grid, style: .command, key: store.deliveryKey, icon: store.destinationIcon,
-                         perform: deliver)
+        PickerTextAction(title, grid: grid, style: .command, icon: store.destinationIcon, perform: deliver)
         .fixedSize()
+        .help([store.deliveryTitle, store.deliveryKey].compactMap { $0 }.joined(separator: "  "))
         .disabled(!store.canRun(store.optionHeld ? .copy : .deliver))
         .accessibilityLabel(store.deliveryTitle)
         .accessibilityHint(store.action(store.optionHeld ? .copy : .deliver)?.refusal?.text ?? PickerWords.text(.returnKey))
@@ -798,31 +798,6 @@ private struct DetailsPopover: View {
             let example = store.formExamples.first { $0.form == option.form }
             return example.map { $0.reason == nil && !($0.example ?? "").isEmpty } ?? false
         }
-    }
-}
-
-struct KeyCap: View {
-    let key: String
-    let grid: PickerGrid
-    let selected: Bool
-    let enabled: Bool
-
-    init(_ key: String, grid: PickerGrid, selected: Bool = false, enabled: Bool = true) {
-        self.key = key
-        self.grid = grid
-        self.selected = selected
-        self.enabled = enabled
-    }
-
-    var body: some View {
-        Text(key)
-            .font(grid.textFont(.key))
-            .foregroundStyle(grid.textColor(enabled ? .key : .quiet, selected: selected))
-            .padding(.horizontal, 5 * grid.s)
-            .padding(.vertical, 2 * grid.s)
-            .background(RoundedRectangle(cornerRadius: 5 * grid.s, style: .continuous)
-                .fill(Color.primary.opacity(enabled ? 0.07 : 0)))
-            .accessibilityHidden(true)
     }
 }
 
