@@ -173,7 +173,16 @@ fn undoing_removed_reference_retires_its_notice_when_replaced() {
         &engine,
         json!({"intent":"remove","item":added.citation[0].row.id}),
     );
-    assert!(matches!(removed.notice.unwrap().kind, PickerNoticeKind::Removal));
+    // Undo is the notice's own button, so a long name never pushes it out of view.
+    let notice = removed.notice.unwrap();
+    assert!(matches!(notice.kind, PickerNoticeKind::Removal));
+    assert_eq!(notice.command, Some(PickerActionId::Undo));
+    assert_eq!(notice.action_label.as_deref(), Some("Undo"));
+    assert!(
+        !notice.text.contains("Undo") && !notice.text.contains('⌘'),
+        "{}",
+        notice.text
+    );
     act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
     let bridge = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(bridge.notice.is_none());

@@ -702,7 +702,7 @@ struct PickerNotice: Codable, Hashable, Sendable {
 
 enum PickerNoticeAction: String, Codable, Hashable, Sendable {
     case fix = "fix"
-    case startOver = "start-over"
+    case undo = "undo"
     case respond = "respond"
 }
 

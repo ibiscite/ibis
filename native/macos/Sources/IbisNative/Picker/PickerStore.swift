@@ -239,7 +239,7 @@ final class PickerStore: ObservableObject {
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
-        case .startOver: startOver()
+        case .undo: undo()
         case .respond:
             if let prompt = notice.prompt {
                 send(.noticeFeedback(feedback: .answered, opening: notice.opening, prompt: prompt))

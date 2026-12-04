@@ -88,10 +88,12 @@ impl Binding {
         if modifiers.len() != count {
             return None;
         }
-        Some(Self {
-            modifiers,
-            key: key_name(key)?,
-        })
+        let key = key_name(key)?;
+        // A symbol already says whether Shift made it: Shift and = type +, read as Control++.
+        if key.len() == 1 && key.chars().all(|character| character.is_ascii_punctuation()) {
+            modifiers.retain(|modifier| *modifier != Modifier::Shift);
+        }
+        Some(Self { modifiers, key })
     }
 
     fn has(&self, modifier: Modifier) -> bool {
@@ -390,6 +392,8 @@ mod tests {
             ("Option+Command+Return", "Alt+Command+Return"),
             ("Control+Enter", "Control+Return"),
             ("Control++", "Control++"),
+            ("Control+Shift++", "Control++"),
+            ("Shift+Command+?", "Command+?"),
             ("f5", "F5"),
         ] {
             let binding = Binding::parse(written).unwrap_or_else(|| panic!("{written}"));

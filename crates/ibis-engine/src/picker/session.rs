@@ -642,12 +642,11 @@ impl PickerSession {
             .cloned()
             .unwrap_or_else(|| word(self.language, "picker-native-untitled", &[]));
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
-        let undo = word(self.language, "picker-undo", &[]);
         self.undo = Some(PickerUndo::Removal {
             index,
             entry: Box::new((row, details)),
         });
-        self.removal_notice = Some((Instant::now(), format!("{text} · {undo} ⌘Z")));
+        self.removal_notice = Some((Instant::now(), text));
         true
     }
 

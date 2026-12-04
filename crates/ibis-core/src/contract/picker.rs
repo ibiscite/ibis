@@ -510,7 +510,7 @@ pub enum PickerNoticeKind {
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeAction {
     Fix,
-    StartOver,
+    Undo,
     Respond,
 }
 

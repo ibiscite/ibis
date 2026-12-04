@@ -14,7 +14,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
             .as_ref()
             .and_then(|status| status.fix)
             .map(|fix| fix.label_id()),
-        Some(PickerNoticeAction::StartOver) => Some("picker-native-start-over"),
+        Some(PickerNoticeAction::Undo) => Some("picker-undo"),
         Some(PickerNoticeAction::Respond) => match notice.prompt {
             Some(NoticePrompt::OpenAtLogin) => Some("picker-native-login-offer-turn-on"),
             Some(NoticePrompt::RestartToUpdate) => Some("picker-native-notice-restart-action"),
@@ -23,7 +23,7 @@ pub(super) fn resolve_action_label(notice: &mut PickerNotice, language: Language
         None => None,
     };
     notice.command = match notice.action {
-        Some(PickerNoticeAction::StartOver) => Some(PickerActionId::StartOver),
+        Some(PickerNoticeAction::Undo) => Some(PickerActionId::Undo),
         Some(PickerNoticeAction::Respond) => Some(PickerActionId::RespondToNotice),
         Some(PickerNoticeAction::Fix) => notice
             .status
@@ -60,7 +60,8 @@ pub(super) fn removal(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::Removal,
-        action: None,
+        // A button the shell keeps in view however long the reference's name is.
+        action: Some(PickerNoticeAction::Undo),
         action_label: None,
         command: None,
         status: None,
@@ -93,7 +94,8 @@ pub(super) fn resumed(text: String) -> PickerNotice {
     PickerNotice {
         text,
         kind: PickerNoticeKind::ResumedDraft,
-        action: Some(PickerNoticeAction::StartOver),
+        // Start Over lives in the menu only.
+        action: None,
         action_label: None,
         command: None,
         status: None,

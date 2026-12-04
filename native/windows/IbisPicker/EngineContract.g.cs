@@ -1127,14 +1127,14 @@ public sealed partial record PickerNotice(
     [property: JsonPropertyName("status")] PickerStatus? Status = null);
 
 [JsonConverter(typeof(PickerNoticeActionConverter))]
-public enum PickerNoticeAction { Fix, StartOver, Respond }
+public enum PickerNoticeAction { Fix, Undo, Respond }
 
 internal sealed class PickerNoticeActionConverter : JsonConverter<PickerNoticeAction>
 {
     internal static PickerNoticeAction? Parse(string? wire) => wire switch
     {
         "fix" => PickerNoticeAction.Fix,
-        "start-over" => PickerNoticeAction.StartOver,
+        "undo" => PickerNoticeAction.Undo,
         "respond" => PickerNoticeAction.Respond,
         _ => null,
     };
@@ -1142,7 +1142,7 @@ internal sealed class PickerNoticeActionConverter : JsonConverter<PickerNoticeAc
     internal static string Wire(PickerNoticeAction value) => value switch
     {
         PickerNoticeAction.Fix => "fix",
-        PickerNoticeAction.StartOver => "start-over",
+        PickerNoticeAction.Undo => "undo",
         PickerNoticeAction.Respond => "respond",
         _ => throw new JsonException($"Unknown PickerNoticeAction {value}"),
     };
