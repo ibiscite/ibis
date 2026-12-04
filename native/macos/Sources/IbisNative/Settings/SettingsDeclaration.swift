@@ -561,15 +561,56 @@ enum SettingsDeclaration {
                             searchWords: ["settings-density-words"]
                         ),
                         SettingsRow(
-                            binding: .preference(key: .largerText),
+                            binding: .preference(key: .textSize),
                             capability: .pickerAppearance,
-                            control: .toggle(default: false),
+                            control: .choice(
+                                default: "default",
+                                options: [
+                                    SettingsOption(id: "smaller", label: "look-text-smaller"),
+                                    SettingsOption(id: "default", label: "look-default-text"),
+                                    SettingsOption(id: "larger", label: "look-larger-text")
+                                ],
+                                style: .segmented
+                            ),
                             enabledWhen: nil,
                             help: "look-text-size-description",
                             helpLine: "look-text-size-line",
-                            id: .largerText,
-                            label: "backup-setting-larger-text",
-                            searchWords: ["look-text-size", "shortcuts-action-text-size"]
+                            id: .textSize,
+                            label: "look-text-size",
+                            searchWords: ["shortcuts-action-text-size", "settings-text-size-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowAuthors),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-authors-line",
+                            helpLine: "settings-row-authors-line",
+                            id: .rowAuthors,
+                            label: "settings-row-authors",
+                            searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowYear),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-year-line",
+                            helpLine: "settings-row-year-line",
+                            id: .rowYear,
+                            label: "settings-row-year",
+                            searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .rowVenue),
+                            capability: .always,
+                            control: .toggle(default: true),
+                            enabledWhen: nil,
+                            help: "settings-row-venue-line",
+                            helpLine: "settings-row-venue-line",
+                            id: .rowVenue,
+                            label: "settings-row-venue",
+                            searchWords: ["settings-row-details-words"]
                         )
                     ],
                     title: "picker-native-settings-picker"
@@ -617,7 +658,10 @@ enum SettingsDeclaration {
     static let appearancePage = pages[5]
     static let appearance = pages[5].groups[0].rows[0]
     static let density = pages[5].groups[0].rows[1]
-    static let largerText = pages[5].groups[0].rows[2]
+    static let textSize = pages[5].groups[0].rows[2]
+    static let rowAuthors = pages[5].groups[0].rows[3]
+    static let rowYear = pages[5].groups[0].rows[4]
+    static let rowVenue = pages[5].groups[0].rows[5]
 
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
@@ -625,7 +669,6 @@ enum SettingsDeclaration {
 
     private static let words: [String: PickerWord] = [
         "app-tray-settings": .appTraySettings,
-        "backup-setting-larger-text": .backupSettingLargerText,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,
@@ -639,11 +682,14 @@ enum SettingsDeclaration {
         "look-appearance": .lookAppearance,
         "look-appearance-description": .lookAppearanceDescription,
         "look-dark": .lookDark,
+        "look-default-text": .lookDefaultText,
+        "look-larger-text": .lookLargerText,
         "look-light": .lookLight,
         "look-system": .lookSystem,
         "look-text-size": .lookTextSize,
         "look-text-size-description": .lookTextSizeDescription,
         "look-text-size-line": .lookTextSizeLine,
+        "look-text-smaller": .lookTextSmaller,
         "palette-actions-title": .paletteActionsTitle,
         "palette-peek": .palettePeek,
         "palette-words-choose-source": .paletteWordsChooseSource,
@@ -691,11 +737,19 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-row-authors": .settingsRowAuthors,
+        "settings-row-authors-line": .settingsRowAuthorsLine,
+        "settings-row-details-words": .settingsRowDetailsWords,
+        "settings-row-venue": .settingsRowVenue,
+        "settings-row-venue-line": .settingsRowVenueLine,
+        "settings-row-year": .settingsRowYear,
+        "settings-row-year-line": .settingsRowYearLine,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
         "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
+        "settings-text-size-words": .settingsTextSizeWords,
         "settings-updates": .settingsUpdates,
         "settings-updates-automatic": .settingsUpdatesAutomatic,
         "settings-updates-automatic-description": .settingsUpdatesAutomaticDescription,

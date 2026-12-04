@@ -39,7 +39,7 @@ extension PickerStore {
     @discardableResult
     func run(_ command: PickerCommand, repeating: Bool = false) -> Bool {
         guard canRun(command) else { return false }
-        if repeating, command != .largerText, command != .smallerText { return true }
+        if repeating { return true }
         if let notice = engineNotice, notice.command == command {
             actOnNotice(notice)
             return true
@@ -61,8 +61,8 @@ extension PickerStore {
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
         case .reload: reload()
-        case .largerText: changeSize(10)
-        case .smallerText: changeSize(-10)
+        case .largerText: changeSize(1)
+        case .smallerText: changeSize(-1)
         case .resetTextSize: resetSize()
         case .settings: panel?.openSettings?()
         case .actions: openActionsMenu()

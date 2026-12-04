@@ -5,7 +5,7 @@ use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, TextSize};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -238,7 +238,10 @@ pub enum RowId {
     AutomaticUpdates,
     Appearance,
     Density,
-    LargerText,
+    TextSize,
+    RowAuthors,
+    RowYear,
+    RowVenue,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -419,17 +422,55 @@ const fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
-        Preference::LargerText => (
-            RowId::LargerText,
-            "backup-setting-larger-text",
+        Preference::TextSize => (
+            RowId::TextSize,
+            "look-text-size",
             "look-text-size-line",
             "look-text-size-description",
-            &["look-text-size", "shortcuts-action-text-size"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.larger_text,
+            &["shortcuts-action-text-size", "settings-text-size-words"] as &[_],
+            Control::Choice {
+                options: TextSize::OPTIONS,
+                default: TextSize::DEFAULT.id(),
+                style: ChoiceStyle::Segmented,
             },
             None,
             Capability::PickerAppearance,
+        ),
+        Preference::RowAuthors => (
+            RowId::RowAuthors,
+            "settings-row-authors",
+            "settings-row-authors-line",
+            "settings-row-authors-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_authors,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowYear => (
+            RowId::RowYear,
+            "settings-row-year",
+            "settings-row-year-line",
+            "settings-row-year-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_year,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowVenue => (
+            RowId::RowVenue,
+            "settings-row-venue",
+            "settings-row-venue-line",
+            "settings-row-venue-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_venue,
+            },
+            None,
+            Capability::Always,
         ),
         Preference::Paste => (
             RowId::Paste,
@@ -656,7 +697,10 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             vec![
                 row(Preference::Appearance),
                 row(Preference::Density),
-                row(Preference::LargerText),
+                row(Preference::TextSize),
+                row(Preference::RowAuthors),
+                row(Preference::RowYear),
+                row(Preference::RowVenue),
             ],
         )],
         PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
@@ -1057,7 +1101,7 @@ mod tests {
                 .into_iter()
                 .map(|hit| hit.row)
                 .collect();
-            let setting = rows.iter().position(|row| *row == RowId::LargerText);
+            let setting = rows.iter().position(|row| *row == RowId::TextSize);
             let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
             assert!(
                 key.is_some() && setting.is_none_or(|setting| Some(setting) < key),

@@ -3,7 +3,7 @@ use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest, SettingsResult,
+    SettingsChangeRequest, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest, SettingsResult, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -192,7 +192,7 @@ macro_rules! saved_as_itself {
         }
     )*};
 }
-saved_as_itself!(bool, Appearance, Density);
+saved_as_itself!(bool, Appearance, Density, TextSize);
 
 macro_rules! saved_preferences {
     ($($variant:ident $field:ident: $type:ty,)*) => {

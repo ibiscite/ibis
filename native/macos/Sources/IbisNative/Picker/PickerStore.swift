@@ -59,7 +59,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
-    @Published var textPercent = 100
+    @Published var textSize: TextSize = .default
 
     var anchors: [Anchor: CGRect] = [:]
     var choosingLibrary = false
@@ -73,6 +73,8 @@ final class PickerStore: ObservableObject {
     var didDeliver: (() -> Void)?
     /// The citation was copied rather than pasted; the text says what to do next.
     var didCopy: ((String) -> Void)?
+    /// Settings the picker saved itself, such as a text size from ⌘+.
+    var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
     var pinnedDestination: (name: String, icon: NSImage?, decision: IbisDelivery)?
 
@@ -117,7 +119,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var selectionSeed = false
     private var editedDuringOpen = false
     private var copyPreservingSelection = false
-    private var hasTemporaryTextSize = false
     private let announcer = PickerAnnouncer()
     private var formsTask: Task<Void, Never>?
     private var removalTask: Task<Void, Never>?
@@ -144,7 +145,13 @@ final class PickerStore: ObservableObject {
 
     // MARK: What the views read
 
-    var scale: CGFloat { CGFloat(textPercent) / 100 }
+    var scale: CGFloat {
+        switch textSize {
+        case .smaller: 0.85
+        case .default: 1
+        case .larger: 1.5
+        }
+    }
     var sections: [PickerSection] { state?.sections ?? [] }
     var rows: [PickerRow] { sections.flatMap(\.rows) }
     var highlight: ItemRef? { state?.highlight }
@@ -384,8 +391,7 @@ final class PickerStore: ObservableObject {
                 // A draft or early keystroke can hide the original selection.
                 if resumed || editedDuringOpen, selection != nil { copyPreservingSelection = true }
                 refreshPasteDecision(updateNotice: false, pasteEnabled: opened.pasteEnabled)
-                let openingTextPercent = hasTemporaryTextSize ? textPercent : (opened.largerText ? 150 : 100)
-                let context = presentation(textPercent: openingTextPercent)
+                let context = presentation()
                 let presented = try await engine.act(.presentation(presentation: context))
                 try Task.checkCancellation()
                 let typed = editedDuringOpen ? query : nil
@@ -396,11 +402,11 @@ final class PickerStore: ObservableObject {
                 catalog = opened
                 appearance = opened.appearance
                 density = opened.density
-                if !hasTemporaryTextSize { textPercent = opened.largerText ? 150 : 100 }
+                textSize = opened.textSize
                 isOpening = false
                 query = presented.query
                 apply(presented)
-                let updated = presentation(textPercent: openingTextPercent)
+                let updated = presentation()
                 if context.copy != updated.copy { send(.presentation(presentation: updated)) }
                 shownPrompt = nil
                 updateNoticeContext()
@@ -484,30 +490,38 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    func applySettings(_ settings: SettingsResult, resetTextSize: Bool) {
+    func applySettings(_ settings: SettingsResult) {
         appearance = settings.preferences.appearance
         density = settings.preferences.density
-        if resetTextSize { hasTemporaryTextSize = false }
-        if !hasTemporaryTextSize { textPercent = settings.preferences.largerText ? 150 : 100 }
+        textSize = settings.preferences.textSize
     }
 
-    private func presentation(textPercent: Int) -> PickerPresentation {
+    private func presentation() -> PickerPresentation {
         PickerPresentation(copy: PickerPasteFeedback.noticeReason(pinnedDestination?.decision ?? pasteDecision),
                            hasPreviousZotero: hasPreviousZotero, noticeSurface: .delivery,
                            targetName: pinnedDestination?.name ?? targetName,
-                           textPercent: UInt64(textPercent), zoteroPresence: discoveredZotero)
+                           zoteroPresence: discoveredZotero)
     }
 
-    func changeSize(_ offset: Int) {
-        hasTemporaryTextSize = true
-        textPercent = min(200, max(100, textPercent + offset))
-        send(.presentation(presentation: presentation(textPercent: textPercent)))
+    /// Saves the next size in the order Settings lists them; the engine's
+    /// reply redraws the picker and its actions.
+    func changeSize(_ step: Int) {
+        let sizes = SettingsDeclaration.textSizes
+        guard let here = sizes.firstIndex(of: textSize) else { return }
+        saveSize(sizes[min(max(here + step, 0), sizes.count - 1)])
     }
 
-    func resetSize() {
-        hasTemporaryTextSize = true
-        textPercent = 100
-        send(.presentation(presentation: presentation(textPercent: textPercent)))
+    func resetSize() { saveSize(.default) }
+
+    private func saveSize(_ size: TextSize) {
+        guard size != textSize else { return }
+        textSize = size
+        Task { [engine] in
+            guard let saved = try? await engine.setPreference(.textSize, .string(size.rawValue)) else { return }
+            applySettings(saved)
+            didSaveSettings?(saved)
+            send(.presentation(presentation: presentation()))
+        }
     }
 
     // MARK: Practice
@@ -877,7 +891,7 @@ final class PickerStore: ObservableObject {
             ? IbisTargetChanged
             : nativePasteDecision(targetPID ?? 0, enabled, copyPreservingSelection)
         if updateNotice, pasteDecision != previous {
-            send(.presentation(presentation: presentation(textPercent: textPercent)))
+            send(.presentation(presentation: presentation()))
         }
     }
 

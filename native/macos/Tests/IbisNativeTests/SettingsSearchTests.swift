@@ -73,7 +73,7 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let field = settings.searchField
         let editor = NSTextView()
@@ -111,7 +111,7 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.setPreference(.largerText, .boolean(false))
+        _ = try await engine.setPreference(.rowAuthors, .boolean(true))
         let initial = try await engine.setPreference(.paste, .boolean(false))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var systemStatus: SMAppService.Status = .notRegistered
@@ -119,7 +119,7 @@ final class SettingsSearchTests: XCTestCase {
                               unregister: { systemStatus = .notRegistered })
         var saved: SettingsResult?
         let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login,
-                                            pasteAccess: { true }) { reply, _ in
+                                            pasteAccess: { true }) { reply in
             saved = reply
         }
         let window = try XCTUnwrap(settings.window)
@@ -148,8 +148,8 @@ final class SettingsSearchTests: XCTestCase {
         try await searchAndActivate(SettingsDeclaration.paste)
         try await eventually { saved?.preferences.paste == true }
         try await searchAndFocus(SettingsDeclaration.pasteAccess)
-        try await searchAndActivate(SettingsDeclaration.largerText)
-        try await eventually { saved?.preferences.largerText == true }
+        try await searchAndActivate(SettingsDeclaration.rowAuthors)
+        try await eventually { saved?.preferences.rowAuthors == false }
         try await searchAndActivate(SettingsDeclaration.loginItem)
         try await eventually { systemStatus == .enabled }
     }
@@ -187,7 +187,7 @@ final class SettingsSearchTests: XCTestCase {
             let login = LoginItem(readStatus: { .notRegistered }, register: {}, unregister: {})
             var saved: SettingsResult?
             let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: login,
-                                                pasteAccess: { granted }, keyboardNavigation: { false }) { reply, _ in
+                                                pasteAccess: { granted }, keyboardNavigation: { false }) { reply in
                 saved = reply
             }
             let window = try XCTUnwrap(settings.window)
@@ -233,12 +233,12 @@ final class SettingsSearchTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        let initial = try await engine.setPreference(.largerText, .boolean(false))
+        let initial = try await engine.setPreference(.rowAuthors, .boolean(true))
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var saved: SettingsResult?
         var spoken: [String] = []
         let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
-                                            keyboardNavigation: { false }, announce: { spoken.append($0) }) { reply, _ in
+                                            keyboardNavigation: { false }, announce: { spoken.append($0) }) { reply in
             saved = reply
         }
         let window = try XCTUnwrap(settings.window)
@@ -263,7 +263,7 @@ final class SettingsSearchTests: XCTestCase {
         }
         XCTAssertNil(settings.focusedRow)
         let readback = try await engine.readSettings()
-        XCTAssertEqual(readback.preferences.largerText, false)
+        XCTAssertEqual(readback.preferences.rowAuthors, true)
         XCTAssertEqual(saved, initial)
     }
 
@@ -285,9 +285,9 @@ final class SettingsSearchTests: XCTestCase {
             XCTAssertNil(missing)
             requested += 1
             if requested == 2 { window.beginSheet(sheet) }
-        }) { _, _ in }
+        }) { _ in }
         let window = try XCTUnwrap(settings.window)
-        settings.didSelectLibrary(saved)
+        settings.didSave(saved)
         settings.show(.general)
         defer {
             if window.attachedSheet === sheet { window.endSheet(sheet, returnCode: .cancel) }

@@ -12,7 +12,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("settings", "app-tray-settings"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),
-        ("largerText", "backup-setting-larger-text"),
         ("settingsReplaceLibrary", "picker-native-settings-replace-library"),
         ("settingsPasteReady", "picker-native-settings-paste-ready"),
         (

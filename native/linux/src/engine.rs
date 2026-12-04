@@ -241,7 +241,7 @@ impl Stream {
             json!({
                 "intent": "presentation",
                 "presentation": {
-                    "copy": copy, "notice_surface": PickerNoticeSurface::CopyOnlyStatus, "text_percent": 100,
+                    "copy": copy, "notice_surface": PickerNoticeSurface::CopyOnlyStatus,
                 },
             }),
         )?;

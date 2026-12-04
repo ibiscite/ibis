@@ -64,7 +64,6 @@ enum PickerWord {
     case helpMenu
     case invalidFrame
     case keepOrder
-    case largerText
     case library
     case libraryMissing
     case light
@@ -160,7 +159,6 @@ enum PickerWord {
     case zoteroProfileNeeded
     case zoteroSharingOff
     case appTraySettings
-    case backupSettingLargerText
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -174,11 +172,14 @@ enum PickerWord {
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
+    case lookDefaultText
+    case lookLargerText
     case lookLight
     case lookSystem
     case lookTextSize
     case lookTextSizeDescription
     case lookTextSizeLine
+    case lookTextSmaller
     case paletteActionsTitle
     case palettePeek
     case paletteWordsChooseSource
@@ -226,11 +227,19 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsRowAuthors
+    case settingsRowAuthorsLine
+    case settingsRowDetailsWords
+    case settingsRowVenue
+    case settingsRowVenueLine
+    case settingsRowYear
+    case settingsRowYearLine
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
     case settingsStartup
     case settingsStartupWords
+    case settingsTextSizeWords
     case settingsUpdates
     case settingsUpdatesAutomatic
     case settingsUpdatesAutomaticDescription
@@ -325,7 +334,6 @@ enum PickerWords {
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
-            .largerText: "Larger text",
             .library: "Library",
             .libraryMissing: "{IBIS_VALUE} can’t be found",
             .light: "Light",
@@ -421,7 +429,6 @@ enum PickerWords {
             .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
             .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
             .appTraySettings: "Settings…",
-            .backupSettingLargerText: "Larger text",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
@@ -435,11 +442,14 @@ enum PickerWords {
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
+            .lookDefaultText: "Default",
+            .lookLargerText: "Larger",
             .lookLight: "Light",
             .lookSystem: "System",
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
-            .lookTextSizeLine: "Bigger words in Ibis and in Settings.",
+            .lookTextSizeLine: "The size of words in the picker and in Settings.",
+            .lookTextSmaller: "Smaller",
             .paletteActionsTitle: "Actions",
             .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
@@ -487,11 +497,19 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsRowAuthors: "Show authors",
+            .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
+            .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
+            .settingsRowVenue: "Show journal or site",
+            .settingsRowVenueLine: "Each result names where it appeared, such as its journal or website.",
+            .settingsRowYear: "Show year",
+            .settingsRowYearLine: "Each result shows its date at the end of its row.",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
+            .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",

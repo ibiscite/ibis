@@ -23,7 +23,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
          keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
          announce: ((String) -> Void)? = nil,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
-         applied: @escaping (SettingsResult, Bool) -> Void) {
+         applied: @escaping (SettingsResult) -> Void) {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
         self.loginItem = loginItem
@@ -31,9 +31,9 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         self.openLibrary = chooseLibrary
         self.announce = announce
         let preferences = NativePreferences(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
-                                            keyboardNavigation: keyboardNavigation) { [weak shortcuts] saved, resetText in
+                                            keyboardNavigation: keyboardNavigation) { [weak shortcuts] saved in
             shortcuts?.restore(saved.shortcut)
-            applied(saved, resetText)
+            applied(saved)
         }
         self.preferences = preferences
         let window = SettingsHostWindow(shortcuts: shortcuts)
@@ -140,16 +140,16 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         return reviewTextSize != nil
     }
 
-    var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved?.preferences.largerText }
+    var reviewTextSize: Bool? { preferences.busy ? nil : preferences.saved.map { $0.preferences.textSize == .larger } }
 
     var reviewReadFailed: Bool {
         !preferences.busy && preferences.saved == nil && preferences.problem != nil
     }
 
-    func useLargerTextForReview() { preferences.change(.largerText, .boolean(true)) }
+    func useLargerTextForReview() { preferences.change(.textSize, .string(TextSize.larger.rawValue)) }
 
     var libraryExtensions: [String] { preferences.saved?.libraryExtensions ?? [] }
-    func didSelectLibrary(_ saved: SettingsResult) { preferences.confirmLibrary(saved) }
+    func didSave(_ saved: SettingsResult) { preferences.confirmSaved(saved) }
 
     private func focusRevealedLibraryAction() {
         guard preferences.pane == .libraries, preferences.focusRequest == .library,
@@ -331,12 +331,12 @@ final class NativePreferences: ObservableObject {
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let keyboardNavigation: () -> Bool
-    private let applied: (SettingsResult, Bool) -> Void
+    private let applied: (SettingsResult) -> Void
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
-         applied: @escaping (SettingsResult, Bool) -> Void) {
+         applied: @escaping (SettingsResult) -> Void) {
         self.engine = engine
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
@@ -401,7 +401,7 @@ final class NativePreferences: ObservableObject {
 
     func change(_ key: SettingsPreference, _ value: PreferenceValue) {
         guard saved != nil else { return }
-        send(resettingText: key == .largerText, confirming: { $0.preferences.value(key) == value }) { [engine] in
+        send(confirming: { $0.preferences.value(key) == value }) { [engine] in
             try await engine.setPreference(key, value)
         }
     }
@@ -437,18 +437,19 @@ final class NativePreferences: ObservableObject {
         send { [engine] in try await engine.setKey(command, binding) }
     }
 
-    func confirmLibrary(_ reply: SettingsResult) {
+    /// Settings saved elsewhere, such as a library chosen or a text size stepped in the picker.
+    func confirmSaved(_ reply: SettingsResult) {
         libraryRevision += 1
-        useSaved(reply, resetText: false)
+        useSaved(reply)
     }
 
-    private func useSaved(_ reply: SettingsResult, resetText: Bool) {
+    private func useSaved(_ reply: SettingsResult) {
         saved = reply
         libraries.read(reply.libraries.first)
-        applied(reply, resetText)
+        applied(reply)
     }
 
-    private func send(resettingText: Bool = false, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
+    private func send(confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil,
                       request: @escaping () async throws -> SettingsResult) {
         guard !busy else { return }
         busy = true
@@ -471,7 +472,7 @@ final class NativePreferences: ObservableObject {
 
             if let reply {
                 let confirmed = matches?(reply) ?? true
-                useSaved(reply, resetText: resettingText && confirmed)
+                useSaved(reply)
                 if !confirmed { problem = PickerWords.text(.settingsSaveFailed) }
             } else {
                 if revision == libraryRevision { saved = nil }
@@ -486,7 +487,7 @@ private struct SettingsScale: ViewModifier {
     @ObservedObject var preferences: NativePreferences
 
     func body(content: Content) -> some View {
-        let scale: CGFloat = preferences.saved?.preferences.largerText == true ? 1.25 : 1
+        let scale: CGFloat = preferences.saved?.preferences.textSize == .larger ? 1.25 : 1
         GeometryReader { viewport in
             // Lay out the controls in the space that will be visible after scaling.
             content
@@ -714,9 +715,9 @@ private struct NativeSettingsForm: View {
                                             saved: SettingsResult) -> some View {
         let saved = saved.preferences
         switch preference {
-        case .appearance, .density:
+        case .appearance, .density, .textSize:
             choice(row, value: saved.value(preference).choice ?? "") { preferences.change(preference, .string($0)) }
-        case .paste, .giveBackClipboard, .largerText:
+        case .paste, .giveBackClipboard, .rowAuthors, .rowYear, .rowVenue:
             preferenceSwitch(row, state: Binding(
                 get: { (preferences.saved?.preferences ?? saved).value(preference).isOn },
                 set: { preferences.change(preference, .boolean($0)) }

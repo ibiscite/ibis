@@ -14,7 +14,10 @@ extension SettingsPreferences {
         switch key {
         case .appearance: .string(appearance.rawValue)
         case .density: .string(density.rawValue)
-        case .largerText: .boolean(largerText)
+        case .textSize: .string(textSize.rawValue)
+        case .rowAuthors: .boolean(rowAuthors)
+        case .rowYear: .boolean(rowYear)
+        case .rowVenue: .boolean(rowVenue)
         case .paste: .boolean(paste)
         case .giveBackClipboard: .boolean(giveBackClipboard)
         }

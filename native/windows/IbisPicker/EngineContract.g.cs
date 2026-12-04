@@ -1276,13 +1276,13 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
     [property: JsonPropertyName("forms"), JsonRequired] PickerForm[] Forms,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
     [property: JsonPropertyName("libraries"), JsonRequired] PickerLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
-    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
+    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -1311,7 +1311,6 @@ public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
 public sealed partial record PickerPresentation(
-    [property: JsonPropertyName("text_percent"), JsonRequired] ulong TextPercent,
     [property: JsonPropertyName("copy")] PickerNoticeCopyReason? Copy = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("notice_surface")] PickerNoticeSurface? NoticeSurface = null,
@@ -1717,7 +1716,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, LargerText, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1725,7 +1724,10 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
     {
         "appearance" => SettingsPreference.Appearance,
         "density" => SettingsPreference.Density,
-        "larger_text" => SettingsPreference.LargerText,
+        "text_size" => SettingsPreference.TextSize,
+        "row_authors" => SettingsPreference.RowAuthors,
+        "row_year" => SettingsPreference.RowYear,
+        "row_venue" => SettingsPreference.RowVenue,
         "paste" => SettingsPreference.Paste,
         "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
         _ => null,
@@ -1735,7 +1737,10 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
     {
         SettingsPreference.Appearance => "appearance",
         SettingsPreference.Density => "density",
-        SettingsPreference.LargerText => "larger_text",
+        SettingsPreference.TextSize => "text_size",
+        SettingsPreference.RowAuthors => "row_authors",
+        SettingsPreference.RowYear => "row_year",
+        SettingsPreference.RowVenue => "row_venue",
         SettingsPreference.Paste => "paste",
         SettingsPreference.GiveBackClipboard => "give_back_clipboard",
         _ => throw new JsonException($"Unknown SettingsPreference {value}"),
@@ -1752,8 +1757,11 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste);
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
+    [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
+    [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]
@@ -1774,7 +1782,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1790,7 +1798,10 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
-        "larger-text" => SettingsRowId.LargerText,
+        "text-size" => SettingsRowId.TextSize,
+        "row-authors" => SettingsRowId.RowAuthors,
+        "row-year" => SettingsRowId.RowYear,
+        "row-venue" => SettingsRowId.RowVenue,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -1827,7 +1838,10 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.AutomaticUpdates => "automatic-updates",
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
-        SettingsRowId.LargerText => "larger-text",
+        SettingsRowId.TextSize => "text-size",
+        SettingsRowId.RowAuthors => "row-authors",
+        SettingsRowId.RowYear => "row-year",
+        SettingsRowId.RowVenue => "row-venue",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",
@@ -1914,6 +1928,34 @@ public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("unread")] string? Unread = null,
     [property: JsonPropertyName("updated_at_ms")] ulong? UpdatedAtMs = null,
     [property: JsonPropertyName("zotero_read")] ZoteroRead? ZoteroRead = null);
+
+[JsonConverter(typeof(TextSizeConverter))]
+public enum TextSize { Smaller, Default, Larger }
+
+internal sealed class TextSizeConverter : JsonConverter<TextSize>
+{
+    internal static TextSize? Parse(string? wire) => wire switch
+    {
+        "smaller" => TextSize.Smaller,
+        "default" => TextSize.Default,
+        "larger" => TextSize.Larger,
+        _ => null,
+    };
+
+    internal static string Wire(TextSize value) => value switch
+    {
+        TextSize.Smaller => "smaller",
+        TextSize.Default => "default",
+        TextSize.Larger => "larger",
+        _ => throw new JsonException($"Unknown TextSize {value}"),
+    };
+
+    public override TextSize Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown TextSize");
+
+    public override void Write(Utf8JsonWriter writer, TextSize value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record UpdateFacts(
     [property: JsonPropertyName("staged"), JsonRequired] bool Staged,

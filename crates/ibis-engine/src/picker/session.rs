@@ -9,8 +9,8 @@ use ibis_core::contract::picker::*;
 use ibis_core::contract::*;
 use std::time::{Duration, Instant, SystemTime};
 
-use super::PickerOpening;
 use super::actions::ScreenInput;
+use super::{PickerChoices, PickerOpening};
 
 mod notice;
 pub use notice::NoticeMemory;
@@ -65,8 +65,7 @@ pub struct PickerSession {
     notice_generation: u64,
     notice_prompt: Option<NoticePrompt>,
     removal_notice: Option<(Instant, String)>,
-    /// Each command's keys from settings; a command missing here has its default keys.
-    keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    choices: PickerChoices,
 }
 
 impl PickerSession {
@@ -111,16 +110,12 @@ impl PickerSession {
         });
         let revision = self.revision;
         let notice_memory = std::mem::take(&mut self.notice_memory);
-        let keys = std::mem::take(&mut self.keys);
+        let choices = std::mem::take(&mut self.choices);
         let notice_opening = std::mem::take(&mut self.notice_opening);
         let notice_generation = self.notice_generation;
         let ready = opening.ready();
         *self = Self {
             language,
-            presentation: PickerPresentation {
-                text_percent: opening.text_percent,
-                ..PickerPresentation::default()
-            },
             opening,
             recent,
             scope: Some(scope),
@@ -132,7 +127,7 @@ impl PickerSession {
             notice_memory,
             notice_generation,
             revision,
-            keys,
+            choices,
             ..Self::default()
         };
         if ready {
@@ -141,9 +136,13 @@ impl PickerSession {
         self.refresh(engine)
     }
 
-    /// The keys settings give each picker command on this system.
-    pub fn set_keys(&mut self, keys: std::collections::BTreeMap<PickerActionId, Vec<String>>) {
-        self.keys = keys;
+    /// What settings choose for this picker; rows found after this show the chosen details.
+    pub fn set_choices(&mut self, choices: PickerChoices) {
+        self.choices = choices;
+    }
+
+    pub(super) fn choices(&self) -> &PickerChoices {
+        &self.choices
     }
 
     /// What this opening remembers of answered notices.
@@ -434,6 +433,7 @@ impl PickerSession {
             &self.query,
             &self.recent,
             self.language,
+            self.choices.details,
             &Cancellation::default(),
         )?;
         let rows: Vec<_> = found.sections.iter().flat_map(|section| &section.rows).collect();
@@ -822,7 +822,8 @@ impl PickerSession {
             can_deliver,
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
-            keys: &self.keys,
+            keys: &self.choices.keys,
+            text_size: self.choices.text_size,
         }
         .screen();
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);

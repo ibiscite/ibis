@@ -668,14 +668,14 @@ mod tests {
     fn a_declared_switch_shows_the_saved_value_and_saves_a_change_once() {
         adw::init().unwrap();
         let row = Row {
-            id: RowId::LargerText,
-            label: "backup-setting-larger-text",
-            help_line: "look-text-size-line",
-            help: "look-text-size-description",
+            id: RowId::RowAuthors,
+            label: "settings-row-authors",
+            help_line: "settings-row-authors-line",
+            help: "settings-row-authors-line",
             search_words: &[],
-            control: Control::Toggle { default: false },
+            control: Control::Toggle { default: true },
             binding: Binding::Preference {
-                key: Preference::LargerText,
+                key: Preference::RowAuthors,
             },
             enabled_when: None,
             capability: Capability::Always,
@@ -701,7 +701,7 @@ mod tests {
         switch.set_active(false);
         assert_eq!(
             *requests.borrow(),
-            [(Preference::LargerText, PreferenceValue::Switch(false))]
+            [(Preference::RowAuthors, PreferenceValue::Switch(false))]
         );
         assert!(!preference.row.is_sensitive());
     }

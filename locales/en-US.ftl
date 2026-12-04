@@ -538,7 +538,15 @@ settings-paste-access-line =
        *[other] Lets Ibis press Ctrl+V in the app you came from.
     }
 picker-native-settings-give-back-line = Puts back what you had copied, a second after a paste.
-look-text-size-line = Bigger words in Ibis and in Settings.
+look-text-size-line = The size of words in the picker and in Settings.
+settings-text-size-words = text size font bigger smaller larger zoom
+settings-row-authors = Show authors
+settings-row-authors-line = Each result names who wrote it under its title.
+settings-row-year = Show year
+settings-row-year-line = Each result shows its date at the end of its row.
+settings-row-venue = Show journal or site
+settings-row-venue-line = Each result names where it appeared, such as its journal or website.
+settings-row-details-words = row details byline authors year date journal venue website site show hide
 settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
@@ -778,6 +786,7 @@ look-text-size-description =
         [macos] The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
        *[other] The size of the words in Ibis and in Settings, apart from the system’s own text size.
     }
+look-text-smaller = Smaller
 look-default-text = Default
 look-larger-text = Larger
 look-sample-title = The quiet garden
@@ -902,7 +911,6 @@ backup-note-library = The backup’s bibliography is not on this computer. It is
 backup-note-shortcut = The backup has no opening shortcut for this system, so this computer’s stays.
 backup-note-repairs = The settings file on this computer is damaged or missing. Restoring writes it again, and keeps any damaged file beside it.
 backup-setting-library = Library
-backup-setting-larger-text = Larger text
 backup-setting-shortcut = Opening shortcut on { $system }
 backup-value-default = Default
 backup-value-on = On

@@ -743,13 +743,13 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let formatScope: PickerFormatScope
     let formats: [PickerFormat]
     let forms: [PickerForm]
-    let largerText: Bool
     let libraries: [PickerLibrary]
     let libraryExtensions: [String]
     let locators: [PickerLocator]
     let pasteEnabled: Bool
     let state: PickerState
     let status: [PickerStatus]
+    let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
@@ -758,13 +758,13 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case formatScope = "format_scope"
         case formats = "formats"
         case forms = "forms"
-        case largerText = "larger_text"
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case locators = "locators"
         case pasteEnabled = "paste_enabled"
         case state = "state"
         case status = "status"
+        case textSize = "text_size"
     }
 }
 
@@ -820,7 +820,6 @@ struct PickerPresentation: Codable, Hashable, Sendable {
     let hasPreviousZotero: Bool?
     let noticeSurface: PickerNoticeSurface?
     let targetName: String?
-    let textPercent: UInt64
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
@@ -828,7 +827,6 @@ struct PickerPresentation: Codable, Hashable, Sendable {
         case hasPreviousZotero = "has_previous_zotero"
         case noticeSurface = "notice_surface"
         case targetName = "target_name"
-        case textPercent = "text_percent"
         case zoteroPresence = "zotero_presence"
     }
 }
@@ -1151,7 +1149,10 @@ enum SettingsPageId: String, Codable, Hashable, Sendable {
 enum SettingsPreference: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
-    case largerText = "larger_text"
+    case textSize = "text_size"
+    case rowAuthors = "row_authors"
+    case rowYear = "row_year"
+    case rowVenue = "row_venue"
     case paste = "paste"
     case giveBackClipboard = "give_back_clipboard"
 }
@@ -1160,15 +1161,21 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let appearance: Appearance
     let density: Density
     let giveBackClipboard: Bool
-    let largerText: Bool
     let paste: Bool
+    let rowAuthors: Bool
+    let rowVenue: Bool
+    let rowYear: Bool
+    let textSize: TextSize
 
     enum CodingKeys: String, CodingKey {
         case appearance = "appearance"
         case density = "density"
         case giveBackClipboard = "give_back_clipboard"
-        case largerText = "larger_text"
         case paste = "paste"
+        case rowAuthors = "row_authors"
+        case rowVenue = "row_venue"
+        case rowYear = "row_year"
+        case textSize = "text_size"
     }
 }
 
@@ -1226,7 +1233,10 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case automaticUpdates = "automatic-updates"
     case appearance = "appearance"
     case density = "density"
-    case largerText = "larger-text"
+    case textSize = "text-size"
+    case rowAuthors = "row-authors"
+    case rowYear = "row-year"
+    case rowVenue = "row-venue"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"
@@ -1310,6 +1320,12 @@ struct SourceDiagnostic: Codable, Hashable, Sendable {
         case warnings = "warnings"
         case zoteroRead = "zotero_read"
     }
+}
+
+enum TextSize: String, Codable, Hashable, Sendable {
+    case smaller = "smaller"
+    case `default` = "default"
+    case larger = "larger"
 }
 
 struct UpdateFacts: Codable, Hashable, Sendable {

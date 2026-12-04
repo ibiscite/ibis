@@ -60,6 +60,12 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
         store.didCopy = { NoticeHUD.shared.show($0) }
+        store.didSaveSettings = { [weak self] saved in
+            guard let self else { return }
+            settingsWindow?.didSave(saved)
+            menuState.appliedSettings(saved)
+            statusMenu.update()
+        }
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
@@ -70,9 +76,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
-            applied: { [weak self] saved, resetText in
+            applied: { [weak self] saved in
                 guard let self else { return }
-                store.applySettings(saved, resetTextSize: resetText)
+                store.applySettings(saved)
                 menuState.appliedSettings(saved)
                 statusMenu.update()
             }
@@ -445,7 +451,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                 menuState.choseLibrary(saved)
                 statusMenu.update()
                 store.useSavedLibrary()
-                settingsWindow?.didSelectLibrary(saved)
+                settingsWindow?.didSave(saved)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
                     else { panel.summon() }

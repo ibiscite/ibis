@@ -23,11 +23,11 @@ public sealed partial record PickerRow
 {
     public string? Byline => Bylines.FirstOrDefault();
     public string? DisplayTitle => string.IsNullOrWhiteSpace(Title) &&
-        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(Year)
+        string.IsNullOrWhiteSpace(Byline) && string.IsNullOrWhiteSpace(DateText)
             ? (string.IsNullOrWhiteSpace(CitationKey) ? "Untitled" : CitationKey)
             : Title;
 
-    public override string ToString() => DisplayTitle ?? Byline ?? Year ?? "";
+    public override string ToString() => DisplayTitle ?? Byline ?? DateText ?? "";
 }
 
 /// <summary>The engine refused a request with this JSON-RPC error code.</summary>
@@ -69,7 +69,7 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new PickerIntentPresentation(new PickerPresentation(TextPercent: 100, Copy: copy,
+        ActAsync(new PickerIntentPresentation(new PickerPresentation(Copy: copy,
             NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>

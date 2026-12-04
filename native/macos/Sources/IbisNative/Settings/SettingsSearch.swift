@@ -64,4 +64,10 @@ extension SettingsDeclaration {
         }
         return groups.isEmpty ? nil : SettingsPage(groups: groups, id: page.id, symbol: page.symbol, title: page.title)
     }
+
+    /// Text sizes in the order the Text size row lists them, smallest first.
+    static let textSizes: [TextSize] = {
+        guard case let .choice(_, options, _) = textSize.control else { return [] }
+        return options.compactMap { TextSize(rawValue: $0.id) }
+    }()
 }

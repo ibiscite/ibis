@@ -14,7 +14,7 @@
 use ibis_os::sync::MutexExt;
 pub mod backup;
 pub mod declaration;
-use ibis_core::contract::settings::{Appearance, Density};
+use ibis_core::contract::settings::{Appearance, Density, TextSize};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
@@ -260,16 +260,20 @@ pub struct Defaults {
     pub menu_bar: bool,
     pub recent_citations: bool,
     pub small_surprises: bool,
-    pub larger_text: bool,
     pub give_back_clipboard: bool,
+    pub row_authors: bool,
+    pub row_year: bool,
+    pub row_venue: bool,
 }
 pub const DEFAULTS: Defaults = Defaults {
     paste: true,
     menu_bar: true,
     recent_citations: true,
     small_surprises: true,
-    larger_text: false,
     give_back_clipboard: false,
+    row_authors: true,
+    row_year: true,
+    row_venue: true,
 };
 
 /// A choice as the file stores it: nothing when it is the default.
@@ -286,11 +290,14 @@ macro_rules! resolved {
             pub fn menu_bar(&self) -> bool { self.menu_bar.unwrap_or(DEFAULTS.menu_bar) }
             pub fn recent_citations(&self) -> bool { self.recent_citations.unwrap_or(DEFAULTS.recent_citations) }
             pub fn small_surprises(&self) -> bool { self.small_surprises.unwrap_or(DEFAULTS.small_surprises) }
-            pub fn larger_text(&self) -> bool { self.larger_text.unwrap_or(DEFAULTS.larger_text) }
+            pub fn row_authors(&self) -> bool { self.row_authors.unwrap_or(DEFAULTS.row_authors) }
+            pub fn row_year(&self) -> bool { self.row_year.unwrap_or(DEFAULTS.row_year) }
+            pub fn row_venue(&self) -> bool { self.row_venue.unwrap_or(DEFAULTS.row_venue) }
             pub fn give_back_clipboard(&self) -> bool {
                 self.give_back_clipboard.unwrap_or(DEFAULTS.give_back_clipboard)
             }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
+            pub fn text_size(&self) -> TextSize { self.text_size.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
             pub fn accent(&self) -> Accent { self.accent.unwrap_or_default() }
             pub fn picker_placement(&self) -> PickerPlacement { self.picker_placement.unwrap_or_default() }
@@ -407,9 +414,16 @@ pub struct Portable {
     /// Default position on the active display. `None` means Centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picker_placement: Option<PickerPlacement>,
-    /// Larger text in the picker. `None` means the normal size.
+    /// Text size in the picker and Settings. `None` means the default size.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub larger_text: Option<bool>,
+    pub text_size: Option<TextSize>,
+    /// Which details a result row shows under its title; absent means shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_authors: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_year: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_venue: Option<bool>,
     /// Whether Enter pastes into the app the picker was opened from. `None`
     /// means on; `false` only copies.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -529,9 +543,17 @@ impl Portable {
             .collect()
     }
 
-    /// Each picker command's effective keys on this system, for the picker.
-    pub fn picker_keys(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, Vec<String>> {
-        crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here())
+    /// What these settings choose for the picker on this system.
+    pub fn picker_choices(&self) -> crate::picker::PickerChoices {
+        crate::picker::PickerChoices {
+            keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
+            text_size: self.text_size(),
+            details: crate::picker::RowDetails {
+                authors: self.row_authors(),
+                year: self.row_year(),
+                venue: self.row_venue(),
+            },
+        }
     }
 
     /// Every command's effective keys on this system.
@@ -554,7 +576,10 @@ impl Default for Portable {
             key_output: None,
             density: None,
             picker_placement: None,
-            larger_text: None,
+            text_size: None,
+            row_authors: None,
+            row_year: None,
+            row_venue: None,
             paste: None,
             give_back_clipboard: None,
             menu_bar: None,
@@ -619,7 +644,10 @@ pub struct Interface {
     pub accent: Option<Accent>,
     pub density: Option<Density>,
     pub picker_placement: Option<PickerPlacement>,
-    pub larger_text: Option<bool>,
+    pub text_size: Option<TextSize>,
+    pub row_authors: Option<bool>,
+    pub row_year: Option<bool>,
+    pub row_venue: Option<bool>,
     pub paste: Option<bool>,
     pub give_back_clipboard: Option<bool>,
     pub menu_bar: Option<bool>,
@@ -640,7 +668,10 @@ impl From<&Settings> for Interface {
             accent: portable.accent,
             density: portable.density,
             picker_placement: portable.picker_placement,
-            larger_text: portable.larger_text,
+            text_size: portable.text_size,
+            row_authors: portable.row_authors,
+            row_year: portable.row_year,
+            row_venue: portable.row_venue,
             paste: portable.paste,
             give_back_clipboard: portable.give_back_clipboard,
             menu_bar: portable.menu_bar,
@@ -1268,7 +1299,7 @@ mod tests {
         let last_path = path.clone();
         let last_settings = Settings {
             portable: crate::settings::Portable {
-                larger_text: Some(true),
+                text_size: Some(TextSize::Larger),
                 ..Default::default()
             },
             ..Default::default()
@@ -1347,10 +1378,10 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(5))
             .unwrap_or_else(|error| panic!("{error}"));
         drop(locked);
-        let saved = update(&path, |settings| settings.portable.larger_text = Some(true))
+        let saved = update(&path, |settings| settings.portable.text_size = Some(TextSize::Larger))
             .unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(saved.portable.larger_text, Some(true));
-        assert_eq!(load(&path).settings.portable.larger_text, Some(true));
+        assert_eq!(saved.portable.text_size, Some(TextSize::Larger));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     #[test]
@@ -1363,10 +1394,10 @@ mod tests {
         ensure_file(&path).unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(std::fs::read(&path).unwrap_or_default(), b"{ still editing");
         std::fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
-        std::fs::write(backup_path(&path), br#"{"larger_text":true}"#).unwrap_or_else(|error| panic!("{error}"));
+        std::fs::write(backup_path(&path), br#"{"text_size":"larger"}"#).unwrap_or_else(|error| panic!("{error}"));
         assert!(ensure_file(&path).is_err());
         assert!(!path.exists(), "opening the editor cannot promote a recovery copy");
-        assert_eq!(load(&path).settings.portable.larger_text, Some(true));
+        assert_eq!(load(&path).settings.portable.text_size, Some(TextSize::Larger));
     }
 
     fn dir(name: &str) -> tempfile::TempDir {
@@ -1420,11 +1451,11 @@ mod tests {
                 fs::write(&path, "{").unwrap_or_else(|e| panic!("{e}"));
             }
             fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap_or_else(|e| panic!("{e}"));
-            for larger in [true, false] {
+            for larger in [TextSize::Larger, TextSize::Smaller] {
                 if recovering && load(&path).problem.is_some() {
                     restore_backup(&path).map(|_| ()).map_err(|error| error.to_string())
                 } else {
-                    update(&path, |s| s.portable.larger_text = Some(larger))
+                    update(&path, |s| s.portable.text_size = Some(larger))
                         .map(|_| ())
                         .map_err(|error| error.to_string())
                 }
@@ -1470,24 +1501,22 @@ mod tests {
 
     #[test]
     fn picker_preferences_round_trip_and_stay_optional() {
-        for text in ["{}", r#"{"larger_text":null}"#] {
-            assert_eq!(
-                parse(text).map(|settings| settings.portable.larger_text).ok(),
-                Some(None)
-            );
+        for text in ["{}", r#"{"text_size":null}"#] {
+            assert_eq!(parse(text).map(|settings| settings.portable.text_size).ok(), Some(None));
         }
         let saved = serde_json::to_string(&Settings::default()).unwrap_or_default();
-        for field in ["output", "density", "larger_text", "paste"] {
+        for field in ["output", "density", "text_size", "row_", "paste"] {
             assert!(!saved.contains(field), "{field} is written only once chosen");
         }
         let settings = parse(
-            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "larger_text": true, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
+            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(settings.portable.paste, Some(false));
         assert_eq!(settings.portable.output.as_deref(), Some("chicago-author-date"));
         assert_eq!(settings.portable.density, Some(Density::Compact));
-        assert_eq!(settings.portable.larger_text, Some(true));
+        assert_eq!(settings.portable.text_size, Some(TextSize::Smaller));
+        assert_eq!(settings.portable.row_year, Some(false));
         let directory = dir("preferences");
         let path = directory.path().join("nested/settings.json");
         update(&path, |s| *s = settings.clone()).unwrap_or_else(|e| panic!("{e}"));
@@ -1626,11 +1655,11 @@ mod tests {
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
         assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
-        update(&path, |s| s.portable.larger_text = Some(true)).unwrap_or_else(|e| panic!("{e}"));
+        update(&path, |s| s.portable.text_size = Some(TextSize::Larger)).unwrap_or_else(|e| panic!("{e}"));
         let written: Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(written["interface_language"], "de");
-        assert_eq!(written["larger_text"], true);
+        assert_eq!(written["text_size"], "larger");
     }
 
     #[test]
