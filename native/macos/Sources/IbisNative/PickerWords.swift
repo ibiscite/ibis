@@ -164,6 +164,15 @@ enum PickerWord {
     case zoteroProfileNeeded
     case zoteroSharingOff
     case backupSettingLargerText
+    case citationsEditor
+    case citationsEditorAddress
+    case citationsEditorAddressDescription
+    case citationsEditorBadSetting
+    case citationsEditorCopied
+    case citationsEditorCopy
+    case citationsEditorDescription
+    case citationsEditorPortInUse
+    case citationsEditorWords
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -387,6 +396,15 @@ enum PickerWords {
             .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
             .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
             .backupSettingLargerText: "Larger text",
+            .citationsEditor: "Cite from your editor",
+            .citationsEditorAddress: "Address for your editor",
+            .citationsEditorAddressDescription: "Paste this into the editor’s Cite as You Write URL setting. Anyone with it can open the picker on this computer; switching off and on makes a new one.",
+            .citationsEditorBadSetting: "The saved endpoint can’t be used. Switch it off and on to make a new address.",
+            .citationsEditorCopied: "Copied",
+            .citationsEditorCopy: "Copy Address",
+            .citationsEditorDescription: "Lets an editor on this computer open the picker and receive the citation you choose, through Better BibTeX’s Cite as You Write. Web pages can’t use it, and nothing leaves this computer.",
+            .citationsEditorPortInUse: "Another program is using the endpoint’s port, so it is off.",
+            .citationsEditorWords: "cayw cite as you write vs code vscode better bibtex zotero endpoint port url editor",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",

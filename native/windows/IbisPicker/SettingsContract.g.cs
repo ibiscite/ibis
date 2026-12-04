@@ -3,7 +3,7 @@
 
 namespace IbisPicker;
 
-internal enum SettingsAction { ChooseLibrary }
+internal enum SettingsAction { ChooseLibrary, SetEditorEndpoint }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -16,7 +16,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction) => onAction(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, EditorEndpoint }
 internal abstract record SettingsControl {
     internal abstract void Match(System.Action<ShortcutStatus> onShortcutStatus, System.Action<LibraryList> onLibraryList, System.Action<SearchGlyphChoice> onSearchGlyphChoice);
     internal sealed record ShortcutStatus : SettingsControl {
@@ -34,7 +34,7 @@ internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Appearance }
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
-internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
+internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText, EditorEndpoint }
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
 
 internal static partial class SettingsDeclaration {

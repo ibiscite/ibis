@@ -30,6 +30,8 @@ internal static class EngineMethods
         new("picker/forms", EngineContractJson.Default.PickerFormsRequest, EngineContractJson.Default.FormDetails);
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
         new("picker/deliver", EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+    internal static EngineMethod<PickerEditorWaitRequest, PickerEditorWaitResult> PickerEditorWait { get; } =
+        new("picker/editor-wait", EngineContractJson.Default.PickerEditorWaitRequest, EngineContractJson.Default.PickerEditorWaitResult);
     internal static EngineMethod<SettingsReadRequest, SettingsResult> SettingsRead { get; } =
         new("settings/read", EngineContractJson.Default.SettingsReadRequest, EngineContractJson.Default.SettingsResult);
     internal static EngineMethod<SettingsChangeRequest, SettingsResult> SettingsChange { get; } =
@@ -37,7 +39,7 @@ internal static class EngineMethods
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice", "picker/act", "picker/format", "picker/forms", "picker/deliver", "picker/editor-wait", "settings/read", "settings/change", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -50,6 +52,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerChangeFormatRequest))]
 [JsonSerializable(typeof(PickerDeliverRequest))]
 [JsonSerializable(typeof(PickerDeliverResult))]
+[JsonSerializable(typeof(PickerEditorWaitRequest))]
+[JsonSerializable(typeof(PickerEditorWaitResult))]
 [JsonSerializable(typeof(PickerFormsRequest))]
 [JsonSerializable(typeof(PickerIntent))]
 [JsonSerializable(typeof(PickerOpenRequest))]
@@ -393,6 +397,32 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
+
+[JsonConverter(typeof(EditorEndpointProblemConverter))]
+public enum EditorEndpointProblem { PortInUse, BadSetting }
+
+internal sealed class EditorEndpointProblemConverter : JsonConverter<EditorEndpointProblem>
+{
+    internal static EditorEndpointProblem? Parse(string? wire) => wire switch
+    {
+        "port-in-use" => EditorEndpointProblem.PortInUse,
+        "bad-setting" => EditorEndpointProblem.BadSetting,
+        _ => null,
+    };
+
+    internal static string Wire(EditorEndpointProblem value) => value switch
+    {
+        EditorEndpointProblem.PortInUse => "port-in-use",
+        EditorEndpointProblem.BadSetting => "bad-setting",
+        _ => throw new JsonException($"Unknown EditorEndpointProblem {value}"),
+    };
+
+    public override EditorEndpointProblem Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown EditorEndpointProblem");
+
+    public override void Write(Utf8JsonWriter writer, EditorEndpointProblem value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(ErrorCodeConverter))]
 public enum ErrorCode { Usage, BadInput, NotFound, SourceUnavailable, ResourceLimit, NewerFormat, Internal, Cancelled }
@@ -898,6 +928,7 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("give_back"), JsonRequired] bool GiveBack,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
     [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("editor")] PickerEditorAnswer? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
 
@@ -906,6 +937,19 @@ public sealed partial record PickerDetails(
     [property: JsonPropertyName("locator")] Locator? Locator = null,
     [property: JsonPropertyName("prefix")] string? Prefix = null,
     [property: JsonPropertyName("suffix")] string? Suffix = null);
+
+public sealed partial record PickerEditorAnswer(
+    [property: JsonPropertyName("copy"), JsonRequired] bool Copy);
+
+public sealed partial record PickerEditorWaitRequest(
+    [property: JsonPropertyName("after"), JsonRequired] ulong After);
+
+public sealed partial record PickerEditorWaitResult(
+    [property: JsonPropertyName("generation"), JsonRequired] ulong Generation,
+    [property: JsonPropertyName("waiting")] PickerEditorWaiting? Waiting = null);
+
+public sealed partial record PickerEditorWaiting(
+    [property: JsonPropertyName("request"), JsonRequired] ulong Request);
 
 public sealed partial record PickerEmpty(
     [property: JsonPropertyName("kind"), JsonRequired] PickerEmptyKind Kind,
@@ -1006,6 +1050,7 @@ public sealed partial record PickerFormat(
 public sealed partial record PickerFormatScope(
     [property: JsonPropertyName("from"), JsonRequired] FormatFrom From,
     [property: JsonPropertyName("requires_bibliography"), JsonRequired] bool RequiresBibliography,
+    [property: JsonPropertyName("editor")] CitationForm? Editor = null,
     [property: JsonPropertyName("format")] string? Format = null,
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("remembered_for")] string? RememberedFor = null,
@@ -1255,6 +1300,7 @@ internal sealed class PickerNoticeSurfaceConverter : JsonConverter<PickerNoticeS
 public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("app")] string? App = null,
+    [property: JsonPropertyName("editor")] ulong? Editor = null,
     [property: JsonPropertyName("file")] string? File = null,
     [property: JsonPropertyName("identity")] string? Identity = null,
     [property: JsonPropertyName("reload")] bool? Reload = null,
@@ -1662,6 +1708,7 @@ internal sealed class SearchGlyphConverter : JsonConverter<SearchGlyph>
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
+[JsonDerivedType(typeof(SettingsChangeRequestSetEditorEndpoint), "set-editor-endpoint")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
@@ -1672,6 +1719,13 @@ public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestSetEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
+
+public sealed partial record SettingsEditorEndpoint(
+    [property: JsonPropertyName("on"), JsonRequired] bool On,
+    [property: JsonPropertyName("address")] string? Address = null,
+    [property: JsonPropertyName("problem")] EditorEndpointProblem? Problem = null);
 
 public sealed partial record SettingsLibrary(
     [property: JsonPropertyName("missing"), JsonRequired] bool Missing,
@@ -1728,6 +1782,7 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("preferences"), JsonRequired] SettingsPreferences Preferences,

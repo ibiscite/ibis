@@ -333,14 +333,35 @@ final class PickerStore: ObservableObject {
         targetPID = pid
         pasteTargetChanged = false
         pasteDecision = nil
-        open(PickerOpenRequest(app: app, file: file?.path, identity: identity, language: PickerWords.language,
-                               reload: nil, resume: nil, site: site))
+        open(PickerOpenRequest(app: app, editor: nil, file: file?.path, identity: identity,
+                               language: PickerWords.language, reload: nil, resume: nil, site: site))
     }
+
+    /// Opens for an editor's Cite as You Write request. Nothing is captured,
+    /// and Return sends the citation to the editor.
+    func presentForEditor(_ request: UInt64) {
+        dismiss()
+        previousResultsHeight = nil
+        selectionSearch = nil
+        copyPreservingSelection = false
+        query = ""
+        state = nil
+        failure = nil
+        targetName = nil
+        targetPID = nil
+        pasteTargetChanged = false
+        pasteDecision = nil
+        open(PickerOpenRequest(app: nil, editor: request, file: file?.path, identity: nil,
+                               language: PickerWords.language, reload: nil, resume: nil, site: nil))
+    }
+
+    /// The editor request this opening answers.
+    var editorRequest: UInt64? { opening?.editor }
 
     func reload() {
         guard let opening else { return }
-        open(PickerOpenRequest(app: opening.app, file: file?.path, identity: opening.identity, language: opening.language,
-                               reload: true, resume: true, site: opening.site))
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: file?.path, identity: opening.identity,
+                               language: opening.language, reload: true, resume: true, site: opening.site))
     }
 
     func useSavedLibrary() {
@@ -350,8 +371,8 @@ final class PickerStore: ObservableObject {
         guard let opening else { return }
         catalog = nil
         state = nil
-        open(PickerOpenRequest(app: opening.app, file: nil, identity: opening.identity, language: opening.language,
-                               reload: nil, resume: true, site: opening.site))
+        open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: nil, identity: opening.identity,
+                               language: opening.language, reload: nil, resume: true, site: opening.site))
     }
 
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
@@ -699,8 +720,9 @@ final class PickerStore: ObservableObject {
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
                 if error as? DaemonError == .changed, let opening {
-                    open(PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                           language: opening.language, reload: nil, resume: true, site: opening.site))
+                    open(PickerOpenRequest(app: opening.app, editor: opening.editor, file: opening.file,
+                                           identity: opening.identity, language: opening.language, reload: nil,
+                                           resume: true, site: opening.site))
                     return
                 }
             }
@@ -899,6 +921,7 @@ final class PickerStore: ObservableObject {
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
         guard let writeCitation = beginCitationWrite() else { return }
+        let toEditor = opening?.editor != nil
         let attempt = UUID()
         delivery = attempt
         isDelivering = true
@@ -923,6 +946,8 @@ final class PickerStore: ObservableObject {
                     failure = .copy
                     // The engine drops a preview whose write failed: fetch a new ticket for the next Return.
                     await refreshState(attempt)
+                case _? where toEditor:
+                    didDeliver?()
                 case let result?:
                     let reason = result == IbisCopied && !copyOnly && current != IbisPasted
                         ? current ?? result : result
@@ -954,7 +979,9 @@ final class PickerStore: ObservableObject {
         let token = ibis_native_begin()
         guard token != 0 else { return nil }
         return { grant in
-            withUtf8(grant.text) { text in
+            // A waiting editor already has the citation: write only a copy it asked for.
+            if let editor = grant.editor, !editor.copy { return 1 }
+            return withUtf8(grant.text) { text in
                 withUtf8(grant.html) { html in
                     withUtf8(grant.rtf) { rtf in
                         ibis_native_write(token, text, html, rtf, grant.paste, grant.giveBack)

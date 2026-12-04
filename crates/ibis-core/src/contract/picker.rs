@@ -29,6 +29,39 @@ pub struct PickerOpenRequest {
     /// A regular summon can resume a recently dismissed picker.
     #[serde(default)]
     pub resume: bool,
+    /// Answer this waiting editor request instead of pasting
+    /// ([`PickerEditorWaiting::request`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<u64>,
+}
+
+/// Wait for an editor's request on a connection of its own. While one such
+/// connection is open, the editor endpoint can listen (decision 0065).
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerEditorWaitRequest {
+    /// The generation last seen; the answer comes once it changes, or
+    /// after a while with the same one.
+    pub after: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerEditorWaitResult {
+    pub generation: u64,
+    /// The editor request a picker should open for, if one is waiting.
+    pub waiting: Option<PickerEditorWaiting>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerEditorWaiting {
+    pub request: u64,
+}
+
+/// The waiting editor received the citation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerEditorAnswer {
+    /// The editor asked for the clipboard too: copy, never paste.
+    pub copy: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -265,6 +298,10 @@ pub struct PickerDeliverResult {
     pub paste: bool,
     /// A paste puts back what the clipboard held before, once the paste lands.
     pub give_back: bool,
+    /// The citation went to a waiting editor: the shell writes nothing
+    /// unless it asks for a copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<PickerEditorAnswer>,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -583,6 +620,9 @@ pub struct PickerFormatScope {
     pub project: Option<String>,
     /// This native picker cannot establish the project's bibliography proof.
     pub requires_bibliography: bool,
+    /// An editor asked for this format, in this form: it cannot change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub editor: Option<CitationForm>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

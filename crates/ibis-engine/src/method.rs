@@ -413,6 +413,7 @@ picker_rows! {
     ChangeFormat "picker/format": PickerChangeFormatRequest => PickerState;
     Forms "picker/forms": PickerFormsRequest => FormDetails;
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
+    EditorWait "picker/editor-wait": PickerEditorWaitRequest => PickerEditorWaitResult;
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
     SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
     Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;

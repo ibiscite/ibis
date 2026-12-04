@@ -24,6 +24,7 @@ pub(super) fn scope(format: &str) -> PickerFormatScope {
         remembered_for: None,
         project: None,
         requires_bibliography: false,
+        editor: None,
     }
 }
 
@@ -861,6 +862,7 @@ fn picker_open_names_the_library_and_offers_its_fix() {
             source,
             error,
             Language::English,
+            None,
             |scope, opening| {
                 PickerSession::default().open(&engine, opening, scope.clone(), Vec::new(), Language::English, None)
             },

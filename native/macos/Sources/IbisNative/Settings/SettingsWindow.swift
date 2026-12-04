@@ -394,6 +394,11 @@ final class NativePreferences: ObservableObject {
         }
     }
 
+    func setEditorEndpoint(_ on: Bool) {
+        guard saved != nil else { return }
+        send(confirming: { $0.editorEndpoint.on == on }) { [engine] in try await engine.setEditorEndpoint(on) }
+    }
+
     func confirmLibrary(_ reply: SettingsResult) {
         libraryRevision += 1
         useSaved(reply, resetText: false)
@@ -654,6 +659,8 @@ private struct NativeSettingsForm: View {
             if let saved { permissionRow(row, saved: saved).disabled(locked) }
         case .action(.chooseLibrary):
             if saved != nil { libraryRow(row).disabled(locked) }
+        case .action(.setEditorEndpoint):
+            if let saved { editorRow(row, saved: saved).disabled(locked) }
         case .preference(let preference):
             if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
         }
@@ -682,6 +689,19 @@ private struct NativeSettingsForm: View {
             Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
         }
         .help(SettingsDeclaration.text(row.help))
+    }
+
+    @ViewBuilder private func editorRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
+        control(row.id, switching: Binding(
+            get: { (preferences.saved ?? saved).editorEndpoint.on },
+            set: { preferences.setEditorEndpoint($0) }
+        )) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+                Text(SettingsDeclaration.text(row.help)).font(.callout).foregroundStyle(NativeInk.quietText)
+            }
+        }
+        EditorEndpointDetail(endpoint: saved.editorEndpoint)
     }
 
     @ViewBuilder private func loginRow(_ row: SettingsRow) -> some View {

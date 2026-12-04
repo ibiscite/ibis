@@ -38,7 +38,7 @@ struct WatchState {
     watcher: Option<notify::RecommendedWatcher>,
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
-    published: Option<Published>,
+    published: Vec<Published>,
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
     let view = Arc::new(settings::load(path));
@@ -56,7 +56,7 @@ fn publish(path: &Path, watch: &Mutex<WatchState>) {
         state.published.clone()
     };
     // Outside the lock: a listener may read the view again.
-    if let Some(published) = published {
+    for published in published {
         published(&view);
     }
 }
@@ -427,9 +427,10 @@ impl Owner {
         &self.path
     }
     /// Call `published` when a turn or an outside edit changes the loaded view.
-    /// One listener; a later call replaces it, and closing drops it.
+    /// Each listener is called in the order added; closing drops them. A
+    /// listener runs on the settings turn, so it must not wait for another.
     pub fn on_publish(&self, published: impl Fn(&Loaded) + Send + Sync + 'static) {
-        self.watch.recover_lock().published = Some(Arc::new(published));
+        self.watch.recover_lock().published.push(Arc::new(published));
     }
     /// The settings as the last finished turn left them, without waiting for
     /// queued work. Use it wherever a caller must not stall on a write.
@@ -578,7 +579,7 @@ impl Owner {
             let mut state = self.watch.recover_lock();
             state.edited = None;
             state.watcher = None;
-            state.published = None;
+            state.published.clear();
         }
     }
 }

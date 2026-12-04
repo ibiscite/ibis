@@ -159,7 +159,7 @@ final class SettingsSearchTests: XCTestCase {
             let expected: SettingsFocus = switch row.control {
             case .libraryList: .libraryAction
             case .choice: .unchanged
-            case .switch, .permissionStatus, .shortcutRecorder: .control(row.id)
+            case .switch, .permissionStatus, .shortcutRecorder, .editorEndpoint: .control(row.id)
             }
             XCTAssertEqual(row.focus(keyboardNavigation: false), expected, row.id.rawValue)
             XCTAssertEqual(row.focus(keyboardNavigation: true), row.control == .libraryList ? .libraryAction : .control(row.id),

@@ -97,6 +97,7 @@ pub fn open_result(
     source: Option<&settings::LibrarySetting>,
     error: Option<EngineError>,
     language: Language,
+    editor: Option<&crate::editors::EditorRequest>,
     session: impl FnOnce(&PickerFormatScope, PickerOpening) -> PickerState,
 ) -> PickerOpenResult {
     use settings::LibrarySetting;
@@ -172,7 +173,10 @@ pub fn open_result(
             &[("reason", sentence.trim_end_matches('.'))],
         ))
     });
-    let format_scope = format_scope::for_destination(settings, app, site);
+    let format_scope = editor.map_or_else(
+        || format_scope::for_destination(settings, app, site),
+        format_scope::for_editor,
+    );
     let state = session(
         &format_scope,
         PickerOpening {
@@ -225,7 +229,8 @@ pub fn open_result(
                 short_name: word(language, &catalogue::id("locator-short", term), &[]),
             })
             .collect(),
-        paste_enabled: loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        // An editor receives its citation; nothing is pasted.
+        paste_enabled: editor.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
         copy_confirmation: word(language, words::COPIED, &[]).replace(
             "⌘V",
             &word(language, "general-paste-key", &[("platform", std::env::consts::OS)]),
@@ -724,6 +729,7 @@ pub(crate) fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
     format: &str,
+    form: CitationForm,
     keep_order: bool,
     language: Language,
 ) -> PickerPreviewResult {
@@ -747,7 +753,7 @@ pub(crate) fn preview(
                 output: OutputSpec::Preset {
                     name: format.to_owned(),
                 },
-                form: CitationForm::Normal,
+                form,
                 keep_order,
                 input_language: None,
                 output_locale: None,
@@ -877,6 +883,7 @@ pub fn deliver<T>(
             rtf: content.rtf.map(str::to_owned),
             paste,
             give_back: paste && give_back,
+            editor: None,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);

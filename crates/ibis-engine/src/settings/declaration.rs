@@ -46,6 +46,8 @@ pub enum Control {
     ShortcutRecorder,
     LibraryList,
     PermissionStatus,
+    // A switch, and while it is on the address to copy or why it is off.
+    EditorEndpoint,
     Choice {
         options: &'static [OptionLabel],
         default: &'static str,
@@ -93,6 +95,7 @@ pub enum RowId {
     SearchGlyph,
     Density,
     LargerText,
+    EditorEndpoint,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
@@ -103,6 +106,8 @@ pub enum Capability {
     NativePaste,
     LoginItem,
     PickerAppearance,
+    // A shell that shows the picker for a waiting editor.
+    EditorEndpoint,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -119,6 +124,8 @@ pub enum Native {
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
     ChooseLibrary,
+    // `settings/change` with `set-editor-endpoint`.
+    SetEditorEndpoint,
 }
 
 /// A preference's label in the catalogue.
@@ -248,6 +255,21 @@ fn pages() -> Vec<Page> {
                     ],
                 },
                 Group {
+                    id: "editors",
+                    title: None,
+                    rows: vec![Row {
+                        id: RowId::EditorEndpoint,
+                        label: "citations-editor",
+                        help: "citations-editor-description",
+                        search_words: &["citations-editor-words"],
+                        control: Control::EditorEndpoint,
+                        binding: Binding::Action {
+                            key: Action::SetEditorEndpoint,
+                        },
+                        capability: Capability::EditorEndpoint,
+                    }],
+                },
+                Group {
                     id: "startup",
                     title: None,
                     rows: vec![Row {
@@ -328,7 +350,10 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance => {
+            Capability::NativePaste
+            | Capability::LoginItem
+            | Capability::PickerAppearance
+            | Capability::EditorEndpoint => {
                 matches!(self, Self::MacOS)
             }
         }
@@ -360,6 +385,16 @@ pub struct Declaration<C = Control> {
     pub pages: Vec<Page<C>>,
     pub words: BTreeMap<&'static str, String>,
 }
+
+/// The words the editor endpoint's row shows beside its switch.
+const EDITOR_ENDPOINT_WORDS: &[&str] = &[
+    "citations-editor-address",
+    "citations-editor-address-description",
+    "citations-editor-copy",
+    "citations-editor-copied",
+    "citations-editor-port-in-use",
+    "citations-editor-bad-setting",
+];
 
 /// The words the Windows and Linux opening-shortcut status shows when the system refuses the shortcut.
 const SHORTCUT_STATUS_WORDS: &[&str] = &["shortcuts-refusal-unavailable"];
@@ -398,7 +433,9 @@ impl Control {
                 | Binding::Native { .. }
                 | Binding::Action { .. } => Err(DeclarationError::NoDesktopControl(row)),
             },
-            Self::Switch { .. } | Self::PermissionStatus => Err(DeclarationError::NoDesktopControl(row)),
+            Self::Switch { .. } | Self::PermissionStatus | Self::EditorEndpoint => {
+                Err(DeclarationError::NoDesktopControl(row))
+            }
         }
     }
 }
@@ -496,6 +533,7 @@ fn platform_pages(platform: Platform) -> Vec<Page> {
 fn for_platform(platform: Platform, language: Language) -> Result<Declaration, DeclarationError> {
     with_words(platform_pages(platform), platform, language, |control| match control {
         Control::Choice { options, .. } => option_words(options),
+        Control::EditorEndpoint => EDITOR_ENDPOINT_WORDS.to_vec(),
         Control::Switch { .. } | Control::ShortcutRecorder | Control::LibraryList | Control::PermissionStatus => {
             Vec::new()
         }

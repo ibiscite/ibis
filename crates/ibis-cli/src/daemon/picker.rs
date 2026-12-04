@@ -6,8 +6,8 @@ use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::{
-    PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeRequest,
-    PickerPracticeResult,
+    PickerEditorAnswer, PickerEditorWaitRequest, PickerIntent, PickerLibraryCondition, PickerOpenRequest,
+    PickerOpenResult, PickerPracticeRequest, PickerPracticeResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
@@ -212,10 +212,51 @@ struct Picker<'a> {
     /// alone writes nothing until the saved copy nears its expiry. None
     /// writes at the next turn.
     saved: Option<(PickerDraft, Instant)>,
+    /// The editor request this opening answers.
+    editor: Option<u64>,
+    /// This connection waits for editor requests: the endpoint may listen.
+    waiting: Option<super::editors::Attached>,
 }
 
 impl Picker<'_> {
-    fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+    /// The daemon's editor endpoint; a shell's own engine has none.
+    fn editors(&self, access: &Access<'_>) -> Option<std::sync::Arc<super::editors::Editors>> {
+        matches!(access, Access::Warm { .. }).then(|| {
+            self.host
+                .editors
+                .get_or_init(|| super::editors::Editors::new(self.host.settings_for(self.settings.clone(), |_| {})))
+                .clone()
+        })
+    }
+
+    /// Leave the editor request this opening answered, ending it.
+    fn leave_editor(&mut self) {
+        if let Some(id) = self.editor.take()
+            && let Some(editors) = self.host.editors.get()
+        {
+            editors.cancel(id);
+        }
+    }
+
+    fn open(&mut self, request: PickerOpenRequest, access: &Access<'_>) -> Result<PickerOpenResult, EngineError> {
+        // A new opening answers only the request it names; any other ends.
+        let editor = match request.editor {
+            Some(id) => {
+                let waiting = self
+                    .editors(access)
+                    .and_then(|editors| editors.request(id))
+                    .ok_or(ErrorCode::NotFound)?;
+                if self.editor != Some(id) {
+                    self.leave_editor();
+                }
+                self.editor = Some(id);
+                Some(waiting)
+            }
+            None => {
+                self.leave_editor();
+                None
+            }
+        };
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
@@ -223,7 +264,9 @@ impl Picker<'_> {
         self.target = picker::open_destination(&request);
         self.target_identity = request.identity.clone();
         let source = picker::open_library_setting(&request, &self.settings)?;
-        let resume = if self.session.scope().is_some() {
+        let resume = if editor.is_some() {
+            None
+        } else if self.session.scope().is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
             self.drafts.load().map(Into::into)
@@ -269,6 +312,7 @@ impl Picker<'_> {
             source.as_ref(),
             error,
             request.language,
+            editor.as_ref(),
             |scope, opening| {
                 let ready = opening.ready();
                 session.open(
@@ -368,7 +412,22 @@ pub(crate) fn serve(
         practice: None,
         paste_at_opening: false,
         saved: None,
+        editor: None,
+        waiting: None,
     };
+    let served = serve_turns(wire, &mut picker, host, draining, &access);
+    // A closed picker answers nobody: its editor hears that it was cancelled.
+    picker.leave_editor();
+    served
+}
+
+fn serve_turns(
+    wire: &mut impl Wire,
+    picker: &mut Picker<'_>,
+    host: &crate::headless::Host,
+    draining: &AtomicBool,
+    access: &Access<'_>,
+) -> io::Result<()> {
     while !draining.load(Ordering::Acquire) {
         let Some(frame) = wire.request()? else {
             break;
@@ -391,7 +450,14 @@ pub(crate) fn serve(
         let mut noted = false;
         let result = dispatch_picker!(request.method, params;
             CapturePolicy => |request| picker::capture_policy(&request, &picker.settings),
-            Open => |params| picker.open(params),
+            Open => |params| picker.open(params, access),
+            EditorWait => |request: PickerEditorWaitRequest| {
+                let editors = picker.editors(access).ok_or(ErrorCode::Usage)?;
+                if picker.waiting.is_none() {
+                    picker.waiting = Some(editors.attach());
+                }
+                Ok(editors.wait(request.after))
+            },
             Practice => |params| picker.practice(params),
             ChangeFormat => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -423,13 +489,22 @@ pub(crate) fn serve(
                         return Err(ErrorCode::SourceUnavailable.into());
                     }
                 }
+                let dismissed = matches!(intent, PickerIntent::Dismiss);
                 let state = picker.session.act(&picker.engine, intent)?;
+                // Closing the picker is how a person says no to an editor.
+                if dismissed {
+                    picker.leave_editor();
+                }
                 picker.keep();
                 Ok(state)
             },
             SettingsRead => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                settings::native::read_settings(request, &owner)
+                let mut saved = settings::native::read_settings(request, &owner)?;
+                if let Some(editors) = picker.editors(access) {
+                    saved.editor_endpoint = editors.status(saved.editor_endpoint);
+                }
+                Ok(saved)
             },
             SettingsChange => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
@@ -437,6 +512,12 @@ pub(crate) fn serve(
                     // Validate a replacement off to the side so the current picker ticket stays usable.
                     picker::open_library(&host.cli_engine()?, library, false, &Cancellation::default())
                 })?;
+                let mut saved = saved;
+                if let Some(editors) = picker.editors(access) {
+                    // The listener follows the switch before Settings hears back.
+                    editors.apply();
+                    saved.editor_endpoint = editors.status(saved.editor_endpoint);
+                }
                 Ok(saved)
             },
             Forms => |params| {
@@ -487,6 +568,10 @@ pub(crate) fn serve(
                     Err(ErrorCode::BadInput.into())
                 } else if let Ok(params) = decode::<picker_methods::Deliver>(params) {
                     let mut pasting = false;
+                    // An editor's opening sends the citation there, never pastes.
+                    let editor = picker
+                        .editor
+                        .and_then(|id| Some((id, host.editors.get()?.clone())));
                     match picker::deliver(
                         &picker.engine,
                         &picker.settings,
@@ -497,12 +582,24 @@ pub(crate) fn serve(
                             .target
                             .as_ref()
                             .map(|app| (app, picker.target_identity.as_deref())),
-                        |saved| {
-                            picker.session.scope().is_some_and(|scope| {
+                        |saved| match &editor {
+                            Some((request, editors)) => editors.request(*request).is_some(),
+                            None => picker.session.scope().is_some_and(|scope| {
                                 picker::scope_is_current(scope, saved, picker.target.as_ref(), picker.site.as_ref())
-                            })
+                            }),
                         },
-                        |grant: <picker_methods::Deliver as PickerRow>::Result| {
+                        |mut grant: <picker_methods::Deliver as PickerRow>::Result| {
+                            if let Some((request, editors)) = &editor {
+                                let copy = editors.request(*request).is_some_and(|waiting| waiting.clipboard);
+                                if !editors.answer(*request, &grant.text) {
+                                    // It ended as the person chose: nothing is sent or written.
+                                    wire.send(&rpc::failure(Some(&id), ErrorCode::Cancelled.into()))?;
+                                    return Ok(false);
+                                }
+                                grant.paste = false;
+                                grant.give_back = false;
+                                grant.editor = Some(PickerEditorAnswer { copy });
+                            }
                             pasting = grant.paste;
                             wire.send(&rpc::success(&id, serde_json::to_value(grant)?))?;
                             // The client keeps the restart fence until its last native effect.
@@ -515,6 +612,9 @@ pub(crate) fn serve(
                             if pasting && copied.as_ref().is_err() {
                                 picker.session.delivered();
                                 picker.keep();
+                            }
+                            if editor.is_some() {
+                                picker.editor = None;
                             }
                             if copied? {
                                 picker

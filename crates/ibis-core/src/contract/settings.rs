@@ -187,6 +187,11 @@ pub enum SettingsChangeRequest {
     },
     ChooseZotero {},
     RestoreNightly {},
+    /// Switch the editor endpoint. On makes a new address each time, so an
+    /// old copy of the address stops working; off forgets it.
+    SetEditorEndpoint {
+        on: bool,
+    },
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -207,7 +212,29 @@ pub struct SettingsResult {
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_nightly_zotero: Option<PreviousNightlyZotero>,
+    pub editor_endpoint: SettingsEditorEndpoint,
     pub version: String,
+}
+
+/// The editor endpoint as Settings shows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SettingsEditorEndpoint {
+    pub on: bool,
+    /// What an editor's Cite as You Write setting takes, while the endpoint
+    /// listens. It holds the token, so it stays on this computer and in
+    /// this window.
+    pub address: Option<String>,
+    pub problem: Option<EditorEndpointProblem>,
+}
+
+/// Why the editor endpoint is not listening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum EditorEndpointProblem {
+    /// Another program has the port, so the saved address was forgotten.
+    PortInUse,
+    /// The saved port or token cannot be used.
+    BadSetting,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

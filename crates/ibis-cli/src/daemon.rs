@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+pub(crate) mod editors;
 pub(crate) mod mcp;
 pub(crate) mod picker;
 
@@ -510,6 +511,10 @@ pub(super) fn run() -> io::Result<()> {
         }
     }
     clients.drain();
+    // A shell waiting for editor requests hears at once, so the drain need not wait.
+    if let Some(editors) = host.editors.get() {
+        editors.wake();
+    }
     drop(
         clients
             .closed

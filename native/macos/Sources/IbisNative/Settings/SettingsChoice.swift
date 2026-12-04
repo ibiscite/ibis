@@ -4,7 +4,7 @@ extension SettingsControl {
     var options: [SettingsOption] {
         switch self {
         case .choice(_, let options, _): options
-        case .switch, .shortcutRecorder, .libraryList, .permissionStatus: []
+        case .switch, .shortcutRecorder, .libraryList, .permissionStatus, .editorEndpoint: []
         }
     }
 
@@ -22,7 +22,7 @@ struct SettingsChoice: View {
         switch row.control {
         case .choice(_, _, .segmented):
             picker.pickerStyle(.segmented)
-        case .choice(_, _, .menu), .switch, .shortcutRecorder, .libraryList, .permissionStatus:
+        case .choice(_, _, .menu), .switch, .shortcutRecorder, .libraryList, .permissionStatus, .editorEndpoint:
             picker.pickerStyle(.menu)
         }
     }

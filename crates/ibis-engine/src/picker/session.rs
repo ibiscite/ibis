@@ -671,7 +671,8 @@ impl PickerSession {
                     .as_ref()
                     .is_some_and(|(drawn, id, order, _)| drawn == &entries && id == format && *order == keep_order);
                 if !unchanged {
-                    let result = preview(engine, &entries, format, keep_order, language);
+                    let form = self.scope.as_ref().and_then(|scope| scope.editor).unwrap_or_default();
+                    let result = preview(engine, &entries, format, form, keep_order, language);
                     self.rendered = Some((entries.clone(), format.clone(), keep_order, result));
                 }
                 self.rendered.as_ref().map(|(_, _, _, result)| result.clone())

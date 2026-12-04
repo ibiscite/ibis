@@ -972,6 +972,16 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     reporting.close();
 
+    // Waiting for editors needs the warm engine; a first wait answers at once.
+    let warm_home = Home::new();
+    let _daemon = Process(warm_home.command().arg("daemon").spawn().unwrap());
+    let mut waiting = PrivateEngine::start_with_mode(&warm_home, "__picker_daemon");
+    transcripts.push((
+        "picker-editor-wait",
+        shell_turn(&mut waiting, "picker/editor-wait", json!({"after":0})),
+    ));
+    waiting.close();
+
     shell_replies::check_and_write(&transcripts);
 }
 
@@ -1819,4 +1829,163 @@ fn each_installation_keeps_its_own_engine_and_an_update_in_place_shares_one() {
             &Endpoint::installation(Path::new(IBIS))
         )
     );
+}
+
+/// An editor's Cite as You Write request, as a client sends it, on its own thread.
+fn cayw_request(port: u16, token: &str, query: &str) -> std::thread::JoinHandle<String> {
+    let request = format!(
+        "GET /{token}/better-bibtex/cayw?{query} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+    );
+    std::thread::spawn(move || {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut text = String::new();
+        let _ = stream.read_to_string(&mut text);
+        text
+    })
+}
+
+#[test]
+fn an_editor_request_opens_the_waiting_picker_and_gets_the_citation_chosen() {
+    let home = Home::new();
+    let library = home.library();
+    let token = "0123456789abcdef0123456789abcdef";
+    // A free port for this test; Ibis's own may be in use on this computer.
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        json!({"schema_version":2,"editor_endpoint":{"port":port,"token":token}}).to_string(),
+    )
+    .unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut shell = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    // Until a shell waits for editors, nothing listens.
+    let settings = shell.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(settings["editor_endpoint"]["on"], true);
+    assert!(settings["editor_endpoint"]["address"].is_null(), "{settings}");
+    assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+
+    let mut waiting = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let first = waiting.call("picker/editor-wait", json!({"after":0}));
+    assert!(first["waiting"].is_null(), "{first}");
+    let settings = shell.call("settings/read", json!({"operation":"read"}));
+    let address = settings["editor_endpoint"]["address"].as_str().unwrap().to_owned();
+    assert_eq!(
+        address,
+        format!("http://127.0.0.1:{port}/{token}/better-bibtex/cayw?format=pandoc")
+    );
+
+    // The editor asks; the waiting shell hears, and a picker answers it.
+    let editor = cayw_request(port, token, "format=pandoc");
+    let heard = waiting.call("picker/editor-wait", json!({"after":first["generation"]}));
+    let request = heard["waiting"]["request"].clone();
+    assert!(request.is_u64(), "{heard}");
+    let opened = shell.call(
+        "picker/open",
+        json!({"file":library,"language":"en-US","editor":request}),
+    );
+    let screen = &opened["state"]["screen"];
+    assert!(
+        screen["format_context"].as_str().unwrap().contains("your editor"),
+        "{screen}"
+    );
+    assert_eq!(screen["bar_title"], "Send to Editor");
+    assert_eq!(opened["paste_enabled"], false);
+    let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
+    let preview = state["preview"].clone();
+    let grant = shell.call(
+        "picker/deliver",
+        json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
+               "delivery":"1".repeat(32)}),
+    );
+    assert_eq!(grant["paste"], false);
+    assert_eq!(grant["editor"], json!({"copy":false}));
+    write_frame(&mut shell.input, &json!(true)).unwrap();
+    let answer = editor.join().unwrap();
+    assert!(
+        answer.starts_with("HTTP/1.1 200 OK") && answer.ends_with("\r\n\r\n@lantern"),
+        "{answer}"
+    );
+
+    // Closing the picker is a no: the editor gets an empty answer.
+    let editor = cayw_request(port, token, "format=latex");
+    let heard = waiting.call("picker/editor-wait", json!({"after":heard["generation"]}));
+    let heard = if heard["waiting"].is_null() {
+        waiting.call("picker/editor-wait", json!({"after":heard["generation"]}))
+    } else {
+        heard
+    };
+    shell.call(
+        "picker/open",
+        json!({"file":library,"language":"en-US","editor":heard["waiting"]["request"]}),
+    );
+    shell.call("picker/act", json!({"intent":"dismiss"}));
+    let answer = editor.join().unwrap();
+    assert!(
+        answer.starts_with("HTTP/1.1 200 OK") && answer.ends_with("\r\n\r\n"),
+        "{answer}"
+    );
+
+    // The last waiting shell gone, the port closes.
+    waiting.close();
+    wait_for("the editor port to close", READINESS_TIMEOUT, || {
+        std::net::TcpStream::connect(("127.0.0.1", port))
+            .is_err()
+            .then_some(())
+            .ok_or("still open")
+    })
+    .unwrap();
+    // A shell's own engine has no endpoint to wait on.
+    let mut private = PrivateEngine::start(&home);
+    let refused = private.reply("picker/editor-wait", json!({"after":0}));
+    assert!(refused["error"].is_object(), "{refused}");
+    shell.close();
+    private.close();
+}
+
+#[test]
+fn a_port_another_program_holds_forgets_the_address_and_says_why() {
+    let home = Home::new();
+    let token = "0123456789abcdef0123456789abcdef";
+    // Another program holds the saved port.
+    let holder = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = holder.local_addr().unwrap().port();
+    let profile = home.config().join("com.ibiscite.ibis.native");
+    std::fs::create_dir_all(&profile).unwrap();
+    std::fs::write(
+        profile.join("settings.json"),
+        json!({"schema_version":2,"editor_endpoint":{"port":port,"token":token}}).to_string(),
+    )
+    .unwrap();
+    let _daemon = Process(home.command().arg("daemon").spawn().unwrap());
+    let mut shell = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    let mut waiting = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    waiting.call("picker/editor-wait", json!({"after":0}));
+    let forgotten = wait_for("the address to be forgotten", READINESS_TIMEOUT, || {
+        let settings = shell.call("settings/read", json!({"operation":"read"}));
+        (settings["editor_endpoint"]["on"] == false)
+            .then_some(settings)
+            .ok_or("still on")
+    })
+    .unwrap();
+    assert_eq!(forgotten["editor_endpoint"]["problem"], "port-in-use", "{forgotten}");
+    // Forgetting it is itself a change of settings; the reason still shows after it.
+    std::thread::sleep(Duration::from_millis(300));
+    let later = shell.call("settings/read", json!({"operation":"read"}));
+    assert_eq!(
+        later["editor_endpoint"],
+        json!({"on":false,"address":null,"problem":"port-in-use"}),
+        "{later}"
+    );
+    let saved = std::fs::read_to_string(profile.join("settings.json")).unwrap();
+    assert!(!saved.contains(token), "the address is forgotten on disk too");
+    drop(holder);
+    waiting.close();
+    shell.close();
 }

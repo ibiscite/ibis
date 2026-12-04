@@ -63,6 +63,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
+    private lazy var editorRequests = EditorRequests(engine: engine.editorConnection(), open: { [weak self] request in
+        guard let self, !updates.restarting else { return }
+        panel.summonForEditor(request)
+    }, ended: { [weak self] request in self?.panel.editorRequestEnded(request) })
 
     private var settings: NativeSettingsWindow {
         if let settingsWindow { return settingsWindow }
@@ -158,6 +162,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         }
         requests.forEach { _ = answerToggle($0) }
         updates.start()
+        if ReviewState.requested == nil { editorRequests.start() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {

@@ -24,6 +24,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
+    [EngineMethods.PickerEditorWait.Name] = turn => Decode(EngineMethods.PickerEditorWait, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
     [EngineMethods.SettingsChange.Name] = turn => Decode(EngineMethods.SettingsChange, turn),
     [EngineMethods.DiagnosticsReport.Name] = turn => Decode(EngineMethods.DiagnosticsReport, turn),
@@ -101,6 +102,7 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
         Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
+    ["picker-editor-wait.json turn 0"] = (id, _) => Request(EngineMethods.PickerEditorWait, id, new PickerEditorWaitRequest(After: 0)),
     ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),

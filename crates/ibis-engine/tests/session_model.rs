@@ -239,6 +239,7 @@ impl Connection {
             language: Language::English,
             reload: false,
             resume,
+            editor: None,
         };
         self.target = picker::open_destination(&request);
         let source = picker::open_library_setting(&request, &self.settings).unwrap();
@@ -259,6 +260,7 @@ impl Connection {
             source.as_ref(),
             None,
             request.language,
+            None,
             |scope, opening| session.open(engine, opening, scope.clone(), Vec::new(), request.language, resume),
         );
         self.paste_at_opening = result.paste_enabled;

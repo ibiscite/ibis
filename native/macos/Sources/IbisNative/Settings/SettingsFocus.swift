@@ -17,7 +17,7 @@ extension SettingsRow {
         switch control {
         case .libraryList: .libraryAction
         case .choice: keyboardNavigation ? .control(id) : .unchanged
-        case .switch, .permissionStatus, .shortcutRecorder: .control(id)
+        case .switch, .permissionStatus, .shortcutRecorder, .editorEndpoint: .control(id)
         }
     }
 }

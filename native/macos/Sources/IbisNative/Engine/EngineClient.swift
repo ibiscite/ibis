@@ -28,6 +28,7 @@ extension DiagnosticsReportMethod: ReconnectableRPC {}
 extension PickerCapturePolicyMethod: ReconnectableRPC {}
 extension PickerOpenMethod: ReconnectableRPC {}
 extension PickerFormsMethod: ReconnectableRPC {}
+extension PickerEditorWaitMethod: ReconnectableRPC {}
 // These methods are retried only for the opening and read-only turns above the wire.
 extension PickerPracticeMethod: ReconnectableRPC {}
 extension PickerFormatMethod: ReconnectableRPC {}
@@ -63,6 +64,18 @@ final class EngineClient: @unchecked Sendable {
     /// The same daemon, with a private picker session for the sample exercise.
     func practiceConnection() -> EngineClient {
         EngineClient(binary: binary, configuration: configuration)
+    }
+
+    /// The same daemon, on a connection of its own that waits for editor requests.
+    func editorConnection() -> EngineClient {
+        EngineClient(binary: binary, configuration: configuration)
+    }
+
+    /// Answers once an editor request begins or ends, or after a while.
+    func waitForEditor(after generation: UInt64) async throws -> PickerEditorWaitResult {
+        try await onQueue {
+            try self.read(PickerEditorWaitMethod.self, PickerEditorWaitRequest(after: generation), restoring: false)
+        }
     }
 
     func capturePolicy(_ request: PickerCapturePolicyRequest) async throws -> PasteChoice {
@@ -177,6 +190,10 @@ final class EngineClient: @unchecked Sendable {
 
     func setShortcut(_ binding: String?) async throws -> SettingsResult {
         try await changeSettings(.setShortcut(binding: binding), confirming: { $0.shortcut == binding })
+    }
+
+    func setEditorEndpoint(_ on: Bool) async throws -> SettingsResult {
+        try await changeSettings(.setEditorEndpoint(on: on), confirming: { $0.editorEndpoint.on == on })
     }
 
     func discoverZotero() async throws -> SettingsResult {
@@ -312,9 +329,9 @@ final class EngineClient: @unchecked Sendable {
         }
         if restoring, let opening = lastOpening {
             // The same opening continues, so the new engine takes back the saved citation.
-            let continued = PickerOpenRequest(app: opening.app, file: opening.file, identity: opening.identity,
-                                              language: opening.language, reload: opening.reload, resume: true,
-                                              site: opening.site)
+            let continued = PickerOpenRequest(app: opening.app, editor: opening.editor, file: opening.file,
+                                              identity: opening.identity, language: opening.language,
+                                              reload: opening.reload, resume: true, site: opening.site)
             _ = try exchange(PickerOpenMethod.self, continued, on: connected)
             restoredSession = true
         }

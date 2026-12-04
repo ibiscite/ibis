@@ -12,7 +12,7 @@ pub fn scope_is_current(
     app: Option<&AppId>,
     site: Option<&AppId>,
 ) -> bool {
-    if scope.requires_bibliography {
+    if scope.requires_bibliography || scope.editor.is_some() {
         return false;
     }
     let defaults = Settings::default();
@@ -39,6 +39,21 @@ pub(super) fn for_destination(saved: &Settings, app: Option<&AppId>, site: Optio
             .flatten(),
         project,
         requires_bibliography,
+        editor: None,
+    }
+}
+
+/// The format an editor's request names, which the picker cannot change.
+pub(super) fn for_editor(request: &crate::editors::EditorRequest) -> PickerFormatScope {
+    PickerFormatScope {
+        format: Some(request.format.clone()),
+        from: FormatFrom::Writing,
+        usual_format: Some(request.format.clone()),
+        remembers_for: None,
+        remembered_for: None,
+        project: None,
+        requires_bibliography: false,
+        editor: Some(request.form),
     }
 }
 

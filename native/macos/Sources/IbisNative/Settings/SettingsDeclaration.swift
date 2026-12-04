@@ -2,6 +2,7 @@
 
 enum SettingsAction: String, Hashable, Sendable {
     case chooseLibrary = "choose-library"
+    case setEditorEndpoint = "set-editor-endpoint"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -13,6 +14,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case nativePaste = "native-paste"
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
+    case editorEndpoint = "editor-endpoint"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -23,6 +25,7 @@ enum SettingsControl: Hashable, Sendable {
     case shortcutRecorder
     case libraryList
     case permissionStatus
+    case editorEndpoint
     case choice(`default`: String, options: [SettingsOption], style: SettingsChoiceStyle)
 }
 struct SettingsGroup: Hashable, Sendable {
@@ -64,6 +67,7 @@ enum SettingsRowId: String, Hashable, Sendable {
     case searchGlyph = "search-glyph"
     case density = "density"
     case largerText = "larger-text"
+    case editorEndpoint = "editor-endpoint"
 }
 struct SettingsPage: Hashable, Sendable {
     let groups: [SettingsGroup]
@@ -122,6 +126,21 @@ enum SettingsDeclaration {
                         )
                     ],
                     title: "general-paste-title"
+                ),
+                SettingsGroup(
+                    id: "editors",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .setEditorEndpoint),
+                            capability: .editorEndpoint,
+                            control: .editorEndpoint,
+                            help: "citations-editor-description",
+                            id: .editorEndpoint,
+                            label: "citations-editor",
+                            searchWords: ["citations-editor-words"]
+                        )
+                    ],
+                    title: nil
                 ),
                 SettingsGroup(
                     id: "startup",
@@ -245,7 +264,8 @@ enum SettingsDeclaration {
     static let paste = pages[0].groups[1].rows[0]
     static let giveBackClipboard = pages[0].groups[1].rows[1]
     static let pasteAccess = pages[0].groups[1].rows[2]
-    static let loginItem = pages[0].groups[2].rows[0]
+    static let editorEndpoint = pages[0].groups[2].rows[0]
+    static let loginItem = pages[0].groups[3].rows[0]
     static let librariesPage = pages[1]
     static let library = pages[1].groups[0].rows[0]
     static let appearancePage = pages[2]
@@ -260,6 +280,15 @@ enum SettingsDeclaration {
 
     private static let words: [String: PickerWord] = [
         "backup-setting-larger-text": .backupSettingLargerText,
+        "citations-editor": .citationsEditor,
+        "citations-editor-address": .citationsEditorAddress,
+        "citations-editor-address-description": .citationsEditorAddressDescription,
+        "citations-editor-bad-setting": .citationsEditorBadSetting,
+        "citations-editor-copied": .citationsEditorCopied,
+        "citations-editor-copy": .citationsEditorCopy,
+        "citations-editor-description": .citationsEditorDescription,
+        "citations-editor-port-in-use": .citationsEditorPortInUse,
+        "citations-editor-words": .citationsEditorWords,
         "general-density-comfortable": .generalDensityComfortable,
         "general-density-compact": .generalDensityCompact,
         "general-login-description": .generalLoginDescription,

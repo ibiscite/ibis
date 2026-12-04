@@ -1,8 +1,8 @@
-use super::{LibrarySetting, Owner, Portable, SettingsError, ZoteroLibrary, unless_default};
+use super::{LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero, SearchGlyph,
-    SettingsChangeRequest, SettingsLibrary, SettingsReadRequest, SettingsResult,
+    SettingsChangeRequest, SettingsEditorEndpoint, SettingsLibrary, SettingsReadRequest, SettingsResult,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ const MACOS_PROFILE: &str = "com.ibiscite.ibis.native";
 pub fn read_settings(request: SettingsReadRequest, owner: &Owner) -> Result<SettingsResult, EngineError> {
     let loaded = owner.read();
     let settings = loaded.cites().map_err(settings_code)?;
-    let mut result = SettingsResult::from(&settings.portable);
+    let mut result = SettingsResult::from(settings);
     if let SettingsReadRequest::Discover {} = request {
         if result.libraries.is_empty() {
             result.previous_nightly_zotero = match previous_nightly_zotero(owner.path()) {
@@ -47,6 +47,20 @@ pub fn change_settings(
                 let _ = set_preference(portable, key, &value);
                 Ok(())
             });
+        }
+        SettingsChangeRequest::SetEditorEndpoint { on } => {
+            let endpoint = if on {
+                Some(crate::editors::new_endpoint().ok_or(ErrorCode::Internal)?)
+            } else {
+                None
+            };
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.device.editor_endpoint = endpoint;
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|problem| settings_code(&problem))?;
+            return Ok(SettingsResult::from(&saved));
         }
         SettingsChangeRequest::SetShortcut { binding } => {
             return change(owner, |portable| {
@@ -101,7 +115,7 @@ fn change(
     let (saved, ()) = owner
         .change(|settings| change(&mut settings.portable))
         .map_err(|problem| settings_code(&problem))?;
-    Ok(SettingsResult::from(&saved.portable))
+    Ok(SettingsResult::from(&saved))
 }
 
 /// How a preference is kept in the saved file.
@@ -172,8 +186,9 @@ fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, Erro
     }
 }
 
-impl From<&Portable> for SettingsResult {
-    fn from(portable: &Portable) -> Self {
+impl From<&Settings> for SettingsResult {
+    fn from(settings: &Settings) -> Self {
+        let portable = &settings.portable;
         Self {
             preferences: preferences(portable),
             shortcut: portable.shortcut.here().map(str::to_owned),
@@ -181,6 +196,12 @@ impl From<&Portable> for SettingsResult {
             library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
             zotero_presence: None,
             previous_nightly_zotero: None,
+            // Only the program that listens knows the address works; it says so.
+            editor_endpoint: SettingsEditorEndpoint {
+                on: settings.device.editor_endpoint.is_some(),
+                address: None,
+                problem: None,
+            },
             version: ibis_core::VERSION.to_owned(),
         }
     }
@@ -266,7 +287,9 @@ mod tests {
             )
             .unwrap();
             let expected_library = match &request {
-                SettingsChangeRequest::Set { .. } | SettingsChangeRequest::SetShortcut { .. } => None,
+                SettingsChangeRequest::Set { .. }
+                | SettingsChangeRequest::SetShortcut { .. }
+                | SettingsChangeRequest::SetEditorEndpoint { .. } => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
                 SettingsChangeRequest::RestoreNightly {} => {
@@ -292,6 +315,30 @@ mod tests {
             }
             assert_eq!(mutations.load(Ordering::Relaxed), 1);
         }
+    }
+
+    #[test]
+    fn each_switch_on_makes_a_new_editor_address_and_off_forgets_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let switch = |on| change_settings(SettingsChangeRequest::SetEditorEndpoint { on }, &owner, |_| Ok(())).unwrap();
+        let token = || {
+            owner
+                .read()
+                .settings
+                .device
+                .editor_endpoint
+                .map(|endpoint| endpoint.token)
+        };
+        let on = switch(true);
+        let first = token();
+        assert!(on.editor_endpoint.on && first.is_some());
+        // Only the listener says the address works; the engine never shows the token.
+        assert_eq!(on.editor_endpoint.address, None);
+        switch(true);
+        assert_ne!(token(), first);
+        assert!(!switch(false).editor_endpoint.on);
+        assert_eq!(token(), None);
     }
 
     #[test]
