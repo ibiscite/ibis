@@ -31,4 +31,5 @@ To use it, unpack the zip and open `IbisPicker.exe`. Keep the whole folder
 together: the picker uses the `ibis.exe` beside it, which is also the command
 line. With no library chosen, it opens the invented sample library. There are
 no automatic updates yet: to update, quit Ibis and replace the folder with a
-newer download. [Microsoft’s self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
+newer download. Microsoft explains this layout in its
+[self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps).
