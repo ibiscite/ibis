@@ -1037,6 +1037,7 @@ final class PickerStore: ObservableObject {
             return
         }
         guard canRun(copyOnly ? .copy : .deliver), let preview = state?.preview else { return }
+        let footer = pasteDecision
         refreshPasteDecision(updateNotice: false)
         let current = pasteDecision
         let decision = PickerPasteFeedback.decisionAtReturn(shown: shown, current: current)
@@ -1099,6 +1100,11 @@ final class PickerStore: ObservableObject {
             if delivery == attempt {
                 delivery = nil
                 isDelivering = false
+                // The picker is still open after a failed Return: its footer catches up with
+                // the decision checked at Return, so the next Return does what it says.
+                if pasteDecision != footer {
+                    send(.presentation(presentation: presentation(textPercent: textPercent)))
+                }
             }
         }
     }

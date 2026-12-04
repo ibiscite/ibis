@@ -51,6 +51,38 @@ final class PickerNoticeTests: XCTestCase {
     }
 
     @MainActor
+    func testAFailedReturnShowsTheDecisionTheNextReturnUses() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        var decision = IbisNoPermission
+        var grants: [Bool] = []
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
+            grants.append(grant.paste)
+            return 0
+        }, nativePasteDecision: { _, _, _ in decision })
+        defer { store.dismiss() }
+
+        store.present(app: "com.apple.TextEdit", name: "Invented Writer", pid: 42)
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lantern")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+
+        // Access arrives after the footer said Copy; the clipboard write then fails.
+        decision = IbisPasted
+        store.deliver()
+        try await eventually { grants.count == 1 && !store.isDelivering }
+        XCTAssertEqual(grants, [false])
+
+        try await eventually(details: "The open picker must show the paste the next Return does.") {
+            store.settled && store.deliveryTitle == PickerWords.text(.paste, "Invented Writer")
+        }
+        store.deliver()
+        try await eventually { grants.count == 2 && !store.isDelivering }
+        XCTAssertEqual(grants, [false, true])
+    }
+
+    @MainActor
     func testOptionReturnDeliversBeforeShownReplyAndIgnoresItsDisconnect() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
