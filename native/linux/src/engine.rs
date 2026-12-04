@@ -1,7 +1,7 @@
 //! The shell's subset of the existing framed picker stream.
-use ibis_core::contract::picker::PickerNoticeSurface;
+use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsLibrary, SettingsReadRequest,
+    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsKey, SettingsLibrary, SettingsReadRequest,
 };
 use ibis_core::contract::{ItemRef, Message};
 use ibis_engine::{PickerMethod, catalogue, protocol};
@@ -64,6 +64,7 @@ pub enum Turn {
     Open(Option<String>),
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetKey(PickerActionId, Option<String>),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -84,6 +85,8 @@ pub struct SettingsState {
     pub preferences: Preferences,
     pub libraries: Vec<SettingsLibrary>,
     pub library_extensions: Vec<String>,
+    pub keys: Vec<SettingsKey>,
+    pub key_refusal: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +202,9 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .change_settings(SettingsChangeRequest::Set { key, value })
+                .map(Reply::Settings),
+            Turn::SetKey(command, binding) => self
+                .change_settings(SettingsChangeRequest::SetKey { command, binding })
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;

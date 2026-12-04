@@ -7,6 +7,7 @@ use adw::prelude::*;
 use engine::{Preview, Process, Reply, Row, State, Stream, Turn};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::ItemRef;
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::catalogue;
@@ -272,6 +273,7 @@ impl PickerWindow {
 enum Input {
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
+    SetKey(PickerActionId, Option<String>),
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -558,6 +560,11 @@ impl Picker {
                     self,
                     move |key, value| picker.enqueue(Input::SetPreference(key, value))
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |command, binding| picker.enqueue(Input::SetKey(command, binding))
+                ),
             );
             view.connect_hidden(glib::clone!(
                 #[weak]
@@ -627,7 +634,11 @@ impl Picker {
         self.pending.borrow_mut().retain(|input| {
             matches!(
                 input,
-                Input::ReadSettings | Input::UseFormat(_) | Input::ChooseLibrary(_) | Input::SetPreference(..)
+                Input::ReadSettings
+                    | Input::UseFormat(_)
+                    | Input::ChooseLibrary(_)
+                    | Input::SetPreference(..)
+                    | Input::SetKey(..)
             )
         });
         self.enqueue(Input::Search(self.search.text().to_string()));
@@ -650,6 +661,7 @@ impl Picker {
             let turn = match input {
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
+                Input::SetKey(command, binding) => Turn::SetKey(command, binding),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
@@ -674,7 +686,7 @@ impl Picker {
         let copying = matches!(turn, Turn::Copy(..));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
-        let changing_preference = matches!(turn, Turn::SetPreference(..));
+        let changing_preference = matches!(turn, Turn::SetPreference(..) | Turn::SetKey(..));
         let presentation = self.presentation.get();
         if !choosing_library && !reading_settings && !changing_preference {
             self.ticket.take();
@@ -754,7 +766,7 @@ impl Picker {
                         picker
                             .pending
                             .borrow_mut()
-                            .retain(|input| matches!(input, Input::ReadSettings | Input::SetPreference(..)));
+                            .retain(|input| matches!(input, Input::ReadSettings | Input::SetPreference(..) | Input::SetKey(..)));
                         picker.search.set_text("");
                         if let Some(view) = picker.settings.get() {
                             view.saved(&saved);
