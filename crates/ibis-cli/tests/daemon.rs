@@ -902,7 +902,16 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
-    transcripts.push(("picker-format", shell_turn(engine, "picker/format", json!({}))));
+    let format = shell_turn(engine, "picker/format", json!({}));
+    let expected = reply(&format)["result"]["format_scope"].clone();
+    assert!(expected["remembers_for"].is_string(), "{format:?}");
+    transcripts.push(("picker-format", format));
+    // Remembering the format in use keeps later turns' text as it was.
+    let remember = json!({"action":"remember","format":expected["format"],"expected":expected});
+    transcripts.push((
+        "picker-change-format",
+        shell_turn(engine, "picker/change-format", remember),
+    ));
     transcripts.push((
         "picker-act.add",
         shell_turn(engine, "picker/act", json!({"intent":"add"})),

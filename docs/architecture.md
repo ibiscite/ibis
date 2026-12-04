@@ -104,7 +104,7 @@ picker still starts its own `ibis __picker_stdio` child.
   identity before dispatch. A newer client of the same installation asks an
   older daemon to finish accepted work, then starts the replacement. Clients reconnect with backoff
   after a crash. A lost reply to a write leaves its outcome uncertain.
-  The private Settings RPC has separate methods for reads and changes. Native
+  The private Settings and picker format RPCs have separate methods for reads and changes. Native
   Mac Settings retries reads and discovery on reconnect. If a change reply is
   lost, the client can read back the exact requested value to confirm the
   write. It sends the change once.

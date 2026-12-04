@@ -393,6 +393,15 @@ pub(crate) fn serve(
             CapturePolicy => |request| picker::capture_policy(&request, &picker.settings),
             Open => |params| picker.open(params),
             Practice => |params| picker.practice(params),
+            Format => |_| {
+                let owner = host.settings_for(picker.settings.clone(), |_| {});
+                let scope = picker::read_format(&owner, picker.target.as_ref(), picker.site.as_ref())?;
+                let read = owner.read();
+                let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
+                let state = picker.session.set_scope(&picker.engine, scope, saved);
+                picker.keep();
+                Ok(state)
+            },
             ChangeFormat => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;

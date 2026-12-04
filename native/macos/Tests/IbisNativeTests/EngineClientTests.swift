@@ -347,7 +347,7 @@ final class EngineClientTests: XCTestCase {
         let text = fixture.opening
         let initial = try await client.open(text).formatScope
         let storedReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: initial, forget: nil, remember: "modern-language-association"), for: text
+            .remember(expected: initial, format: "modern-language-association"), for: text
         )
         let stored = try XCTUnwrap(storedReply.formatScope)
         XCTAssertEqual(stored.format, "modern-language-association")
@@ -363,7 +363,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(latex.remembersFor, "overleaf.com")
         XCTAssertNil(latex.rememberedFor)
         let savedSiteReply = try await client.changeFormat(
-            PickerChangeFormatRequest(expected: latex, forget: nil, remember: "pandoc"), for: overleaf
+            .remember(expected: latex, format: "pandoc"), for: overleaf
         )
         let savedSite = try XCTUnwrap(savedSiteReply.formatScope)
         XCTAssertEqual(savedSite.rememberedFor, "overleaf.com")
@@ -372,7 +372,7 @@ final class EngineClientTests: XCTestCase {
         XCTAssertNil(docs.rememberedFor)
         do {
             _ = try await client.changeFormat(
-                PickerChangeFormatRequest(expected: savedSite, forget: true, remember: nil), for: overleaf
+                .forget(expected: savedSite), for: overleaf
             )
             XCTFail("An earlier opening must never change the new destination.")
         } catch { }
@@ -383,7 +383,7 @@ final class EngineClientTests: XCTestCase {
         let reopened = try await otherClient.open(overleaf).formatScope
         XCTAssertEqual(reopened, savedSite)
         let resetReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: reopened, forget: true, remember: nil), for: overleaf
+            .forget(expected: reopened), for: overleaf
         )
         let reset = try XCTUnwrap(resetReply.formatScope)
         XCTAssertEqual(reset, latex)
@@ -395,7 +395,7 @@ final class EngineClientTests: XCTestCase {
         let preview = try XCTUnwrap(search.preview)
         XCTAssertNil(preview.problem)
         let changedReply = try await otherClient.changeFormat(
-            PickerChangeFormatRequest(expected: originalApp, forget: nil, remember: "apa"), for: text
+            .remember(expected: originalApp, format: "apa"), for: text
         )
         let changed = try XCTUnwrap(changedReply.formatScope)
         do {
@@ -409,7 +409,7 @@ final class EngineClientTests: XCTestCase {
         } catch let error as DaemonError {
             XCTAssertEqual(error, .changed)
         }
-        let refreshed = try await client.changeFormat(.readOnly, for: text).formatScope
+        let refreshed = try await client.readFormat(for: text).formatScope
         XCTAssertEqual(refreshed, changed)
     }
 
