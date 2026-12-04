@@ -42,8 +42,8 @@ const DOCS = [
   /^\.(agents|claude)\/skills(\/|$)/,
 ];
 // Folders outside any crate that a crate's tests run: the CLI's tests run the
-// Pandoc filter and the Obsidian plugin.
-const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"]];
+// Pandoc filter, the Obsidian plugin and the shell wire examples.
+const TESTED_BY = [[/^plugins\/(pandoc|obsidian)\//, "ibis"], [/^fixtures\/shell-wire\//, "ibis"]];
 // The interface: its own tests, the pictures, and the app that embeds it.
 const INTERFACE = /^apps\/desktop\/(?!src-tauri(?:\/|$))/;
 const NATIVE_SHELL = /^native\/(linux|macos|windows)\//;
@@ -164,8 +164,9 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
-  // GTK links Rust crates directly. WinUI calls the CLI daemon.
-  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native");
+  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon.
+  // Each decodes the shell replies the CLI's tests capture.
+  const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native") || affected.has("ibis");
   const winui = nativeShells.has("windows") || affected.has("ibis");
   // The Mac app links the FFI archive, embeds the CLI, and copies the Tauri icon.
   const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis") ||
@@ -341,17 +342,20 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "-
 
 // Qualification on main and on scheduled or manual runs is independent of the
 // pull request and queue gates. Native shells and the desktop retain their OS.
+// Workspace Rust is linted and tested on a Mac from the merge queue on, since
+// `cfg(target_os = "macos")` code compiles nowhere else; pull requests skip it.
 export function hostedChecks(chosen, env) {
   const qualification = !["pull_request", "merge_group"].includes(env.EVENT);
+  const broad = env.EVENT !== "pull_request";
   const images = [
     chosen.rust && env.LINUX,
-    (chosen.macos || chosen.desktop || (qualification && chosen.workspace)) && env.MACOS,
+    (chosen.macos || chosen.desktop || (broad && chosen.workspace)) && env.MACOS,
     (chosen.winui || chosen.desktop || chosen.workspace) && env.WINDOWS,
   ].filter(Boolean);
   return {
     images: JSON.stringify(images),
     release: qualification && chosen.workspace,
-    broad: qualification,
+    broad,
     policy: chosen.full,
   };
 }

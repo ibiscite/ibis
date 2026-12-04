@@ -3,7 +3,8 @@
 On macOS and Windows, Enter attempts to paste into the previous app. If the
 target or permission cannot be verified, Ibis copies and says why. Linux
 copies; paste it yourself. Clipboard managers may retain copied text; on the
-Mac they skip a pasted citation, which stays on the clipboard.
+Mac they skip a pasted citation, which stays on the clipboard unless
+Settings › General › Pasting restores what was copied before.
 
 ## Interface languages
 
@@ -31,9 +32,8 @@ GNOME.
 | macOS | Apple silicon on macOS 26 and 27; Intel on macOS 26, its last version | macOS 27 | macOS 27 Apple silicon hosted runner. Intel is cross-built, without an installed-app test. |
 | Linux | x64, built on Ubuntu 22.04 | Ubuntu 26.04 LTS, GNOME | Ubuntu 26.04, Xvfb/Openbox: `.deb` picker smoke and extracted AppImage startup. Native Wayland desktops are not qualified. |
 
-Until the native Mac beta ships, Ibis Nightly is built for the Mac only. The
-Windows and Linux Nightly downloads, with their command lines, stay at their
-last build and get no updates; numbered releases still include every system.
+Ibis Nightly is the native Mac app. On Windows and Linux, use the
+[newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 
 The [WinUI 3 development build](../native/windows/README.md) uses an
 invented library. Its [qualification record](../native/windows/qualification/README.md)
@@ -42,7 +42,7 @@ acceptance, and NVDA speech separately. The Windows package row above refers
 to the released desktop app.
 
 On Windows 11 the same app is also built as a Microsoft Store package; it is
-not in the Store yet. The package identifies its edition as Ibis or Ibis Nightly
+not in the Store yet. The package identifies its edition as Ibis
 and lists Ibiscite as the publisher. That copy updates through the Store, starts at login
 through Windows' startup task and puts `ibis` on PATH itself, so About says the
 updater is off. Both copies keep one settings folder, so switching keeps your
@@ -65,13 +65,21 @@ Operating-system signing and updater signatures are separate; see
 [code signing](code-signing.md).
 
 - **macOS:** after moving Ibis to Applications, use System Settings › Privacy
-  & Security › Open Anyway if Gatekeeper blocks it.
+  & Security › Open Anyway if Gatekeeper blocks it. Ibis Nightly is signed
+  with Ibis's own certificate, not Apple's Developer ID, so macOS blocks its
+  first opening: open it once, choose **Open Anyway** in Privacy & Security,
+  confirm with your password or Touch ID, then click **Open** when macOS asks
+  once more
+  ([code signing](code-signing.md)).
   Open Ibis from Applications after copying it off the disk image. To allow
-  pasting, turn on that copy in **Accessibility**. If it is missing, click
-  **+** below the app list, choose the file and folder shown on the Ibis card,
-  and click **Open**. **Show in Finder** locates the same copy. If Ibis still
-  asks after you switch it on, quit and reopen Ibis. Until the grant is visible,
-  Ibis copies citations for Command-V.
+  pasting, turn on that copy in **Accessibility**. If it is missing, drag the
+  icon from the small Ibis window beside System Settings into the list. If
+  Ibis still asks after you switch it on, quit and reopen Ibis. Until the
+  grant is visible, Ibis copies citations for Command-V. If macOS turns off
+  the grant during a Nightly update, Ibis shows its permission alert after the
+  restart, but only when the build it updated from had recorded the grant as
+  on. If pasting stops after an update, turn Ibis Nightly on again in
+  Accessibility.
 - **Windows:** SmartScreen may offer More info › Run anyway. If system or
   organization policy blocks the unsigned installer, ask the administrator;
   keep security protections enabled.
@@ -108,8 +116,6 @@ On Linux, bind the desktop executable directly if preferred:
 
 ```sh
 ibis-desktop toggle
-# Nightly .deb
-ibis-nightly toggle
 # AppImage: use its absolute path
 "/path/to/Ibis-Linux.AppImage" toggle
 ```

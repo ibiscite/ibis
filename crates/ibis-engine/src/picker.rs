@@ -173,6 +173,7 @@ pub fn open_result(
         &format_scope,
         PickerOpening {
             library: library.clone(),
+            writing: format_scope::writing(&format_scope, settings).cloned(),
             problem: problem.clone(),
             problem_detail,
             target_app: app.map(|app| app.id.clone()),
@@ -271,6 +272,7 @@ pub(crate) struct PickerSearchResult {
 /// Facts captured when opening a library. The session keeps them for later replies.
 #[derive(Default)]
 pub struct PickerOpening {
+    writing: Option<settings::writings::Writing>,
     pub library: Option<PickerLibrary>,
     pub problem: Option<PickerStatus>,
     pub problem_detail: Option<String>,
@@ -488,6 +490,7 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
     };
     Some(PickerRow {
         id: record.id.clone(),
+        search_row: None,
         cite: item.fingerprints.cite.clone(),
         title: summary.title,
         first_author: summary.authors.first().map(|author| author.short.clone()),
@@ -521,10 +524,16 @@ fn row(item: &SnapshotObject, language: Language) -> Option<PickerRow> {
     })
 }
 
+fn hit_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
+    let mut row = row(&hit.item, language)?;
+    row.search_row = (hit.row.candidates.len() > 1).then(|| hit.row.clone());
+    Some(row)
+}
+
 fn search_row(hit: &crate::service::SearchHit, language: Language) -> Option<PickerRow> {
     use ibis_core::search::MatchField::*;
 
-    let mut row = row(&hit.item, language)?;
+    let mut row = hit_row(hit, language)?;
     if hit.partial {
         row.match_reasons.push(word(language, "picker-closest-match", &[]));
     } else if hit.typo {
@@ -630,10 +639,10 @@ pub(crate) fn search(
             result
                 .hits
                 .iter()
-                .filter_map(|hit| row(&hit.item, language))
+                .filter_map(|hit| hit_row(hit, language))
                 .collect::<Vec<_>>()
         });
-        let row = best.and_then(|hit| row(&hit.item, language));
+        let row = best.and_then(|hit| hit_row(hit, language));
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
@@ -716,42 +725,63 @@ pub(crate) fn search(
 }
 
 /// Render the citation the person would deliver, as one ticket.
-pub(crate) fn preview(
+struct PickerChoices<'a> {
+    opening: u64,
+    selected: &'a std::collections::BTreeMap<String, RowSelection>,
+    forced: Option<&'a str>,
+    bibliography: Option<&'a crate::ProjectRead>,
+}
+
+fn preview(
     engine: &Engine,
     entries: &[PickerEntry],
-    format: &str,
+    format: OutputSpec,
     keep_order: bool,
     language: Language,
+    writing: Option<&settings::writings::Writing>,
+    choices: PickerChoices<'_>,
 ) -> PickerPreviewResult {
-    let result = engine
-        .citations()
-        .preview(
-            SessionId::PICKER,
-            Draft {
-                items: entries
-                    .iter()
-                    .map(|entry| DraftItem {
-                        id: entry.row.id.clone(),
-                        cite: entry.row.cite.clone(),
-                        locator: entry.details.locator.clone(),
-                        locator_input: None,
-                        form: entry.details.form,
-                        prefix: entry.details.prefix.clone(),
-                        suffix: entry.details.suffix.clone(),
-                    })
-                    .collect(),
-                output: OutputSpec::Preset {
-                    name: format.to_owned(),
-                },
-                form: CitationForm::Normal,
-                keep_order,
-                input_language: None,
-                output_locale: None,
-                sample: false,
-            },
-            Cancellation::default(),
-        )
-        .and_then(|work| work.run());
+    let rows = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(item, entry)| {
+            let row = entry.row.search_row.as_ref()?;
+            let choose = choices.forced == Some(row.reference.as_str());
+            Some(CitationRow {
+                item,
+                reference: row.reference.clone(),
+                selection: choices.selected.get(&row.reference).filter(|_| !choose).cloned(),
+                choose,
+            })
+        })
+        .collect::<Vec<_>>();
+    let result = engine.citations().picker_preview(
+        Draft {
+            items: entries
+                .iter()
+                .map(|entry| DraftItem {
+                    id: entry.row.id.clone(),
+                    cite: entry.row.cite.clone(),
+                    locator: entry.details.locator.clone(),
+                    locator_input: None,
+                    form: entry.details.form,
+                    prefix: entry.details.prefix.clone(),
+                    suffix: entry.details.suffix.clone(),
+                })
+                .collect(),
+            output: format,
+            keep_order,
+            form: CitationForm::Normal,
+            input_language: None,
+            output_locale: None,
+            sample: false,
+        },
+        &rows,
+        writing,
+        choices.opening,
+        choices.bibliography,
+        Cancellation::default(),
+    );
     let status = |problem: Problem| {
         use PickerProblemKind as P;
         let (cause, fix) = match problem.info.recovery() {
@@ -775,7 +805,8 @@ pub(crate) fn preview(
         }
     };
     match result {
-        Ok(result) => PickerPreviewResult {
+        Ok(Ok(result)) => PickerPreviewResult {
+            alternative: None,
             ticket: result.ticket,
             content_hash: result.content_hash,
             text: result.text,
@@ -792,7 +823,17 @@ pub(crate) fn preview(
                 .collect(),
             problem: result.failure.map(status),
         },
+        Ok(Err(alternative)) => PickerPreviewResult {
+            alternative: Some(alternative),
+            ticket: String::new(),
+            content_hash: String::new(),
+            text: String::new(),
+            display: DisplayTree::default(),
+            warnings: Vec::new(),
+            problem: None,
+        },
         Err(error) => PickerPreviewResult {
+            alternative: None,
             ticket: String::new(),
             content_hash: String::new(),
             text: String::new(),
@@ -838,6 +879,7 @@ pub fn deliver<T>(
             return Err(SessionError::SnapshotChanged);
         }
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
+        let give_back = saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         let _publication = engine.lock_picker_delivery(&items)?;
         let guard = checked.check(engine)?;
         let content = guard.content();
@@ -871,6 +913,7 @@ pub fn deliver<T>(
             html: content.html.map(str::to_owned),
             rtf: content.rtf.map(str::to_owned),
             paste,
+            give_back: paste && give_back,
         });
         drop(guard);
         engine.citations().invalidate(SessionId::PICKER);
@@ -926,5 +969,50 @@ fn delivery_uses_the_destination_platform() {
         .unwrap();
         assert_eq!(grant.text, "(Vale, 2024)");
         assert_eq!(grant.paste, expected_paste, "{system:?}: {id}");
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_granted_paste_with_the_setting_on_gives_the_clipboard_back() {
+    use serde_json::json;
+
+    for (setting, paste, expected) in [
+        (None, true, false),
+        (Some(true), true, true),
+        (Some(true), false, false),
+        (Some(false), true, false),
+    ] {
+        let (dir, engine) = tests::two_books();
+        let settings_path = dir.path().join("settings.json");
+        if let Some(on) = setting {
+            std::fs::write(&settings_path, json!({ "give_back_clipboard": on }).to_string()).unwrap();
+        }
+        let app = AppId {
+            system: System::Macos,
+            id: "com.apple.TextEdit".into(),
+        };
+        let mut session = tests::session(&engine, "apa");
+        let preview = tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}))
+            .preview
+            .unwrap();
+        let request = PickerDeliverRequest {
+            ticket: preview.ticket,
+            content_hash: preview.content_hash,
+            paste,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        };
+        let (grant, _) = deliver(
+            &engine,
+            &settings_path,
+            request,
+            true,
+            Some((&app, None)),
+            |_| true,
+            |grant| grant,
+        )
+        .unwrap();
+        assert_eq!(grant.paste, paste, "{setting:?}");
+        assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
     }
 }

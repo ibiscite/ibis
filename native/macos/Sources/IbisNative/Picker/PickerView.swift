@@ -50,6 +50,7 @@ struct PickerView: View {
             let layout = store.resultsLayout(in: geometry.size, grid: grid)
             VStack(spacing: 0) {
                 SearchHeader(store: store, grid: grid)
+                    .allowsHitTesting(store.libraryChooser == nil)
                 if let readsAs = store.state?.readsAs {
                     Text(readsAs)
                         .pickerText(.quiet, grid)
@@ -59,7 +60,12 @@ struct PickerView: View {
                         .frame(height: grid.hint, alignment: .top)
                         .accessibilityLabel(readsAs)
                 }
-                if let empty = store.screen?.empty {
+                if let chooser = store.libraryChooser {
+                    Divider().frame(height: 1)
+                    PickerLibraryChooserView(store: store, chooser: chooser, grid: grid)
+                        .frame(height: store.chooserViewport(in: geometry.size, grid: grid))
+                        .anchor(.results)
+                } else if let empty = store.screen?.empty {
                     Divider().frame(height: 1)
                     EmptyStateView(state: empty, store: store, grid: grid)
                         .frame(height: store.emptyViewport(empty.kind, in: geometry.size, grid: grid))
@@ -81,17 +87,21 @@ struct PickerView: View {
                 if store.practicing {
                     Divider().frame(height: 1)
                     PickerPracticeLine(store: store, grid: grid)
+                } else if let chooser = store.libraryChooser {
+                    Divider().frame(height: 1)
+                    PickerLibraryChooserFooter(store: store, chooser: chooser, grid: grid)
                 } else if store.showsFooter {
                     Divider().frame(height: 1)
                     Footer(store: store, grid: grid, focus: $focusedControl)
                 }
-                if !store.showsList { Spacer(minLength: 0) }
+                if !store.showsList, store.libraryChooser == nil { Spacer(minLength: 0) }
             }
             .onPreferenceChange(AnchorFrames.self) { store.anchors = $0 }
         }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
         .onChange(of: focusedControl) { previous, next in
+            store.keyboardFocusMoved(from: previous, to: next)
             guard previous != nil, next == nil else { return }
             // SwiftUI can also clear the binding as the control leaves.
             // Let any new focus settle before returning to the AppKit field.
@@ -248,7 +258,9 @@ private struct ResultsList: View {
                          added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
                          actions: store.practicing ? RowActions() :
-                            RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
+                            RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) },
+                                       chooseLibrary: store.canChooseLibrary(for: row)
+                                           ? { store.chooseCitationLibrary(for: row) } : nil))
             .onTapGesture { click(row) }
             .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
         if highlighted, ReviewState.requested == .larger {
@@ -262,6 +274,9 @@ private struct ResultsList: View {
         Button(PickerWords.text(added ? .remove : .add)) { store.toggle(row.id) }
         if added { Button(PickerWords.text(.editPage)) { store.edit(row.id) } }
         Button(PickerWords.text(.peek)) { store.togglePeek(row.id) }
+        if store.canChooseLibrary(for: row) {
+            Button(PickerWords.text(.chooseLibrary)) { store.chooseCitationLibrary(for: row) }
+        }
     }
 
     private func click(_ row: PickerRow) {
@@ -296,6 +311,7 @@ private struct SectionHeading: View {
 struct RowActions {
     var toggle: (() -> Void)?
     var peek: (() -> Void)?
+    var chooseLibrary: (() -> Void)?
 }
 
 /// Two lines: the title and its actions, then the byline and trailing date.
@@ -362,6 +378,19 @@ struct ResultRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12 * grid.s) {
                 RowByline(options: bylines, note: note, matchReasons: row.matchReasons)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if let sourceMark {
+                    if let choose = actions.chooseLibrary {
+                        Button(action: choose) {
+                            Text(verbatim: sourceMark).lineLimit(1)
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(grid.textColor(.quiet, selected: emphasized))
+                        .help(sourceMark)
+                        .layoutPriority(1)
+                    } else {
+                        Text(verbatim: sourceMark).lineLimit(1).help(sourceMark)
+                    }
+                }
                 if let date = row.dateText {
                     Text(date)
                         .lineLimit(1)
@@ -415,6 +444,13 @@ struct ResultRow: View {
     @ViewBuilder private var accessibilityButtons: some View {
         if let toggle = actions.toggle { Button(PickerWords.text(added ? .remove : .add), action: toggle) }
         if let peek = actions.peek { Button(PickerWords.text(.peek), action: peek) }
+        if let choose = actions.chooseLibrary { Button(PickerWords.text(.chooseLibrary), action: choose) }
+    }
+
+    private var sourceMark: String? {
+        guard let candidates = row.searchRow?.candidates, candidates.count > 1 else { return nil }
+        var seen = Set<LibraryId>()
+        return candidates.filter { seen.insert($0.libraryId).inserted }.map(\.sourceLabel).joined(separator: " · ")
     }
 
     private var tooltip: String {
@@ -443,6 +479,7 @@ struct ResultRow: View {
         if added { parts.append(PickerWords.text(.cited)) }
         if bylineKind == nil { parts.append(row.kindLabel) }
         if let key = row.citationKey { parts.append(key) }
+        if let sourceMark { parts.append(sourceMark) }
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
@@ -454,21 +491,31 @@ struct ResultRow: View {
 }
 
 /// The people, venue, locator and match reason can share the room left by the date.
-private struct RowByline: View {
+struct RowByline: View {
     let options: [String]
     let note: String?
     let matchReasons: [String]
+    @Environment(\.layoutDirection) private var direction
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Byline(options: options)
             if let note {
-                Text(verbatim: options.isEmpty ? note : " · " + note)
+                Text(verbatim: Self.line([note], after: options.isEmpty ? "" : " · ", direction))
                     .lineLimit(1)
             }
             if !matchReasons.isEmpty {
-                Text(verbatim: "  " + matchReasons.joined(separator: " · ")).italic().lineLimit(1)
+                Text(verbatim: Self.line(matchReasons, after: "  ", direction)).italic().lineLimit(1)
             }
         }
+    }
+
+    /// `parts` joined by " · " after `lead`. A direction mark sets the line in the layout's
+    /// direction and each part is isolated, so the separators stay between the parts in either
+    /// direction, whatever script each part is in.
+    static func line(_ parts: [String], after lead: String, _ direction: LayoutDirection) -> String {
+        let mark = direction == .rightToLeft ? "\u{200F}" : "\u{200E}"
+        return mark + lead + parts.map { "\u{2068}\($0)\u{2069}" }.joined(separator: " · ")
     }
 }
 

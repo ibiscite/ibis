@@ -2,6 +2,21 @@
 
 Search, list and the delivery bar ([design](../design.md#the-model)). The Inspector and Reader are in [inspector-and-reader.md](inspector-and-reader.md); copying, pasting and notices in [delivery.md](delivery.md).
 
+## Choosing a library for a citation
+
+A shared DOI gets one result with a source mark naming its libraries. When a
+project bibliography confirms exactly one of the differing keys for that DOI,
+Return uses that key. Formatted text and matching keys use the highest-ranked
+record.
+
+When differing keys remain unresolved, the bar shows **Choose Source…**. The
+chooser lists each library with its exact citation output and starts with no
+selection. Use the arrows to select a library, Return to finish delivery and
+Escape to go back to the results. Open the source mark to try a library in the
+preview before delivering. The choice applies to this citation. If the project
+bibliography changes, the picker redraws from the current file and asks again
+when a choice is needed.
+
 ## Native macOS app
 
 Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like Spotlight it is one field, one list and one footer line; the maintainer chose it from A/B mock-ups on 2026-11-28.
@@ -16,11 +31,11 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Several references:** ⇥ in the search field adds the highlighted result, with a light haptic, and clears the field. ⇧↩ toggles whether the highlighted result is added. An added row shows a check. The footer counts them: **N References** opens a menu with each reference's page, Move Earlier, Move Later and Remove, then Keep My Order and Undo. ⌫ in an empty field removes the last. ↩ with a new search delivers the added references and the highlighted result.
 - **Page, prefix and suffix:** ⌘L, or a click on the citation in the footer, opens a popover with the locator menu and field, Before, After and Show as. Esc closes it.
 - **Footer:** the format pop-up, the citation exactly as ↩ delivers it, the delivery (the target app's icon and name, or Copy) as the window's default button, and Actions ⌘K. They are the system's own buttons, and their keys show in help tags. ⌥↩ copies instead. A problem or notice takes one line above it, with at most one fix. The engine decides what that line says, in this order: a problem that changes what ↩ does; what ↩ will do when it is not a paste; the resumed draft; one offer (such as Open at Login or Restart to Update) per opening, never in two openings in a row; a tip, only on an empty search. A reload fix for a stale library can appear when no higher-priority notice is due. GTK and WinUI always copy and use their status line for library warnings before the copy explanation. Offers and tips are remembered on this computer once answered ([#2302](https://github.com/ibiscite/ibis/issues/2302)). After a delivery the menu bar bird nods (not under Reduce Motion). Only when the citation was copied rather than pasted does a short notice near the top of the screen say “Copied. Press ⌘V to paste.”
-- **Keyboard focus:** Tab and ⇧Tab move among focused footer and notice controls, and Space or Return activates the focused control. Otherwise Return runs the default button. Escape returns focus to search before clearing the query or closing the picker. Answering a notice restores search when the picker stays open. When the focused control leaves or can no longer act, such as the citation after a search with no match, search takes the keyboard back. Reload keeps the footer in place and preserves focus on a footer control while the engine reopens the library. Full Keyboard Access uses Tab for system focus navigation. Use ⇧↩ to add from search when it is on.
-- **Actions (⌘K):** a real `NSMenu` of every command that can run now, grouped, with its key equivalent and toggle state. The current notice’s buttons use those same commands. A generic notice dismisses with a compact × button labelled Dismiss Notice.
+- **Keyboard focus:** ⇧Tab from search moves to Actions, the last footer control. Tab and ⇧Tab then move among the footer and notice controls, and Space or Return activates the focused control. Otherwise Return runs the default button. Escape returns focus to search before clearing the query or closing the picker. Answering a notice restores search when the picker stays open. When the focused control leaves or can no longer act, such as the citation after a search with no match, search takes the keyboard back. Reload keeps the footer in place and preserves focus on a footer control while the engine reopens the library. Full Keyboard Access uses Tab for system focus navigation. Use ⇧↩ to add from search when it is on.
+- **Actions (⌘K):** a real `NSMenu` of every command that can run now, grouped, with its key equivalent and toggle state. The menu lists Focus Picker Footer (⇧Tab). The current notice’s buttons use those same commands. A generic notice dismisses with a compact × button labelled Dismiss Notice.
 - **Peek (⌘Y):** its own non-activating glass panel, as Quick Look shows a file, with the kind, title, every author, journal, year and citation key. It tries the picker's trailing side first, then the other side, below or above. It stays within the display’s visible area. Typing goes on while it is open.
 - **Copy before Return:** when Ibis knows the captured target cannot receive a paste, the footer shows Copy and one line explains why. If the target changes during delivery, Ibis keeps the citation on the clipboard and explains the fallback. The menu bar reports when Secure Keyboard Entry may block the shortcut.
-- **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the app and its folder. If the app is missing from the Accessibility list, click **+**, select that app in the system file chooser and click **Open**. **Show in Finder** reveals the same installed copy. The card closes when access is on. Until then, citations are copied for ⌘V.
+- **Paste permission:** the first time Return copies for lack of permission, macOS shows its own Accessibility prompt and nothing else. Settings, the menu bar and an update that lost the grant show one short alert that says why, with **Open System Settings** as its default button. After the alert opens the Accessibility list, a small guide window sits beside System Settings: an arrow toward the list, the app's icon to drag in if it is missing, and one line, "Turn on Ibis in the list". It moves only when System Settings becomes active, and closes when access is granted, when System Settings quits, or with its close button (the maintainer, 2026-12-03). Until access is on, citations are copied for ⌘V.
 - **Empty states:** setup and library failures use `ContentUnavailableView`. The no-matches message keeps the results band and footer in place. The setup and library failure cards explain how to get a library ready, so the field has no placeholder on those screens. For a missing or unreadable file, Find File… opens the chooser at its last location. Before a library is chosen, typing in the search field opens the chooser.
 
 ### Adaptive rows

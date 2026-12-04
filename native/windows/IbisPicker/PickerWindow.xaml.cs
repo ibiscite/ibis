@@ -142,7 +142,7 @@ public sealed partial class PickerWindow : Window
     {
         try
         {
-            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: false);
+            engine = new PickerEngine(Path.Combine(AppContext.BaseDirectory, "ibis.exe"), useDaemon: true);
             Enqueue(client => OpenLibrary(client, initial));
         }
         catch (Exception error) when (IsEngineError(error))
@@ -236,6 +236,7 @@ public sealed partial class PickerWindow : Window
         libraryRevision++;
         queryRevision++;
         inputRevision++;
+        CloseLibraryChooser(focus: false);
         InvalidatePreview();
         SetNotice(null);
         Search.IsEnabled = false;
@@ -266,6 +267,9 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
+        if (HandleLibraryChooserKey(args))
+            return;
+
         const VirtualKey comma = (VirtualKey)0xBC; // VK_OEM_COMMA
         if (args.Key == comma && !formatMenuOpen &&
             Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
@@ -276,7 +280,8 @@ public sealed partial class PickerWindow : Window
         }
         else if (args.Key == VirtualKey.Enter &&
             FormatChooser.FocusState == FocusState.Unfocused &&
-            OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen)
+            OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen &&
+            FocusManager.GetFocusedElement(Layout.XamlRoot) is not Button { DataContext: PickerRow })
         {
             args.Handled = true;
             SubmitCopy();
@@ -443,6 +448,12 @@ public sealed partial class PickerWindow : Window
 
     private void SubmitCopy()
     {
+        if (libraryChooser is not null)
+        {
+            SelectLibrary();
+            return;
+        }
+
         if (!Search.IsEnabled)
             return;
 
@@ -452,8 +463,15 @@ public sealed partial class PickerWindow : Window
 
     private async Task Copy(PickerEngine engine, long input)
     {
-        if (input != inputRevision || Search.Text != inputQuery || preview is not { } selected)
+        if (!IsCurrentInput(input) || preview is not { } selected)
             return;
+
+        if (PickerLibraryChooser.Choices(selected).FirstOrDefault() is { } choice)
+        {
+            if (AppWindow.IsVisible)
+                ShowLibraryChooser(choice, finishDelivery: true);
+            return;
+        }
 
         InvalidatePreview();
         bool copied;
@@ -474,9 +492,21 @@ public sealed partial class PickerWindow : Window
                 return true;
             }, closing.Token);
         }
-        catch (PickerRequestException)
+        catch (PickerRequestException error)
         {
-            if (!closing.IsCancellationRequested && input == inputRevision)
+            if (!IsCurrentInput(input))
+                return;
+            if (error.CitationError == CitationError.ChangedItem)
+            {
+                var state = await engine.ActAsync(new PickerIntentType(inputQuery), closing.Token);
+                if (IsCurrentInput(input))
+                {
+                    Show(state, currentInput: true);
+                    if (AppWindow.IsVisible && PickerLibraryChooser.Choices(state.Preview).FirstOrDefault() is { } next)
+                        ShowLibraryChooser(next, finishDelivery: true);
+                }
+            }
+            else
             {
                 SetNotice(null);
                 Status.Text = "Nothing was copied. Search again.";
@@ -561,10 +591,11 @@ public sealed partial class PickerWindow : Window
                 if (state.Format is { } id && formats.TryGetValue(id, out var format))
                     format.IsChecked = true;
                 FormatLabel.Text = state.Screen.FormatName;
-                FormatChooser.IsEnabled = state.Screen.Action(PickerActionId.Format).Enabled;
+                formatAvailable = state.Screen.Action(PickerActionId.Format).Enabled;
+                FormatChooser.IsEnabled = formatAvailable && libraryChooser is null;
                 ToolTipService.SetToolTip(FormatChooser, state.Screen.FormatContext);
                 AutomationProperties.SetName(FormatChooser, state.Screen.FormatAccessibilityLabel);
-                CopyCitation.Content = state.Screen.Action(PickerActionId.Copy).Label;
+                actionLabel = state.Screen.Action(PickerActionId.Copy).Label;
                 usualFormat.IsEnabled = state.FormatHeld;
                 Preview.Text = state.Preview?.Text ?? "";
                 SetNotice(state.Notice);
@@ -572,7 +603,7 @@ public sealed partial class PickerWindow : Window
             }
 
             preview = currentInput && state.Screen.Action(PickerActionId.Copy).Enabled ? state.Preview : null;
-            CopyCitation.IsEnabled = preview is not null;
+            UpdateCopyButton();
         }
         finally
         {
@@ -583,7 +614,7 @@ public sealed partial class PickerWindow : Window
     private void InvalidatePreview()
     {
         preview = null;
-        CopyCitation.IsEnabled = false;
+        UpdateCopyButton();
         ClearCopyConfirmation();
     }
 
@@ -659,6 +690,8 @@ public sealed partial class PickerWindow : Window
         turns.Clear();
         Search.IsEnabled = false;
         FormatChooser.IsEnabled = false;
+        formatAvailable = false;
+        CloseLibraryChooser(focus: false);
         InvalidatePreview();
         SetNotice(null);
         Results.ItemsSource = null;

@@ -7,6 +7,9 @@ repository.workspace = true
 rust-version.workspace = true
 publish = false
 
+[features]
+test-support = []
+
 [dependencies]
 schemars = "=1.2.3"
 ibis-core = { path = "../ibis-core" }

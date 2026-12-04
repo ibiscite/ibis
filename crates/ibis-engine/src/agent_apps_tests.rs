@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::AgentHome;
 
 std::thread_local! {
     // One shot and local to this test thread, so parallel tests cannot consume it.
@@ -15,7 +16,7 @@ pub(super) fn before_final_check() {
 fn agent_full_path_clients_without_a_command_are_blocked_without_writing() {
     for id in ["claude-desktop", "lm-studio"] {
         for existing in [None, Some(COMMAND), Some("/missing/ibis")] {
-            let home = home(&format!("no-command-{id}-{}", existing.is_some()));
+            let home = AgentHome::new().unwrap();
             let path = absolute_settings(&home, id, existing.unwrap_or("other"));
             if existing.is_none() {
                 fs::remove_file(&path).unwrap();
@@ -29,19 +30,6 @@ fn agent_full_path_clients_without_a_command_are_blocked_without_writing() {
             assert_eq!(change.detail, "Install the ibis command first");
             assert_eq!(fs::read(&path).ok(), before);
         }
-    }
-}
-
-fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("ibis-agents-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(root.join("bin")).unwrap();
-    Home {
-        config: Some(root.join("config")),
-        path: vec![root.join("bin")],
-        codex_home: None,
-        ibis: None,
-        root,
     }
 }
 
@@ -112,7 +100,7 @@ fn outcome(result: &[(AgentApp, Change)], id: &str) -> String {
 
 #[test]
 fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
-    let mut home = home("merge");
+    let mut home = AgentHome::new().unwrap();
     let command = known_command(&mut home);
     let path = desktop(&home);
     fs::write(&path, DESKTOP).unwrap();
@@ -143,7 +131,7 @@ fn setup_merges_the_entry_and_keeps_every_other_setting_in_order() {
 
 #[test]
 fn backups_keep_each_original_in_a_new_private_file() {
-    let mut home = home("backup-history");
+    let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
     let path = desktop(&home);
     let original = json!({"mcpServers":{"ibis":{"command":"ibis","args":["mcp","--file","invented.bib"]}}}).to_string();
@@ -166,7 +154,7 @@ fn backups_keep_each_original_in_a_new_private_file() {
 
 #[cfg(unix)]
 fn change_during_staging(link: bool) {
-    let home = home(if link { "staging-link" } else { "staging-save" });
+    let home = AgentHome::new().unwrap();
     let path = desktop(&home);
     fs::write(&path, "{\"mcpServers\":{}}\n").unwrap();
     let saved = home.root.join("saved.json");
@@ -205,7 +193,7 @@ fn a_link_swap_during_staging_is_refused() {
 
 #[test]
 fn files_that_are_not_plain_json_or_are_links_are_left_alone() {
-    let home = home("blocked");
+    let home = AgentHome::new().unwrap();
     let path = home.root.join(".gemini").join("settings.json");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let commented = "{\n  // invented comment\n  \"mcpServers\": {}\n}\n";
@@ -228,7 +216,7 @@ fn files_that_are_not_plain_json_or_are_links_are_left_alone() {
 
 #[test]
 fn an_entry_with_settings_of_its_own_is_never_removed() {
-    let home = home("own-settings");
+    let home = AgentHome::new().unwrap();
     let path = desktop(&home);
     let text = r#"{"mcpServers":{"ibis":{"command":"ibis","args":["mcp","--app-libraries"],"env":{"INVENTED":"1"}}}}"#;
     fs::write(&path, text).unwrap();
@@ -239,7 +227,7 @@ fn an_entry_with_settings_of_its_own_is_never_removed() {
 
 #[test]
 fn every_supported_app_is_listed_found_first_with_manual_steps_and_a_replacement_diff() {
-    let home = home("list");
+    let home = AgentHome::new().unwrap();
     fs::create_dir_all(home.root.join(".cursor")).unwrap();
     let apps = list(&home);
     assert_eq!(apps.len(), 9);
@@ -258,7 +246,7 @@ fn every_supported_app_is_listed_found_first_with_manual_steps_and_a_replacement
 
 #[test]
 fn a_change_after_observation_is_refused() {
-    let mut home = home("observation");
+    let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
     let path = desktop(&home);
     fs::write(&path, DESKTOP).unwrap();
@@ -275,7 +263,7 @@ fn a_change_after_observation_is_refused() {
 /// hold it or may hold another package's `ibis`; a bare `ibis` it finds is stale.
 #[test]
 fn the_store_copy_names_its_own_alias_in_every_connection() {
-    let mut home = home("packaged");
+    let mut home = AgentHome::new().unwrap();
     let alias = home.root.join("WindowsApps").join("ibis.exe");
     home.ibis = Some(IbisCommand::Packaged(alias.clone()));
     let alias_text = alias.to_string_lossy().into_owned();

@@ -16,7 +16,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private let chooser: (URL?) -> Void
     private let opener: (URL) -> Void
     private let visibleFrame: (NSScreen) -> NSRect
-    private var placement = PickerPlacement(defaults: .standard)
+    private var placement: PickerPlacement
     private var shown = false
     private var opening: Task<Void, Never>?
     private var commandHold: Task<Void, Never>?
@@ -36,11 +36,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
+         defaults: PreferenceStore,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
         opener = useLibrary
         self.visibleFrame = visibleFrame
+        placement = PickerPlacement(defaults: defaults)
         host = NSHostingView(rootView: PickerView(store: store))
         peek = PeekPanel()
         host.safeAreaRegions = []
@@ -340,8 +342,30 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
+        if store.libraryChooser != nil {
+            if modifiers.isEmpty, key == .upArrow || key == .downArrow {
+                store.moveLibraryChoice(key == .upArrow ? -1 : 1)
+                return true
+            }
+            if modifiers.isEmpty, isReturn {
+                if !event.isARepeat { store.confirmLibraryChoice() }
+                return true
+            }
+            if modifiers.isEmpty, character == "\u{1b}" {
+                if !event.isARepeat { store.cancelLibraryChooser() }
+                return true
+            }
+            // Tab visits the chooser's native controls. VoiceOver keeps its shortcuts.
+            return searchFocused && character != "\t" && character != "\u{19}"
+                && !modifiers.isSuperset(of: [.control, .option])
+        }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
-            if modifiers.isEmpty, !event.isARepeat { store.add() }
+            // Tab adds; Shift-Tab moves to the footer when it is shown. Neither leaves search otherwise.
+            if modifiers.isEmpty {
+                if !event.isARepeat { store.add() }
+            } else if let command = store.matchingAction(character, modifiers: modifiers) {
+                store.run(command, repeating: event.isARepeat)
+            }
             return true
         }
         if isReturn {

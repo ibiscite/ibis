@@ -67,16 +67,16 @@
   ],
   "nightly": [
     {
-      "text": "Nightly is Mac only for now",
-      "note": "Windows and Linux Nightly builds are paused until the native Mac beta ships. Their last Nightly downloads stay available as they are."
+      "text": "Nightly is the native Mac app",
+      "note": "On Windows and Linux, use the newest numbered release."
     },
     {
       "text": "Automatic updates for Mac Nightly",
-      "note": "Ibis automatically downloads verified updates in the background. Choose Restart to Update from the menu bar when it’s ready. The earlier Mac Nightly’s final update points to the native app."
+      "note": "Ibis downloads verified updates in the background, with no switch. An update installs by itself while you are not using Ibis, or at once: close the picker and choose Restart to Update from the menu bar."
     },
     {
       "text": "A native picker for macOS",
-      "note": "Ibis Nightly installs alongside the numbered preview on macOS 26 or later. It can reuse Zotero libraries chosen in the previous Nightly."
+      "note": "Ibis Nightly installs alongside the numbered preview on macOS 26 and 27. It can reuse Zotero libraries chosen in the previous Nightly."
     },
     {
       "text": "Try a citation in the native Mac picker",

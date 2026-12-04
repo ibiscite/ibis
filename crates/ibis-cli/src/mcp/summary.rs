@@ -181,6 +181,27 @@ fn show(data: &Map<String, Value>) -> Vec<String> {
 }
 
 fn cite(data: &Map<String, Value>) -> Vec<String> {
+    if data.get("outcome").and_then(Value::as_str) == Some("choose-library") {
+        let mut lines = vec!["Choose library. Show the user the outputs and ask which one to cite. Repeat the request with that item's record_id and choice_revision.".into()];
+        for choice in array(data, "choices") {
+            let item = choice["item"].as_u64().unwrap_or_default() + 1;
+            let revision = choice["revision"].as_str().unwrap_or_default();
+            lines.push(format!("Item {item}, choice_revision {revision}"));
+            for candidate in choice["candidates"].as_array().into_iter().flatten() {
+                let source = candidate["candidate"]["source_label"]
+                    .as_str()
+                    .map(line)
+                    .unwrap_or_default();
+                let record = candidate["candidate"]["record_id"].as_str().unwrap_or_default();
+                let text = candidate["text"]
+                    .as_str()
+                    .map(line)
+                    .unwrap_or_else(|| "Citation unavailable".into());
+                lines.push(format!("- {source}: {text} ({record})"));
+            }
+        }
+        return lines;
+    }
     let citation = data
         .get("text")
         .cloned()
@@ -276,13 +297,14 @@ fn check(data: &Map<String, Value>) -> Vec<String> {
     }
     let findings = array(data, "findings");
     let count = |name: &str| data.get(name).and_then(Value::as_u64).unwrap_or_default();
+    let counted = |count: u64, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
     let mut lines = vec![format!(
-        "Checked {} citation(s) of {} key(s): {}.",
-        count("citations"),
-        count("keys"),
+        "Checked {} of {}: {}.",
+        counted(count("citations"), "citation", "citations"),
+        counted(count("keys"), "key", "keys"),
         match findings.len() as u64 + count("more") {
             0 => "nothing to fix".to_owned(),
-            problems => format!("{problems} problem(s)"),
+            problems => counted(problems, "problem", "problems"),
         }
     )];
     for finding in findings {
@@ -319,7 +341,7 @@ fn styles(data: &Map<String, Value>) -> Vec<String> {
         let id = style["id"].as_str().unwrap_or_default();
         let title = style["title"].as_str().map(line).unwrap_or_default();
         match style["format"].as_str() {
-            Some(format) => lines.push(format!("{id} · {title} ({format})")),
+            Some(format) => lines.push(format!("{id} · {title} · {format}")),
             None => lines.push(format!("{id} · {title}")),
         }
     }

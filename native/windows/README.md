@@ -16,6 +16,12 @@ Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
 
+When a work appears in several libraries, its result lists them on a source
+button. Open it to choose a library for the preview. If the format's keys
+differ and the project can't resolve them, **Choose Source…** opens the same
+list from the citation bar. Each library shows its exact output. Use Down or
+Up to select one, then Return to copy it. Escape goes back to the results.
+
 The picker opens as a borderless Acrylic popup near the upper third of
 the active display. Use Ctrl+Shift+Y to reopen it when the shortcut is
 available, or choose **Open Ibis** from the Ibis notification-area icon.
@@ -50,15 +56,16 @@ Start-Process (Join-Path $bundle 'IbisPicker.exe')
 ```
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
-bundled CLI runs the picker session on its private standard streams so search,
-preview, checked copy and acknowledgement share one turn sequence. Paste
-delivery and an installed MSIX package are future work.
+bundled CLI relays the picker session to the warm engine, or runs one of its
+own when none can be reached, so search, preview, checked copy and
+acknowledgement share one turn sequence. Paste delivery and an installed MSIX
+package are future work.
 
 ## Compare the two transports
 
 The console probe compares search, keyboard movement and preview text through
-the daemon and the private standard-stream engine. It checks that the private
-engine refuses a superseded preview and can copy again after a refused write.
+the daemon and the private standard-stream engine. It checks that both
+refuse a superseded preview and can copy again after a refused write.
 The private-stream probe also checks that a library warning takes priority
 over the copy explanation and that the match stays copyable.
 A Unix host exercises the daemon turns through its local socket.
@@ -76,10 +83,11 @@ input and assistive technology need a Windows desktop.
 
 The picker sends and decodes every engine call through `EngineContract.g.cs`,
 which `node scripts/gen.mjs` generates from the engine's method schemas. The
-contract test decodes every reply in `fixtures/shell-replies`, re-encodes it
-without losing a value, and checks that each request is written exactly as the
-fixture records it:
+contract test decodes every reply the daemon tests capture into
+`target/shell-replies`, re-encodes it without losing a value, and checks that
+each request is written exactly as the capture records it:
 
 ```powershell
+cargo test --locked -p ibis --test daemon shell_replies
 dotnet run --project native/windows/ContractTests
 ```

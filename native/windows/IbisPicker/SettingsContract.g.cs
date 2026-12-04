@@ -34,7 +34,7 @@ internal enum SettingsNative { OpeningShortcut, PasteAccess, LoginItem }
 internal sealed record SettingsOption(string Id, string Label);
 internal enum SettingsPageId { General, Libraries, Appearance }
 internal sealed record SettingsRow(SettingsBinding Binding, SettingsCapability Capability, SettingsControl Control, string Help, SettingsRowId Id, string Label, string[] SearchWords);
-internal enum SettingsRowId { Shortcut, Paste, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
+internal enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Appearance, SearchGlyph, Density, LargerText }
 internal sealed record SettingsPage(SettingsGroup[] Groups, SettingsPageId Id, string Title);
 
 internal static partial class SettingsDeclaration {
@@ -143,6 +143,9 @@ internal static partial class SettingsDeclaration {
             ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
+            ["chooseLibrary"] = "Choose Source…",
+            ["useLibrary"] = "Use Library",
+            ["copyCitation"] = "Copy Citation",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
         },

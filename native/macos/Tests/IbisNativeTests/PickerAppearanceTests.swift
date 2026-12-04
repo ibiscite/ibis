@@ -63,7 +63,7 @@ final class PickerAppearanceTests: XCTestCase {
         let row = PickerRow(authorCount: 0, authors: [], bylines: [], citationKey: nil,
                             cite: "fixture", dateText: nil, firstAuthor: nil, fullByline: "",
                             id: ItemRef(key: "fixture", library: "fixture"), itemType: nil,
-                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [],
+                            journal: nil, kind: .other, kindLabel: "Reference", matchReasons: [], searchRow: nil,
                             title: "Shorelines in motion: sediment, memory and the invented coast during summer",
                             year: nil)
 
@@ -149,7 +149,7 @@ final class PickerAppearanceTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client())
         var chooserCalls = 0
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in chooserCalls += 1 }, useLibrary: { _ in }, defaults: TestDefaults())
         defer { withExtendedLifetime(panel) { store.dismiss() } }
 
         store.present(app: "com.example.invented-writer")

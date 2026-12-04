@@ -124,7 +124,6 @@ pub enum PickerProblemKind {
     LibraryRefreshFailed,
     LibraryWarnings,
     UnmatchedReference,
-    ProjectBibliographyRequired,
     FormatUnavailable,
     InvalidLocator,
     InvalidCitation,
@@ -188,6 +187,8 @@ impl PickerFix {
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerRow {
     pub id: ItemRef,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub search_row: Option<super::SearchRow>,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
     pub title: Option<String>,
@@ -223,6 +224,8 @@ pub enum PickerRowKind {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerPreviewResult {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub alternative: Option<super::CitationAlternative>,
     pub ticket: String,
     pub content_hash: String,
     pub text: String,
@@ -263,6 +266,8 @@ pub struct PickerDeliverResult {
     pub html: Option<String>,
     pub rtf: Option<String>,
     pub paste: bool,
+    /// A paste puts back what the clipboard held before, once the paste lands.
+    pub give_back: bool,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -328,6 +333,7 @@ pub enum PickerActionId {
     Deliver,
     ClearSearch,
     Practice,
+    FocusFooter,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -414,6 +420,15 @@ pub enum PickerIntent {
     Details {
         item: ItemRef,
         details: PickerDetails,
+    },
+    ChooseSource {
+        item: usize,
+    },
+    /// Close an explicit source choice and restore the preceding preview.
+    CancelSource,
+    SelectSource {
+        item: usize,
+        selection: super::RowSelection,
     },
     KeepOrder {
         on: bool,
@@ -578,7 +593,7 @@ pub struct PickerFormatScope {
     pub remembers_for: Option<String>,
     pub remembered_for: Option<String>,
     pub project: Option<String>,
-    /// This native picker cannot establish the project's bibliography proof.
+    /// The selected project checks key citations against a bibliography.
     pub requires_bibliography: bool,
 }
 

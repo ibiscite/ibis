@@ -440,7 +440,7 @@ fn is_variable(name: &str) -> bool {
 }
 
 /// Inspect the fully decoded projection, refusing values beyond the decoding bound.
-pub(crate) fn points_to_device(value: &str) -> bool {
+pub fn points_to_device(value: &str) -> bool {
     points_to_device_with(value, |_| false)
 }
 

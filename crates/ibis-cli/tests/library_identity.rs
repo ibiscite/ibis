@@ -2,6 +2,7 @@
 //! scenario runs through the command line, JSON-RPC and MCP.
 #![cfg(test)]
 use ibis_engine::protocol::{read_frame, write_frame};
+use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine, Method};
 use serde_json::{Value, json};
 use std::{io::Cursor, path::Path};
@@ -181,43 +182,36 @@ fn csl_json_export_ids_are_citation_keys_never_the_files_own_ids() {
 }
 
 /// The real command in its own process, with its configuration folder moved.
-fn command(home: &Path, args: &[&str]) -> Value {
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_ibis"))
-        .args(args)
-        .env("HOME", home)
-        .env("USERPROFILE", home)
-        .env("APPDATA", home)
-        .env("XDG_CONFIG_HOME", home.join(".config"))
-        .output()
-        .unwrap();
+fn command(home: &TestHome, args: &[&str]) -> Value {
+    let output = home.command(env!("CARGO_BIN_EXE_ibis")).args(args).output().unwrap();
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
 #[test]
 fn separate_runs_share_one_saved_key_and_doctor_never_writes_it() {
-    let home = tempfile::tempdir().unwrap();
+    let home = TestHome::new().unwrap();
     let library = tempfile::tempdir().unwrap();
     let path = write(library.path(), "a.bib", "@book{Doe2026,title={Invented atlas}}");
     let path = path.to_str().unwrap();
     let files = || walk(home.path());
 
-    let report = command(home.path(), &["doctor", "--file", path, "--json"]);
+    let report = command(&home, &["doctor", "--file", path, "--json"]);
     assert_eq!(report["data"]["library_ids"]["code"], "ids-this-run");
     assert!(files().is_empty(), "doctor writes nothing: {:?}", files());
 
     let id =
-        |home: &Path| command(home, &["libraries", "--file", path, "--json"])["data"]["libraries"][0]["id"].clone();
-    let first = id(home.path());
+        |home: &TestHome| command(home, &["libraries", "--file", path, "--json"])["data"]["libraries"][0]["id"].clone();
+    let first = id(&home);
     assert_eq!(files().len(), 1, "one key file and nothing else");
-    assert_eq!(id(home.path()), first);
-    let report = command(home.path(), &["doctor", "--file", path, "--json"]);
+    assert_eq!(id(&home), first);
+    let report = command(&home, &["doctor", "--file", path, "--json"]);
     assert_eq!(report["data"]["sources"][0]["id"], first);
     assert_eq!(report["data"]["library_ids"]["code"], "ids-last");
 
     // Another person's key gives the same file another id, so an id seen
     // elsewhere confirms nothing about a guessed path.
-    let other = tempfile::tempdir().unwrap();
-    assert_ne!(id(other.path()), first);
+    let other = TestHome::new().unwrap();
+    assert_ne!(id(&other), first);
 }
 
 fn walk(directory: &Path) -> Vec<std::path::PathBuf> {

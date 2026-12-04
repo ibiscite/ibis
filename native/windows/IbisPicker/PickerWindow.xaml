@@ -84,17 +84,53 @@
                         <StackPanel>
                             <TextBlock Text="{x:Bind DisplayTitle}"
                                        Visibility="{x:Bind TitleVisibility}"
+                                       MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource BodyStrongTextBlockStyle}" />
                             <TextBlock Text="{x:Bind Byline}"
                                        Visibility="{x:Bind BylineVisibility}"
+                                       MaxLines="1"
                                        TextTrimming="CharacterEllipsis"
                                        Style="{StaticResource CaptionTextBlockStyle}" />
                         </StackPanel>
-                        <TextBlock Grid.Column="1" Text="{x:Bind Year}"
-                                   VerticalAlignment="Bottom" HorizontalAlignment="Right"
-                                   Style="{StaticResource CaptionTextBlockStyle}" />
+                        <StackPanel Grid.Column="1" VerticalAlignment="Bottom" HorizontalAlignment="Right">
+                            <TextBlock Text="{x:Bind Year}"
+                                       HorizontalAlignment="Right"
+                                       Style="{StaticResource CaptionTextBlockStyle}" />
+                            <Button Visibility="{x:Bind SourceMarkVisibility}"
+                                    AutomationProperties.Name="{x:Bind SourceMark}"
+                                    ToolTipService.ToolTip="{x:Bind SourceMark}"
+                                    Style="{StaticResource SubtleButtonStyle}"
+                                    Padding="6,2"
+                                    MaxWidth="180"
+                                    HorizontalAlignment="Right"
+                                    Click="SourceMarkClicked">
+                                <TextBlock Text="{x:Bind SourceMark}"
+                                           Style="{StaticResource CaptionTextBlockStyle}"
+                                           TextTrimming="CharacterEllipsis" />
+                            </Button>
+                        </StackPanel>
                     </Grid>
+                </DataTemplate>
+            </ListView.ItemTemplate>
+        </ListView>
+        <ListView x:Name="LibraryChoices"
+                  Grid.Row="1"
+                  Visibility="Collapsed"
+                  SelectionMode="Single"
+                  SingleSelectionFollowsFocus="False"
+                  ContainerContentChanging="LibraryChoiceContainerChanged"
+                  SelectionChanged="LibrarySelectionChanged">
+            <ListView.ItemTemplate>
+                <DataTemplate x:DataType="local:CandidateOutput">
+                    <StackPanel Padding="0,4">
+                        <TextBlock Text="{x:Bind Candidate.SourceLabel}"
+                                   Style="{StaticResource BodyStrongTextBlockStyle}"
+                                   TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Bind Text}"
+                                   Style="{StaticResource CaptionTextBlockStyle}"
+                                   TextWrapping="Wrap" />
+                    </StackPanel>
                 </DataTemplate>
             </ListView.ItemTemplate>
         </ListView>

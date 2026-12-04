@@ -77,7 +77,7 @@ test("CLI source edits and deletions, with or without prose, skip canvas discove
       workspaceCrates: () => workspace,
       pictureInputs: async () => { throw new Error("unexpected canvas discovery"); },
     });
-    assert.deepEqual(jobs, { ...none, rust: true, workspace: true, macos: true, winui: true }, reason);
+    assert.deepEqual(jobs, { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, reason);
   }
   const removed = "apps/desktop/src-tauri/icons/128x128.png";
   const result = await decide({ EVENT: "pull_request" }, {
@@ -227,7 +227,9 @@ test("a desktop-only change keeps the app's tests on all three systems and skips
 });
 
 test("a workspace crate change tests every crate that depends on it", () => {
-  assert.deepEqual(selected(["crates/ibis-cli/tests/lookup.rs"]), { ...none, rust: true, workspace: true, macos: true, winui: true });
+  for (const path of ["crates/ibis-cli/tests/lookup.rs", "fixtures/shell-wire/held-delivery.json"]) {
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
+  }
   assert.match(plan(["crates/ibis-csl/src/lib.rs"], workspace).reason, /ibis, ibis-csl, ibis-desktop, ibis-engine, ibis-fuzz/);
   assert.doesNotMatch(plan(["crates/ibis-cli/src/lib.rs"], workspace).reason, /ibis-desktop/);
 });
@@ -249,7 +251,7 @@ test("Swift-only additions, edits and deletions run only the native Mac picker l
 test("the FFI, bundled host and app icon select the Mac build", () => {
   assert.deepEqual(selected(["crates/ibis-native-ffi/src/bridge.rs"]), { ...none, rust: true, macos: true });
   for (const path of ["crates/ibis-cli/src/daemon.rs", "crates/ibis-os/src/lib.rs"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, macos: true, winui: true }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
   }
   assert.deepEqual(selected(["apps/desktop/src-tauri/icons/icon.icns"]),
     { ...none, rust: true, macos: true, desktop: true });
@@ -274,7 +276,7 @@ test("native shell and packaging changes select their platform's build", () => {
 
 test("an editor plugin change runs the command line's tests, which run the plugin", () => {
   for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js"]) {
-    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, macos: true, winui: true }, path);
+    assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
     assert.match(plan([path], workspace).reason, /\bibis\b/, path);
   }
 });
@@ -418,6 +420,22 @@ test("hosted checks preserve platform coverage and qualify releases after merge"
     assert.equal(hostedChecks(desktop, env).images, '["linux","mac","windows"]');
     assert.equal(hostedChecks(full, env).release, ["push", "schedule"].includes(EVENT));
     assert.equal(hostedChecks(full, env).policy, true);
+  }
+});
+
+test("workspace Rust reaches a Mac in the merge queue but not on a pull request", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  // A workspace crate that neither the Mac app nor the desktop builds.
+  const engine = { ...plan(["crates/ibis-engine/src/lib.rs"], workspace), macos: false, desktop: false };
+  assert.equal(engine.workspace, true);
+  const pr = hostedChecks(engine, { ...runners, EVENT: "pull_request" });
+  assert.equal(pr.broad, false);
+  assert.ok(!JSON.parse(pr.images).includes("mac"));
+  for (const EVENT of ["merge_group", "push", "schedule"]) {
+    const after = hostedChecks(engine, { ...runners, EVENT });
+    assert.equal(after.broad, true);
+    assert.ok(JSON.parse(after.images).includes("mac"));
+    assert.equal(after.release, EVENT !== "merge_group");
   }
 });
 

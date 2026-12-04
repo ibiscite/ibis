@@ -19,7 +19,7 @@ final class PeekScaleTests: XCTestCase {
             let row = PickerRow(authorCount: 1, authors: ["Mira Vale"], bylines: [], citationKey: "vale-quay",
                                 cite: "fixture", dateText: year, firstAuthor: "Vale", fullByline: "Mira Vale",
                                 id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
-                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
+                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [], searchRow: nil,
                                 title: "Invented lanterns of North Quay", year: year)
             peek.show(row, beside: anchor, grid: grid, visibleFrame: { _ in area })
             return peek.frame.height
@@ -58,7 +58,7 @@ final class PeekScaleTests: XCTestCase {
         _ = try await engine.setPreference(.appearance, .choice(appearance))
         _ = try await engine.setPreference(.largerText, .boolean(false))
         let store = PickerStore(engine: engine, file: fixture.library)
-        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, visibleFrame: { _ in visible })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults(), visibleFrame: { _ in visible })
         panel.pinned = ("com.apple.TextEdit", "TextEdit", screen)
         panel.summon()
         defer { panel.dismiss(forDelivery: true) }

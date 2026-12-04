@@ -3,9 +3,10 @@ import Foundation
 
 enum PickerWord {
     case about
-    case accessAdd
+    case accessDrag
     case accessTitle
-    case accessWait
+    case accessTurnOn
+    case accessWhy
     case actionsTitle
     case add
     case after
@@ -22,6 +23,7 @@ enum PickerWord {
     case changed
     case choose
     case chooseHint
+    case chooseLibrary
     case chooseLibraryFile
     case chooseTitle
     case cited
@@ -44,7 +46,13 @@ enum PickerWord {
     case diagnosticsCopied
     case disconnected
     case dismissNotice
+    case editCopy
+    case editCut
+    case editMenu
     case editPage
+    case editPaste
+    case editRedo
+    case editSelectAll
     case findLibrary
     case findSource
     case format
@@ -139,13 +147,13 @@ enum PickerWord {
     case shortcutReserved
     case shortcuts
     case showAs
-    case showInFinder
     case startOver
     case system
     case token
     case tryAgain
     case undo
     case untitled
+    case useLibrary
     case usePreviousZotero
     case useZotero
     case windowMenu
@@ -185,6 +193,9 @@ enum PickerWord {
     case pickerNativeSearchGlyphMagnifier
     case pickerNativeSearchGlyphNone
     case pickerNativeSearchGlyphWords
+    case pickerNativeSettingsGiveBack
+    case pickerNativeSettingsGiveBackDescription
+    case pickerNativeSettingsGiveBackWords
     case pickerNativeSettingsLibraries
     case pickerNativeSettingsLibraryDescription
     case pickerNativeSettingsPasteAccess
@@ -217,9 +228,10 @@ enum PickerWords {
     private static let words: [Language: [PickerWord: String]] = [
         .enUS: [
             .about: "About Ibis",
-            .accessAdd: "Turn on {IBIS_VALUE} in the app list. If it’s missing, click + below the list. Choose the app from the folder shown here, then click Open.",
+            .accessDrag: "Not there? Drag this icon in.",
             .accessTitle: "Allow {IBIS_VALUE} to paste",
-            .accessWait: "If the switch is already on, quit and reopen {IBIS_VALUE}. Until then, citations are copied for ⌘V.",
+            .accessTurnOn: "Turn on {IBIS_VALUE} in the list",
+            .accessWhy: "{IBIS_VALUE} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Actions",
             .add: "Add to Citation",
             .after: "Text after",
@@ -236,6 +248,7 @@ enum PickerWords {
             .changed: "The citation changed. Review it before trying again.",
             .choose: "Choose Library…",
             .chooseHint: "Choose Zotero or a library file to search.",
+            .chooseLibrary: "Choose Source…",
             .chooseLibraryFile: "Choose a Library File…",
             .chooseTitle: "Choose a library",
             .cited: "In citation",
@@ -258,7 +271,13 @@ enum PickerWords {
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
             .dismissNotice: "Dismiss Notice",
+            .editCopy: "Copy",
+            .editCut: "Cut",
+            .editMenu: "Edit",
             .editPage: "Edit Page or Locator",
+            .editPaste: "Paste",
+            .editRedo: "Redo",
+            .editSelectAll: "Select All",
             .findLibrary: "Find {IBIS_VALUE}…",
             .findSource: "Find…",
             .format: "Format",
@@ -308,7 +327,7 @@ enum PickerWords {
             .pasteSecureInput: "Secure Keyboard Entry is on.",
             .pasteSelectionNotShown: "Ibis replaces only text it showed you.",
             .pasteTargetChanged: "The target app or window changed.",
-            .pasteTryAgain: "Return to your document and open Ibis again. Press Enter to try again.",
+            .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
@@ -333,8 +352,8 @@ enum PickerWords {
             .secureInputShortcut: "Secure Keyboard Entry is on. The shortcut may be unavailable.",
             .settings: "Settings…",
             .settingsNoResults: "No settings match ‘{IBIS_VALUE}’",
-            .settingsPasteAccessNeeded: "Copy only · access needed",
-            .settingsPasteReady: "Paste access ready",
+            .settingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
+            .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
@@ -347,19 +366,19 @@ enum PickerWords {
             .settingsSourceUnreadable: "File could not be opened",
             .shortcutInUse: "Another app or the system may be using that shortcut. Try another.",
             .shortcutInvalid: "Ibis cannot use that key combination. Try another shortcut.",
-            .shortcutNeedsModifier: "Include Control, Alt or Command. Shift alone is not enough.",
+            .shortcutNeedsModifier: "Include Control, Option or Command. Shift alone is not enough.",
             .shortcutNotAssigned: "Not assigned",
             .shortcutNotSaved: "Ibis could not confirm that the shortcut was saved.",
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
             .showAs: "Show as",
-            .showInFinder: "Show in Finder",
             .startOver: "Start Over",
             .system: "System",
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
             .untitled: "Untitled",
+            .useLibrary: "Use Library",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
             .windowMenu: "Window",
@@ -380,7 +399,7 @@ enum PickerWords {
             .generalPasteGuideWhy: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteTitle: "Pasting",
-            .generalRowsDescription: "Compact rows fit more references, one line each; comfortable rows give every reference two lines.",
+            .generalRowsDescription: "Compact rows fit more references; comfortable rows give each one more room.",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -399,6 +418,9 @@ enum PickerWords {
             .pickerNativeSearchGlyphMagnifier: "Magnifying glass",
             .pickerNativeSearchGlyphNone: "None",
             .pickerNativeSearchGlyphWords: "icon logo bird magnifier search bar",
+            .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
+            .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
+            .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsLibraries: "Libraries",
             .pickerNativeSettingsLibraryDescription: "Choose the library Ibis searches.",
             .pickerNativeSettingsPasteAccess: "Paste access",

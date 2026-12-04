@@ -1,23 +1,10 @@
 use super::*;
+use ibis_engine::test_support::AgentHome;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 const CHANGED: &str = "its settings changed while Ibis was working; nothing was written, so run the command again";
 use std::io::Cursor;
-
-/// An invented home with no real app settings in it.
-fn home(name: &str) -> Home {
-    let root = std::env::temp_dir().join(format!("ibis-agents-{name}-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(root.join("bin")).unwrap();
-    Home {
-        config: Some(root.join("config")),
-        path: vec![root.join("bin")],
-        codex_home: None,
-        ibis: None,
-        root,
-    }
-}
 
 fn run(home: &Home, args: &[&str], answers: &str, interactive: bool) -> (Result<DispatchResult, Failure>, String) {
     let matches = command()
@@ -46,7 +33,7 @@ fn outcome(result: &DispatchResult, id: &str) -> String {
 
 #[test]
 fn status_and_dry_run_keep_the_terminal_and_json_report_bytes() {
-    let mut home = home("report-bytes");
+    let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
     let (status, questions) = run(&home, &["status", "--client", "cursor"], "", false);
     let status = status.ok().unwrap();
@@ -89,7 +76,7 @@ fn desktop(home: &Home) -> PathBuf {
 
 #[test]
 fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
-    let home = home("different");
+    let home = AgentHome::new().unwrap();
     let path = home.root.join(".cursor").join("mcp.json");
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let own = r#"{"mcpServers":{"ibis":{"command":"ibis","args":["mcp","--file","invented.bib"]}}}"#;
@@ -120,7 +107,7 @@ fn a_different_ibis_entry_is_shown_and_replaced_only_on_a_yes() {
 
 #[test]
 fn without_a_person_to_ask_nothing_changes_unless_told_to() {
-    let mut home = home("unattended");
+    let mut home = AgentHome::new().unwrap();
     known_command(&mut home);
     let path = desktop(&home);
     fs::write(&path, DESKTOP).unwrap();
@@ -186,7 +173,7 @@ fn a_stale_entry_changed_after_the_plan_is_left_alone() {
         }
     }
     for action in ["setup", "remove"] {
-        let mut home = home(&format!("changed-stale-{action}"));
+        let mut home = AgentHome::new().unwrap();
         known_command(&mut home);
         let path = absolute_settings(&home, "claude-desktop", COMMAND);
         let saved = json!({"mcpServers":{"ibis":{"command":home.root.join("another/ibis"),"args":ARGS}}}).to_string();

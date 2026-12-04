@@ -3,8 +3,8 @@
 //! home, and nothing changes until a whole backup has been checked.
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use std::path::PathBuf;
-use std::process::Command;
 
 const BIB: &str = "@book{lee2024,\n  title = {An Invented Field Guide},\n  author = {Lee, Ada},\n  year = {2024}\n}\n";
 const STABLE: &str = "com.ibiscite.ibis";
@@ -16,26 +16,18 @@ const NIGHTLY: &str = if cfg!(target_os = "macos") {
 
 /// One invented computer: its own home folder and app settings.
 struct Computer {
-    root: PathBuf,
+    home: TestHome,
 }
 
 impl Computer {
-    fn new(name: &str) -> Self {
-        let root =
-            PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("settings-backup-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(&root).unwrap();
-        Self { root }
+    fn new() -> Self {
+        Self {
+            home: TestHome::new().unwrap(),
+        }
     }
 
     fn settings_path(&self, app: &str) -> PathBuf {
-        let config = if cfg!(target_os = "macos") {
-            self.root.join("Library/Application Support")
-        } else if cfg!(windows) {
-            self.root.join("AppData")
-        } else {
-            self.root.join("config")
-        };
+        let config = self.home.config_dir();
         config.join(app).join("settings.json")
     }
 
@@ -51,21 +43,18 @@ impl Computer {
     }
 
     fn library(&self) -> PathBuf {
-        let path = self.root.join("Papers").join("refs.bib");
+        let path = self.home.path().join("Papers").join("refs.bib");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, BIB).unwrap();
         path
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
-            .current_dir(&self.root)
-            .env("HOME", &self.root)
-            .env("USERPROFILE", &self.root)
-            .env("APPDATA", self.root.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .env_remove("IBIS_CONFIG_DIR")
+            .current_dir(self.home.path())
             .output()
             .unwrap();
         let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
@@ -77,7 +66,7 @@ impl Computer {
     }
 
     fn file(&self, name: &str) -> String {
-        self.root.join(name).to_string_lossy().into_owned()
+        self.home.path().join(name).to_string_lossy().into_owned()
     }
 }
 
@@ -87,7 +76,7 @@ fn json(stdout: &str) -> serde_json::Value {
 
 #[test]
 fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
-    let first = Computer::new("first");
+    let first = Computer::new();
     let library = first.library();
     first.settings(
         STABLE,
@@ -99,7 +88,7 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("Ibis settings.json"), "{stdout}");
     assert!(
-        !stdout.contains(&*first.root.to_string_lossy()),
+        !stdout.contains(&*first.home.path().to_string_lossy()),
         "no private folder is shown: {stdout}"
     );
     let written = std::fs::read_to_string(&backup).unwrap();
@@ -109,7 +98,7 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
         "{written}"
     );
 
-    let second = Computer::new("second");
+    let second = Computer::new();
     second.library();
     second.settings(
         STABLE,
@@ -139,7 +128,10 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
         .map(|c| c["setting"].clone())
         .collect();
     assert_eq!(settings, ["density", "library", "output"]);
-    assert!(!stdout.contains(&*first.root.to_string_lossy()) && !stdout.contains(&*second.root.to_string_lossy()));
+    assert!(
+        !stdout.contains(&*first.home.path().to_string_lossy())
+            && !stdout.contains(&*second.home.path().to_string_lossy())
+    );
     let saved = second.saved(STABLE);
     assert_eq!(saved["output"], "ieee");
     assert_eq!(
@@ -158,7 +150,7 @@ fn a_backup_restored_on_another_computer_finds_the_library_under_its_home() {
 
 #[test]
 fn backup_and_restore_choose_the_platform_nightly_profile() {
-    let computer = Computer::new("nightly-profile");
+    let computer = Computer::new();
     computer.settings(NIGHTLY, &serde_json::json!({"output": "ieee"}));
     let (code, stdout, stderr) = computer.run(&["settings", "export", "--json"]);
     assert_eq!(code, 0, "{stderr}");
@@ -188,7 +180,7 @@ fn backup_and_restore_choose_the_platform_nightly_profile() {
 
 #[test]
 fn export_goes_to_stdout_and_never_replaces_a_file_unless_asked() {
-    let computer = Computer::new("stdout");
+    let computer = Computer::new();
     computer.settings(STABLE, &serde_json::json!({"density": "compact", "shortcut": "Alt+K"}));
     let (code, stdout, _) = computer.run(&["settings", "export"]);
     assert_eq!(code, 0);
@@ -215,7 +207,7 @@ fn export_goes_to_stdout_and_never_replaces_a_file_unless_asked() {
             .unwrap()
             .contains("ibis_settings_backup")
     );
-    let leftovers: Vec<_> = std::fs::read_dir(&computer.root)
+    let leftovers: Vec<_> = std::fs::read_dir(computer.home.path())
         .unwrap()
         .flatten()
         .filter(|entry| entry.file_name().to_string_lossy().ends_with(".partial"))
@@ -225,7 +217,7 @@ fn export_goes_to_stdout_and_never_replaces_a_file_unless_asked() {
 
 #[test]
 fn foreign_damaged_and_newer_backups_change_nothing() {
-    let computer = Computer::new("refusals");
+    let computer = Computer::new();
     computer.settings(STABLE, &serde_json::json!({"density": "comfortable"}));
     let before = std::fs::read_to_string(computer.settings_path(STABLE)).unwrap();
     let write = |name: &str, text: &str| {
@@ -276,11 +268,11 @@ fn foreign_damaged_and_newer_backups_change_nothing() {
 
 #[test]
 fn import_previews_and_restores_the_owners_automatic_recovery_copy() {
-    let computer = Computer::new("automatic-recovery");
+    let computer = Computer::new();
     let target = computer.settings(STABLE, &serde_json::json!({"output":"ieee", "density":"compact"}));
     let source = target.with_extension("json.bak");
     std::fs::rename(&target, &source).unwrap();
-    let source = source.strip_prefix(&computer.root).unwrap().to_str().unwrap();
+    let source = source.strip_prefix(computer.home.path()).unwrap().to_str().unwrap();
     let (code, stdout, stderr) = computer.run(&["settings", "import", source, "--dry-run"]);
     assert_eq!(code, 0, "{stderr}");
     assert!(stdout.contains("damaged or missing"), "{stdout}");
