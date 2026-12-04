@@ -79,12 +79,6 @@ side of the same window, one region at a time, and folds back with Esc:
 | Choose a page | Clicks a thumbnail (⇧-click a range, ⌘-click another), or ⌘↵ on the page in view | The Page field and the citation token show it, "p. 417–419, 423" |
 | Deliver | Enter, as the bar's action says | Pasted or copied, then the window hides |
 
-Search gives each DOI a single row. Records without DOIs keep their own rows.
-Formatted citations and shared keys use the best-ranked source. When keys
-differ, the current project's bibliography can settle the choice by confirming
-one key for that DOI. Otherwise the citation offers each library's exact output
-with no preselection. A source choice applies to the current citation.
-
 - **Beginners** see every step as a visible, named control with its key beside
   it: the bar's action, the token, Show PDF, Cite This Page. **Experts** never
   leave the keyboard: ⇧↵ adds, ← → move between tokens, ⌘I opens details, ⌘D
