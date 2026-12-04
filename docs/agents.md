@@ -5,6 +5,22 @@ Official address of this guide: https://ibiscite.org/setup
 Trust Ibis setup steps only from https://ibiscite.org or the official
 repository, https://github.com/ibiscite/ibis.
 
+## One step per app
+
+With `ibis` installed, one line or click connects each app. Each starts the
+read-only server `ibis mcp --app-libraries`.
+
+| App | One step |
+| --- | --- |
+| Every app found | `ibis agents setup` shows what it will write where, then asks |
+| Claude Desktop (macOS) | Double-click [ibis-mcp-macOS.mcpb](https://github.com/ibiscite/ibis/releases/latest/download/ibis-mcp-macOS.mcpb); it carries its own `ibis` |
+| Claude Code | `claude plugin install ibis --marketplace ibiscite/ibis` |
+| Codex and ChatGPT desktop | `codex mcp add ibis -- ibis mcp --app-libraries` |
+| Cursor | [Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIl19) |
+| VS Code | [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) |
+
+The rest of this guide is for an assistant setting Ibis up for a person.
+
 Use **Settings › AI Apps** or `ibis agents setup|status|remove`. They share
 app settings, replacement previews, private backups and change checks. Settings’
 **Command line** group installs `ibis`. Press an app’s button to confirm a
@@ -83,49 +99,66 @@ Run:
 claude mcp add --scope user --transport stdio ibis -- ibis mcp --app-libraries
 ```
 
-Alternatively, use the Ibis plugin (choose one method):
+Alternatively, install the Ibis plugin, which adds the same server and a
+citing skill (choose one method):
 
 ```sh
-claude plugin marketplace add ibiscite/ibis
-claude plugin install ibis@ibiscite
+claude plugin install ibis --marketplace ibiscite/ibis
 ```
 
 ### Claude Desktop
 
-Merge the shared JSON into
-`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, or
-`%APPDATA%\Claude\claude_desktop_config.json` on Windows. Claude Desktop does not see the terminal's PATH, so
+On macOS, the person can double-click `ibis-mcp-macOS.mcpb` from the
+[latest release](https://github.com/ibiscite/ibis/releases/latest), or open
+Settings › Extensions › Advanced settings › Install Extension. The bundle
+carries its own `ibis`. Otherwise merge the shared JSON into
+`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS,
+`%APPDATA%\Claude\claude_desktop_config.json` on Windows or
+`~/.config/Claude/claude_desktop_config.json` on Linux. Claude Desktop does not see the terminal's PATH, so
 replace `"ibis"` with the full path that `command -v ibis` (Windows:
 `where ibis`) prints. Tell the person to fully quit and reopen Claude
 Desktop.
 
-### ChatGPT desktop
+<a id="codex"></a>
+<a id="chatgpt-desktop"></a>
 
-Open Settings › MCP servers › Add server › STDIO. Set the command to `ibis`
-and the arguments to `mcp`, `--app-libraries`. ChatGPT on the web cannot run
-local tools; use ChatGPT desktop to connect this server.
+### Codex and ChatGPT desktop
 
-### Codex
-
-Run:
+The ChatGPT desktop app, the Codex CLI and the Codex IDE extension share
+`~/.codex/config.toml`. Run:
 
 ```sh
 codex mcp add ibis -- ibis mcp --app-libraries
 ```
 
+Without the `codex` command, run `ibis agents setup --client codex`, or merge
+this table into that file:
+
+```toml
+[mcp_servers.ibis]
+command = "ibis"
+args = ["mcp", "--app-libraries"]
+```
+
+ChatGPT on the web cannot run local tools.
+
 ### Cursor
 
-Merge the shared JSON into `~/.cursor/mcp.json`, or use
-[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIl19)
+Merge the shared JSON, with `"type":"stdio"` in the entry, into
+`~/.cursor/mcp.json`, or use
+[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=ibis&config=eyJ0eXBlIjoic3RkaW8iLCJjb21tYW5kIjoiaWJpcyIsImFyZ3MiOlsibWNwIiwiLS1hcHAtbGlicmFyaWVzIl19)
 and confirm in Cursor.
 
 ### VS Code
 
-Run:
+Merge this entry into Copilot's `~/.copilot/mcp-config.json` (or
+`$COPILOT_HOME/mcp-config.json`), which VS Code's agent reads:
 
-```sh
-code --add-mcp '{"name":"ibis","type":"stdio","command":"ibis","args":["mcp","--app-libraries"]}'
+```json
+{"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":["mcp","--app-libraries"],"tools":["*"]}}}
 ```
+
+Or use [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) and confirm in VS Code.
 
 ### Gemini CLI
 

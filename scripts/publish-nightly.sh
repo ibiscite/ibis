@@ -20,6 +20,8 @@ cat > notes.md <<EOF
 
 **Command line:** \`ibis-<system>.tar.gz\` holds the \`ibis\` command for people, scripts and AI agents. Unpack it and put \`ibis\` on your PATH.
 
+**AI assistants:** \`ibis-mcp-macOS.mcpb\` installs Ibis Nightly's command line in Claude Desktop with a double-click. For every other assistant, see https://ibiscite.org/setup.
+
 **First launch.** macOS may say the app cannot be checked for malicious software: open System Settings → Privacy & Security and choose Open Anyway.
 
 Verify a download: compare \`shasum -a 256 <file>\` with the \`SHA256SUMS-*.txt\` files below, and check provenance with \`gh attestation verify <file> --repo $REPO --source-ref refs/heads/main --signer-workflow $REPO/.github/workflows/preview.yml\`; add \`--predicate-type https://cyclonedx.org/bom\` for the SBOM attached as \`*.cdx.json\`.

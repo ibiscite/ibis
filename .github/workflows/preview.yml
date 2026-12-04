@@ -758,16 +758,103 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  # One-click install for Claude Desktop and other MCP Bundle clients: the
+  # signed macOS command lines, joined into one universal binary, with the
+  # bundle manifest (scripts/mcpb.mjs). It is attested like every package, and
+  # carries the Apple silicon command line's SBOM, which lists the same crates.
+  mcpb:
+    name: MCP Bundle (macOS)
+    needs: [build-macos-intel, build-apple-silicon, sign-macos-intel, sign-apple-silicon,
+            verify-macos-intel, verify-apple-silicon]
+    if: >-
+      ${{ !cancelled() && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
+      && (needs.sign-macos-intel.result == 'success' || needs.sign-macos-intel.result == 'skipped')
+      && (needs.sign-apple-silicon.result == 'success' || needs.sign-apple-silicon.result == 'skipped')
+      && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success' }}
+    runs-on: *macos
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Download the Intel packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ibis-x86_64-apple-darwin
+          path: packages
+
+      - name: Download the Apple silicon packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ibis-aarch64-apple-darwin
+          path: packages
+
+      - name: Download the Apple silicon SBOMs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom-aarch64-apple-darwin
+          path: cli-sbom
+
+      - name: Build the bundle
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          mkdir dist sbom
+          (cd packages && shasum -a 256 --check SHA256SUMS-*.txt)
+          version=$(node scripts/release-version.mjs expected "$REF")
+          node scripts/mcpb.mjs bundle dist/ibis-mcp-macOS.mcpb "$version" packages/ibis-macOS-*.tar.gz
+          (cd dist && shasum -a 256 ibis-mcp-macOS.mcpb > SHA256SUMS-mcpb.txt)
+          cp cli-sbom/ibis-macOS-Apple-silicon-cli.cdx.json sbom/ibis-mcp-macOS-cli.cdx.json
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Attest the bundle's SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/ibis-mcp-macOS.mcpb
+          sbom-path: sbom/ibis-mcp-macOS-cli.cdx.json
+
+      - name: Keep the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ibis-mcpb
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Keep the bundle's SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-mcpb
+          path: sbom/*
+          if-no-files-found: error
+          retention-days: 14
+
   publish:
     name: Publish release
     if: >-
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || inputs.publish)
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
-      && needs.sbom.result == 'success' && needs.install.result == 'success'
+      && needs.sbom.result == 'success' && needs.install.result == 'success' && needs.mcpb.result == 'success'
       && needs.release-checks.result == 'success' && needs.style-changes.result == 'success' }}
     needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon,
-            sbom, install, release-checks, style-changes]
+            sbom, install, mcpb, release-checks, style-changes]
     # The Latest read and publish must not interleave.
     concurrency:
       group: publish-numbered-release
@@ -836,14 +923,68 @@ jobs:
           ACTOR: ${{ github.actor }}
         run: scripts/publish-release.sh
 
+  # List each published release in the official MCP Registry as
+  # io.github.ibiscite/ibis, pointing at its bundle by SHA-256. The registry
+  # trusts this repository's GitHub OIDC identity, so no token is stored. The
+  # publisher is pinned by version and digest. A failure here leaves the
+  # release as published; rerun this job.
+  registry:
+    name: List the release in the MCP Registry
+    needs: [publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
+    runs-on: *linux
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      PUBLISHER: v1.8.21
+      PUBLISHER_SHA256: ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      # The entry names the bundles as published, so their digests are the
+      # release's, read back after publication.
+      - name: Write the registry entry from the published bundles
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release download "$TAG" --repo "$REPO" --pattern 'ibis-mcp-*.mcpb' --dir bundles
+          node scripts/mcpb.mjs server "${TAG#v}" bundles > server.json
+          cat server.json
+
+      - name: Fetch the pinned MCP publisher
+        run: |
+          archive=mcp-publisher_linux_amd64.tar.gz
+          curl --fail --location --silent --show-error --output "$archive" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER/$archive"
+          echo "$PUBLISHER_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" mcp-publisher
+
+      - name: Publish to the MCP Registry
+        run: |
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json
+
   nightly:
     name: Publish nightly pre-release
     if: >-
       ${{ !cancelled() && github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.publish)
       && needs.build-macos-intel.result == 'success' && needs.build-apple-silicon.result == 'success'
       && needs.verify-macos-intel.result == 'success' && needs.verify-apple-silicon.result == 'success'
-      && needs.sbom.result == 'success' && needs.install.result == 'success' }}
-    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install]
+      && needs.sbom.result == 'success' && needs.install.result == 'success' && needs.mcpb.result == 'success' }}
+    needs: [build-macos-intel, build-apple-silicon, verify-macos-intel, verify-apple-silicon, sbom, install, mcpb]
     runs-on: *macos
     timeout-minutes: 15
     # Holds the Sparkle update signing key.

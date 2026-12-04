@@ -20,15 +20,20 @@ const CHANGED: &str = "its settings changed while Ibis was working; nothing was 
 /// How an app keeps its MCP servers.
 #[derive(Clone, Copy)]
 enum Store {
-    /// A JSON file with servers under `key`; `typed` entries carry `"type": "stdio"`.
-    /// Apps opened from the Dock or Start menu may not see the terminal's PATH,
-    /// so `absolute` ones are given the full path of `ibis`.
+    /// A JSON file with servers under `key`; `typed` entries carry `"type": "stdio"`,
+    /// and `every_tool` ones `"tools": ["*"]`. Apps opened from the Dock or
+    /// Start menu may not see the terminal's PATH, so `absolute` ones are given
+    /// the full path of `ibis`.
     Json {
         file: fn(&Home) -> Option<PathBuf>,
         key: &'static str,
         typed: bool,
+        every_tool: bool,
         absolute: bool,
     },
+    /// A TOML file with servers under `[mcp_servers]`, edited keeping its
+    /// comments and layout.
+    Toml { file: fn(&Home) -> PathBuf },
     /// The app's own command adds and removes servers; its file is only read.
     Program {
         program: &'static str,
@@ -37,8 +42,6 @@ enum Store {
         file: fn(&Home) -> PathBuf,
         read: fn(&str) -> Result<Value, String>,
     },
-    /// Set up in the app's own window: `steps` names the catalogue message.
-    ByHand { steps: &'static str },
 }
 
 struct Client {
@@ -49,7 +52,7 @@ struct Client {
     found: fn(&Home) -> bool,
 }
 
-const CLIENTS: [Client; 9] = [
+const CLIENTS: [Client; 8] = [
     Client {
         id: "claude-code",
         name: "Claude Code",
@@ -84,21 +87,26 @@ const CLIENTS: [Client; 9] = [
             },
             key: "mcpServers",
             typed: false,
+            every_tool: false,
             absolute: true,
         },
         found: |home| home.app_config("Claude").is_some_and(|dir| dir.is_dir()),
     },
+    // The ChatGPT desktop app, the Codex command and its IDE extension share
+    // one config.toml, so one entry serves them all.
     Client {
         id: "codex",
-        name: "Codex",
-        store: Store::Program {
-            program: "codex",
-            add: &["mcp", "add", "ibis", "--", "ibis", "mcp", "--app-libraries"],
-            remove: &["mcp", "remove", "ibis"],
+        name: "Codex and ChatGPT",
+        store: Store::Toml {
             file: |home| home.codex().join("config.toml"),
-            read: toml_servers,
         },
-        found: |home| home.on_path("codex") || home.codex().is_dir(),
+        found: |home| {
+            home.on_path("codex")
+                || home.codex().is_dir()
+                || ["ChatGPT", "Codex"]
+                    .iter()
+                    .any(|app| home.app_config(app).is_some_and(|dir| dir.is_dir()))
+        },
     },
     Client {
         id: "cursor",
@@ -106,21 +114,25 @@ const CLIENTS: [Client; 9] = [
         store: Store::Json {
             file: |home| Some(home.root.join(".cursor").join("mcp.json")),
             key: "mcpServers",
-            typed: false,
+            typed: true,
+            every_tool: false,
             absolute: false,
         },
         found: |home| home.root.join(".cursor").is_dir(),
     },
+    // Copilot in VS Code, and the Copilot command, read the user's
+    // mcp-config.json; the editor's own mcp.json is the deprecated format.
     Client {
         id: "vscode",
         name: "VS Code",
         store: Store::Json {
-            file: |home| home.app_config("Code").map(|dir| dir.join("User").join("mcp.json")),
-            key: "servers",
+            file: |home| Some(home.copilot().join("mcp-config.json")),
+            key: "mcpServers",
             typed: true,
+            every_tool: true,
             absolute: false,
         },
-        found: |home| home.app_config("Code").is_some_and(|dir| dir.join("User").is_dir()),
+        found: |home| home.app_config("Code").is_some_and(|dir| dir.join("User").is_dir()) || home.copilot().is_dir(),
     },
     Client {
         id: "gemini",
@@ -129,6 +141,7 @@ const CLIENTS: [Client; 9] = [
             file: |home| Some(home.root.join(".gemini").join("settings.json")),
             key: "mcpServers",
             typed: false,
+            every_tool: false,
             absolute: false,
         },
         found: |home| home.root.join(".gemini").is_dir(),
@@ -140,6 +153,7 @@ const CLIENTS: [Client; 9] = [
             file: |home| Some(home.root.join(".codeium").join("windsurf").join("mcp_config.json")),
             key: "mcpServers",
             typed: false,
+            every_tool: false,
             absolute: false,
         },
         found: |home| home.root.join(".codeium").join("windsurf").is_dir(),
@@ -151,17 +165,10 @@ const CLIENTS: [Client; 9] = [
             file: |home| Some(home.root.join(".lmstudio").join("mcp.json")),
             key: "mcpServers",
             typed: false,
+            every_tool: false,
             absolute: true,
         },
         found: |home| home.root.join(".lmstudio").is_dir(),
-    },
-    Client {
-        id: "chatgpt",
-        name: "ChatGPT desktop",
-        store: Store::ByHand {
-            steps: "app-agent-steps-chatgpt",
-        },
-        found: |home| home.app_config("ChatGPT").is_some_and(|dir| dir.is_dir()),
     },
 ];
 
@@ -172,6 +179,7 @@ pub struct Home {
     pub config: Option<PathBuf>,
     pub path: Vec<PathBuf>,
     pub codex_home: Option<PathBuf>,
+    pub copilot_home: Option<PathBuf>,
     /// The `ibis` connections name; None blocks the apps that need a full path.
     pub ibis: Option<IbisCommand>,
 }
@@ -194,6 +202,10 @@ impl Home {
 
     fn codex(&self) -> PathBuf {
         self.codex_home.clone().unwrap_or_else(|| self.root.join(".codex"))
+    }
+
+    fn copilot(&self) -> PathBuf {
+        self.copilot_home.clone().unwrap_or_else(|| self.root.join(".copilot"))
     }
 
     pub fn find(&self, program: &str) -> Option<PathBuf> {
@@ -260,6 +272,7 @@ fn ours(entry: &Value) -> bool {
             fields.iter().all(|(name, value)| match name.as_str() {
                 "command" | "args" => true,
                 "type" => value == "stdio",
+                "tools" => value == &json!(["*"]),
                 // Claude Code writes an empty `env` of its own.
                 "env" => value.as_object().is_some_and(serde_json::Map::is_empty),
                 _ => false,
@@ -268,11 +281,21 @@ fn ours(entry: &Value) -> bool {
 }
 
 /// The entry as written, in the order people read it: `serde_json` would sort its keys.
-fn entry(typed: bool, command: &str) -> String {
+fn entry(typed: bool, every_tool: bool, command: &str) -> String {
     let args = ARGS.map(|arg| format!("\"{arg}\"")).join(",");
     let kind = if typed { "\"type\":\"stdio\"," } else { "" };
+    let tools = if every_tool { ",\"tools\":[\"*\"]" } else { "" };
     let command = Value::String(command.to_owned());
-    format!("{{{kind}\"command\":{command},\"args\":[{args}]}}")
+    format!("{{{kind}\"command\":{command},\"args\":[{args}]{tools}}}")
+}
+
+/// The entry as a TOML table, as `toml_entry` writes it.
+fn toml_text(command: &str) -> String {
+    let args = ARGS.map(|arg| format!("\"{arg}\"")).join(", ");
+    format!(
+        "[mcp_servers.ibis]\ncommand = {}\nargs = [{args}]",
+        Value::String(command.to_owned())
+    )
 }
 
 /// The servers in an app's own settings file; `Null` when it has none yet.
@@ -314,7 +337,6 @@ fn plugin_installed(home: &Home) -> bool {
 
 fn state(client: &Client, home: &Home) -> Found {
     let servers = match client.store {
-        Store::ByHand { .. } => return Found::Missing,
         Store::Json { file, key, .. } => {
             let Some(path) = file(home) else {
                 return Found::Blocked("its settings folder is unknown here".into());
@@ -333,6 +355,14 @@ fn state(client: &Client, home: &Home) -> Found {
                 },
             }
         }
+        Store::Toml { file } => match read_file(&file(home)) {
+            Err(reason) => return Found::Blocked(reason),
+            Ok(None) => return Found::Missing,
+            Ok(Some(text)) => match toml_servers(&text) {
+                Ok(servers) => servers,
+                Err(reason) => return Found::Blocked(reason),
+            },
+        },
         Store::Program { file, read, .. } => {
             // Only read, so a linked dotfile is fine; the app's own command writes it.
             let servers = match fs::read_to_string(file(home)) {
@@ -380,7 +410,6 @@ pub enum AgentAppState {
     Different,
     Blocked,
     Plugin,
-    ByHand,
 }
 
 /// One app's immutable plan. Only this module can construct a plan or choose its file.
@@ -392,7 +421,7 @@ pub struct AgentApp {
     pub state: AgentAppState,
     /// Pins the entry and proposed command shown in this observation.
     pub revision: ibis_core::contract::Fingerprint,
-    /// The terminal's status detail, or the reason/steps for blocked/by-hand apps.
+    /// The terminal's status detail, or the reason an app is blocked.
     pub detail: String,
     /// The exact before/after entry, also used by the terminal's replacement question.
     pub diff: Option<String>,
@@ -413,7 +442,6 @@ pub enum Outcome {
     Stale,
     Different,
     Blocked,
-    ByHand,
     WouldReplace,
     WouldConnect,
     Unchanged,
@@ -431,7 +459,6 @@ impl Outcome {
             Self::Stale => "stale",
             Self::Different => "different",
             Self::Blocked => "blocked",
-            Self::ByHand => "by-hand",
             Self::WouldReplace => "would-replace",
             Self::WouldConnect => "would-connect",
             Self::Unchanged => "unchanged",
@@ -467,9 +494,42 @@ fn command(client: &Client, home: &Home) -> String {
     }
 }
 
+/// The entry setup writes, as JSON: what status and replacement show.
 fn wanted(client: &Client, home: &Home) -> String {
-    let typed = matches!(client.store, Store::Json { typed: true, .. });
-    entry(typed, &command(client, home))
+    match client.store {
+        Store::Json { typed, every_tool, .. } => entry(typed, every_tool, &command(client, home)),
+        _ => entry(false, false, &command(client, home)),
+    }
+}
+
+/// Where setup writes and what, in the app's own terms, so a person sees it
+/// before anything changes.
+fn preview(client: &Client, home: &Home) -> String {
+    let command = command(client, home);
+    match client.store {
+        Store::Json { file, key, .. } => match file(home) {
+            Some(path) => format!(
+                "in {}, under \"{key}\": \"ibis\": {}",
+                path.display(),
+                wanted(client, home)
+            ),
+            None => "its settings folder is unknown here".into(),
+        },
+        Store::Toml { file } => format!("in {}:\n{}", file(home).display(), toml_text(&command)),
+        Store::Program { program, add, .. } => format!("runs: {program} {}", add_args(add, &command).join(" ")),
+    }
+}
+
+/// Where removal takes the entry out, in the app's own terms.
+fn removal(client: &Client, home: &Home) -> String {
+    match client.store {
+        Store::Json { file, key, .. } => file(home).map_or_else(
+            || "its settings folder is unknown here".into(),
+            |path| format!("from {}, under \"{key}\": \"ibis\"", path.display()),
+        ),
+        Store::Toml { file } => format!("from {}: [mcp_servers.ibis]", file(home).display()),
+        Store::Program { program, remove, .. } => format!("runs: {program} {}", remove.join(" ")),
+    }
 }
 
 /// An app's own add command, naming the command its connection starts.
@@ -481,11 +541,6 @@ fn add_args<'a>(add: &'a [&'a str], command: &'a str) -> Vec<&'a str> {
         .collect()
 }
 
-/// The steps for an app set up by hand, from the catalogue message `steps` names.
-fn by_hand(steps: &str) -> String {
-    crate::catalogue::text(steps, None, &[]).unwrap_or_else(|| steps.to_owned())
-}
-
 fn missing_full_path(client: &Client, home: &Home) -> bool {
     matches!(client.store, Store::Json { absolute: true, .. }) && home.ibis.is_none()
 }
@@ -493,7 +548,6 @@ fn missing_full_path(client: &Client, home: &Home) -> bool {
 fn observe(client: &'static Client, home: &Home) -> AgentApp {
     let planned = state(client, home);
     let (state, detail) = match (&planned, client.store) {
-        (_, Store::ByHand { steps }) => (AgentAppState::ByHand, by_hand(steps)),
         (Found::Connected(_), _) => (AgentAppState::Connected, String::new()),
         (Found::Plugin, _) => (AgentAppState::Plugin, "through the Ibis plugin".into()),
         (Found::Missing | Found::Stale(_) | Found::Different(_), _) if missing_full_path(client, home) => {
@@ -558,12 +612,21 @@ pub fn ids() -> impl Iterator<Item = &'static str> {
 }
 
 impl AgentApp {
+    /// What setup or removal would write, and where, for a person to read first.
+    pub fn plan_text(&self, home: &Home, setup: bool) -> String {
+        if setup {
+            preview(self.client, home)
+        } else {
+            removal(self.client, home)
+        }
+    }
+
     pub fn would_change(&self, setup: bool) -> bool {
         if setup && self.state == AgentAppState::Blocked {
             return false;
         }
         match self.planned {
-            Found::Missing | Found::Different(_) => setup && !matches!(self.client.store, Store::ByHand { .. }),
+            Found::Missing | Found::Different(_) => setup,
             Found::Connected(_) => !setup,
             Found::Stale(_) => true,
             _ => false,
@@ -577,7 +640,6 @@ impl AgentApp {
             AgentAppState::Stale => Outcome::Stale,
             AgentAppState::Different => Outcome::Different,
             AgentAppState::Blocked => Outcome::Blocked,
-            AgentAppState::ByHand => Outcome::ByHand,
         };
         Change {
             outcome,
@@ -603,9 +665,6 @@ impl AgentApp {
             Found::Missing => None,
             Found::Different(old) | Found::Stale(old) => Some(old),
         };
-        if let Store::ByHand { steps } = client.store {
-            return Change::new(Outcome::ByHand, by_hand(steps));
-        }
         if missing_full_path(client, home) {
             return Change::new(Outcome::Blocked, "Install the ibis command first".into());
         }
@@ -615,8 +674,8 @@ impl AgentApp {
             .map(|old| format!("- \"ibis\": {old}\n+ \"ibis\": {wanted}"));
         if dry_run {
             return match diff {
-                Some(diff) => Change::new(Outcome::WouldReplace, diff),
-                None => Change::new(Outcome::WouldConnect, String::new()),
+                Some(diff) => Change::new(Outcome::WouldReplace, format!("{}\n{diff}", preview(client, home))),
+                None => Change::new(Outcome::WouldConnect, preview(client, home)),
             };
         }
         if !write {
@@ -639,6 +698,7 @@ impl AgentApp {
                 Store::Json { file, key, .. } => file(home)
                     .ok_or_else(|| "its settings folder is unknown here".to_owned())
                     .and_then(|path| edit_json(&path, key, Some(wanted))),
+                Store::Toml { file } => edit_toml(&file(home), Some(&command(client, home))),
                 Store::Program {
                     program, add, remove, ..
                 } => {
@@ -657,7 +717,6 @@ impl AgentApp {
                 })
                     })
                 }
-                Store::ByHand { .. } => Ok(()),
             };
         match (done, replacing) {
             (Ok(()), Some(_)) => Change::new(Outcome::Replaced, diff.unwrap_or_default()),
@@ -687,11 +746,8 @@ impl AgentApp {
             Found::Blocked(reason) => return Change::new(Outcome::Blocked, reason.clone()),
             Found::Connected(_) | Found::Stale(_) => {}
         }
-        if let Store::ByHand { steps } = client.store {
-            return Change::new(Outcome::ByHand, by_hand(steps));
-        }
         if dry_run {
-            return Change::new(Outcome::WouldRemove, String::new());
+            return Change::new(Outcome::WouldRemove, removal(client, home));
         }
         if !write {
             return Change::new(Outcome::Unchanged, String::new());
@@ -703,8 +759,8 @@ impl AgentApp {
             Store::Json { file, key, .. } => file(home)
                 .ok_or_else(|| "its settings folder is unknown here".to_owned())
                 .and_then(|path| edit_json(&path, key, None)),
+            Store::Toml { file } => edit_toml(&file(home), None),
             Store::Program { program, remove, .. } => run_program(home, program, remove),
-            Store::ByHand { .. } => Ok(()),
         };
         match done {
             Ok(()) => Change::new(Outcome::Removed, String::new()),
@@ -774,8 +830,45 @@ fn finish_program(
 /// Put `entry` under `key` as `ibis`, or take `ibis` out when it is `None`,
 /// keeping every other value's text and order, and the file's indentation.
 fn edit_json(path: &Path, key: &str, entry: Option<String>) -> Result<(), String> {
-    let before = read_file(path)?;
-    let text = before.as_deref().unwrap_or_default();
+    edit_file(path, |text| json_edited(text, key, entry))
+}
+
+/// Put setup's `[mcp_servers.ibis]` table naming `command`, or take it out
+/// when it is `None`, keeping every other line, comment and table.
+fn edit_toml(path: &Path, command: Option<&str>) -> Result<(), String> {
+    edit_file(path, |text| {
+        let mut document: toml_edit::DocumentMut =
+            text.parse().map_err(|_| "its config.toml can't be read".to_owned())?;
+        let servers = document
+            .entry("mcp_servers")
+            .or_insert_with(|| {
+                let mut table = toml_edit::Table::new();
+                table.set_implicit(true);
+                toml_edit::Item::Table(table)
+            })
+            .as_table_mut()
+            .ok_or_else(|| "its mcp_servers setting is not a table".to_owned())?;
+        match command {
+            Some(command) => {
+                let mut table = toml_edit::Table::new();
+                table.insert("command", toml_edit::value(command));
+                table.insert("args", toml_edit::value(ARGS.into_iter().collect::<toml_edit::Array>()));
+                servers.insert(COMMAND, toml_edit::Item::Table(table));
+            }
+            None => {
+                servers.remove(COMMAND);
+            }
+        }
+        let mut written = document.to_string();
+        if text.contains("\r\n") && !written.contains("\r\n") {
+            written = written.replace('\n', "\r\n");
+        }
+        Ok(written)
+    })
+}
+
+/// The JSON file's text with `entry` under `key` as `ibis`, or without it.
+fn json_edited(text: &str, key: &str, entry: Option<String>) -> Result<String, String> {
     let mut top: IndexMap<String, Box<RawValue>> = if text.trim().is_empty() {
         IndexMap::new()
     } else {
@@ -803,6 +896,15 @@ fn edit_json(path: &Path, key: &str, entry: Option<String>) -> Result<(), String
     if text.contains("\r\n") {
         written = written.replace('\n', "\r\n");
     }
+    Ok(written)
+}
+
+/// Write the file `edit` makes of its text: staged beside it, with a private
+/// backup of what was there, and only if nothing changed it meanwhile.
+fn edit_file(path: &Path, edit: impl FnOnce(&str) -> Result<String, String>) -> Result<(), String> {
+    let before = read_file(path)?;
+    let text = before.as_deref().unwrap_or_default();
+    let written = edit(text)?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|_| "its settings folder could not be created")?;
     }

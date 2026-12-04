@@ -268,8 +268,6 @@ app-open-link-failed = Ibis could not open your browser. Open this link in your 
 # The list in System Settings › Privacy & Security that holds the switch, as macOS names it.
 app-paste-list-before-27 = Accessibility
 app-paste-list-since-27 = Device Control and Data Access
-# ChatGPT's own menus, in the words its window uses.
-app-agent-steps-chatgpt = In ChatGPT desktop: Settings › MCP servers › Add server › STDIO, command ibis, arguments mcp --app-libraries.
 # A change an AI app proposes for the library. $title and $label name the reference.
 app-proposal-add = Add “{ $title }” as { $key }.
 app-proposal-fields = Change { $fields } of “{ $label }”.
