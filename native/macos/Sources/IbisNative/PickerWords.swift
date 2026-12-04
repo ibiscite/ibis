@@ -289,7 +289,7 @@ enum PickerWords {
             .keepOrder: "Keep My Order",
             .largerText: "Larger text",
             .library: "Library",
-            .libraryMissing: "{IBIS_VALUE} can’t be found",
+            .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
             .light: "Light",
             .locatorType: "Locator type",
             .loginItem: "Open at login",

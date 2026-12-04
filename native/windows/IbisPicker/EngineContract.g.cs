@@ -958,7 +958,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, OpenZotero }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -971,6 +971,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "choose-format" => PickerFix.ChooseFormat,
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
+        "open-zotero" => PickerFix.OpenZotero,
         _ => null,
     };
 
@@ -983,6 +984,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.ChooseFormat => "choose-format",
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
+        PickerFix.OpenZotero => "open-zotero",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
     };
 

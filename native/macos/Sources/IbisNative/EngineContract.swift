@@ -504,6 +504,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case openZotero = "open-zotero"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
