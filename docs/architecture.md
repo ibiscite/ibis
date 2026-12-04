@@ -361,9 +361,13 @@ do not maintain separate output vocabularies.
 the cross-process lock and perform atomic saves. Backup validation and preparation
 are shared; desktop owns dialogs and single-use restore previews.
 
-The engine's Settings declaration owns the pages, rows, controls and Fluent
-messages. Every row declares a capability. The engine returns the rows the
-native shell supports and resolves their wording for its platform and language.
+The engine's Settings declaration owns the panes (with each system's icon),
+groups, rows, help lines, search words, controls and Fluent messages, so a new
+setting needs no shell code: each shell draws one renderer per control kind
+(toggle, choice, shortcut, library, status). Every row declares a capability and
+may be dimmed until a switch is on. The engine returns the panes and rows the
+native shell supports, leaving out empty panes, and resolves their wording for
+its platform and language.
 `scripts/gen.mjs` generates Swift, C# and TypeScript types and checks the data
 against the schema. Mac Settings search indexes the same rows as the form,
 including help and choice labels. If the saved Search field symbol ID is

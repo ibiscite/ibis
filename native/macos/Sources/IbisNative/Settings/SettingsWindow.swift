@@ -339,6 +339,8 @@ final class NativePreferences: ObservableObject {
             focusRequest = nil
             return .unchanged
         }
+        // The old pane's control goes with its pane, so it no longer holds focus.
+        if pane != row.pane { focused = nil }
         pane = row.pane
         let focus = row.row.focus(keyboardNavigation: keyboardNavigation())
         focusRequest = switch focus {
@@ -649,8 +651,12 @@ private struct NativeSettingsForm: View {
             if saved != nil { shortcutRow(row).disabled(locked) }
         case .native(.pasteAccess):
             if let saved { permissionRow(row, saved: saved).disabled(locked) }
+        case .native(.updates), .native(.automaticUpdates):
+            EmptyView() // Left out of `SettingsDeclaration.shown` until the visible updater draws them.
         case .action(.chooseLibrary):
             if saved != nil { libraryRow(row).disabled(locked) }
+        case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
+            EmptyView() // Status buttons; no row binds them yet.
         case .preference(let preference):
             if let saved { preferenceRow(row, preference, saved: saved).disabled(locked) }
         }

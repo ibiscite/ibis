@@ -483,6 +483,34 @@ app-command-source-not-opened = The source could not be opened. Try again.
 settings-pages = Settings pages
 settings-general = General
 settings-shortcuts = Shortcuts
+settings-startup = Startup
+settings-shortcut-line = Opens Ibis from any app.
+settings-permissions = Permissions
+settings-permission-words = permission accessibility privacy security allow access
+settings-ai = AI & Integrations
+settings-updates = Updates
+settings-updates-words = update upgrade version new release nightly
+settings-updates-check = Check for updates
+settings-updates-check-description = Ibis looks for a newer version on GitHub a few times a day.
+# $value is a time the app shows, such as 10:14.
+settings-updates-checked = Last checked { $value }
+settings-updates-never = Not checked yet
+settings-updates-checking = Checking…
+# $value is the new version, such as 0.5.
+settings-updates-ready = Ibis { $value } is ready
+settings-updates-check-now = Check Now
+settings-updates-restart = Restart to Update
+settings-updates-automatic = Keep Ibis up to date
+settings-updates-automatic-line = Installs a new version while you are not using Ibis.
+settings-updates-automatic-description = Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.
+settings-paste-access-line =
+    { $platform ->
+        [macos] Lets Ibis press ⌘V in the app you came from.
+       *[other] Lets Ibis press Ctrl+V in the app you came from.
+    }
+picker-native-settings-give-back-line = Puts back what you had copied, a second after a paste.
+look-text-size-line = Bigger words in Ibis and in Settings.
+settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
 

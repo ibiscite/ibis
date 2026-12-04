@@ -318,10 +318,10 @@ mod tests {
 
     #[test]
     fn the_declared_search_symbol_saves_and_an_unknown_id_leaves_the_library_usable() {
-        use crate::settings::declaration::{Binding, Control, macos};
+        use crate::settings::declaration::{Binding, Control, Platform, compile};
         use ibis_core::contract::Language;
 
-        let declaration = macos(Language::English).unwrap();
+        let declaration = compile(Platform::MacOS, Language::English).unwrap();
         let mut rows = declaration
             .pages
             .iter()

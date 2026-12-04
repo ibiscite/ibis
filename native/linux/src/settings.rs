@@ -4,7 +4,7 @@ use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::settings::{OptionLabel, SearchGlyph};
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{self, Declaration, DesktopControl, DesktopPlatform, PageId, Row};
+use ibis_engine::settings::declaration::{self, Declaration, DesktopControl, DesktopPlatform, Row};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -64,14 +64,9 @@ impl Settings {
         let text = |id| declaration.words[id].as_str();
 
         for page in &declaration.pages {
-            let icon = match page.id {
-                PageId::General => "preferences-system-symbolic",
-                PageId::Libraries => "folder-documents-symbolic",
-                PageId::Appearance => "preferences-desktop-theme-symbolic",
-            };
             let shown = adw::PreferencesPage::builder()
                 .title(text(page.title))
-                .icon_name(icon)
+                .icon_name(page.icon)
                 .build();
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
