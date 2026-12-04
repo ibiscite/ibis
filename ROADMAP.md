@@ -189,8 +189,9 @@ co-authors on different managers working from one reference set.
 | Share | a pack with a readable list, a `.bib` and the PDFs, from the app and the command line | imports cleanly into Zotero | the same |
 
 - **Zotero's document format** ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)): fields carrying the CSL citation JSON and Zotero's document
-  preferences, wherever the client can write them. Ibis content controls only
-  where the Word add-in cannot write fields, which is checked first.
+  preferences, which the engine's `fields` method reads and writes for every
+  client. Word takes them as Addin fields from Office.js (WordApi 1.5) and
+  from Apple Events, as Zotero writes them, so Ibis needs no content controls.
 - **The reference set:** cited records, keys and fingerprints in one artifact
   that serves as the lock file, the project snapshot and the pack manifest. Ibis
   opens a set as a library, which serves co-authors and round-trip tests. A

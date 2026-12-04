@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-shorthand-hint"
+description = "Enables the shorthand_hint command without any pre-configured scope."
+commands.allow = ["shorthand_hint"]
+
+[[permission]]
+identifier = "deny-shorthand-hint"
+description = "Denies the shorthand_hint command without any pre-configured scope."
+commands.deny = ["shorthand_hint"]

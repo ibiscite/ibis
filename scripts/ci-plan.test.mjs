@@ -316,7 +316,7 @@ test("unreadable selection inputs widen to the full suite", async () => {
   }
 });
 
-test("hosted checks preserve platform coverage and qualify releases after merge", () => {
+test("hosted checks preserve platform coverage and qualify releases from the merge queue on", () => {
   const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
   const docs = plan(["docs/testing.md"], workspace);
   const swift = plan(["native/macos/Sources/Picker.swift"], workspace);
@@ -324,7 +324,7 @@ test("hosted checks preserve platform coverage and qualify releases after merge"
     const env = { ...runners, EVENT };
     assert.equal(hostedChecks(docs, env).images, "[]");
     assert.equal(hostedChecks(swift, env).images, '["mac"]');
-    assert.equal(hostedChecks(full, env).release, ["push", "schedule"].includes(EVENT));
+    assert.equal(hostedChecks(full, env).release, EVENT !== "pull_request");
     assert.equal(hostedChecks(full, env).policy, true);
   }
 });
@@ -341,7 +341,18 @@ test("workspace Rust reaches a Mac in the merge queue but not on a pull request"
     const after = hostedChecks(engine, { ...runners, EVENT });
     assert.equal(after.broad, true);
     assert.ok(JSON.parse(after.images).includes("mac"));
-    assert.equal(after.release, EVENT !== "merge_group");
+    assert.equal(after.release, true);
+  }
+});
+
+test("the merge queue runs exactly the checks a push to main runs", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  const samples = [full, ...[
+    ["docs/testing.md"], ["native/macos/Sources/Picker.swift"], ["native/windows/IbisPicker/App.cs"],
+    ["native/linux/src/main.rs"], ["crates/ibis-engine/src/lib.rs"], ["crates/ibis-csl/src/lib.rs"],
+  ].map((paths) => plan(paths, workspace))];
+  for (const chosen of samples) {
+    assert.deepEqual(hostedChecks(chosen, { ...runners, EVENT: "merge_group" }), hostedChecks(chosen, { ...runners, EVENT: "push" }));
   }
 });
 

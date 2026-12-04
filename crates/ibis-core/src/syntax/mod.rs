@@ -743,8 +743,8 @@ pub fn cite_with_fields(
     Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
-fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Option<&ItemRef>> {
-    let mut owners = HashMap::new();
+fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Option<&Record>> {
+    let mut owners: HashMap<&str, Option<&Record>> = HashMap::new();
     for object in snapshot.objects() {
         if let LibraryObject::Record(record) = &object.object {
             // Record files contain current keys; manuscript markers use library aliases too.
@@ -762,11 +762,13 @@ fn key_owners(snapshot: &Snapshot, exporting_records: bool) -> HashMap<&str, Opt
                 owners
                     .entry(key)
                     .and_modify(|owner| {
-                        if *owner != Some(&record.id) {
+                        if owner.is_some_and(|owner| {
+                            owner.id != record.id && (exporting_records || !owner.same_work_as(record, key))
+                        }) {
                             *owner = None;
                         }
                     })
-                    .or_insert(Some(&record.id));
+                    .or_insert(Some(record));
             }
         }
     }
@@ -778,7 +780,7 @@ fn resolve<'a>(
     item: &CitationItem,
     default_form: CitationForm,
     caps: &SyntaxCapabilities,
-    owners: &HashMap<&str, Option<&ItemRef>>,
+    owners: &HashMap<&str, Option<&Record>>,
     project_fields: FieldProjection,
 ) -> Result<(&'a Record, &'a str, CitationForm, Option<crate::citable::DoiLink>), CitationError> {
     let form = item.form.unwrap_or(default_form);
@@ -800,7 +802,7 @@ fn resolve<'a>(
                 _ => CitationError::InvalidKey,
             })?
             .ok_or(CitationError::MissingKey)?;
-        if owners.get(key) != Some(&Some(&record.id)) {
+        if !matches!(owners.get(key), Some(Some(_))) {
             return Err(CitationError::AmbiguousKey);
         }
         if key.is_empty()

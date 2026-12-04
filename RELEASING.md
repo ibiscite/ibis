@@ -69,7 +69,7 @@ replacing downloads; otherwise the preceding nightly stays. GitHub has refused t
 workflow token a tag at a commit when no branch holds all of its workflow files,
 as when main changes a workflow during the build. Publication checks this
 before uploading, stops with the preceding nightly whole, and the next run builds main's head.
-Daily CI adds release-mode, minimum Rust version and fuzz checks.
+The merge queue runs release-mode, minimum Rust version and budget checks; daily CI adds fuzzing.
 The published Nightly is checked on Apple silicon by
 [Nightly qualification](.github/workflows/nightly.yml). Run both with
 `workflow_dispatch` on main before a numbered release.
