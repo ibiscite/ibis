@@ -46,19 +46,19 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The YAML frontmatter as JSON. It covers what `SKILL.md` holds: `key: value`
-/// lines and one level of nested keys; a test keeps the two in step.
+/// The YAML frontmatter as JSON. `SKILL.md` keeps to plain YAML: `key: value`
+/// lines and one level of nested keys, with no quotes, comments or flow or
+/// block values. A test holds it to that, so this reading is exact.
 fn frontmatter(skill: &str) -> Value {
     let mut fields = Map::new();
     let mut nested: Option<(String, Map<String, Value>)> = None;
     let body = skill.strip_prefix("---\n").and_then(|rest| rest.split_once("\n---\n"));
     for line in body.map_or("", |(yaml, _)| yaml).lines() {
-        let indented = line.starts_with("  ");
-        let Some((key, value)) = line.trim().split_once(':') else {
+        let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         let (key, value) = (key.trim().to_owned(), value.trim());
-        if indented {
+        if line.starts_with("  ") {
             if let Some((_, map)) = nested.as_mut() {
                 map.insert(key, json!(value));
             }

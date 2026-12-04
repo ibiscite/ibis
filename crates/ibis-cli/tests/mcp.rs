@@ -602,10 +602,24 @@ fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
     let mut expected = top.clone();
     expected.sort_unstable();
     assert_eq!(keys, expected);
+    // The server reads plain YAML only, so SKILL.md must stay plain: one
+    // `key: value` per line, one level of nesting, no quotes, comments, anchors,
+    // tags, flow or block values. Each value is then exactly its text.
     for line in yaml.lines().skip(1) {
-        let value = line.split_once(':').unwrap().1.trim();
+        let (key, value) = line
+            .split_once(':')
+            .unwrap_or_else(|| panic!("plain YAML only: {line}"));
+        let value = value.trim();
+        let indent = line.len() - line.trim_start().len();
         assert!(
-            !value.starts_with(['"', '\'', '[', '{', '|', '>']),
+            !key.trim().is_empty()
+                && (indent == 0 || indent == 2)
+                && !line.trim_start().starts_with('#')
+                && !value.contains(" #")
+                && !value.starts_with(['"', '\'', '[', '{', '|', '>', '&', '*', '!', '-', '?', '%', '@', '`'])
+                && value != "~"
+                && !["null", "true", "false", "yes", "no"].contains(&value.to_lowercase().as_str())
+                && value.parse::<f64>().is_err(),
             "plain YAML only: {line}"
         );
     }
