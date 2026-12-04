@@ -10,8 +10,7 @@ final class LibrarySourcesTests: XCTestCase {
         let engine = fixture.client()
         let libraries = LibrarySources()
         var state = StatusItemMenu.State(libraries: libraries)
-        let chosen = try await engine.chooseLibrary(fixture.library)
-        state.choseLibrary(chosen)
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
         let request = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
                                         reload: true, resume: nil, site: nil)
@@ -37,7 +36,7 @@ final class LibrarySourcesTests: XCTestCase {
         let engine = fixture.client()
         let libraries = LibrarySources()
         var state = StatusItemMenu.State(libraries: libraries)
-        state.choseLibrary(try await engine.chooseLibrary(fixture.library))
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
 
         let request = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
                                         reload: true, resume: nil, site: nil)
@@ -64,31 +63,58 @@ final class LibrarySourcesTests: XCTestCase {
     }
 
     @MainActor
-    func testPickerReplacementClearsSettingsReplacementError() async throws {
+    func testRefusedSettingsLibraryChoiceShowsEngineMessageUntilSuccess() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let libraries = LibrarySources()
-        var state = StatusItemMenu.State(libraries: libraries)
-        state.choseLibrary(try await engine.chooseLibrary(fixture.library))
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
+        let note = fixture.root.appendingPathComponent("Invented notes.txt")
+        try Data("Lanterns at North Quay".utf8).write(to: note)
+
+        do {
+            _ = try await libraries.replace(with: .file(note), using: engine)
+            return XCTFail("The engine accepted a non-library file.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(error.data.reason, .unknownFormat)
+            let message = try XCTUnwrap(libraries.replacementMessage)
+            XCTAssertFalse(message.isEmpty)
+            XCTAssertEqual(message, error.data.text)
+        }
+
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
+        XCTAssertEqual(libraries.saved?.file, fixture.library.path)
+        XCTAssertNil(libraries.replacementMessage)
+        XCTAssertNil(libraries.replacementProblem)
+    }
+
+    @MainActor
+    func testRefusedReplacementMessageStaysWithTheSavedLibrary() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let libraries = LibrarySources()
+        _ = try await libraries.replace(with: .file(fixture.library), using: engine)
         let damaged = fixture.root.appendingPathComponent("Damaged.csljson")
         try Data("{".utf8).write(to: damaged)
 
-        libraries.beginReplacement()
         do {
-            _ = try await engine.chooseLibrary(damaged)
-            XCTFail("The engine accepted a damaged replacement.")
-        } catch {
-            libraries.rejectReplacement(error)
+            _ = try await libraries.replace(with: .file(damaged), using: engine)
+            return XCTFail("The engine accepted a damaged replacement.")
+        } catch let error as EngineClient.Rejected {
+            XCTAssertEqual(libraries.replacementMessage, error.data.text)
         }
-        libraries.finishReplacement()
+        let message = try XCTUnwrap(libraries.replacementMessage)
+        let replacement = fixture.root.appendingPathComponent("New collection.csljson")
+        try FileManager.default.moveItem(at: fixture.library, to: replacement)
+        libraries.read(try await engine.readSettings().libraries.first)
+        XCTAssertEqual(libraries.saved?.missing, true)
+        XCTAssertEqual(libraries.replacementMessage, message)
         XCTAssertNotNil(libraries.replacementProblem)
         XCTAssertEqual(libraries.saved?.file, fixture.library.path)
 
-        let replacement = fixture.root.appendingPathComponent("New collection.csljson")
-        try FileManager.default.copyItem(at: fixture.library, to: replacement)
-        state.choseLibrary(try await engine.chooseLibrary(replacement))
+        libraries.read(try await fixture.client().chooseLibrary(replacement).libraries.first)
         XCTAssertEqual(libraries.saved?.file, replacement.path)
-        XCTAssertNil(libraries.replacementProblem)
+        XCTAssertNil(libraries.replacementMessage)
     }
 }
