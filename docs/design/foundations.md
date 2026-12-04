@@ -1,6 +1,6 @@
 # Foundations
 
-The values every part reads, in [`tokens.css`](../../apps/desktop/src/tokens.css); principles and the model are in [design](../design.md).
+Use system values in native shells. The website palette is in [tokens.css](../../website/shared/tokens.css).
 
 ## Tokens
 

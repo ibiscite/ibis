@@ -242,7 +242,7 @@ commit=$(git rev-list --reverse --no-merges "origin/main..$sha" | sed -n '1p')
 [ -n "$commit" ] || { echo 'No non-merge commits to land.'; exit 2; }
 title=${title_arg:-$(git show -s --format=%s "$commit")}
 if [ -n "$number" ]; then title=$(gh pr view "$number" --repo "$repo" --json title --jq .title); fi
-node scripts/pr-lint.mjs --title "$title" --branch "$branch" --base origin/main
+node scripts/pr-lint.mjs --title "$title" --branch "$branch"
 # While main's latest finished push CI failed, only a fix or a revert lands. An unreadable state does not block.
 red=$(gh api "repos/$repo/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=1" \
   --jq '.workflow_runs[0] | select(.conclusion == "failure" or .conclusion == "timed_out") | .html_url') || red=''

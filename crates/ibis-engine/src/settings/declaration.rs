@@ -7,8 +7,6 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
-pub mod tauri;
-
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsPage")]
 pub struct Page<C = Control> {

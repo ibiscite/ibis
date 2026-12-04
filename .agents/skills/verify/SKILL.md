@@ -19,10 +19,6 @@ data only (`fixtures/`), never a real library.
   ```
   Check the exit code, the JSON shape against `ibis schema COMMAND`, and the
   human output's words.
-- **Desktop app (Tauri) look:** `pnpm -C apps/desktop canvas` renders every
-  scenario to `apps/desktop/dist-canvas/pictures`; `pnpm -C apps/desktop contact`
-  makes one contact sheet. Look at the pictures for the screens you changed, in
-  light and dark.
 - **Native Mac app** (`native/macos`): on the Mac, `bash scripts/native-macos.sh shots` saves
   every review state from the invented review library.
 - **Installed nightly on a Mac:** `bash scripts/hands-on-macos.sh --journey`

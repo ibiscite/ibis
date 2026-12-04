@@ -22,13 +22,7 @@ Exact upstream revisions and hashes are in `crates/ibis-csl/vendor/manifest.json
 and `crates/ibis-sources/vendor/zotero/manifest.json` in the source.
 
 Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time:
-the copyright and licence text of every Rust crate and npm package compiled into
-the `ibis` program and the desktop app.
-
-The desktop interface uses **Project Fluent** (`@fluent/bundle` 0.19.1 and
-`@fluent/syntax` 0.19.0), Copyright Project Fluent Authors, under Apache License
-2.0 ([upstream licence](https://github.com/projectfluent/fluent.js/blob/main/LICENSE)).
-Exact package versions and integrity hashes are in `apps/desktop/pnpm-lock.yaml`.
+the copyright and licence text of the Rust crates compiled into Ibis.
 
 Ibis's CSL conformance test driver adapts code from Frank Bennett's
 `citeproc-test-runner` under the MIT License.

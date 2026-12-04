@@ -51,3 +51,5 @@ Superseded by [0075](0075-solo-project.md), which retires the review gate.
 - **Apple Developer ID is deferred.** The Mac Nightly stays self-signed.
 - **Review changes that can harm people or are hard to undo.** Superseded by
   [0075](0075-solo-project.md): the review is a habit, not a CI gate.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

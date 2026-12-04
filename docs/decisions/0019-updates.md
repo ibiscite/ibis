@@ -42,3 +42,5 @@ open). Ibis compares the Accessibility grant before and after the update and
 asks again when it was lost.
 
 **Amended** 2026-11-30 by [0071](0071-native-consolidation.md).
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).

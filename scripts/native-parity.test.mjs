@@ -8,14 +8,12 @@ import { fileURLToPath } from "node:url";
 import { openOutcomes, renderLedger, validateLedger } from "./native-parity.mjs";
 
 const script = fileURLToPath(new URL("native-parity.mjs", import.meta.url));
-const existing = (path) => ["apps/desktop/src/App.tsx", "native/linux/src/main.rs"].includes(path);
+const existing = (path) => path === "native/linux/src/main.rs";
 const fixture = () => ({
-  baselineCommit: "f".repeat(40),
   sections: [{
     section: "Deliver a citation",
     outcomes: [{
       outcome: "Copy a citation.",
-      tauri: "apps/desktop/src/App.tsx",
       macos: { state: "open", note: "Waiting for proof." },
       windows: { state: "dropped", reason: "The maintainer retired the feature." },
       linux: { state: "kept", path: "native/linux/src/main.rs" },
@@ -23,9 +21,9 @@ const fixture = () => ({
   }],
 });
 
-test("the generator renders each outcome, its source, and the three decisions", () => {
+test("the generator renders each outcome and the three decisions", () => {
   const page = renderLedger(validateLedger(fixture(), existing));
-  assert.match(page, /\| Copy a citation\. \| \[Baseline\]\(https:\/\/github\.com\/ibiscite\/ibis\/blob\/f{40}\/apps\/desktop\/src\/App\.tsx\) \| Open\. Waiting for proof\. \| Dropped\. The maintainer retired the feature\. \| \[Kept\]\(\.\.\/native\/linux\/src\/main\.rs\) \|/);
+  assert.match(page, /\| Copy a citation\. \| Open\. Waiting for proof\. \| Dropped\. The maintainer retired the feature\. \| \[Kept\]\(\.\.\/native\/linux\/src\/main\.rs\) \|/);
 });
 
 test("the native parity page matches its ledger", () => {

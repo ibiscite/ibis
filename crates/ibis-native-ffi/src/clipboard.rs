@@ -42,25 +42,15 @@ const SAVE_BUDGET: Duration = Duration::from_millis(50);
 pub(crate) const GIVE_BACK_AFTER: Duration = Duration::from_secs(1);
 
 /// The UTF-8 HTML representation used by macOS clipboard readers.
-pub fn macos_html(fragment: &str) -> String {
+fn macos_html(fragment: &str) -> String {
     // Without the charset declaration AppKit may guess a legacy encoding.
     format!(
         r#"<html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"></head><body>{fragment}</body></html>"#
     )
 }
 
-/// Publish the engine's representations and prove the pasteboard is still ours.
-/// Returns no count if another process changed ownership during the write.
-/// The Tauri app's writer, which restores no clipboard. Only its `desktop`
-/// feature builds it, so the native app writes only through [`publish_own`].
-#[cfg(feature = "desktop")]
-pub fn publish_macos(board: &NSPasteboard, content: ClipboardContent<'_>) -> Result<Option<isize>, String> {
-    publish(board, content, false)
-}
-
 /// Every clipboard write of a citation; a `transient` one is marked for
-/// clipboard managers to skip. It records nothing, so only [`publish_own`]
-/// and the Tauri app's `publish_macos` call it.
+/// clipboard managers to skip. [`publish_own`] records its change count.
 fn publish(board: &NSPasteboard, content: ClipboardContent<'_>, transient: bool) -> Result<Option<isize>, String> {
     let failed = || "The clipboard could not be written.".to_owned();
     let owned_count = board.clearContents();

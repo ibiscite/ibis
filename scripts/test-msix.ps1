@@ -1,4 +1,4 @@
-# Preview's Store package check (preview.yml), from the repository root, after
+# Store package check, from the repository root, after
 # scripts/build-msix.ps1: install a signed copy of store/Ibis-Windows.msix the
 # way the Store would, run the ibis command through its alias, start the app
 # from Start's entry and check it runs from the package, then remove it all.
@@ -14,7 +14,7 @@ function Get-SdkTool([string]$Name) {
   $tool.FullName
 }
 
-$work = Join-Path $env:RUNNER_TEMP 'msix-test'
+$work = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Force $work | Out-Null
 $package = Join-Path $work 'Ibis.msix'
 Copy-Item store/Ibis-Windows.msix $package
@@ -56,7 +56,7 @@ try {
   $deadline = (Get-Date).AddSeconds(60)
   do {
     Start-Sleep -Seconds 2
-    $app = Get-Process ibis-desktop -ErrorAction SilentlyContinue |
+    $app = Get-Process IbisPicker -ErrorAction SilentlyContinue |
       Where-Object { $_.Path -like "$($installed.InstallLocation)\*" } | Select-Object -First 1
   } until ($app -or (Get-Date) -gt $deadline)
   if (-not $app) { throw 'The app did not start from its package.' }
@@ -68,4 +68,5 @@ try {
   if ($installed) { Remove-AppxPackage -Package $installed.PackageFullName }
   if ($trusted) { Remove-Item "Cert:\LocalMachine\TrustedPeople\$($trusted.Thumbprint)" }
   Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)"
+  Remove-Item $work -Recurse -Force
 }

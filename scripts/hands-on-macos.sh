@@ -193,7 +193,7 @@ reuse_staged_app() {
 
 run_journey() {
   no_links "$dir/journey" || return 1
-  python3 "$scripts/smoke-native.py" --journey --app "$app" \
+  python3 "$scripts/smoke-native.py" --app "$app" \
     --identifier "$identifier" --output "$dir/journey"
 }
 
