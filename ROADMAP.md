@@ -67,10 +67,13 @@ and interface work follows or runs alongside
 
 ## Milestones
 
-The work runs in this order ([0073](docs/decisions/0073-milestones-and-zotero-documents.md)).
-Each foundation lands just before the first feature that needs it. When items
-compete, reliability of an existing flow wins over new breadth
-([0072](docs/decisions/0072-standards-and-reliability-first.md)), and the first
+The milestones say what each release contains. The work runs in parallel
+lanes over one engine ([0076](docs/decisions/0076-lanes-and-thin-clients.md)):
+main and CI, the core contract, documents (editable Word and LibreOffice
+citations, brought forward from M3) and AI surfaces start now; shell features
+wait only for finished rows and text from the engine. The tracking issue
+holds each lane's order. Each foundation lands just before the first feature
+that needs it, and the first
 person to serve is an academic writing in LaTeX or Markdown; Ibis should feel
 like an invisible utility: summon, cite, gone, with depth only when asked. The
 tracking issue holds the order.
