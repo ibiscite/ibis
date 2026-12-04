@@ -975,6 +975,29 @@ stops if MCP is unavailable and requires confirmation of partial/typo matches.
 The skill directory can also be copied to a client's skill folder. Marketplace
 or directory approval is not established by the repository configuration.
 
+### MCP Bundle and Registry listing
+
+`node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb ibis-macOS-*.tar.gz` makes an
+[MCP Bundle](https://github.com/modelcontextprotocol/mcpb) from release CLI
+archives: the `ibis` command (one universal binary from the two macOS
+archives), its licence and notices, the icon and
+[the manifest](../plugins/ibis/mcpb/manifest.json) with the release version.
+Opening the file in Claude Desktop installs `ibis mcp --app-libraries`
+without editing any configuration. `node scripts/mcpb.mjs server DIR` prints
+the MCP Registry entry, `server.json`, for the bundles in `DIR`, with each
+one's SHA-256, which clients check before installing.
+
+Releases do not attach bundles yet, and nothing is published to the registry.
+Publishing needs an owner of the `ibiscite` organization, whose namespace is
+`io.github.ibiscite`:
+
+```sh
+node scripts/mcpb.mjs server dist > server.json
+mcp-publisher validate
+mcp-publisher login github
+mcp-publisher publish
+```
+
 Settings backup/restore instructions live in
 [moving to a new computer](moving-to-a-new-computer.md).
 
