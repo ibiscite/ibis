@@ -362,9 +362,6 @@ fn incomplete_bibliography_editors_refuse_the_document_even_with_complete_author
     assert!(!folder.path("final.docx").exists());
 }
 
-#[path = "document_format/word.rs"]
-mod word;
-
 #[test]
 fn a_word_or_opendocument_draft_is_checked_like_a_text_manuscript() {
     use ibis_engine::{CheckRequest, CheckResult, DocumentProblem, ManuscriptKind};
