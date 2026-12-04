@@ -2,6 +2,9 @@
 import os
 from pathlib import Path
 import re
+import signal
+import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -70,7 +73,45 @@ def engine_child(app):
     return Path(f"/proc/{app.pid}/task/{app.pid}/children").read_text().split()
 
 
-def exercise(binary, fixture, drive, close_key):
+def daemon_pid(profile):
+    for endpoint in (Path(profile) / "run" / "ibis").glob("*.sock"):
+        with socket.socket(socket.AF_UNIX) as client:
+            try:
+                client.connect(str(endpoint))
+            except (FileNotFoundError, ConnectionRefusedError):
+                continue
+            pid, _, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+            return pid
+    return None
+
+
+def recover(binary, app, window, frame, profile, environment, citation):
+    expected = citation("Example2026")
+    search = named(frame, say("picker-search-label"))
+    wait(lambda: search.queryText().getText(0, -1) == "", "the first copy did not clear Search")
+    type_text("Synthetic signals")
+    wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
+         "the picker did not show its first preview")
+    output("xdotool", "windowminimize", "--sync", window)
+    daemon = wait(lambda: daemon_pid(profile), "the picker did not start a warm daemon")
+    os.kill(daemon, signal.SIGTERM)
+    wait(lambda: daemon_pid(profile) is None, "the warm daemon did not exit")
+    old_child, = engine_child(app)
+    subprocess.run([binary], env=environment, check=True, timeout=5)
+    wait(lambda: (pid := daemon_pid(profile)) and pid != daemon, "summoning did not restart the daemon")
+    wait(lambda: (children := engine_child(app)) and old_child not in children, "the old relay did not exit")
+    output("xdotool", "windowactivate", "--sync", window)
+    wait(lambda: (entry := named(frame, say("picker-search-label")))
+         and entry.getState().contains(pyatspi.STATE_FOCUSED)
+         and named(frame, expected), "the reopened picker did not restore Search and its preview")
+    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before recovery copy",
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    key("Return")
+    wait(lambda: clipboard() == expected.encode(), "the reopened picker did not copy")
+    print(f"Minimize, terminate daemon, summon and Return copied: {expected}")
+
+
+def exercise(binary, fixture, drive, close_key, restart=False):
     with tempfile.TemporaryDirectory(prefix="ibis-gtk-check-") as profile:
         runtime = Path(profile) / "run"
         runtime.mkdir(mode=0o700)
@@ -109,10 +150,17 @@ def exercise(binary, fixture, drive, close_key):
                                   *(format_args or ("--style", "apa")), env=environment)
 
                 drive(frame, citation)
+                if restart:
+                    recover(binary, app, window, frame, profile, environment, citation)
+                relay, = engine_child(app)
                 key(close_key)
                 assert app.wait(timeout=5) == 0
-                wait(lambda: not Path(f"/proc/{child}").exists(), "closing the window left the picker engine running")
+                wait(lambda: not Path(f"/proc/{relay}").exists(), "closing the window left the picker relay running")
+                if restart:
+                    assert daemon_pid(profile), "closing the window stopped the warm engine"
             finally:
+                if daemon := daemon_pid(profile):
+                    os.kill(daemon, signal.SIGTERM)
                 if app.poll() is None:
                     app.terminate()
                     app.wait(timeout=5)
@@ -232,7 +280,7 @@ if __name__ == "__main__":
                 ["xclip", "-selection", "clipboard", "-in"], input="clipboard sentinel", text=True, check=True,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
             )
-            exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4")
+            exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
             exercise(
                 build, "website/sample.bib",
@@ -241,7 +289,7 @@ if __name__ == "__main__":
                 ),
                 "Escape",
             )
-            print("No stale clipboard write. A second launch reused each window and engine. Both engines exited.")
+            print("No stale clipboard write. A second launch reused each window and engine. The picker relays exited.")
         finally:
             wm.terminate()
             wm.wait(timeout=5)

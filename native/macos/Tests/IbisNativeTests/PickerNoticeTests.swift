@@ -51,6 +51,45 @@ final class PickerNoticeTests: XCTestCase {
     }
 
     @MainActor
+    func testEveryReturnDoesWhatTheFooterSaid() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        var decision = IbisNoPermission
+        var grants: [Bool] = []
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
+            grants.append(grant.paste)
+            return 0
+        }, nativePasteDecision: { _, _, _ in decision })
+        defer { store.dismiss() }
+        let paste = PickerWords.text(.paste, "TextEdit")
+
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lantern")
+        try await eventually { store.settled && store.canRun(.deliver) }
+        XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
+
+        // Access arrives after the footer said Copy; every clipboard write then fails.
+        decision = IbisPasted
+        store.deliver()
+        try await eventually { grants.count == 1 }
+        // Return again the moment the first finishes, while the footer is still catching up.
+        while store.isDelivering { await Task.yield() }
+        let shown = store.deliveryTitle
+        XCTAssertFalse(store.settled, "The footer is still waiting for the engine")
+        store.deliver()
+        try await eventually { grants.count == 2 && !store.isDelivering && !store.returnPending }
+        XCTAssertEqual(grants, [false, shown == paste], "Footer said \(shown)")
+
+        try await eventually(details: "The open picker must show the paste the next Return does.") {
+            store.settled && store.deliveryTitle == paste
+        }
+        store.deliver()
+        try await eventually { grants.count == 3 && !store.isDelivering }
+        XCTAssertEqual(grants.last, true)
+    }
+
+    @MainActor
     func testOptionReturnDeliversBeforeShownReplyAndIgnoresItsDisconnect() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -97,6 +136,25 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertEqual(grants, [false])
         store.dismiss()
         try await store.waitForDismissal()
+    }
+
+    @MainActor
+    func testAStagedUpdateOffersRestartUntilItIsGone() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.pinnedDestination = ("Invented Writer", nil, IbisPasted)
+        defer { store.dismiss() }
+        store.offerUpdate(true)
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.libraryReady && store.settled && store.engineNotice?.prompt == .restartToUpdate }
+        store.dismiss()
+        try await store.waitForDismissal()
+
+        store.offerUpdate(false)
+        store.present(app: "com.example.invented-writer")
+        try await eventually { store.libraryReady && store.settled }
+        XCTAssertNotEqual(store.engineNotice?.prompt, .restartToUpdate)
     }
 
     @MainActor

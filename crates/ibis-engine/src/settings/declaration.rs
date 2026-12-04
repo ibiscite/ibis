@@ -1,56 +1,106 @@
-//! The settings rows that shells render and index.
+//! The Settings window every shell draws: panes, groups, rows, help lines and
+//! search words. Each shell has one renderer per control kind, so a setting
+//! declared here needs no shell code on any system.
 use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, SearchGlyph};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
 use schemars::JsonSchema;
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+/// One pane in the sidebar.
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsPage")]
-pub struct Page<C = Control> {
+pub struct Page {
     pub id: PageId,
     pub title: &'static str,
-    pub groups: Vec<Group<C>>,
+    /// An SF Symbol on the Mac, a WinUI `Symbol` on Windows, an icon name on Linux.
+    pub symbol: &'static str,
+    pub groups: Vec<Group>,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "SettingsGroup")]
-pub struct Group<C = Control> {
+pub struct Group {
     pub id: &'static str,
     pub title: Option<&'static str>,
-    pub rows: Vec<Row<C>>,
+    /// A line under the group.
+    pub footer: Option<&'static str>,
+    pub rows: Vec<Row>,
 }
 
 #[derive(Serialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 #[schemars(rename = "SettingsRow")]
-pub struct Row<C = Control> {
+pub struct Row {
     pub id: RowId,
     pub label: &'static str,
+    /// One short sentence shown under the control.
+    pub help_line: &'static str,
+    /// The whole explanation, shown as a tooltip. It may be the help line.
     pub help: &'static str,
+    /// More words search finds this row by, beside its label, help and choices.
     pub search_words: &'static [&'static str],
-    pub control: C,
+    pub control: Control,
     pub binding: Binding,
+    /// The row is dimmed while this does not hold.
+    pub enabled_when: Option<Condition>,
     pub capability: Capability,
 }
 
+/// What a row draws. Each shell has one renderer per kind.
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 #[schemars(rename = "SettingsControl")]
 pub enum Control {
-    Switch {
+    Toggle {
         default: bool,
     },
-    ShortcutRecorder,
-    LibraryList,
-    PermissionStatus,
     Choice {
         options: &'static [OptionLabel],
         default: &'static str,
         style: ChoiceStyle,
     },
+    /// The opening shortcut. Where the shell cannot record one it shows the
+    /// shortcut, and `unavailable` when the system refuses it.
+    Shortcut {
+        recordable: bool,
+        unavailable: Option<&'static str>,
+    },
+    /// The libraries Ibis searches, each with its status and fix.
+    Library,
+    /// A system fact the shell reports, in words the engine chose for each state.
+    Status {
+        states: &'static [StatusState],
+    },
+    /// A line of text the person types.
+    Text {
+        placeholder: Option<&'static str>,
+    },
+    /// A button that runs the row's action.
+    Action {
+        button: &'static str,
+    },
+}
+
+/// One state of a status row. `{IBIS_VALUE}` in its text stands for a value
+/// the shell fills in, such as a time.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsStatusState")]
+pub struct StatusState {
+    pub id: &'static str,
+    pub text: &'static str,
+    /// The button the row shows in this state, if any.
+    pub action: Option<StatusAction>,
+}
+
+/// A button in a status row: what it does and its words.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "SettingsStatusAction")]
+pub struct StatusAction {
+    pub id: Action,
+    pub label: &'static str,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -61,6 +111,7 @@ pub enum ChoiceStyle {
     Segmented,
 }
 
+/// Where a row's value lives: a saved preference, a fact the shell owns, or an action.
 #[derive(Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 #[schemars(rename = "SettingsBinding")]
@@ -70,13 +121,96 @@ pub enum Binding {
     Action { key: Action },
 }
 
+/// When a row can be changed.
+#[derive(Serialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+#[schemars(rename = "SettingsCondition")]
+pub enum Condition {
+    /// A switch preference is on.
+    On { key: Preference },
+}
+
+/// Every pane Settings can show, in sidebar order. A pane without rows on a
+/// system is left out there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsPageId")]
 pub enum PageId {
     General,
     Libraries,
+    Citations,
+    Shortcuts,
+    Permissions,
+    Ai,
+    Updates,
     Appearance,
+    Advanced,
+}
+
+impl PageId {
+    pub const ALL: [Self; 9] = [
+        Self::General,
+        Self::Libraries,
+        Self::Citations,
+        Self::Shortcuts,
+        Self::Permissions,
+        Self::Ai,
+        Self::Updates,
+        Self::Appearance,
+        Self::Advanced,
+    ];
+
+    const fn title(self) -> &'static str {
+        match self {
+            Self::General => "settings-general",
+            Self::Libraries => "picker-native-settings-libraries",
+            Self::Citations => "settings-citations",
+            Self::Shortcuts => "settings-shortcuts",
+            Self::Permissions => "settings-permissions",
+            Self::Ai => "settings-ai",
+            Self::Updates => "settings-updates",
+            Self::Appearance => "settings-look",
+            Self::Advanced => "settings-advanced-title",
+        }
+    }
+
+    const fn symbol(self, platform: Platform) -> &'static str {
+        match platform {
+            Platform::MacOS => match self {
+                Self::General => "gearshape",
+                Self::Libraries => "books.vertical",
+                Self::Citations => "quote.opening",
+                Self::Shortcuts => "keyboard",
+                Self::Permissions => "hand.raised",
+                Self::Ai => "sparkles",
+                Self::Updates => "arrow.triangle.2.circlepath",
+                Self::Appearance => "circle.lefthalf.filled",
+                Self::Advanced => "slider.horizontal.3",
+            },
+            Platform::Windows => match self {
+                Self::General => "Setting",
+                Self::Libraries => "Library",
+                Self::Citations => "Comment",
+                Self::Shortcuts => "Keyboard",
+                Self::Permissions => "Permissions",
+                Self::Ai => "World",
+                Self::Updates => "Sync",
+                Self::Appearance => "Font",
+                Self::Advanced => "Repair",
+            },
+            Platform::Linux => match self {
+                Self::General => "preferences-system-symbolic",
+                Self::Libraries => "folder-documents-symbolic",
+                Self::Citations => "accessories-text-editor-symbolic",
+                Self::Shortcuts => "input-keyboard-symbolic",
+                Self::Permissions => "security-high-symbolic",
+                Self::Ai => "network-workgroup-symbolic",
+                Self::Updates => "software-update-available-symbolic",
+                Self::Appearance => "preferences-desktop-theme-symbolic",
+                Self::Advanced => "preferences-other-symbolic",
+            },
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -89,12 +223,14 @@ pub enum RowId {
     PasteAccess,
     LoginItem,
     Library,
+    Updates,
+    AutomaticUpdates,
     Appearance,
-    SearchGlyph,
     Density,
     LargerText,
 }
 
+/// What a system must offer for a row to be declared there.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(rename = "SettingsCapability")]
@@ -103,6 +239,7 @@ pub enum Capability {
     NativePaste,
     LoginItem,
     PickerAppearance,
+    Updates,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -112,6 +249,10 @@ pub enum Native {
     OpeningShortcut,
     PasteAccess,
     LoginItem,
+    // The updater's phase; its action checks now, installs a found update or restarts into a staged one.
+    Updates,
+    // Whether the updater installs new versions by itself.
+    AutomaticUpdates,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -119,7 +260,83 @@ pub enum Native {
 #[schemars(rename = "SettingsAction")]
 pub enum Action {
     ChooseLibrary,
+    AllowPaste,
+    CheckForUpdates,
+    InstallUpdate,
+    RestartToUpdate,
 }
+
+/// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
+const PASTE_ACCESS: &[StatusState] = &[
+    StatusState {
+        id: "allowed",
+        text: "picker-native-settings-paste-ready",
+        action: None,
+    },
+    StatusState {
+        id: "needed",
+        text: "picker-native-settings-paste-access-needed",
+        action: Some(StatusAction {
+            id: Action::AllowPaste,
+            label: "general-paste-open",
+        }),
+    },
+    StatusState {
+        id: "copying",
+        text: "picker-native-paste-copy-mode",
+        action: None,
+    },
+];
+
+const CHECK_NOW: StatusAction = StatusAction {
+    id: Action::CheckForUpdates,
+    label: "settings-updates-check-now",
+};
+
+/// The updater as the shell finds it.
+const UPDATES: &[StatusState] = &[
+    StatusState {
+        id: "never",
+        text: "settings-updates-never",
+        action: Some(CHECK_NOW),
+    },
+    StatusState {
+        id: "checked",
+        text: "settings-updates-checked",
+        action: Some(CHECK_NOW),
+    },
+    StatusState {
+        id: "checking",
+        text: "settings-updates-checking",
+        action: None,
+    },
+    StatusState {
+        id: "available",
+        text: "settings-updates-available",
+        action: Some(StatusAction {
+            id: Action::InstallUpdate,
+            label: "settings-updates-install",
+        }),
+    },
+    StatusState {
+        id: "downloading",
+        text: "settings-updates-downloading",
+        action: None,
+    },
+    StatusState {
+        id: "failed",
+        text: "settings-updates-failed",
+        action: Some(CHECK_NOW),
+    },
+    StatusState {
+        id: "ready",
+        text: "settings-updates-ready",
+        action: Some(StatusAction {
+            id: Action::RestartToUpdate,
+            label: "settings-updates-restart",
+        }),
+    },
+];
 
 /// A preference's label in the catalogue.
 pub const fn label_id(preference: Preference) -> &'static str {
@@ -128,22 +345,11 @@ pub const fn label_id(preference: Preference) -> &'static str {
 
 /// Every preference in the declaration has exactly one row definition.
 const fn row(preference: Preference) -> Row {
-    let (id, label, help, search_words, control, capability) = match preference {
-        Preference::SearchGlyph => (
-            RowId::SearchGlyph,
-            "picker-native-search-glyph",
-            "picker-native-search-glyph-help",
-            &["picker-native-search-glyph-words"] as &[_],
-            Control::Choice {
-                options: SearchGlyph::OPTIONS,
-                default: SearchGlyph::DEFAULT.id(),
-                style: ChoiceStyle::Menu,
-            },
-            Capability::Always,
-        ),
+    let (id, label, help_line, help, search_words, control, enabled_when, capability) = match preference {
         Preference::Appearance => (
             RowId::Appearance,
             "look-appearance",
+            "look-appearance-description",
             "look-appearance-description",
             &["settings-appearance-words"] as &[_],
             Control::Choice {
@@ -151,163 +357,251 @@ const fn row(preference: Preference) -> Row {
                 default: Appearance::DEFAULT.id(),
                 style: ChoiceStyle::Segmented,
             },
+            None,
             Capability::PickerAppearance,
         ),
         Preference::Density => (
             RowId::Density,
             "picker-native-density",
             "general-rows-description",
-            &[] as &[_],
+            "general-rows-description",
+            &["settings-density-words"] as &[_],
             Control::Choice {
                 options: Density::OPTIONS,
                 default: Density::DEFAULT.id(),
                 style: ChoiceStyle::Menu,
             },
+            None,
             Capability::PickerAppearance,
         ),
         Preference::LargerText => (
             RowId::LargerText,
             "backup-setting-larger-text",
+            "look-text-size-line",
             "look-text-size-description",
             &["look-text-size", "shortcuts-action-text-size"] as &[_],
-            Control::Switch {
+            Control::Toggle {
                 default: DEFAULTS.larger_text,
             },
+            None,
             Capability::PickerAppearance,
         ),
         Preference::Paste => (
             RowId::Paste,
             "general-paste-label",
             "general-paste-description",
+            "general-paste-description",
             &["settings-paste-words"] as &[_],
-            Control::Switch {
+            Control::Toggle {
                 default: DEFAULTS.paste,
             },
+            None,
             Capability::NativePaste,
         ),
         Preference::GiveBackClipboard => (
             RowId::GiveBackClipboard,
             "picker-native-settings-give-back",
+            "picker-native-settings-give-back-line",
             "picker-native-settings-give-back-description",
             &["picker-native-settings-give-back-words"] as &[_],
-            Control::Switch {
+            Control::Toggle {
                 default: DEFAULTS.give_back_clipboard,
             },
+            // Ibis puts the clipboard back only after it pastes.
+            Some(Condition::On { key: Preference::Paste }),
             Capability::NativePaste,
         ),
     };
     Row {
         id,
         label,
+        help_line,
         help,
         search_words,
         control,
         binding: Binding::Preference { key: preference },
+        enabled_when,
         capability,
     }
 }
 
-fn pages() -> Vec<Page> {
-    vec![
-        Page {
-            id: PageId::General,
-            title: "settings-general",
-            groups: vec![
-                Group {
-                    id: "opening",
-                    title: Some("settings-shortcuts"),
-                    rows: vec![Row {
-                        id: RowId::Shortcut,
-                        label: "picker-native-open",
-                        help: "shortcuts-description",
-                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
-                        control: Control::ShortcutRecorder,
-                        binding: Binding::Native {
-                            key: Native::OpeningShortcut,
-                        },
-                        capability: Capability::Always,
-                    }],
-                },
-                Group {
-                    id: "delivery",
-                    title: Some("general-paste-title"),
-                    rows: vec![
-                        row(Preference::Paste),
-                        row(Preference::GiveBackClipboard),
-                        Row {
-                            id: RowId::PasteAccess,
-                            label: "picker-native-settings-paste-access",
-                            help: "general-paste-guide-why",
-                            search_words: &["settings-paste-words"],
-                            control: Control::PermissionStatus,
-                            binding: Binding::Native {
-                                key: Native::PasteAccess,
-                            },
-                            capability: Capability::NativePaste,
-                        },
-                    ],
-                },
-                Group {
-                    id: "startup",
-                    title: None,
-                    rows: vec![Row {
+/// A row bound to a fact the shell owns.
+struct Fact {
+    id: RowId,
+    label: &'static str,
+    help_line: &'static str,
+    help: &'static str,
+    search_words: &'static [&'static str],
+    control: Control,
+    key: Native,
+    capability: Capability,
+}
+
+impl From<Fact> for Row {
+    fn from(fact: Fact) -> Self {
+        Self {
+            id: fact.id,
+            label: fact.label,
+            help_line: fact.help_line,
+            help: fact.help,
+            search_words: fact.search_words,
+            control: fact.control,
+            binding: Binding::Native { key: fact.key },
+            enabled_when: None,
+            capability: fact.capability,
+        }
+    }
+}
+
+const fn group(id: &'static str, title: Option<&'static str>, rows: Vec<Row>) -> Group {
+    Group {
+        id,
+        title,
+        footer: None,
+        rows,
+    }
+}
+
+/// The rows of one pane on `platform`, before rows it cannot offer are left out.
+fn groups(page: PageId, platform: Platform) -> Vec<Group> {
+    match page {
+        PageId::General => vec![
+            group(
+                "delivery",
+                Some("general-paste-title"),
+                vec![row(Preference::Paste), row(Preference::GiveBackClipboard)],
+            ),
+            group(
+                "startup",
+                Some("settings-startup"),
+                vec![
+                    Fact {
                         id: RowId::LoginItem,
                         label: "general-login-label",
+                        help_line: "general-login-description",
                         help: "general-login-description",
                         search_words: &["settings-startup-words"],
-                        control: Control::Switch { default: false },
-                        binding: Binding::Native { key: Native::LoginItem },
+                        control: Control::Toggle { default: false },
+                        key: Native::LoginItem,
                         capability: Capability::LoginItem,
-                    }],
-                },
-            ],
-        },
-        Page {
-            id: PageId::Libraries,
-            title: "picker-native-settings-libraries",
-            groups: vec![Group {
-                id: "source",
-                title: None,
-                rows: vec![Row {
-                    id: RowId::Library,
-                    label: "picker-library-region",
-                    help: "picker-native-settings-library-description",
-                    search_words: &[
-                        "picker-find-source-unnamed",
-                        "picker-native-settings-replace-library",
-                        "picker-native-settings-session-source",
-                        "palette-words-choose-source",
-                    ],
-                    control: Control::LibraryList,
-                    binding: Binding::Action {
-                        key: Action::ChooseLibrary,
-                    },
-                    capability: Capability::Always,
-                }],
-            }],
-        },
-        Page {
-            id: PageId::Appearance,
-            title: "settings-look",
-            groups: vec![Group {
-                id: "picker",
-                title: Some("picker-native-settings-picker"),
-                rows: vec![
-                    row(Preference::Appearance),
-                    row(Preference::SearchGlyph),
-                    row(Preference::Density),
-                    row(Preference::LargerText),
+                    }
+                    .into(),
                 ],
+            ),
+        ],
+        PageId::Libraries => vec![group(
+            "source",
+            None,
+            vec![Row {
+                id: RowId::Library,
+                label: "picker-library-region",
+                help_line: "picker-native-settings-library-description",
+                help: "picker-native-settings-library-description",
+                search_words: &[
+                    "picker-find-source-unnamed",
+                    "picker-native-settings-replace-library",
+                    "palette-words-choose-source",
+                ],
+                control: Control::Library,
+                binding: Binding::Action {
+                    key: Action::ChooseLibrary,
+                },
+                enabled_when: None,
+                capability: Capability::Always,
             }],
-        },
-    ]
+        )],
+        PageId::Shortcuts => {
+            // Only the Mac records a new shortcut; elsewhere the system's own settings change it.
+            let recordable = matches!(platform, Platform::MacOS);
+            let help = if recordable {
+                "shortcuts-description"
+            } else {
+                "settings-shortcut-line"
+            };
+            vec![group(
+                "opening",
+                None,
+                vec![
+                    Fact {
+                        id: RowId::Shortcut,
+                        label: "picker-native-open",
+                        help_line: "settings-shortcut-line",
+                        help,
+                        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
+                        control: Control::Shortcut {
+                            recordable,
+                            unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
+                        },
+                        key: Native::OpeningShortcut,
+                        capability: Capability::Always,
+                    }
+                    .into(),
+                ],
+            )]
+        }
+        PageId::Permissions => vec![group(
+            "paste",
+            None,
+            vec![
+                Fact {
+                    id: RowId::PasteAccess,
+                    label: "picker-native-settings-paste-access",
+                    help_line: "settings-paste-access-line",
+                    help: "general-paste-guide-why",
+                    search_words: &["settings-paste-words", "settings-permission-words"],
+                    control: Control::Status { states: PASTE_ACCESS },
+                    key: Native::PasteAccess,
+                    capability: Capability::NativePaste,
+                }
+                .into(),
+            ],
+        )],
+        PageId::Updates => vec![group(
+            "updates",
+            None,
+            vec![
+                Fact {
+                    id: RowId::Updates,
+                    label: "settings-updates-check",
+                    help_line: "settings-updates-check-description",
+                    help: "settings-updates-check-description",
+                    search_words: &["settings-updates-words"],
+                    control: Control::Status { states: UPDATES },
+                    key: Native::Updates,
+                    capability: Capability::Updates,
+                }
+                .into(),
+                Fact {
+                    id: RowId::AutomaticUpdates,
+                    label: "settings-updates-automatic",
+                    help_line: "settings-updates-automatic-line",
+                    help: "settings-updates-automatic-description",
+                    search_words: &["settings-updates-words"],
+                    control: Control::Toggle { default: true },
+                    key: Native::AutomaticUpdates,
+                    capability: Capability::Updates,
+                }
+                .into(),
+            ],
+        )],
+        PageId::Appearance => vec![group(
+            "picker",
+            Some("picker-native-settings-picker"),
+            vec![
+                row(Preference::Appearance),
+                row(Preference::Density),
+                row(Preference::LargerText),
+            ],
+        )],
+        PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
+    }
 }
 
 pub fn schema() -> schemars::Schema {
     schemars::schema_for!(Page)
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Platform {
     MacOS,
     Windows,
@@ -328,186 +622,83 @@ impl Platform {
     fn supports(self, capability: Capability) -> bool {
         match capability {
             Capability::Always => true,
-            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance => {
+            Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
             }
         }
     }
 
+    /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
     fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
-        catalogue::text_in(language, id, None, &[("platform", self.id())]).ok_or(DeclarationError::MissingWord(id))
+        catalogue::text_in(language, id, None, &[("platform", self.id()), ("value", VALUE)])
+            .ok_or(DeclarationError::MissingWord(id))
     }
 }
+
+const VALUE: &str = "{IBIS_VALUE}";
 
 /// Why a shell's Settings declaration could not be compiled.
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeclarationError {
     MissingWord(&'static str),
-    NoDesktopControl(RowId),
 }
 
 impl std::fmt::Display for DeclarationError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::MissingWord(id) => write!(f, "missing settings word {id}"),
-            Self::NoDesktopControl(row) => write!(f, "settings row {row:?} has no Windows or Linux control"),
         }
     }
 }
 
 #[derive(Serialize)]
-pub struct Declaration<C = Control> {
-    pub pages: Vec<Page<C>>,
+pub struct Declaration {
+    pub pages: Vec<Page>,
     pub words: BTreeMap<&'static str, String>,
 }
 
-/// The words the Windows and Linux opening-shortcut status shows when the system refuses the shortcut.
-const SHORTCUT_STATUS_WORDS: &[&str] = &["shortcuts-refusal-unavailable"];
-
-/// The controls the GTK and WinUI Settings windows can render.
-#[derive(Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "kebab-case")]
-#[schemars(rename = "SettingsControl")]
-pub enum DesktopControl {
-    ShortcutStatus,
-    LibraryList,
-    SearchGlyphChoice {
-        options: &'static [OptionLabel],
-        default: &'static str,
-    },
-}
-
 impl Control {
-    /// A row Windows or Linux supports but cannot draw is an error, never a row left out.
-    fn desktop(&self, row: RowId, binding: &Binding) -> Result<DesktopControl, DeclarationError> {
+    /// The words a control shows besides its row's label and help.
+    fn words(&self) -> Vec<&'static str> {
         match self {
-            Self::ShortcutRecorder => Ok(DesktopControl::ShortcutStatus),
-            Self::LibraryList => Ok(DesktopControl::LibraryList),
-            Self::Choice { options, default, .. } => match binding {
-                Binding::Preference {
-                    key: Preference::SearchGlyph,
-                } => Ok(DesktopControl::SearchGlyphChoice { options, default }),
-                Binding::Preference {
-                    key:
-                        Preference::Appearance
-                        | Preference::Density
-                        | Preference::LargerText
-                        | Preference::Paste
-                        | Preference::GiveBackClipboard,
-                }
-                | Binding::Native { .. }
-                | Binding::Action { .. } => Err(DeclarationError::NoDesktopControl(row)),
-            },
-            Self::Switch { .. } | Self::PermissionStatus => Err(DeclarationError::NoDesktopControl(row)),
+            Self::Choice { options, .. } => options.iter().map(|option| option.label).collect(),
+            Self::Status { states } => states
+                .iter()
+                .flat_map(|state| std::iter::once(state.text).chain(state.action.as_ref().map(|action| action.label)))
+                .collect(),
+            Self::Shortcut { unavailable, .. } => unavailable.iter().copied().collect(),
+            Self::Text { placeholder } => placeholder.iter().copied().collect(),
+            Self::Action { button } => vec![button],
+            Self::Toggle { .. } | Self::Library => Vec::new(),
         }
     }
 }
 
-pub fn desktop_schema() -> schemars::Schema {
-    schemars::schema_for!(Page<DesktopControl>)
-}
-
-/// Compile the declaration for GTK or WinUI using their renderable controls.
-pub fn desktop(platform: DesktopPlatform, language: Language) -> Result<Declaration<DesktopControl>, DeclarationError> {
-    let platform = Platform::from(platform);
-    let pages = platform_pages(platform)
+/// The panes a system shows: the rows it can offer, in groups and panes that are not empty.
+fn platform_pages(platform: Platform) -> Vec<Page> {
+    PageId::ALL
         .into_iter()
-        .map(|page| {
-            let groups = page
-                .groups
+        .filter_map(|id| {
+            let groups: Vec<_> = groups(id, platform)
                 .into_iter()
-                .map(|group| {
-                    let rows = group
-                        .rows
-                        .into_iter()
-                        .map(|row| {
-                            let control = row.control.desktop(row.id, &row.binding)?;
-                            let help = match control {
-                                DesktopControl::ShortcutStatus => "shortcuts-action-open",
-                                DesktopControl::LibraryList | DesktopControl::SearchGlyphChoice { .. } => row.help,
-                            };
-                            Ok(Row {
-                                id: row.id,
-                                label: row.label,
-                                help,
-                                search_words: row.search_words,
-                                control,
-                                binding: row.binding,
-                                capability: row.capability,
-                            })
-                        })
-                        .collect::<Result<_, _>>()?;
-                    Ok(Group {
-                        id: group.id,
-                        title: group.title,
-                        rows,
-                    })
+                .filter_map(|mut group| {
+                    group.rows.retain(|row| platform.supports(row.capability));
+                    (!group.rows.is_empty()).then_some(group)
                 })
-                .collect::<Result<_, _>>()?;
-            Ok(Page {
-                id: page.id,
-                title: page.title,
+                .collect();
+            (!groups.is_empty()).then(|| Page {
+                id,
+                title: id.title(),
+                symbol: id.symbol(platform),
                 groups,
             })
         })
-        .collect::<Result<_, _>>()?;
-    with_words(pages, platform, language, |control| match control {
-        DesktopControl::SearchGlyphChoice { options, .. } => option_words(options),
-        DesktopControl::ShortcutStatus => SHORTCUT_STATUS_WORDS.to_vec(),
-        DesktopControl::LibraryList => Vec::new(),
-    })
+        .collect()
 }
 
-fn option_words(options: &[OptionLabel]) -> Vec<&'static str> {
-    options.iter().map(|option| option.label).collect()
-}
-
-#[derive(Clone, Copy)]
-pub enum DesktopPlatform {
-    Linux,
-    Windows,
-}
-
-impl From<DesktopPlatform> for Platform {
-    fn from(platform: DesktopPlatform) -> Self {
-        match platform {
-            DesktopPlatform::Linux => Self::Linux,
-            DesktopPlatform::Windows => Self::Windows,
-        }
-    }
-}
-
-pub fn macos(language: Language) -> Result<Declaration, DeclarationError> {
-    for_platform(Platform::MacOS, language)
-}
-
-fn platform_pages(platform: Platform) -> Vec<Page> {
-    let mut pages = pages();
-    pages.retain_mut(|page| {
-        page.groups.retain_mut(|group| {
-            group.rows.retain(|row| platform.supports(row.capability));
-            !group.rows.is_empty()
-        });
-        !page.groups.is_empty()
-    });
-    pages
-}
-
-fn for_platform(platform: Platform, language: Language) -> Result<Declaration, DeclarationError> {
-    with_words(platform_pages(platform), platform, language, |control| match control {
-        Control::Choice { options, .. } => option_words(options),
-        Control::Switch { .. } | Control::ShortcutRecorder | Control::LibraryList | Control::PermissionStatus => {
-            Vec::new()
-        }
-    })
-}
-
-fn with_words<C>(
-    pages: Vec<Page<C>>,
-    platform: Platform,
-    language: Language,
-    control_words: impl Fn(&C) -> Vec<&'static str>,
-) -> Result<Declaration<C>, DeclarationError> {
+/// The Settings window for one system, with every word it shows in `language`.
+pub fn compile(platform: Platform, language: Language) -> Result<Declaration, DeclarationError> {
+    let pages = platform_pages(platform);
     let mut words = BTreeMap::new();
     let mut add = |id| -> Result<(), DeclarationError> {
         words.insert(id, platform.text(language, id)?);
@@ -516,16 +707,15 @@ fn with_words<C>(
     for page in &pages {
         add(page.title)?;
         for group in &page.groups {
-            if let Some(title) = group.title {
-                add(title)?;
+            for id in group.title.into_iter().chain(group.footer) {
+                add(id)?;
             }
             for row in &group.rows {
-                add(row.label)?;
-                add(row.help)?;
-                for &id in row.search_words {
-                    add(id)?;
-                }
-                for id in control_words(&row.control) {
+                for id in [row.label, row.help_line, row.help]
+                    .into_iter()
+                    .chain(row.search_words.iter().copied())
+                    .chain(row.control.words())
+                {
                     add(id)?;
                 }
             }
@@ -538,15 +728,19 @@ fn with_words<C>(
 mod tests {
     use super::*;
 
+    fn rows(declaration: &Declaration) -> impl Iterator<Item = &Row> {
+        declaration
+            .pages
+            .iter()
+            .flat_map(|page| &page.groups)
+            .flat_map(|group| &group.rows)
+    }
+
     #[test]
     fn native_paste_rows_are_only_declared_on_mac() {
         for platform in Platform::ALL {
-            let declaration = for_platform(platform, Language::English).unwrap();
-            let paste_rows: Vec<_> = declaration
-                .pages
-                .iter()
-                .flat_map(|page| &page.groups)
-                .flat_map(|group| &group.rows)
+            let declaration = compile(platform, Language::English).unwrap();
+            let paste_rows: Vec<_> = rows(&declaration)
                 .filter_map(|row| (row.capability == Capability::NativePaste).then_some(row.id))
                 .collect();
             if matches!(platform, Platform::MacOS) {
@@ -560,59 +754,48 @@ mod tests {
         }
     }
 
+    /// The kinds the Windows and Linux Settings windows draw today. A row of
+    /// another kind on those systems fails here until the shell draws the kind.
     #[test]
-    fn each_desktop_row_has_a_renderable_control() {
-        for platform in [DesktopPlatform::Windows, DesktopPlatform::Linux] {
-            let supported: Vec<_> = for_platform(platform.into(), Language::English)
-                .unwrap()
-                .pages
-                .into_iter()
-                .flat_map(|page| page.groups)
-                .flat_map(|group| group.rows)
-                .map(|row| row.id)
-                .collect();
-            let renderable: Vec<_> = desktop(platform, Language::English)
-                .unwrap()
-                .pages
-                .into_iter()
-                .flat_map(|page| page.groups)
-                .flat_map(|group| group.rows)
-                .map(|row| row.id)
-                .collect();
-            assert_eq!(supported, renderable);
+    fn windows_and_linux_draw_every_declared_kind() {
+        for platform in [Platform::Windows, Platform::Linux] {
+            for row in rows(&compile(platform, Language::English).unwrap()) {
+                let preference = matches!(row.binding, Binding::Preference { .. });
+                let drawn = match &row.control {
+                    Control::Shortcut { .. } | Control::Library => true,
+                    // GTK draws a switch or a menu for any saved preference.
+                    Control::Toggle { .. } | Control::Choice { .. } => {
+                        preference && matches!(platform, Platform::Linux)
+                    }
+                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                };
+                assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
+                // Neither window dims a row by another switch yet.
+                assert!(row.enabled_when.is_none(), "{platform:?} cannot dim {:?}", row.id);
+            }
         }
     }
 
     #[test]
-    fn the_shortcut_refusal_is_a_desktop_status_word_not_a_shared_search_word() {
-        let mac = macos(Language::English).unwrap();
-        assert!(!mac.words.contains_key("shortcuts-refusal-unavailable"));
-        let windows = desktop(DesktopPlatform::Windows, Language::English).unwrap();
-        let linux = desktop(DesktopPlatform::Linux, Language::English).unwrap();
-        for declaration in [&windows, &linux] {
-            let shortcut = declaration
-                .pages
-                .iter()
-                .flat_map(|page| &page.groups)
-                .flat_map(|group| &group.rows)
-                .find(|row| row.id == RowId::Shortcut)
-                .unwrap();
-            assert!(!shortcut.search_words.contains(&"shortcuts-refusal-unavailable"));
-        }
-        assert!(windows.words["shortcuts-refusal-unavailable"].contains("Start menu"));
-        assert!(linux.words["shortcuts-refusal-unavailable"].contains("application launcher"));
-    }
-
-    #[test]
-    fn a_supported_row_without_a_desktop_control_is_an_error() {
-        let binding = Binding::Preference {
-            key: Preference::LargerText,
+    fn only_systems_that_cannot_record_the_shortcut_say_why_it_is_refused() {
+        let shortcut = |platform| {
+            let declaration = compile(platform, Language::English).unwrap();
+            let row = rows(&declaration).find(|row| row.id == RowId::Shortcut).unwrap();
+            assert!(!row.search_words.contains(&"shortcuts-refusal-unavailable"));
+            let Control::Shortcut {
+                recordable,
+                unavailable,
+            } = row.control
+            else {
+                panic!("the shortcut row records the shortcut");
+            };
+            (recordable, unavailable.map(|id| declaration.words[id].clone()))
         };
-        let control = Control::Switch { default: false };
-        assert_eq!(
-            control.desktop(RowId::LargerText, &binding).err(),
-            Some(DeclarationError::NoDesktopControl(RowId::LargerText))
-        );
+        assert_eq!(shortcut(Platform::MacOS), (true, None));
+        let (recordable, windows) = shortcut(Platform::Windows);
+        assert!(!recordable && windows.unwrap().contains("Start menu"));
+        let (recordable, linux) = shortcut(Platform::Linux);
+        assert!(!recordable && linux.unwrap().contains("application launcher"));
     }
 
     #[test]
@@ -644,11 +827,11 @@ mod tests {
     fn each_preference_has_exactly_one_row() {
         let schema = schemars::schema_for!(Preference);
         let mut expected: Vec<_> = schema.as_object().unwrap()["enum"].as_array().unwrap().clone();
-        let mut declared: Vec<_> = pages()
-            .iter()
-            .flat_map(|page| &page.groups)
-            .flat_map(|group| &group.rows)
-            .filter_map(|row| match &row.binding {
+        let mut declared: Vec<_> = PageId::ALL
+            .into_iter()
+            .flat_map(|page| groups(page, Platform::MacOS))
+            .flat_map(|group| group.rows)
+            .filter_map(|row| match row.binding {
                 Binding::Preference { key } => Some(serde_json::to_value(key).unwrap()),
                 Binding::Native { .. } | Binding::Action { .. } => None,
             })
@@ -656,5 +839,66 @@ mod tests {
         expected.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         declared.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
         assert_eq!(declared, expected);
+    }
+
+    #[test]
+    fn every_pane_has_a_title_and_symbol_on_every_system() {
+        for platform in Platform::ALL {
+            for page in PageId::ALL {
+                assert!(platform.text(Language::English, page.title()).is_ok(), "{page:?}");
+                assert!(!page.symbol(platform).is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn each_row_has_one_help_sentence_a_tooltip_and_search_words() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            for row in rows(&declaration) {
+                let line = &declaration.words[row.help_line];
+                let help = &declaration.words[row.help];
+                assert!(
+                    !line.trim().is_empty() && *line != declaration.words[row.label],
+                    "{:?}",
+                    row.id
+                );
+                assert!(
+                    line.len() <= 90 && !line.trim_end_matches('.').contains(". "),
+                    "{:?}'s help line is one short sentence: {line}",
+                    row.id
+                );
+                assert!(help.len() >= line.len(), "{:?}", row.id);
+                assert!(!row.search_words.is_empty(), "{:?} needs search words", row.id);
+            }
+        }
+    }
+
+    #[test]
+    fn panes_without_rows_are_left_out_and_updates_are_a_mac_pane() {
+        let panes = |platform| -> Vec<PageId> {
+            compile(platform, Language::English)
+                .unwrap()
+                .pages
+                .iter()
+                .map(|page| page.id)
+                .collect()
+        };
+        assert_eq!(
+            panes(Platform::MacOS),
+            [
+                PageId::General,
+                PageId::Libraries,
+                PageId::Shortcuts,
+                PageId::Permissions,
+                PageId::Updates,
+                PageId::Appearance
+            ]
+        );
+        for platform in [Platform::Windows, Platform::Linux] {
+            assert_eq!(panes(platform), [PageId::Libraries, PageId::Shortcuts]);
+        }
+        let mac = compile(Platform::MacOS, Language::English).unwrap();
+        assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
     }
 }

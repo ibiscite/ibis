@@ -30,6 +30,9 @@ enum ReviewState: String, CaseIterable {
 
     case reloading
     case permissionGuide = "permission-guide"
+    case settingsSearch = "settings-search"
+    case settingsUpdates = "settings-updates"
+    case settingsUpdatesReady = "settings-updates-ready"
 
     private enum Surface: String {
         case picker, settings
@@ -124,11 +127,25 @@ enum ReviewState: String, CaseIterable {
 
     private var settingsPane: SettingsPane? {
         switch self {
-        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast: .general
+        case .settingsGeneral, .settingsGeneralLarger, .settingsEngineFailure, .settingsGeneralIncreaseContrast,
+             .settingsSearch: .general
         case .settingsAppearance, .settingsAppearanceLarger, .settingsIncreaseContrast, .settingsRightToLeft: .appearance
         case .settingsLibrary, .settingsLibraryLarger: .libraries
+        case .settingsUpdates, .settingsUpdatesReady: .updates
         default: nil
         }
+    }
+
+    /// An invented updater for the Updates review states: builds without Sparkle have none.
+    var updateStatus: UpdateStatus? {
+        let phase: UpdateStatus.Phase
+        switch self {
+        case .settingsUpdates: phase = .downloading(version: "0.5", fraction: 0.4)
+        case .settingsUpdatesReady: phase = .ready(version: "0.5")
+        default: return nil
+        }
+        return UpdateStatus(phase: phase, automatic: true, check: { false }, install: {}, restart: { false },
+                            canRestart: { true }, setAutomatic: { _ in })
     }
 
     private var largerSettings: Bool {
@@ -207,6 +224,11 @@ enum ReviewState: String, CaseIterable {
                 }
                 settings.useLargerTextForReview()
                 await waitFor("Larger Text to apply", timeout: .seconds(30)) { settings.reviewTextSize == true }
+            }
+            if self == .settingsSearch {
+                // A query that finds rows on more than one pane.
+                settings.searchForReview("paste")
+                await waitFor("search results") { !settings.reviewMatches.isEmpty }
             }
             _ = await readyWindows { [window] }
             report("\(window.windowNumber)")

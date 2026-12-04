@@ -639,23 +639,24 @@ pub fn picker_daemon() -> io::Result<()> {
 /// never gives it closes the connection, as on the private engine's streams.
 fn relay_picker(mut engine: Connection) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
-    use ibis_engine::PickerMethod;
+    use ibis_engine::ShellMethod;
     use picker::Wire;
 
     let mut shell = picker::Pipes::standard();
     while let Some(frame) = shell.request()? {
-        match rpc::parse_message_for(&frame, PickerMethod::parse) {
+        match rpc::parse_message_for(&frame, ShellMethod::parse) {
             Message::Request(Request {
                 id: Some(_), method, ..
             }) => {
                 let reply: Value = engine.exchange(frame)?;
-                let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
+                let acknowledge = method.turn() == ibis_engine::Turn::Held && reply.get("result").is_some();
                 shell.send(&reply)?;
                 if acknowledge {
                     engine.send(&Value::Bool(shell.acknowledgement()?))?;
                 }
             }
-            Message::Reply(reply) => shell.send(&reply)?,
+            // The engine refuses a frame its table cannot answer, in the shell's words.
+            Message::Reply(_) => shell.send(&engine.exchange::<Value>(frame)?)?,
             _ => {}
         }
     }
@@ -664,13 +665,8 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
 
 /// A picker engine of the shell's own over its standard streams, for when the
 /// daemon cannot be reached: the same turns and files, without the socket.
-pub fn picker_stdio(nightly: bool) -> io::Result<()> {
-    let profile = if nightly {
-        crate::app_libraries::NIGHTLY_PROFILE.0
-    } else {
-        picker::PRIVATE_PROFILE
-    };
-    private_picker(profile, true)
+pub fn picker_stdio() -> io::Result<()> {
+    private_picker(picker::PRIVATE_PROFILE, true)
 }
 
 fn private_picker(profile: &str, paste: bool) -> io::Result<()> {

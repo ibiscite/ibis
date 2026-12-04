@@ -14,7 +14,7 @@
 use ibis_os::sync::MutexExt;
 pub mod backup;
 pub mod declaration;
-use ibis_core::contract::settings::{Appearance, Density, SearchGlyph};
+use ibis_core::contract::settings::{Appearance, Density};
 pub mod native;
 mod owner;
 pub use owner::{Owner, Pending, Waited, Watching};
@@ -35,6 +35,37 @@ use ibis_os::atomic_file::{AtomicFile, create_numbered, open_private, sync_direc
 
 /// Version of the settings format this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 2;
+
+/// Which Ibis app a settings folder belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Stable,
+    Nightly,
+}
+
+impl Channel {
+    /// Every native picker (Mac, Windows, GTK) ships as the Nightly.
+    pub const PICKER: Self = Self::Nightly;
+
+    /// The app's settings folder under the config directory, one name per
+    /// system and channel. The pickers write it and the command line's
+    /// `--app-libraries` reads it, so both always name the same file.
+    pub const fn profile(self) -> &'static str {
+        match self {
+            Self::Stable => "com.ibiscite.ibis",
+            Self::Nightly if cfg!(target_os = "macos") => "com.ibiscite.ibis.native",
+            Self::Nightly => "com.ibiscite.ibis.nightly",
+        }
+    }
+
+    /// The app's name, as messages about its settings say it.
+    pub const fn app(self) -> &'static str {
+        match self {
+            Self::Stable => "Ibis",
+            Self::Nightly => "Ibis Nightly",
+        }
+    }
+}
 
 /// How many apps keep a format of their own; the least recently chosen goes first.
 pub const MAX_APP_OUTPUTS: usize = 200;
@@ -292,9 +323,6 @@ macro_rules! resolved {
             }
             pub fn density(&self) -> Density { self.density.unwrap_or_default() }
             pub fn appearance(&self) -> Appearance { self.appearance.unwrap_or_default() }
-            pub fn search_glyph(&self) -> SearchGlyph {
-                self.search_glyph.as_deref().and_then(SearchGlyph::from_id).unwrap_or_default()
-            }
             pub fn accent(&self) -> Accent { self.accent.unwrap_or_default() }
             pub fn picker_placement(&self) -> PickerPlacement { self.picker_placement.unwrap_or_default() }
         }
@@ -386,9 +414,6 @@ pub struct Portable {
     /// Quiet bird facts and milestones; absent means enabled.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub small_surprises: Option<bool>,
-    /// The saved symbol id, including ids this build does not recognise.
-    #[serde(skip_serializing_if = "Option::is_none", deserialize_with = "text_or_none")]
-    pub search_glyph: Option<String>,
     /// Explicit global shortcut per system; none stays unwritten.
     #[serde(skip_serializing_if = "Shortcuts::is_empty")]
     pub shortcut: Shortcuts,
@@ -530,7 +555,6 @@ impl Default for Portable {
             appearance: None,
             accent: None,
             small_surprises: None,
-            search_glyph: None,
             shortcut: Shortcuts::default(),
             library: None,
             output: None,
@@ -608,7 +632,6 @@ pub struct Interface {
     pub menu_bar: Option<bool>,
     pub recent_citations: Option<bool>,
     pub small_surprises: Option<bool>,
-    pub search_glyph: Option<String>,
     pub delights: Option<Delights>,
     pub picker_windows: BTreeMap<String, PickerWindow>,
 }
@@ -630,7 +653,6 @@ impl From<&Settings> for Interface {
             menu_bar: portable.menu_bar,
             recent_citations: portable.recent_citations,
             small_surprises: portable.small_surprises,
-            search_glyph: portable.search_glyph.clone(),
             delights: settings.device.delights.clone(),
             picker_windows: settings.device.picker_windows.clone(),
         }
@@ -1230,21 +1252,6 @@ mod tests {
         assert!(!backup.contains("attachment_text_outside_library"));
     }
     use super::*;
-
-    #[test]
-    fn the_search_field_shows_the_bird_until_another_symbol_is_chosen() {
-        let defaults = parse(r#"{"schema_version":2}"#).unwrap();
-        assert_eq!(defaults.portable.search_glyph(), SearchGlyph::Bird);
-        assert!(serde_json::to_value(&defaults).unwrap().get("search_glyph").is_none());
-        for (glyph, written) in [(SearchGlyph::Magnifier, "magnifier"), (SearchGlyph::None, "none")] {
-            let text = format!(r#"{{"schema_version":2,"search_glyph":"{written}"}}"#);
-            let settings = parse(&text).unwrap();
-            assert_eq!(settings.portable.search_glyph(), glyph);
-            assert_eq!(serde_json::to_value(&settings).unwrap()["search_glyph"], written);
-            let backup = backup::export(&settings, "0.0.0").unwrap();
-            assert!(backup.contains(written), "the choice travels in a backup");
-        }
-    }
 
     #[test]
     fn overlapping_in_process_saves_wait_and_the_last_save_survives_reopen() -> Result<(), Box<dyn std::error::Error>> {

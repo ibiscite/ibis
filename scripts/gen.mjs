@@ -57,11 +57,6 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
-    const requestFailed = pickerWords[language]?.requestFailed;
-    if (typeof requestFailed !== "string" || Object.hasOwn(words, "requestFailed")) {
-      throw new Error(`expected one picker request failure message for ${language}`);
-    }
-    words.requestFailed = requestFailed;
     for (const id of ["open", "choose", "settings", "quit"]) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker menu label for ${language}: ${id}`);
@@ -77,7 +72,7 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
     [OUTPUTS.pickerWords]: swiftWords(pickerWords),
     [OUTPUTS.macSettings]: nativeSettings(settingsSchema, settingsPages.macos, macWords, false, contractTypes),
     [OUTPUTS.windowsContract]: csharpBindings(pickerSchema),
-    [OUTPUTS.windowsSettings]: nativeSettings(JSON.parse(made("settings-desktop-schema.json")), settingsPages.windows, windowsWords, true, contractTypes),
+    [OUTPUTS.windowsSettings]: nativeSettings(settingsSchema, settingsPages.windows, windowsWords, true, contractTypes),
   };
   if (target === "native") return native;
 
