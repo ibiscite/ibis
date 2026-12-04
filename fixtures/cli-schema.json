@@ -16504,6 +16504,10 @@
               "code": {
                 "type": "string"
               },
+              "code_only": {
+                "description": "Write only the code: the field keeps the text the person gave it,\nand `paragraphs` is empty.",
+                "type": "boolean"
+              },
               "expect": {
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
@@ -16731,6 +16735,19 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
+                "properties": {
+                  "reason": {
+                    "const": "notes-change",
                     "type": "string"
                   }
                 },
@@ -19146,6 +19163,10 @@
               "code": {
                 "type": "string"
               },
+              "code_only": {
+                "description": "Write only the code: the field keeps the text the person gave it,\nand `paragraphs` is empty.",
+                "type": "boolean"
+              },
               "expect": {
                 "description": "The code the field had when read: write only if it still has it.",
                 "type": "string"
@@ -19373,6 +19394,19 @@
                 "properties": {
                   "reason": {
                     "const": "style-cannot-write",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "type": "object"
+              },
+              {
+                "description": "The new style puts citations in notes and the old one in the text, or\nthe other way round: Ibis does not move citations between them.",
+                "properties": {
+                  "reason": {
+                    "const": "notes-change",
                     "type": "string"
                   }
                 },

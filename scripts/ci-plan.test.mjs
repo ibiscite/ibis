@@ -219,7 +219,7 @@ test("native shell and packaging changes select their platform's build", () => {
 });
 
 test("an editor plugin change runs the command line's tests, which run the plugin", () => {
-  for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js"]) {
+  for (const path of ["plugins/pandoc/_extensions/ibis/ibis.lua", "plugins/obsidian/main.js", "plugins/word/office.mjs"]) {
     assert.deepEqual(selected([path]), { ...none, rust: true, workspace: true, gtk: true, macos: true, winui: true }, path);
     assert.match(plan([path], workspace).reason, /\bibis\b/, path);
   }
