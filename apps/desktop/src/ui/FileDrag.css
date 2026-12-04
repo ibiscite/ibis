@@ -1,2 +1,0 @@
-.ui-file-drag[data-variant] { cursor: grab; flex: none; }
-.ui-file-drag img { width: var(--tile); height: var(--tile); pointer-events: none; }

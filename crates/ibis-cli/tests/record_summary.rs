@@ -1,7 +1,7 @@
 //! One record reads the same in every front end (#1675): the command line's
 //! search rows and MCP's search hits show the same title, authors, year and key
 //! status for `fixtures/record-summary.json`. The picker's rows read the same
-//! fixture in `apps/desktop/src-tauri/src/library/search/tests.rs`.
+//! fixture from the previous desktop release.
 use ibis::mcp;
 use ibis_engine::{Cancellation, Engine, Method};
 use serde_json::{Value, json};

@@ -116,3 +116,5 @@ still show the old part.
   Over has no key and lives in Actions; nothing binds ⌘⌫ or ⌃⌫; ⌘I opens
   details and ⌘O chooses a library; Tab moves focus and ⇧↩ or the command's
   menu key adds a reference; Redo joins Undo; engine words never spell a key.
+
+The Tauri-specific rules ended with [the removal of the app](https://github.com/ibiscite/ibis/issues/2510).
