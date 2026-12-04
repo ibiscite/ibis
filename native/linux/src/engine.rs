@@ -3,7 +3,7 @@ use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsKey, SettingsLibrary, SettingsReadRequest,
 };
-use ibis_core::contract::{ItemRef, Message};
+use ibis_core::contract::ItemRef;
 use ibis_engine::{ShellMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -301,11 +301,9 @@ fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Resu
         if data.get("reason").is_none() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let words = serde_json::from_value::<Message>(data["message"].take())
-            .map(|message| catalogue::message(&message, catalogue::Audience::App));
-        return Err(match words {
-            Ok(words) => io::Error::new(io::ErrorKind::InvalidInput, Refused(words)),
-            Err(_) => io::ErrorKind::InvalidInput.into(),
+        return Err(match data["text"].take() {
+            Value::String(words) => io::Error::new(io::ErrorKind::InvalidInput, Refused(words)),
+            _ => io::ErrorKind::InvalidInput.into(),
         });
     }
     serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
