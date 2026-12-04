@@ -340,30 +340,33 @@
   // Each bibliography entry ends its paragraph, the last too: Word gives an
   // unended last paragraph its document's own spacing and indent.
   const wrapRtf = (text, bibliography) => `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0\n${bibliography ? text.split("\n").map((entry) => `${entry}\\par`).join("\n") : text}\n}`;
-  // One document's citations as one sequence (`ibis format`): its own
-  // engine and unchanged style, so numbering, year letters and first and
-  // subsequent citations follow the document's order. A narrative citation is
-  // the author, then the rest with the author suppressed, as `cluster` writes it.
+  // One document's citations as one sequence: its own engine and unchanged
+  // style, so numbering, year letters, first and subsequent citations and a
+  // note style's notes follow the document's order and its note numbers. A
+  // narrative citation is the author, then the rest with the author
+  // suppressed, as `cluster` writes it.
   const document = (request, source) => {
     if (!items.open(request)) return JSON.stringify({ status: "refused" });
     engines.clear();
     const engine = newEngine(request, source);
     try {
       const citations = [];
-      const add = (citationItems) => {
-        citations.push({ citationID: `ibis-${citations.length}`, citationItems, properties: { noteIndex: 0 } });
+      const add = (citationItems, noteIndex) => {
+        citations.push({ citationID: `ibis-${citations.length}`, citationItems, properties: { noteIndex } });
         return citations.length - 1;
       };
-      const groups = request.clusters.map((indices) => {
+      const groups = request.clusters.map((indices, group) => {
+        const note = request.notes[group];
+        if (!Number.isInteger(note) || note < 0) throw unverified;
         const cites = indices.map((index) => request.cites[index]);
         if (cites.some((cite) => !cite)) throw unverified;
-        if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites)] };
+        if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note)] };
         const { narrative, prefix, suffix, locator, label, ...cite } = cites[0];
         return {
           cites,
           parts: [
-            add([{ ...cite, prefix, "author-only": true, "suppress-author": false }]),
-            add([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }]),
+            add([{ ...cite, prefix, "author-only": true, "suppress-author": false }], note),
+            add([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }], note),
           ],
         };
       });
@@ -394,13 +397,14 @@
             if (!indices.has(cite.id)) indices.set(cite.id, []);
             indices.get(cite.id).push(index);
           });
-          const before = citations.slice(0, part).map((cite) => [cite.citationID, 0]);
-          const after = citations.slice(part + 1).map((cite) => [cite.citationID, 0]);
+          const position = (cite) => [cite.citationID, cite.properties.noteIndex];
+          const before = citations.slice(0, part).map(position);
+          const after = citations.slice(part + 1).map(position);
           const owned = (list) => {
             const capture = { engine, format: "text", area: "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
             observation = capture;
             try {
-              engine.previewCitationCluster({ citationItems: list.map((cite) => ({ ...cite })), properties: { noteIndex: 0 } }, before, after, "text");
+              engine.previewCitationCluster({ citationItems: list.map((cite) => ({ ...cite })), properties: { noteIndex: citations[part].properties.noteIndex } }, before, after, "text");
               if (engine.tmp.citation_errors.length) throw unverified;
               return ownedText(engine, capture, list.length);
             } finally {

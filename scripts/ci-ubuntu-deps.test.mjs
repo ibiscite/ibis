@@ -97,7 +97,7 @@ test("web CI installs PyYAML from the Azure Ubuntu archive with the same suites 
 
 test("cache keys hash exactly the installed package list without touching apt or needing sources", posix, (t) => {
   const run = fixture(t);
-  for (const profile of ["brand", "web", "installed"]) {
+  for (const profile of ["brand", "gtk", "pandoc", "web", "installed"]) {
     const installed = run(profile);
     const packages = installed.calls.at(-1).split("--no-install-recommends ")[1].split(" ");
     const key = run(["cache-key", profile]);
@@ -110,7 +110,7 @@ test("cache keys hash exactly the installed package list without touching apt or
 
 test("apt retains downloads for the cache even in images with cleanup hooks", posix, (t) => {
   const run = fixture(t);
-  for (const profile of ["brand", "web", "installed"]) {
+  for (const profile of ["brand", "gtk", "pandoc", "web", "installed"]) {
     const result = run(profile);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.config, /^#clear DPkg::Post-Invoke;$/m);
