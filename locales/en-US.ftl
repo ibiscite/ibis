@@ -2221,6 +2221,7 @@ picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
 picker-native-library-unreadable-detail = { $reason }.
 picker-native-library-unreadable-hint = Choose another library file or connect Zotero.
+picker-native-zotero-sharing-off = In Zotero, open Settings › Advanced and turn on “Allow other applications on this computer to communicate with Zotero”. Ibis tries again each time it opens.
 picker-native-select-reference = Select a reference first.
 picker-native-no-citation = Select a reference to cite.
 picker-native-order-unavailable = Keeping your order requires two added references and a citation style.
@@ -2289,8 +2290,6 @@ picker-native-before-example = see
 picker-native-after-example = emphasis added
 picker-native-form-narrative = Name in the text
 picker-native-copy-citation = Copy Citation
-picker-native-choose-library = Choose Source…
-picker-native-use-library = Use Library
 picker-native-paste-short = Paste
 picker-native-no-matches-in = No matches in { $name }
 picker-native-search-glyph = Search field symbol
@@ -2302,5 +2301,6 @@ picker-native-search-glyph-words = icon logo bird magnifier search bar
 
 picker-native-remember-format = Remember for { $app }
 picker-native-format-project = Project: { $name }
+picker-native-format-project-blocked = Open { $name } in the desktop picker to check its bibliography before citing.
 picker-native-use-usual = Use { $format } again
 picker-native-forget-format = Forget format for { $app }
