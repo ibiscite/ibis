@@ -1069,7 +1069,9 @@ final class PickerStore: ObservableObject {
                     let reason = result == IbisCopied && !copyOnly && current != IbisPasted
                         ? current ?? result : result
                     didCopy?(PickerPasteFeedback.copied(reason))
-                    if !copyOnly, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
+                    // Only a paste that macOS refused asks for access. A Return under Copy copies and
+                    // says so; the notice's Turn On Pasting… opens the guide.
+                    if request.paste, reason == IbisNoPermission || reason == IbisAccessibilityRequired {
                         needsPasteAccess?()
                     } else {
                         didDeliver?()
