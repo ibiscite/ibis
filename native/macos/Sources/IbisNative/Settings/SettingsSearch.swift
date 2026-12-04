@@ -16,6 +16,7 @@ struct SettingsSearchRow: Hashable, Identifiable {
     let groupTitle: String?
 
     var id: SettingsRowId { row.id }
+    var isPickerKey: Bool { if case .key = row.binding { true } else { false } }
     var title: String { SettingsDeclaration.text(row.label) }
 
     fileprivate var aliases: String {
@@ -42,7 +43,9 @@ struct SettingsSearch {
         guard query != text else { return }
         query = text
         let terms = SearchQuery(text)
-        matches = terms.isEmpty ? [] : terms.ranked(SettingsSearchRow.indexed, title: \.title, aliases: \.aliases)
+        let ranked = terms.isEmpty ? [] : terms.ranked(SettingsSearchRow.indexed, title: \.title, aliases: \.aliases)
+        // Picker keys follow every other row, as the engine ranks them.
+        matches = ranked.filter { !$0.isPickerKey } + ranked.filter(\.isPickerKey)
         highlighted = matches.first
     }
 

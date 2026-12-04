@@ -86,6 +86,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("zoteroNeedsOpening", "reason-zotero-needs-opening"),
         ("zoteroNotFound", "reason-zotero-not-found"),
         ("zoteroNoSpace", "reason-zotero-no-space"),
+        ("unknownFormat", "reason-unknown-format"),
         ("chooseHint", "picker-native-choose-hint"),
         ("findSource", "picker-find-source-unnamed"),
         ("reload", "picker-reload-library"),

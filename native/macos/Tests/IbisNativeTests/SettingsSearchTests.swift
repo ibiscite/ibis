@@ -213,8 +213,13 @@ final class SettingsSearchTests: XCTestCase {
                     }
                     if case .shortcut = row.control {
                         try pressSpace(in: window)
-                        try await settings.waitForFocus("Space on \(label) starts recording") { shortcuts.recording }
-                        shortcuts.cancelRecording()
+                        if case .key(let command) = row.binding {
+                            try await settings.waitForFocus("Space on \(label) starts recording") { settings.recordingKey == command }
+                            settings.cancelKeyRecording()
+                        } else {
+                            try await settings.waitForFocus("Space on \(label) starts recording") { shortcuts.recording }
+                            shortcuts.cancelRecording()
+                        }
                     }
                 }
             }

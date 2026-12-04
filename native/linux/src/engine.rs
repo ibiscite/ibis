@@ -1,9 +1,9 @@
 //! The shell's subset of the existing framed picker stream.
-use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::PickerNoticeSurface;
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsLibrary, SettingsReadRequest,
 };
+use ibis_core::contract::{ItemRef, Message};
 use ibis_engine::{PickerMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -263,13 +263,42 @@ impl Stream {
     }
 }
 
+/// A refusal that names its reason, in the engine's words.
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// The engine's words for a refusal with a reason; a bare refusal has none.
+pub fn refusal(error: &io::Error) -> Option<&str> {
+    error
+        .get_ref()
+        .and_then(|inner| inner.downcast_ref::<Refused>())
+        .map(|refused| refused.0.as_str())
+}
+
 /// The result of the reply to request `id`; a refusal is `InvalidInput`.
 fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Result<T> {
     if reply["jsonrpc"] != "2.0" || reply["id"] != id {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    if reply.get("error").is_some() {
-        return Err(io::ErrorKind::InvalidInput.into());
+    if let Some(error) = reply.get_mut("error") {
+        let data = &mut error["data"];
+        if data.get("reason").is_none() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let words = serde_json::from_value::<Message>(data["message"].take())
+            .map(|message| catalogue::message(&message, catalogue::Audience::App));
+        return Err(match words {
+            Ok(words) => io::Error::new(io::ErrorKind::InvalidInput, Refused(words)),
+            Err(_) => io::ErrorKind::InvalidInput.into(),
+        });
     }
     serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
 }
@@ -434,6 +463,12 @@ mod tests {
                 "{refused}"
             );
         }
+        // A refusal with a reason carries the engine's words for the shell to show.
+        let (reply, id) = turn("settings-change.not-a-library", 0);
+        let error = decode::<Value>(reply, id).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        let words = refusal(&error).expect("a reason in words");
+        assert!(words.contains("CSL-JSON"), "{words}");
         // A reply to another request is never taken for this one.
         let (reply, id) = turn("picker-open", 0);
         assert_eq!(

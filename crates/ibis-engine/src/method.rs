@@ -406,6 +406,7 @@ picker_rows! {
     Deliver "picker/deliver": PickerDeliverRequest => PickerDeliverResult;
     SettingsRead "settings/read": SettingsReadRequest => SettingsResult;
     SettingsChange "settings/change": SettingsChangeRequest => SettingsResult;
+    SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult;
     Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport;
 }
 

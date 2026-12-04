@@ -343,7 +343,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -1835,7 +1835,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -3513,7 +3513,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -5670,7 +5670,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -7845,7 +7845,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -9196,7 +9196,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -10255,7 +10255,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -11479,7 +11479,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -12483,7 +12483,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -13416,7 +13416,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -14342,7 +14342,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -15337,7 +15337,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {
@@ -18214,7 +18214,7 @@
               },
               {
                 "const": "unknown-format",
-                "description": "Neither the file's name nor its contents identify a supported library format.",
+                "description": "The file is not a library Ibis reads: its name and contents make no\nsupported library format, or it is a folder, not text, or not reference data.",
                 "type": "string"
               },
               {

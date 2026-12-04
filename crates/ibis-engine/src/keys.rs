@@ -1,0 +1,509 @@
+//! Keyboard bindings. One grammar serves the opening shortcut and every
+//! picker command: modifiers in the order `Control`, `Alt`, `Shift`,
+//! `Command`, then one key, joined by `+`, such as `Control+Shift+y`.
+//! Letters are lower case; `Alt` is the Option key on a Mac and `Command` is
+//! the Mac's ⌘ (Windows and Linux bind no Super or Windows key).
+//!
+//! Each command has default keys on each system: the first is the one a
+//! person may change, the rest are fixed aliases such as F5 for Reload. The
+//! engine refuses a custom key that another Ibis key or the system already
+//! uses, so every shell can register the effective keys as they arrive.
+
+use ibis_core::contract::picker::PickerActionId;
+use ibis_core::destination::System;
+use std::collections::BTreeMap;
+use std::fmt;
+
+/// A modifier, in the order a binding is written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+enum Modifier {
+    Control,
+    Alt,
+    Shift,
+    Command,
+}
+
+impl Modifier {
+    const ALL: [Self; 4] = [Self::Control, Self::Alt, Self::Shift, Self::Command];
+
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Control => "Control",
+            Self::Alt => "Alt",
+            Self::Shift => "Shift",
+            Self::Command => "Command",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Self> {
+        Some(match name.to_ascii_lowercase().as_str() {
+            "control" | "ctrl" => Self::Control,
+            "alt" | "option" => Self::Alt,
+            "shift" => Self::Shift,
+            "command" | "cmd" => Self::Command,
+            _ => return None,
+        })
+    }
+}
+
+/// Keys named by a word rather than the character they type.
+const NAMED: &[&str] = &[
+    "Return",
+    "Tab",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "Space",
+    "Up",
+    "Down",
+    "Left",
+    "Right",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+];
+
+/// One key with its modifiers, as written in settings and sent to shells.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Binding {
+    modifiers: Vec<Modifier>,
+    key: String,
+}
+
+impl Binding {
+    /// Read a binding in any case and modifier order; `None` when it is not one key.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts: Vec<&str> = text.split('+').collect();
+        // `Control++` is Control and the plus key.
+        if text.ends_with("++") {
+            parts.truncate(parts.len() - 2);
+            parts.push("+");
+        }
+        let key = parts.pop().filter(|key| !key.is_empty())?;
+        let mut modifiers = parts.into_iter().map(Modifier::parse).collect::<Option<Vec<_>>>()?;
+        modifiers.sort();
+        let count = modifiers.len();
+        modifiers.dedup();
+        if modifiers.len() != count {
+            return None;
+        }
+        Some(Self {
+            modifiers,
+            key: key_name(key)?,
+        })
+    }
+
+    fn has(&self, modifier: Modifier) -> bool {
+        self.modifiers.contains(&modifier)
+    }
+
+    fn is_function_key(&self) -> bool {
+        self.key
+            .strip_prefix('F')
+            .and_then(|number| number.parse::<u8>().ok())
+            .is_some_and(|number| (1..=24).contains(&number))
+    }
+}
+
+impl fmt::Display for Binding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for modifier in Modifier::ALL.into_iter().filter(|modifier| self.has(*modifier)) {
+            write!(formatter, "{}+", modifier.name())?;
+        }
+        formatter.write_str(&self.key)
+    }
+}
+
+fn key_name(key: &str) -> Option<String> {
+    let aliases = [
+        ("enter", "Return"),
+        ("esc", "Escape"),
+        ("del", "Delete"),
+        ("plus", "+"),
+        ("minus", "-"),
+    ];
+    let lower = key.to_ascii_lowercase();
+    if let Some((_, name)) = aliases.iter().find(|(alias, _)| *alias == lower) {
+        return Some((*name).to_owned());
+    }
+    if let Some(name) = NAMED.iter().find(|name| name.eq_ignore_ascii_case(key)) {
+        return Some((*name).to_owned());
+    }
+    if let Some(number) = lower.strip_prefix('f').and_then(|number| number.parse::<u8>().ok())
+        && (1..=24).contains(&number)
+    {
+        return Some(format!("F{number}"));
+    }
+    let mut chars = key.chars();
+    let character = chars.next()?;
+    (chars.next().is_none() && (character.is_ascii_alphanumeric() || character.is_ascii_punctuation()))
+        .then(|| character.to_ascii_lowercase().to_string())
+}
+
+/// What a shortcut row changes: the opening shortcut or one picker command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Target {
+    Open,
+    Command(PickerActionId),
+}
+
+/// Each command's default keys on one system, primary first. A command
+/// with no keys there is reached from the Actions menu or a button.
+pub fn defaults(command: PickerActionId, system: System) -> &'static [&'static str] {
+    use PickerActionId::*;
+    let mac = system == System::Macos;
+    let linux = system == System::Linux;
+    match command {
+        FocusFooter => &["Shift+Tab"],
+        Toggle => &["Shift+Return"],
+        Deliver => &["Return"],
+        Copy if mac => &["Alt+Return"],
+        Copy => &["Control+Shift+c"],
+        Page if mac => &["Command+l"],
+        Page => &["Control+l"],
+        Peek if mac => &["Command+y"],
+        Peek if linux => &["Alt+p", "F9"],
+        Peek => &["Alt+p"],
+        Format if mac => &["Shift+Command+f"],
+        Format => &["Control+Shift+f"],
+        Undo if mac => &["Command+z"],
+        Undo => &["Control+z"],
+        ClearSearch if mac => &["Control+Backspace"],
+        ClearSearch => &["Escape"],
+        RespondToNotice if mac => &["Alt+Command+Return"],
+        DismissNotice if mac => &["Alt+Command+Backspace"],
+        LocateLibrary if mac => &["Alt+Command+o"],
+        OpenSource if mac => &["Command+o"],
+        OpenSource => &["Control+o"],
+        ChooseLibrary if mac => &["Shift+Command+o"],
+        ChooseLibrary => &["Control+Shift+o"],
+        Reload if mac => &["Command+r"],
+        Reload => &["Control+r", "F5"],
+        LargerText if mac => &["Command+="],
+        LargerText => &["Control+=", "Control++"],
+        SmallerText if mac => &["Command+-"],
+        SmallerText => &["Control+-"],
+        Settings if mac => &["Command+,"],
+        Settings => &["Control+,"],
+        RespondToNotice | DismissNotice | LocateLibrary | KeepOrder | StartOver | Library | Practice => &[],
+    }
+}
+
+/// The opening shortcut on each system. Linux's desktop portal owns it, so
+/// this is only the suggestion Ibis makes there.
+pub const fn open_default(system: System) -> &'static str {
+    match system {
+        System::Macos => "Shift+Command+y",
+        _ => "Control+Shift+y",
+    }
+}
+
+/// The words naming each command wherever its key is listed.
+pub const fn label_id(command: PickerActionId) -> &'static str {
+    use PickerActionId::*;
+    use ibis_core::contract::picker::PickerFix;
+    match command {
+        FocusFooter => "picker-native-focus-footer",
+        Toggle => "key-add-to-citation",
+        Page => "picker-native-edit-page",
+        Peek => "palette-peek",
+        Format => PickerFix::ChooseFormat.label_id(),
+        KeepOrder => "picker-keep-my-order",
+        Undo => "picker-undo",
+        StartOver => "picker-native-start-over",
+        ClearSearch => PickerFix::ClearSearch.label_id(),
+        RespondToNotice => "settings-key-notice-action",
+        DismissNotice => "picker-native-notice-dismiss",
+        Library => "picker-library-region",
+        OpenSource => "picker-native-open-source",
+        LocateLibrary => PickerFix::LocateLibrary.label_id(),
+        ChooseLibrary => PickerFix::ChooseLibrary.label_id(),
+        Reload => PickerFix::ReloadLibrary.label_id(),
+        LargerText => "picker-native-text-larger",
+        SmallerText => "picker-native-text-smaller",
+        Settings => "app-tray-settings",
+        Copy => "picker-native-copy-citation",
+        Deliver => "settings-key-deliver",
+        Practice => "setup-samples",
+    }
+}
+
+/// Keys that move the picker or deliver; people change the rest.
+pub const fn rebindable(command: PickerActionId) -> bool {
+    use PickerActionId::*;
+    !matches!(command, FocusFooter | Toggle | Deliver)
+}
+
+/// Why the engine refuses a custom key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// Not a key this grammar can name.
+    Unreadable,
+    /// Typing it would type text instead.
+    NeedsModifier,
+    /// The system, or text editing, already uses it.
+    System,
+    /// Another Ibis key already uses it.
+    Taken(Target),
+}
+
+/// Combinations the system or text editing keeps on each system.
+fn reserved(binding: &Binding, system: System) -> bool {
+    let text = binding.to_string();
+    match system {
+        System::Macos => [
+            "Command+q",
+            "Command+w",
+            "Command+h",
+            "Command+m",
+            "Command+Tab",
+            "Command+Space",
+            "Control+Space",
+            "Command+c",
+            "Command+v",
+            "Command+x",
+            "Command+a",
+            "Shift+Command+z",
+            "Command+Backspace",
+            "Alt+Backspace",
+            "Command+Left",
+            "Command+Right",
+        ]
+        .contains(&text.as_str()),
+        _ => {
+            binding.has(Modifier::Command)
+                || (binding.has(Modifier::Control) && binding.has(Modifier::Alt))
+                || [
+                    "Alt+Space",
+                    "Alt+Tab",
+                    "Alt+F4",
+                    "Control+c",
+                    "Control+v",
+                    "Control+x",
+                    "Control+a",
+                    "Control+y",
+                    "Control+Backspace",
+                    "Control+Delete",
+                    "Control+Left",
+                    "Control+Right",
+                    "Control+Escape",
+                ]
+                .contains(&text.as_str())
+        }
+    }
+}
+
+/// Every effective key on one system: the custom primary or the default,
+/// then the fixed aliases.
+pub fn effective(
+    system: System,
+    open: Option<&str>,
+    custom: &BTreeMap<PickerActionId, String>,
+) -> BTreeMap<Target, Vec<Binding>> {
+    let mut keys = BTreeMap::new();
+    let open = open
+        .and_then(Binding::parse)
+        .or_else(|| Binding::parse(open_default(system)));
+    keys.insert(Target::Open, open.into_iter().collect());
+    for command in COMMANDS {
+        let defaults = defaults(command, system);
+        let primary = custom
+            .get(&command)
+            .filter(|_| rebindable(command))
+            .and_then(|key| Binding::parse(key))
+            .or_else(|| defaults.first().and_then(|key| Binding::parse(key)));
+        let aliases = defaults.iter().skip(1).filter_map(|key| Binding::parse(key));
+        keys.insert(Target::Command(command), primary.into_iter().chain(aliases).collect());
+    }
+    keys
+}
+
+/// Check a custom key for `target` against the system and every other
+/// effective key; the accepted key comes back in its written form.
+pub fn check(
+    target: Target,
+    key: &str,
+    system: System,
+    open: Option<&str>,
+    custom: &BTreeMap<PickerActionId, String>,
+) -> Result<String, Refusal> {
+    let binding = Binding::parse(key).ok_or(Refusal::Unreadable)?;
+    let typed = !binding.has(Modifier::Control) && !binding.has(Modifier::Alt) && !binding.has(Modifier::Command);
+    if typed && !binding.is_function_key() {
+        return Err(Refusal::NeedsModifier);
+    }
+    if reserved(&binding, system) {
+        return Err(Refusal::System);
+    }
+    if let Some((other, _)) = effective(system, open, custom)
+        .into_iter()
+        .filter(|(other, _)| *other != target)
+        .find(|(_, keys)| keys.contains(&binding))
+    {
+        return Err(Refusal::Taken(other));
+    }
+    Ok(binding.to_string())
+}
+
+/// Every picker command, in the Actions menu's order.
+pub const COMMANDS: [PickerActionId; 22] = {
+    use PickerActionId::*;
+    [
+        FocusFooter,
+        Toggle,
+        Page,
+        Peek,
+        Format,
+        KeepOrder,
+        Undo,
+        StartOver,
+        ClearSearch,
+        RespondToNotice,
+        DismissNotice,
+        Library,
+        OpenSource,
+        LocateLibrary,
+        ChooseLibrary,
+        Reload,
+        LargerText,
+        SmallerText,
+        Settings,
+        Copy,
+        Deliver,
+        Practice,
+    ]
+};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SYSTEMS: [System; 3] = [System::Macos, System::Windows, System::Linux];
+
+    #[test]
+    fn a_binding_reads_in_any_case_and_order_and_writes_one_way() {
+        for (written, canonical) in [
+            ("command+shift+F", "Shift+Command+f"),
+            ("Shift+Command+f", "Shift+Command+f"),
+            ("ctrl+Shift+Y", "Control+Shift+y"),
+            ("Option+Command+Return", "Alt+Command+Return"),
+            ("Control+Enter", "Control+Return"),
+            ("Control++", "Control++"),
+            ("f5", "F5"),
+        ] {
+            let binding = Binding::parse(written).unwrap_or_else(|| panic!("{written}"));
+            assert_eq!(binding.to_string(), canonical);
+            assert_eq!(Binding::parse(canonical), Some(binding));
+        }
+        for unreadable in ["", "Control+", "Hyper+y", "Control+Control+y", "Control+yy"] {
+            assert_eq!(Binding::parse(unreadable), None, "{unreadable}");
+        }
+    }
+
+    #[test]
+    fn every_default_is_canonical_and_no_two_targets_share_a_key() {
+        for system in SYSTEMS {
+            assert_eq!(
+                Binding::parse(open_default(system)).unwrap().to_string(),
+                open_default(system)
+            );
+            let mut seen = BTreeMap::new();
+            for (target, keys) in effective(system, None, &BTreeMap::new()) {
+                for key in keys {
+                    if let Some(other) = seen.insert(key.clone(), target) {
+                        panic!("{system:?}: {key} is both {other:?} and {target:?}");
+                    }
+                }
+            }
+            for command in COMMANDS {
+                for key in defaults(command, system) {
+                    assert_eq!(Binding::parse(key).unwrap().to_string(), *key, "{system:?} {key}");
+                    assert!(
+                        !reserved(&Binding::parse(key).unwrap(), system),
+                        "{system:?}: {key} is reserved"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn windows_and_linux_keep_ctrl_alt_super_and_the_window_menu() {
+        for system in [System::Windows, System::Linux] {
+            for key in ["Control+Alt+p", "Command+p", "Alt+Space", "Control+c"] {
+                assert_eq!(
+                    check(
+                        Target::Command(PickerActionId::Peek),
+                        key,
+                        system,
+                        None,
+                        &BTreeMap::new()
+                    ),
+                    Err(Refusal::System),
+                    "{system:?} {key}"
+                );
+            }
+        }
+        assert_eq!(
+            check(
+                Target::Command(PickerActionId::Peek),
+                "Command+q",
+                System::Macos,
+                None,
+                &BTreeMap::new()
+            ),
+            Err(Refusal::System)
+        );
+    }
+
+    #[test]
+    fn a_custom_key_must_be_free_and_need_a_modifier() {
+        let none = BTreeMap::new();
+        let peek = Target::Command(PickerActionId::Peek);
+        assert_eq!(
+            check(peek, "p", System::Windows, None, &none),
+            Err(Refusal::NeedsModifier)
+        );
+        assert_eq!(
+            check(peek, "Shift+p", System::Windows, None, &none),
+            Err(Refusal::NeedsModifier)
+        );
+        assert_eq!(
+            check(peek, "Control+r", System::Windows, None, &none),
+            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
+        );
+        // A fixed alias stays taken when its command's primary key changes.
+        let moved = BTreeMap::from([(PickerActionId::Reload, "Control+Shift+r".to_owned())]);
+        assert_eq!(
+            check(peek, "Control+r", System::Windows, None, &moved),
+            Ok("Control+r".into())
+        );
+        assert_eq!(
+            check(peek, "F5", System::Windows, None, &moved),
+            Err(Refusal::Taken(Target::Command(PickerActionId::Reload)))
+        );
+        assert_eq!(
+            check(peek, "Control+Shift+y", System::Windows, None, &none),
+            Err(Refusal::Taken(Target::Open))
+        );
+        assert_eq!(
+            check(peek, "ctrl+shift+P", System::Windows, None, &none),
+            Ok("Control+Shift+p".into())
+        );
+        assert_eq!(check(peek, "F8", System::Windows, None, &none), Ok("F8".into()));
+        // A key is free for the target that already holds it.
+        assert_eq!(check(peek, "Alt+p", System::Windows, None, &none), Ok("Alt+p".into()));
+    }
+
+    #[test]
+    fn keys_that_move_or_deliver_keep_their_defaults() {
+        let custom = BTreeMap::from([(PickerActionId::Deliver, "Control+d".to_owned())]);
+        let keys = effective(System::Windows, None, &custom);
+        assert_eq!(
+            keys[&Target::Command(PickerActionId::Deliver)],
+            [Binding::parse("Return").unwrap()]
+        );
+        assert!(keys[&Target::Command(PickerActionId::StartOver)].is_empty());
+    }
+}

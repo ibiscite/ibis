@@ -146,6 +146,7 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
+    case unknownFormat
     case untitled
     case usePreviousZotero
     case useZotero
@@ -158,6 +159,7 @@ enum PickerWord {
     case zoteroPresenceUnknown
     case zoteroProfileNeeded
     case zoteroSharingOff
+    case appTraySettings
     case backupSettingLargerText
     case generalDensityComfortable
     case generalDensityCompact
@@ -177,11 +179,21 @@ enum PickerWord {
     case lookTextSize
     case lookTextSizeDescription
     case lookTextSizeLine
+    case palettePeek
     case paletteWordsChooseSource
+    case pickerChangeFormat
+    case pickerChooseLibraryMenu
+    case pickerClearSearch
     case pickerFindSourceUnnamed
+    case pickerKeepMyOrder
     case pickerLibraryRegion
+    case pickerNativeCopyCitation
     case pickerNativeDensity
+    case pickerNativeEditPage
+    case pickerNativeLocateFile
+    case pickerNativeNoticeDismiss
     case pickerNativeOpen
+    case pickerNativeOpenSource
     case pickerNativePasteCopyMode
     case pickerNativeSettingsGiveBack
     case pickerNativeSettingsGiveBackDescription
@@ -194,14 +206,24 @@ enum PickerWord {
     case pickerNativeSettingsPasteReady
     case pickerNativeSettingsPicker
     case pickerNativeSettingsReplaceLibrary
+    case pickerNativeStartOver
+    case pickerNativeTextLarger
+    case pickerNativeTextSmaller
+    case pickerReloadLibrary
+    case pickerUndo
     case settingsAppearanceWords
     case settingsDensityWords
     case settingsGeneral
+    case settingsKeyHelp
+    case settingsKeyLine
+    case settingsKeyNoticeAction
+    case settingsKeyWords
     case settingsLook
     case settingsPasteAccessLine
     case settingsPasteWords
     case settingsPermissionWords
     case settingsPermissions
+    case settingsPickerKeys
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
@@ -220,6 +242,7 @@ enum PickerWord {
     case settingsUpdatesReady
     case settingsUpdatesRestart
     case settingsUpdatesWords
+    case setupSamples
     case shortcutsActionTextSize
     case shortcutsDescription
     case shortcutsUseDefault
@@ -276,7 +299,7 @@ enum PickerWords {
             .copyFailed: "The clipboard changed or could not be written.",
             .copyMode: "Ibis copies citations. Press ⌘V to paste.",
             .dark: "Dark",
-            .density: "Rows",
+            .density: "Row density",
             .details: "Citation details",
             .diagnosticsCopied: "Diagnostics copied. They hold no titles, keys or file paths.",
             .disconnected: "The Ibis engine stopped. Try again.",
@@ -382,6 +405,7 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
+            .unknownFormat: "This file is not in a format Ibis reads: BibTeX, BibLaTeX, CSL-JSON, RIS or CSV.",
             .untitled: "Untitled",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
@@ -394,6 +418,7 @@ enum PickerWords {
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
             .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
+            .appTraySettings: "Settings…",
             .backupSettingLargerText: "Larger text",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
@@ -404,7 +429,7 @@ enum PickerWords {
             .generalPasteLabel: "Paste into the app you came from",
             .generalPasteOpen: "Open System Settings",
             .generalPasteTitle: "Pasting",
-            .generalRowsDescription: "Compact rows fit more references; comfortable rows give each one more room.",
+            .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
@@ -413,11 +438,21 @@ enum PickerWords {
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
             .lookTextSizeLine: "Bigger words in Ibis and in Settings.",
+            .palettePeek: "Peek at Reference",
             .paletteWordsChooseSource: "library file bib zotero open switch change",
+            .pickerChangeFormat: "Change Format…",
+            .pickerChooseLibraryMenu: "Choose Library…",
+            .pickerClearSearch: "Clear Search",
             .pickerFindSourceUnnamed: "Find…",
+            .pickerKeepMyOrder: "Keep My Order",
             .pickerLibraryRegion: "Library",
-            .pickerNativeDensity: "Rows",
+            .pickerNativeCopyCitation: "Copy Citation",
+            .pickerNativeDensity: "Row density",
+            .pickerNativeEditPage: "Edit Page or Locator",
+            .pickerNativeLocateFile: "Find File…",
+            .pickerNativeNoticeDismiss: "Dismiss Notice",
             .pickerNativeOpen: "Open Ibis",
+            .pickerNativeOpenSource: "Open Source",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativeSettingsGiveBack: "Restore the clipboard after pasting",
             .pickerNativeSettingsGiveBackDescription: "A second after a paste, Ibis puts back what you had copied, when macOS lets Ibis read the clipboard without asking. Passwords, copies an app marks as private and text copied in Ibis are not put back. An app that is slow to read a paste could get your earlier copy instead.",
@@ -430,14 +465,24 @@ enum PickerWords {
             .pickerNativeSettingsPasteReady: "Allowed",
             .pickerNativeSettingsPicker: "Picker",
             .pickerNativeSettingsReplaceLibrary: "Replace Library…",
+            .pickerNativeStartOver: "Start Over",
+            .pickerNativeTextLarger: "Larger Text",
+            .pickerNativeTextSmaller: "Smaller Text",
+            .pickerReloadLibrary: "Reload Library",
+            .pickerUndo: "Undo",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
             .settingsGeneral: "General",
+            .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+            .settingsKeyLine: "Works while the picker is open.",
+            .settingsKeyNoticeAction: "Notice Action",
+            .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
             .settingsLook: "Appearance",
             .settingsPasteAccessLine: "Lets Ibis press ⌘V in the app you came from.",
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
+            .settingsPickerKeys: "In the picker",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
@@ -456,6 +501,7 @@ enum PickerWords {
             .settingsUpdatesReady: "Ibis {IBIS_VALUE} is ready",
             .settingsUpdatesRestart: "Restart to Update",
             .settingsUpdatesWords: "update upgrade version new release nightly",
+            .setupSamples: "Try Sample References",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",

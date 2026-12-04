@@ -60,6 +60,12 @@ enum SettingsChangeMethod: PickerRPC {
     typealias Reply = SettingsResult
 }
 
+enum SettingsSearchMethod: PickerRPC {
+    static let name = "settings/search"
+    typealias Parameters = SettingsSearchRequest
+    typealias Reply = SettingsSearchResult
+}
+
 enum DiagnosticsReportMethod: PickerRPC {
     static let name = "diagnostics/report"
     typealias Parameters = DiagnosticsRequest
@@ -144,8 +150,8 @@ enum DeliveryOutcome: String, Codable, Hashable, Sendable {
 }
 
 enum Density: String, Codable, Hashable, Sendable {
-    case compact = "compact"
     case comfortable = "comfortable"
+    case compact = "compact"
 }
 
 struct DiagnosticCheck: Codable, Hashable, Sendable {
@@ -1074,6 +1080,7 @@ enum Script: String, Codable, Hashable, Sendable {
 enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
+    case setKey(binding: String?, command: PickerActionId)
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
@@ -1083,6 +1090,7 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case key = "key"
         case value = "value"
         case binding = "binding"
+        case command = "command"
         case file = "file"
     }
 
@@ -1096,6 +1104,10 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
         case let .setShortcut(binding):
             try container.encode("set-shortcut", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
+        case let .setKey(binding, command):
+            try container.encode("set-key", forKey: .operation)
+            try container.encodeIfPresent(binding, forKey: .binding)
+            try container.encode(command, forKey: .command)
         case let .chooseFile(file):
             try container.encode("choose-file", forKey: .operation)
             try container.encode(file, forKey: .file)
@@ -1112,12 +1124,35 @@ struct SettingsFix: Codable, Hashable, Sendable {
     let label: String
 }
 
+struct SettingsHit: Codable, Hashable, Sendable {
+    let page: SettingsPageId
+    let row: SettingsRowId
+}
+
+struct SettingsKey: Codable, Hashable, Sendable {
+    let command: PickerActionId
+    let custom: Bool
+    let keys: [String]
+}
+
 struct SettingsLibrary: Codable, Hashable, Sendable {
     let file: String?
     let fix: SettingsFix?
     let missing: Bool
     let name: String
     let status: String
+}
+
+enum SettingsPageId: String, Codable, Hashable, Sendable {
+    case general = "general"
+    case libraries = "libraries"
+    case citations = "citations"
+    case shortcuts = "shortcuts"
+    case permissions = "permissions"
+    case ai = "ai"
+    case updates = "updates"
+    case appearance = "appearance"
+    case advanced = "advanced"
 }
 
 enum SettingsPreference: String, Codable, Hashable, Sendable {
@@ -1164,6 +1199,8 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let keyRefusal: String?
+    let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
     let libraryExtensions: [String]
     let preferences: SettingsPreferences
@@ -1173,6 +1210,8 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case keyRefusal = "key_refusal"
+        case keys = "keys"
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case preferences = "preferences"
@@ -1181,6 +1220,47 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case version = "version"
         case zoteroPresence = "zotero_presence"
     }
+}
+
+enum SettingsRowId: String, Codable, Hashable, Sendable {
+    case shortcut = "shortcut"
+    case paste = "paste"
+    case giveBackClipboard = "give-back-clipboard"
+    case pasteAccess = "paste-access"
+    case loginItem = "login-item"
+    case library = "library"
+    case updates = "updates"
+    case automaticUpdates = "automatic-updates"
+    case appearance = "appearance"
+    case density = "density"
+    case largerText = "larger-text"
+    case keyPage = "key-page"
+    case keyPeek = "key-peek"
+    case keyFormat = "key-format"
+    case keyKeepOrder = "key-keep-order"
+    case keyUndo = "key-undo"
+    case keyStartOver = "key-start-over"
+    case keyClearSearch = "key-clear-search"
+    case keyRespondToNotice = "key-respond-to-notice"
+    case keyDismissNotice = "key-dismiss-notice"
+    case keyLibrary = "key-library"
+    case keyOpenSource = "key-open-source"
+    case keyLocateLibrary = "key-locate-library"
+    case keyChooseLibrary = "key-choose-library"
+    case keyReload = "key-reload"
+    case keyLargerText = "key-larger-text"
+    case keySmallerText = "key-smaller-text"
+    case keySettings = "key-settings"
+    case keyCopy = "key-copy"
+    case keyPractice = "key-practice"
+}
+
+struct SettingsSearchRequest: Codable, Hashable, Sendable {
+    let query: String
+}
+
+struct SettingsSearchResult: Codable, Hashable, Sendable {
+    let hits: [SettingsHit]
 }
 
 struct ShellFacts: Codable, Hashable, Sendable {

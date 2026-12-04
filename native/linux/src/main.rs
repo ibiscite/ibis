@@ -470,7 +470,7 @@ impl Picker {
                         picker,
                         move |choice| match choice {
                             settings::FileChoice::Selected(path) => picker.choose_source(path),
-                            settings::FileChoice::Unavailable => picker.show_library_problem(),
+                            settings::FileChoice::Unavailable => picker.show_library_problem(None),
                             settings::FileChoice::Dismissed => {
                                 picker.choose_library.grab_focus();
                             }
@@ -591,10 +591,10 @@ impl Picker {
         }
     }
 
-    fn show_library_problem(&self) {
+    fn show_library_problem(&self, reason: Option<&str>) {
         self.choose_library.set_sensitive(true);
         self.choose_library.grab_focus();
-        self.set_status(&word("picker-native-request-failed"));
+        self.set_status(&reason.map_or_else(|| word("picker-native-request-failed"), str::to_owned));
     }
 
     fn close(&self) {
@@ -787,10 +787,11 @@ impl Picker {
                         }
                     } else if choosing_library {
                         picker.choose_library.set_sensitive(true);
+                        let reason = engine::refusal(&error);
                         if let Some(view) = picker.settings.get().filter(|view| view.is_visible()) {
-                            view.reject();
+                            view.reject(reason);
                         } else {
-                            picker.show_library_problem();
+                            picker.show_library_problem(reason);
                         }
                     } else if picker.search.text() == submitted_query {
                         let id = if copying {

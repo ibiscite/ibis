@@ -210,8 +210,15 @@ impl Settings {
         self.choose.set_sensitive(true);
     }
 
-    pub fn reject(&self) {
-        show_problem(&self.problem, "settings-choice-failed");
+    /// The engine refused the chosen file: its reason, or a general failure, shows under the library.
+    pub fn reject(&self, reason: Option<&str>) {
+        match reason {
+            Some(reason) => {
+                self.problem.set_title(reason);
+                self.problem.set_visible(true);
+            }
+            None => show_problem(&self.problem, "settings-choice-failed"),
+        }
         self.choose.set_sensitive(true);
         self.choose.grab_focus();
     }

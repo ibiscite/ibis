@@ -118,7 +118,12 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         SettingsPreference.Appearance, new PreferenceValueString("dark"))),
     ["settings-change.refused.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.not-a-library.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestChooseFile((string)sent["file"]!)),
+    ["settings-change.set-key.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
+    ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };
 foreach (var turn in turns)
 {

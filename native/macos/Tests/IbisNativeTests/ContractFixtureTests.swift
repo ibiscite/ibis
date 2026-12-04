@@ -72,6 +72,7 @@ final class ContractFixtureTests: XCTestCase {
         case PickerDeliverMethod.name: return try reply(PickerDeliverMethod.self)
         case SettingsReadMethod.name: return try reply(SettingsReadMethod.self)
         case SettingsChangeMethod.name: return try reply(SettingsChangeMethod.self)
+        case SettingsSearchMethod.name: return try reply(SettingsSearchMethod.self)
         case DiagnosticsReportMethod.name: return try reply(DiagnosticsReportMethod.self)
         default: throw UnknownMethod()
         }

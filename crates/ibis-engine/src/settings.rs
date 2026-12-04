@@ -386,6 +386,9 @@ pub struct Portable {
     /// Explicit global shortcut per system; none stays unwritten.
     #[serde(skip_serializing_if = "Shortcuts::is_empty")]
     pub shortcut: Shortcuts,
+    /// Custom picker keys per command and system; defaults stay unwritten.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
     /// Library to open at start.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub library: Option<LibrarySetting>,
@@ -517,6 +520,21 @@ impl Settings {
     }
 }
 
+impl Portable {
+    /// This system's custom picker keys.
+    pub fn keys_here(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, String> {
+        self.keys
+            .iter()
+            .filter_map(|(command, keys)| Some((*command, keys.here()?.to_owned())))
+            .collect()
+    }
+
+    /// Every command's effective keys on this system.
+    pub fn effective_keys(&self) -> BTreeMap<crate::keys::Target, Vec<crate::keys::Binding>> {
+        crate::keys::effective(crate::SYSTEM, self.shortcut.here(), &self.keys_here())
+    }
+}
+
 impl Default for Portable {
     fn default() -> Self {
         Self {
@@ -525,6 +543,7 @@ impl Default for Portable {
             accent: None,
             small_surprises: None,
             shortcut: Shortcuts::default(),
+            keys: BTreeMap::new(),
             library: None,
             output: None,
             key_output: None,

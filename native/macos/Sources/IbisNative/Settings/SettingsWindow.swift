@@ -37,6 +37,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         }
         self.preferences = preferences
         let window = SettingsHostWindow(shortcuts: shortcuts)
+        window.recordPickerKey = { [weak preferences] event in preferences?.recordKey(event) ?? false }
         window.isReleasedWhenClosed = false
         super.init(window: window)
         // AppKit's own sidebar item, so macOS draws its inset, floating sidebar.
@@ -101,7 +102,15 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate, NSSearch
         preferences.keyWindowRevision += 1
         libraryButton.requestPendingFocus()
     }
-    func windowDidResignKey(_ notification: Notification) { shortcuts.cancelRecording() }
+    /// The picker key being recorded, if any.
+    var recordingKey: PickerActionId? { preferences.recordingKey }
+
+    func cancelKeyRecording() { preferences.cancelKeyRecording() }
+
+    func windowDidResignKey(_ notification: Notification) {
+        shortcuts.cancelRecording()
+        preferences.cancelKeyRecording()
+    }
     func windowDidEndSheet(_ notification: Notification) {
         guard window?.isVisible == true, preferences.pane == .libraries else { return }
         preferences.requestLibraryFocus()
@@ -259,6 +268,7 @@ private final class SettingsHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
     var find: (() -> Void)?
     var personActed: (() -> Void)?
+    var recordPickerKey: ((NSEvent) -> Bool)?
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
@@ -277,7 +287,7 @@ private final class SettingsHostWindow: NSWindow {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         personActed?()
-        if shortcuts.recordKey(event) { return true }
+        if shortcuts.recordKey(event) || recordPickerKey?(event) == true { return true }
         if event.modifierFlags.intersection([.command, .option, .control, .shift]) == [.command],
            event.charactersIgnoringModifiers?.lowercased() == "f",
            (firstResponder as? NSTextInputClient)?.hasMarkedText() != true {
@@ -291,7 +301,7 @@ private final class SettingsHostWindow: NSWindow {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
         // A click or key is the person acting; a key that reveals a row asks again afterwards.
         if [.leftMouseDown, .rightMouseDown, .keyDown].contains(event.type) { personActed?() }
-        if !shortcuts.recordKey(event) { super.sendEvent(event) }
+        if !shortcuts.recordKey(event), recordPickerKey?(event) != true { super.sendEvent(event) }
     }
 }
 
@@ -394,6 +404,37 @@ final class NativePreferences: ObservableObject {
         send(resettingText: key == .largerText, confirming: { $0.preferences.value(key) == value }) { [engine] in
             try await engine.setPreference(key, value)
         }
+    }
+
+    /// The picker command whose new key is being recorded.
+    @Published private(set) var recordingKey: PickerActionId?
+    /// The command whose key was asked for last, where its refusal shows.
+    @Published private(set) var askedKey: PickerActionId?
+
+    func recordKey(for command: PickerActionId) {
+        recordingKey = recordingKey == command ? nil : command
+    }
+
+    func cancelKeyRecording() { recordingKey = nil }
+
+    /// The pressed key becomes the command's key; Escape alone cancels.
+    func recordKey(_ event: NSEvent) -> Bool {
+        guard let command = recordingKey, event.type == .keyDown else { return false }
+        let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 53, flags.isEmpty {
+            recordingKey = nil
+            return true
+        }
+        guard let binding = PickerActionKey.binding(for: event) else { return true }
+        recordingKey = nil
+        setKey(command, binding)
+        return true
+    }
+
+    func setKey(_ command: PickerActionId, _ binding: String?) {
+        guard saved != nil else { return }
+        askedKey = command
+        send { [engine] in try await engine.setKey(command, binding) }
     }
 
     func confirmLibrary(_ reply: SettingsResult) {
@@ -659,6 +700,8 @@ private struct NativeSettingsForm: View {
             if saved != nil { libraryRow(row).disabled(locked) }
         case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
             EmptyView() // Status buttons; no row binds them yet.
+        case .key(let command):
+            if let saved { keyRow(row, command, saved: saved).disabled(locked) }
         case .preference(let preference):
             if let saved {
                 let confirmed = (preferences.saved ?? saved).preferences
@@ -767,6 +810,39 @@ private struct NativeSettingsForm: View {
             Text(title).foregroundStyle(NativeInk.labelText)
             if let issue = shortcuts.issue {
                 Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
+            }
+        }
+        .help(SettingsDeclaration.text(row.help))
+    }
+
+    /// A picker command's key: press the button and type the new key, or reset it.
+    private func keyRow(_ row: SettingsRow, _ command: PickerActionId, saved: SettingsResult) -> some View {
+        let title = SettingsDeclaration.text(row.label)
+        let key = saved.keys.first { $0.command == command }
+        let recording = preferences.recordingKey == command
+        let shown = key?.keys.first.flatMap { PickerActionKey($0)?.glyph } ?? PickerWords.text(.shortcutNotAssigned)
+        return LabeledContent {
+            HStack(spacing: 8) {
+                if key?.custom == true {
+                    Button(PickerWords.text(.restoreShortcut)) { preferences.setKey(command, nil) }
+                }
+                control(row.id) {
+                    Button { preferences.recordKey(for: command) } label: {
+                        Text(recording ? PickerWords.text(.recordShortcut) : shown)
+                            .monospaced(!recording)
+                            .frame(minWidth: 96)
+                    }
+                    .settingsKeyboardFocus { preferences.recordKey(for: command) }
+                    .accessibilityLabel(Text(title))
+                    .accessibilityValue(Text(recording ? PickerWords.text(.recordShortcut) : shown))
+                }
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if preferences.askedKey == command, let refusal = saved.keyRefusal {
+                Text(refusal).foregroundStyle(NativeInk.quietText)
+            } else {
+                Text(SettingsDeclaration.text(row.helpLine)).font(.callout).foregroundStyle(NativeInk.quietText)
             }
         }
         .help(SettingsDeclaration.text(row.help))

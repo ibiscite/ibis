@@ -486,6 +486,7 @@ pub(crate) fn serve(
                 }
                 Ok(saved)
             },
+            SettingsSearch => |request| Ok(settings::declaration::search(&request)),
             Forms => |params| {
                 picker::forms(&picker.engine, params, Cancellation::default()).map_err(|error| {
                     host.problems.note(request.method.as_str(), error.problem());
