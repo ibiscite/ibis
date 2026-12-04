@@ -30,7 +30,7 @@ Milestone naming, the beta and the Mac’s M1 dependencies are in
 ships in English only: every wording change otherwise had to be made three
 times. The rule against literal interface text, Fluent and mixed-direction
 text in citations stay. German and Arabic return after the freeze (#1368):
-restoring them adds back `locales/de.ftl` and `locales/ar.ftl`, their
+restoring them adds back `locales/de/` and `locales/ar/`, their
 `catalogue::Language` entries, and the Tauri app's Language row, preference
 and translation tests, as removed in #2439.
 

@@ -12,25 +12,30 @@ use ibis_core::contract::{EngineError, ErrorCode, Language};
 use serde::Serialize;
 use std::sync::OnceLock;
 
-/// The English catalogue, as it is bundled into every build: the source every
-/// translation follows message for message. Each surface has its own file, so
-/// changes to different surfaces never touch the same lines.
-pub const SOURCE: &str = concat!(
-    include_str!("../../../locales/en-US/engine.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/app.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/settings.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/picker.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/diagnostics.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/cli.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/agents.ftl"),
-    "\n",
-    include_str!("../../../locales/en-US/macos.ftl"),
+/// One list makes both the bundled text and the file names the test checks.
+macro_rules! english {
+    ($first:literal $(, $rest:literal)* $(,)?) => {
+        /// The English catalogue, as it is bundled into every build: the source every
+        /// translation follows message for message. Each surface has its own file, so
+        /// changes to different surfaces never touch the same lines.
+        pub const SOURCE: &str = concat!(
+            include_str!(concat!("../../../locales/en-US/", $first, ".ftl")),
+            $("\n", include_str!(concat!("../../../locales/en-US/", $rest, ".ftl")),)*
+        );
+        /// The files `SOURCE` joins, in order.
+        #[cfg(test)]
+        const ENGLISH_FILES: &[&str] = &[$first $(, $rest)*];
+    };
+}
+english!(
+    "engine",
+    "app",
+    "settings",
+    "picker",
+    "diagnostics",
+    "cli",
+    "agents",
+    "macos"
 );
 
 /// A language's catalogue, bundled into every build.
@@ -404,17 +409,16 @@ mod tests {
     #[test]
     fn every_catalogue_file_is_bundled() {
         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales/en-US");
-        let mut files = 0;
-        for entry in std::fs::read_dir(&folder).expect("the English catalogue folder") {
-            let path = entry.expect("a catalogue entry").path();
-            if path.extension().and_then(|e| e.to_str()) != Some("ftl") {
-                continue;
-            }
-            let words = std::fs::read_to_string(&path).expect("a catalogue file");
-            assert!(SOURCE.contains(&words), "{} is not in SOURCE", path.display());
-            files += 1;
-        }
-        assert_eq!(files, 8, "add a new catalogue file to SOURCE");
+        let mut found: Vec<String> = std::fs::read_dir(&folder)
+            .expect("the English catalogue folder")
+            .map(|entry| entry.expect("a catalogue entry").path())
+            .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("ftl"))
+            .map(|path| path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_owned())
+            .collect();
+        found.sort();
+        let mut bundled: Vec<String> = ENGLISH_FILES.iter().map(|name| (*name).to_owned()).collect();
+        bundled.sort();
+        assert_eq!(found, bundled, "list every file in locales/en-US/ in english!");
     }
 
     #[test]
