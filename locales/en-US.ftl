@@ -1594,7 +1594,7 @@ copied-notice-reason =
         [virtual-machine] Copied. Not pasted into a virtual machine. Press ⌘V to paste.
         [secure-field] Copied. This field hides what you type. Press ⌘V to paste.
         [secure-input] Copied. Secure typing is on, possibly in another app. Press ⌘V to paste.
-        [elevated-app] Copied. Not pasted into an administrator app. Press ⌘V to paste.
+        [elevated-app] Copied. This app runs as administrator; press Ctrl+V there.
         [key-release-failed] Copied. Ibis couldn’t release the keys it pressed. Press and release Ctrl and V to paste.
         [selection-not-shown] Copied. Ibis replaces only text it showed you. Press ⌘V to replace it.
         [citation-not-selected] Copied. Ibis replaces a citation only when it is selected. Select it, then press ⌘V.
@@ -2325,6 +2325,8 @@ picker-native-paste-target-changed = The target app or window changed.
 picker-native-paste-secure-field = This field hides what you type.
 picker-native-paste-secure-input = Secure Keyboard Entry is on.
 picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
+# Windows only: the system drops keys sent to an app running as administrator.
+picker-native-copied-elevated-app = Copied. { $app } runs as administrator; press Ctrl+V there.
 # Windows: the paste reached the app, but a key Ibis pressed stayed down.
 # Each names the keys still down and never asks for a second paste.
 picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.

@@ -1045,3 +1045,12 @@ fn picker_words_reject_transport_diagnostics() {
         assert!(shell_words(language).values().all(|word| !word.starts_with("error-")));
     }
 }
+
+#[test]
+fn an_elevated_app_refusal_names_the_app_and_the_windows_paste_key() {
+    let words = shell_words(Language::English);
+    assert_eq!(
+        words["copiedElevatedApp"].replace("{IBIS_VALUE}", "Word"),
+        "Copied. Word runs as administrator; press Ctrl+V there."
+    );
+}
