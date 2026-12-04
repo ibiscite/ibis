@@ -683,6 +683,8 @@ final class PickerStore: ObservableObject {
                 }
                 failure = .operation(error)
                 pendingReturn = nil
+                // An add waiting behind a refused search or move would take the wrong row.
+                outbox.removeAll { if case .add = $0 { true } else { false } }
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -734,6 +736,8 @@ final class PickerStore: ObservableObject {
     /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
         guard !practicing, !rows.isEmpty, editing == nil else { return }
+        // A row already added stays as it is, and so does the search.
+        if settled, let highlight, isAdded(highlight) { return }
         query = ""
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
