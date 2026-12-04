@@ -54,11 +54,14 @@ internal static class EngineMethods
     /// <summary>Settings rows matching typed words, ranked the same on every system.</summary>
     internal static EngineMethod<SettingsSearchRequest, SettingsSearchResult> SettingsSearch { get; } =
         new("settings/search", true, EngineContractJson.Default.SettingsSearchRequest, EngineContractJson.Default.SettingsSearchResult);
+    /// <summary>The settings file, made if missing, and a note when Ibis cannot use it.</summary>
+    internal static EngineMethod<SettingsFileRequest, SettingsFile> SettingsFile { get; } =
+        new("settings/file", true, EngineContractJson.Default.SettingsFileRequest, EngineContractJson.Default.SettingsFile);
     /// <summary>The diagnostics report, with the shell's own facts.</summary>
     internal static EngineMethod<DiagnosticsRequest, DiagnosticsReport> DiagnosticsReport { get; } =
         new("diagnostics/report", true, EngineContractJson.Default.DiagnosticsRequest, EngineContractJson.Default.DiagnosticsReport);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "diagnostics/report"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/capture-policy", "picker/open", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/change-format", "picker/forms", "picker/deliver", "settings/read", "settings/change", "settings/search", "settings/file", "diagnostics/report"];
 }
 
 // Computed members that shells add in partial records never reach the wire.
@@ -81,6 +84,8 @@ internal static class EngineMethods
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
 [JsonSerializable(typeof(SettingsChangeRequest))]
+[JsonSerializable(typeof(SettingsFile))]
+[JsonSerializable(typeof(SettingsFileRequest))]
 [JsonSerializable(typeof(SettingsReadRequest))]
 [JsonSerializable(typeof(SettingsResult))]
 [JsonSerializable(typeof(SettingsSearchRequest))]
@@ -1387,13 +1392,13 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("format_scope"), JsonRequired] PickerFormatScope FormatScope,
     [property: JsonPropertyName("formats"), JsonRequired] PickerFormat[] Formats,
     [property: JsonPropertyName("forms"), JsonRequired] PickerForm[] Forms,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
     [property: JsonPropertyName("libraries"), JsonRequired] PickerLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
-    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status);
+    [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 public sealed partial record PickerPracticeOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
@@ -1422,7 +1427,6 @@ public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
 public sealed partial record PickerPresentation(
-    [property: JsonPropertyName("text_percent"), JsonRequired] ulong TextPercent,
     [property: JsonPropertyName("copy")] PickerNoticeCopyReason? Copy = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("notice_surface")] PickerNoticeSurface? NoticeSurface = null,
@@ -1755,6 +1759,7 @@ internal sealed class ScriptConverter : JsonConverter<Script>
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
+[JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
@@ -1768,6 +1773,13 @@ public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
+
+public sealed partial record SettingsFile(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("note")] string? Note = null);
+
+public sealed partial record SettingsFileRequest;
 
 public sealed partial record SettingsFix(
     [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,
@@ -1830,7 +1842,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, LargerText, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1838,7 +1850,10 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
     {
         "appearance" => SettingsPreference.Appearance,
         "density" => SettingsPreference.Density,
-        "larger_text" => SettingsPreference.LargerText,
+        "text_size" => SettingsPreference.TextSize,
+        "row_authors" => SettingsPreference.RowAuthors,
+        "row_year" => SettingsPreference.RowYear,
+        "row_venue" => SettingsPreference.RowVenue,
         "paste" => SettingsPreference.Paste,
         "give_back_clipboard" => SettingsPreference.GiveBackClipboard,
         _ => null,
@@ -1848,7 +1863,10 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
     {
         SettingsPreference.Appearance => "appearance",
         SettingsPreference.Density => "density",
-        SettingsPreference.LargerText => "larger_text",
+        SettingsPreference.TextSize => "text_size",
+        SettingsPreference.RowAuthors => "row_authors",
+        SettingsPreference.RowYear => "row_year",
+        SettingsPreference.RowVenue => "row_venue",
         SettingsPreference.Paste => "paste",
         SettingsPreference.GiveBackClipboard => "give_back_clipboard",
         _ => throw new JsonException($"Unknown SettingsPreference {value}"),
@@ -1865,8 +1883,11 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("appearance"), JsonRequired] Appearance Appearance,
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
-    [property: JsonPropertyName("larger_text"), JsonRequired] bool LargerText,
-    [property: JsonPropertyName("paste"), JsonRequired] bool Paste);
+    [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
+    [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
+    [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
+    [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "operation", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(SettingsReadRequestRead), "read")]
@@ -1876,6 +1897,7 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
@@ -1887,7 +1909,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1903,7 +1925,12 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "automatic-updates" => SettingsRowId.AutomaticUpdates,
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
-        "larger-text" => SettingsRowId.LargerText,
+        "text-size" => SettingsRowId.TextSize,
+        "row-authors" => SettingsRowId.RowAuthors,
+        "row-year" => SettingsRowId.RowYear,
+        "row-venue" => SettingsRowId.RowVenue,
+        "settings-file" => SettingsRowId.SettingsFile,
+        "reset-settings" => SettingsRowId.ResetSettings,
         "open-picker" => SettingsRowId.OpenPicker,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
@@ -1941,7 +1968,12 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.AutomaticUpdates => "automatic-updates",
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
-        SettingsRowId.LargerText => "larger-text",
+        SettingsRowId.TextSize => "text-size",
+        SettingsRowId.RowAuthors => "row-authors",
+        SettingsRowId.RowYear => "row-year",
+        SettingsRowId.RowVenue => "row-venue",
+        SettingsRowId.SettingsFile => "settings-file",
+        SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
@@ -2035,6 +2067,34 @@ public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("unread")] string? Unread = null,
     [property: JsonPropertyName("updated_at_ms")] ulong? UpdatedAtMs = null,
     [property: JsonPropertyName("zotero_read")] ZoteroRead? ZoteroRead = null);
+
+[JsonConverter(typeof(TextSizeConverter))]
+public enum TextSize { Smaller, Default, Larger }
+
+internal sealed class TextSizeConverter : JsonConverter<TextSize>
+{
+    internal static TextSize? Parse(string? wire) => wire switch
+    {
+        "smaller" => TextSize.Smaller,
+        "default" => TextSize.Default,
+        "larger" => TextSize.Larger,
+        _ => null,
+    };
+
+    internal static string Wire(TextSize value) => value switch
+    {
+        TextSize.Smaller => "smaller",
+        TextSize.Default => "default",
+        TextSize.Larger => "larger",
+        _ => throw new JsonException($"Unknown TextSize {value}"),
+    };
+
+    public override TextSize Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown TextSize");
+
+    public override void Write(Utf8JsonWriter writer, TextSize value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 public sealed partial record UpdateFacts(
     [property: JsonPropertyName("staged"), JsonRequired] bool Staged,

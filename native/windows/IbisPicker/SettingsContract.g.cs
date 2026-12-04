@@ -6,7 +6,7 @@ namespace IbisPicker;
 internal sealed record Onboarding(string Back, string Done, string Next, string Progress, OnboardingStep[] Steps, string Title);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, SettingsRow[] Rows, string Title);
 internal enum OnboardingStepId { Library, Paste, Shortcut, Try }
-internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenPicker }
+internal enum SettingsAction { ChooseLibrary, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate, OpenSettingsFile, ResetSettings, OpenPicker }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
@@ -22,7 +22,7 @@ internal abstract record SettingsBinding {
         internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
     }
 }
-internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates }
+internal enum SettingsCapability { Always, NativePaste, LoginItem, PickerAppearance, Updates, SettingsFile }
 internal enum SettingsChoiceStyle { Menu, Segmented }
 internal abstract record SettingsCondition {
     internal abstract void Match(System.Action<On> onOn);
@@ -379,6 +379,39 @@ internal static partial class SettingsDeclaration {
                             SettingsRowId.Density,
                             "picker-native-density",
                             ["settings-density-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowAuthors),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-authors-line",
+                            "settings-row-authors-line",
+                            SettingsRowId.RowAuthors,
+                            "settings-row-authors",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowYear),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-year-line",
+                            "settings-row-year-line",
+                            SettingsRowId.RowYear,
+                            "settings-row-year",
+                            ["settings-row-details-words"]
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Preference(SettingsPreference.RowVenue),
+                            SettingsCapability.Always,
+                            new SettingsControl.Toggle(true),
+                            null,
+                            "settings-row-venue-line",
+                            "settings-row-venue-line",
+                            SettingsRowId.RowVenue,
+                            "settings-row-venue",
+                            ["settings-row-details-words"]
                         )
                     ],
                     "picker-native-settings-picker"
@@ -516,6 +549,13 @@ internal static partial class SettingsDeclaration {
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-look"] = "Appearance",
             ["settings-picker-keys"] = "In the picker",
+            ["settings-row-authors"] = "Show authors",
+            ["settings-row-authors-line"] = "Each result names who wrote it under its title.",
+            ["settings-row-details-words"] = "row details byline authors year date journal venue website site show hide",
+            ["settings-row-venue"] = "Show journal or site",
+            ["settings-row-venue-line"] = "Each result names where it appeared, such as its journal or website.",
+            ["settings-row-year"] = "Show year",
+            ["settings-row-year-line"] = "Each result shows its date at the end of its row.",
             ["settings-shortcut-edge"] = "Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.",
             ["settings-shortcut-edge-line"] = "Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.",
             ["settings-shortcut-words"] = "keyboard hotkey keybinding",

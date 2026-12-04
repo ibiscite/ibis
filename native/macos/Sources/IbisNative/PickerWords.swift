@@ -65,7 +65,6 @@ enum PickerWord {
     case helpMenu
     case invalidFrame
     case keepOrder
-    case largerText
     case library
     case libraryMissing
     case light
@@ -133,6 +132,8 @@ enum PickerWord {
     case settingsPasteReady
     case settingsReadFailed
     case settingsReplaceLibrary
+    case settingsResetConfirm
+    case settingsResetConfirmButton
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
@@ -156,7 +157,6 @@ enum PickerWord {
     case zoteroLibraryHint
     case zoteroPresenceUnknown
     case appTraySettings
-    case backupSettingLargerText
     case generalDensityComfortable
     case generalDensityCompact
     case generalLoginDescription
@@ -170,11 +170,14 @@ enum PickerWord {
     case lookAppearance
     case lookAppearanceDescription
     case lookDark
+    case lookDefaultText
+    case lookLargerText
     case lookLight
     case lookSystem
     case lookTextSize
     case lookTextSizeDescription
     case lookTextSizeLine
+    case lookTextSmaller
     case onboardingBack
     case onboardingDone
     case onboardingNext
@@ -222,8 +225,13 @@ enum PickerWord {
     case pickerNativeTextSmaller
     case pickerReloadLibrary
     case pickerUndo
+    case settingsAdvancedTitle
     case settingsAppearanceWords
     case settingsDensityWords
+    case settingsFile
+    case settingsFileLine
+    case settingsFileOpen
+    case settingsFileWords
     case settingsGeneral
     case settingsKeyHelp
     case settingsKeyLine
@@ -235,11 +243,24 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsResetAll
+    case settingsResetAllButton
+    case settingsResetAllConfirmDetail
+    case settingsResetAllLine
+    case settingsResetAllWords
+    case settingsRowAuthors
+    case settingsRowAuthorsLine
+    case settingsRowDetailsWords
+    case settingsRowVenue
+    case settingsRowVenueLine
+    case settingsRowYear
+    case settingsRowYearLine
     case settingsShortcutLine
     case settingsShortcutWords
     case settingsShortcuts
     case settingsStartup
     case settingsStartupWords
+    case settingsTextSizeWords
     case settingsUpdates
     case settingsUpdatesAutomatic
     case settingsUpdatesAutomaticDescription
@@ -341,7 +362,6 @@ enum PickerWords {
             .helpMenu: "Help",
             .invalidFrame: "The Ibis engine sent an invalid response.",
             .keepOrder: "Keep My Order",
-            .largerText: "Larger text",
             .library: "Library",
             .libraryMissing: "{IBIS_VALUE} was moved or deleted. Choose it again.",
             .light: "Light",
@@ -409,6 +429,8 @@ enum PickerWords {
             .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
+            .settingsResetConfirm: "Reset all settings?",
+            .settingsResetConfirmButton: "Reset",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
@@ -432,7 +454,6 @@ enum PickerWords {
             .zoteroLibraryHint: "Your Zotero library, open or closed",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
             .appTraySettings: "Settings…",
-            .backupSettingLargerText: "Larger text",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
@@ -446,11 +467,14 @@ enum PickerWords {
             .lookAppearance: "Appearance",
             .lookAppearanceDescription: "Follow the system, or choose Light or Dark for Ibis.",
             .lookDark: "Dark",
+            .lookDefaultText: "Default",
+            .lookLargerText: "Larger",
             .lookLight: "Light",
             .lookSystem: "System",
             .lookTextSize: "Text size",
             .lookTextSizeDescription: "The size of the words in Ibis and in Settings, apart from the Mac’s own text size.",
-            .lookTextSizeLine: "Bigger words in Ibis and in Settings.",
+            .lookTextSizeLine: "The size of words in the picker and in Settings.",
+            .lookTextSmaller: "Smaller",
             .onboardingBack: "Back",
             .onboardingDone: "Done",
             .onboardingNext: "Continue",
@@ -498,8 +522,13 @@ enum PickerWords {
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
+            .settingsAdvancedTitle: "Advanced",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsFile: "Settings file",
+            .settingsFileLine: "Every setting lives in one text file you can edit.",
+            .settingsFileOpen: "Open Settings File",
+            .settingsFileWords: "settings file json text edit editor config configuration advanced",
             .settingsGeneral: "General",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
@@ -511,11 +540,24 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsResetAll: "Reset all settings",
+            .settingsResetAllButton: "Reset All Settings…",
+            .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",
+            .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
+            .settingsResetAllWords: "reset defaults restore clear start over",
+            .settingsRowAuthors: "Show authors",
+            .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
+            .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",
+            .settingsRowVenue: "Show journal or site",
+            .settingsRowVenueLine: "Each result names where it appeared, such as its journal or website.",
+            .settingsRowYear: "Show year",
+            .settingsRowYearLine: "Each result shows its date at the end of its row.",
             .settingsShortcutLine: "Opens Ibis from any app.",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
             .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
+            .settingsTextSizeWords: "text size font bigger smaller larger zoom",
             .settingsUpdates: "Updates",
             .settingsUpdatesAutomatic: "Keep Ibis up to date",
             .settingsUpdatesAutomaticDescription: "Installs a new version while you are not using Ibis. When this is off, a new version waits until you choose Restart to Update.",
