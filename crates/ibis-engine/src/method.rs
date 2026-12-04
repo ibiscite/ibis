@@ -249,7 +249,8 @@ macro_rules! rows {
                     $(Self::$shell => Turn::$turn,)*
                 }
             }
-            /// Each method's wire name, turn, catalogue line and schemas, for the shells' generated bindings.
+            /// Each method's wire name, turn, catalogue line and its request, reply and
+            /// refusal schemas, for the shells' generated bindings.
             pub fn schemas() -> Value {
                 serde_json::json!([$({
                     "method": $shell_name,
@@ -257,6 +258,7 @@ macro_rules! rows {
                     "docs": concat!($($shell_doc),+).trim(),
                     "params": schema_for!(<shell_methods::$shell as ShellRow>::Params),
                     "result": schema_for!(<shell_methods::$shell as ShellRow>::Result),
+                    "error": schema_for!(ShellError),
                 }),*])
             }
         }

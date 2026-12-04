@@ -161,7 +161,7 @@ final class EngineClientTests: XCTestCase {
         case "$request" in
           *shortcut*)
             echo write >> "$(dirname "$0")/calls"
-            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
+            case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
             reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"search_glyph":"bird","appearance":"system","density":"compact","larger_text":false,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"version":"fixture"}}' ;;

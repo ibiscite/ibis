@@ -10,7 +10,7 @@ use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef};
+use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef, Language};
 use ibis_core::destination::AppId;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -50,7 +50,7 @@ pub enum Access<'a> {
 /// How a turn ended.
 pub enum Turned {
     /// The reply to send.
-    Reply(Result<Value, EngineError>),
+    Reply(Result<Value, ShellError>),
     /// A delivery whose grant went out through `grant`; nothing more to send.
     Delivered,
     /// The engine is draining: end the connection without a reply.
@@ -141,6 +141,8 @@ pub struct Connection<'a> {
     session: PickerSession,
     practice: Option<PickerPractice>,
     paste_at_opening: bool,
+    /// The language the shell last opened in, for the words of a refusal.
+    language: Language,
     drafts: Drafts,
     /// The citation last saved to `picker-draft.json`, and when, so typing
     /// alone writes nothing until the saved copy nears its expiry. None
@@ -165,8 +167,20 @@ impl<'a> Connection<'a> {
             session: PickerSession::default(),
             practice: None,
             paste_at_opening: false,
+            language: Language::default(),
             saved: None,
         })
+    }
+
+    /// A refusal as the shell receives it, in words of the picker's language.
+    pub fn refusal(&self, error: EngineError) -> ShellError {
+        let problem = ibis_core::contract::Problem::from(error);
+        ShellError {
+            code: error.code,
+            reason: error.reason,
+            citation_error: error.citation_error,
+            text: crate::catalogue::message_in(self.language, &problem.info.message, crate::catalogue::Audience::App),
+        }
     }
 
     /// Answer one turn. A held delivery calls `grant` with its grant, which
@@ -184,7 +198,7 @@ impl<'a> Connection<'a> {
                 ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
             )
         {
-            return Ok(Turned::Reply(Err(ErrorCode::Usage.into())));
+            return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
         }
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
@@ -231,7 +245,7 @@ impl<'a> Connection<'a> {
         {
             self.services.problems.note(method.as_str(), *error);
         }
-        Ok(Turned::Reply(result))
+        Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
     }
 
     fn owner(&self) -> Arc<Owner> {
@@ -243,6 +257,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
+        self.language = request.language;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.paste_at_opening = false;
@@ -322,6 +337,7 @@ impl<'a> Connection<'a> {
     }
 
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
+        self.language = request.language;
         let (practice, result) = PickerPractice::open(request.language)?;
         self.engine.citations().invalidate(SessionId::PICKER);
         self.practice = Some(practice);
@@ -399,9 +415,9 @@ impl<'a> Connection<'a> {
         grant: impl FnOnce(&PickerDeliverResult) -> io::Result<bool>,
     ) -> io::Result<Turned> {
         let method = ShellMethod::Deliver.as_str();
-        let refuse = |problems: &Problems, error: EngineError| {
-            problems.note(method, error);
-            Ok(Turned::Reply(Err(error)))
+        let refuse = |connection: &Self, error: EngineError| {
+            connection.services.problems.note(method, error);
+            Ok(Turned::Reply(Err(connection.refusal(error))))
         };
         let (_turn, may_paste) = match &self.access {
             Access::Warm {
@@ -417,14 +433,14 @@ impl<'a> Connection<'a> {
                 if let Some(unfenced) = unfenced
                     && unfenced()?
                 {
-                    return refuse(self.services.problems, ErrorCode::BadInput.into());
+                    return refuse(self, ErrorCode::BadInput.into());
                 }
                 (Some(held), unfenced.is_some())
             }
             Access::Private { paste } => (None, *paste),
         };
         let Ok(request) = decode::<shell_methods::Deliver>(params) else {
-            return refuse(self.services.problems, ErrorCode::BadInput.into());
+            return refuse(self, ErrorCode::BadInput.into());
         };
         let mut pasting = false;
         let (session, target, site) = (&self.session, self.target.as_ref(), self.site.as_ref());
@@ -463,11 +479,13 @@ impl<'a> Connection<'a> {
             }
             Err(error) if error == SessionError::from(CitationError::ChangedItem) => {
                 self.session.forget_preview();
-                Ok(Turned::Reply(Err(EngineError::citation(CitationError::ChangedItem))))
+                Ok(Turned::Reply(Err(
+                    self.refusal(EngineError::citation(CitationError::ChangedItem))
+                )))
             }
             Err(error) => {
                 self.services.problems.note(method, error.problem());
-                Ok(Turned::Reply(Err(ErrorCode::Cancelled.into())))
+                Ok(Turned::Reply(Err(self.refusal(ErrorCode::Cancelled.into()))))
             }
         }
     }

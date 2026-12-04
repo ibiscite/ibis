@@ -622,6 +622,17 @@ pub enum PickerChangeFormatRequest {
     },
 }
 
+/// A shell method's refusal: its kind, why, and the words the shell shows, in
+/// the picker's language. Every shell decodes this one type; none chooses words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellError {
+    pub code: super::ErrorCode,
+    pub reason: Option<super::ErrorReason>,
+    pub citation_error: Option<super::CitationError>,
+    /// What went wrong and what to do, as the person reads it.
+    pub text: String,
+}
+
 /// The current user policy for one app, before an operating-system capture.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PasteChoice {

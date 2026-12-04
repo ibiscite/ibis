@@ -156,13 +156,13 @@ CheckBadReply("trailing reply bytes", """{"id":1,"error":{"code":-32602}}{}"""u8
 try
 {
     PickerEngine.Reply(EngineMethods.PickerDeliver, 1,
-        """{"id":1,"error":{"code":-32004,"data":{"citation_error":"changed-item"}}}"""u8.ToArray());
+        """{"id":1,"error":{"code":-32004,"data":{"code":"not-found","citation_error":"changed-item","text":"Invented refusal."}}}"""u8.ToArray());
     failures.Add("changed bibliography: delivery should be refused");
 }
 catch (PickerRequestException refusal)
 {
-    if (refusal.CitationError != CitationError.ChangedItem)
-        failures.Add("changed bibliography: lost the typed delivery refusal");
+    if (refusal.CitationError != CitationError.ChangedItem || refusal.Message != "Invented refusal.")
+        failures.Add("changed bibliography: lost the typed delivery refusal or its words");
 }
 
 foreach (string failure in failures)

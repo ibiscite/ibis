@@ -1975,6 +1975,12 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
+public sealed partial record ShellError(
+    [property: JsonPropertyName("code"), JsonRequired] ErrorCode Code,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("citation_error")] CitationError? CitationError = null,
+    [property: JsonPropertyName("reason")] ErrorReason? Reason = null);
+
 public sealed partial record ShellFacts(
     [property: JsonPropertyName("app_build"), JsonRequired] string AppBuild,
     [property: JsonPropertyName("app_version"), JsonRequired] string AppVersion,

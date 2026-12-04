@@ -1370,6 +1370,20 @@ struct SettingsResult: Codable, Hashable, Sendable {
     }
 }
 
+struct ShellError: Codable, Hashable, Sendable {
+    let citationError: CitationError?
+    let code: ErrorCode
+    let reason: ErrorReason?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case citationError = "citation_error"
+        case code = "code"
+        case reason = "reason"
+        case text = "text"
+    }
+}
+
 struct ShellFacts: Codable, Hashable, Sendable {
     let appBuild: DiagnosticToken
     let appVersion: DiagnosticToken

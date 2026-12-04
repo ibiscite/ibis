@@ -672,7 +672,8 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
                     engine.send(&Value::Bool(shell.acknowledgement()?))?;
                 }
             }
-            Message::Reply(reply) => shell.send(&reply)?,
+            // The engine refuses a frame its table cannot answer, in the shell's words.
+            Message::Reply(_) => shell.send(&engine.exchange::<Value>(frame)?)?,
             _ => {}
         }
     }

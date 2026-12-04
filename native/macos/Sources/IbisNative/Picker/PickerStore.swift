@@ -712,7 +712,7 @@ final class PickerStore: ObservableObject {
                 guard opening != nil, !isOpening else { continue }
                 if case .noticeFeedback = intent { continue }
                 if case .selectSource = intent,
-                   (error as? EngineClient.Rejected)?.data?.citationError == .changedItem,
+                   (error as? EngineClient.Rejected)?.data.citationError == .changedItem,
                    let updated = try? await engine.act(.type(query: query)) {
                     guard !Task.isCancelled else { return }
                     guard opening != nil, !isOpening else { continue }
@@ -1082,7 +1082,7 @@ final class PickerStore: ObservableObject {
                 }
             } catch {
                 guard delivery == attempt else { return }
-                if (error as? EngineClient.Rejected)?.data?.citationError == .changedItem,
+                if (error as? EngineClient.Rejected)?.data.citationError == .changedItem,
                    let updated = try? await engine.act(.type(query: query)), delivery == attempt {
                     failure = nil
                     apply(updated)
@@ -1275,7 +1275,7 @@ extension PickerDetails {
 
 func pickerError(_ error: Error) -> String {
     (error as? DaemonError)?.errorDescription
-        ?? (error as? EngineClient.Rejected)?.zoteroDescription
+        ?? (error as? EngineClient.Rejected)?.data.text
         ?? PickerWords.text(.requestFailed)
 }
 

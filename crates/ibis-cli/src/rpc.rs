@@ -106,7 +106,20 @@ pub fn success(id: &RequestId, result: Value) -> Value {
     json!({"jsonrpc":"2.0","id":id.value(),"result":result})
 }
 pub fn failure(id: Option<&RequestId>, error: EngineError) -> Value {
-    let (code, message) = match error.code {
+    let (code, message) = kind(error.code);
+    let mut response = error_response(id, code, message, error.code);
+    response["error"]["data"] = json!(error);
+    response
+}
+/// A native shell's refusal: the JSON-RPC kind, with the shell's error as its data.
+pub fn shell_failure(id: Option<&RequestId>, error: &ibis_core::contract::picker::ShellError) -> Value {
+    let (code, message) = kind(error.code);
+    let mut response = error_response(id, code, message, error.code);
+    response["error"]["data"] = json!(error);
+    response
+}
+fn kind(code: ErrorCode) -> (i32, &'static str) {
+    match code {
         ErrorCode::Usage => (-32601, "Method not found"),
         ErrorCode::BadInput => (-32602, "Invalid parameters"),
         ErrorCode::NotFound => (-32004, "Item or library not found"),
@@ -115,10 +128,7 @@ pub fn failure(id: Option<&RequestId>, error: EngineError) -> Value {
         ErrorCode::NewerFormat => (-32006, "Newer format is not supported"),
         ErrorCode::Internal => (-32603, "Internal error"),
         ErrorCode::Cancelled => (-32800, "Request cancelled"),
-    };
-    let mut response = error_response(id, code, message, error.code);
-    response["error"]["data"] = json!(error);
-    response
+    }
 }
 pub fn invalid_request(id: Option<&RequestId>) -> Value {
     error_response(id, -32600, "Invalid request", ErrorCode::BadInput)

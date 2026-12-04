@@ -248,7 +248,7 @@ impl<'s> Connection<'s> {
         }
     }
 
-    fn call<T: DeserializeOwned>(&mut self, method: ShellMethod, params: Value) -> Result<T, EngineError> {
+    fn call<T: DeserializeOwned>(&mut self, method: ShellMethod, params: Value) -> Result<T, ShellError> {
         match self
             .inner
             .answer(method, &params, |_| unreachable!("only a delivery is held"))
@@ -265,12 +265,12 @@ impl<'s> Connection<'s> {
     }
 
     /// `picker/act`.
-    fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+    fn act(&mut self, intent: PickerIntent) -> Result<PickerState, ShellError> {
         self.call(ShellMethod::Act, serde_json::to_value(intent).unwrap())
     }
 
     /// `picker/change-format`, remembering or forgetting a format for the app.
-    fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, EngineError> {
+    fn change_format(&mut self, request: PickerChangeFormatRequest) -> Result<PickerState, ShellError> {
         self.call(ShellMethod::ChangeFormat, serde_json::to_value(request).unwrap())
     }
 

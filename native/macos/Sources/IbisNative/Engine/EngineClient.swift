@@ -235,7 +235,7 @@ final class EngineClient: @unchecked Sendable {
                 return delivered
             } catch let rejection as Rejected {
                 self.deliveries.record(app: app, result: nil)
-                if rejection.data?.citationError == .changedItem { throw rejection }
+                if rejection.data.citationError == .changedItem { throw rejection }
                 throw DaemonError.changed
             } catch {
                 self.deliveries.record(app: app, result: nil)
@@ -334,33 +334,12 @@ final class EngineClient: @unchecked Sendable {
         let error: Rejected?
     }
 
+    /// A refusal: its JSON-RPC kind and the engine's error, words included.
     struct Rejected: Decodable, LocalizedError {
-        struct Details: Decodable {
-            let reason: String?
-            let citationError: CitationError?
-
-            enum CodingKeys: String, CodingKey {
-                case reason
-                case citationError = "citation_error"
-            }
-        }
-
         let code: Int
-        let data: Details?
+        let data: ShellError
 
-        var errorDescription: String? { zoteroDescription ?? PickerWords.text(.requestFailed) }
-
-        var zoteroDescription: String? {
-            switch data?.reason {
-            case "zotero-sharing-off": PickerWords.text(.zoteroSharingOff)
-            case "zotero-profile-needed": PickerWords.text(.zoteroProfileNeeded)
-            case "zotero-needs-opening": PickerWords.text(.zoteroNeedsOpening)
-            case "zotero-not-found": PickerWords.text(.zoteroNotFound)
-            case "zotero-no-space": PickerWords.text(.zoteroNoSpace)
-            case "source-library-not-found": PickerWords.text(.previousZoteroGroupUnavailable)
-            default: nil
-            }
-        }
+        var errorDescription: String? { data.text }
     }
 
     private func exchange<M: PickerRPC>(_ method: M.Type, _ params: M.Parameters, on socket: any EngineLink) throws -> M.Reply {

@@ -6,7 +6,7 @@
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
-use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
+use ibis_core::contract::{ErrorCode, FormDetails};
 use ibis_engine::{ShellMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value, json};
@@ -125,8 +125,9 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
             let (params, result) = &schemas[&turn.method];
             check(params, &turn.params, &format!("{at} params"));
             if let Some(error) = turn.reply.get("error") {
-                // Refusals carry the engine's typed error, with the JSON-RPC code for its kind.
-                let decoded: EngineError = serde_json::from_value(error["data"].clone()).unwrap();
+                // Refusals carry the shell's error, words included, with the JSON-RPC code for its kind.
+                let decoded: ShellError = serde_json::from_value(error["data"].clone()).unwrap();
+                assert!(!decoded.text.trim().is_empty(), "{at} has no words");
                 let code = match decoded.code {
                     ErrorCode::Usage => -32601,
                     ErrorCode::BadInput => -32602,
@@ -174,7 +175,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     };
     let reply = |name: &str| turn(name, 0)["result"].clone();
     let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
-    let refusal = |name: &str| serde_json::from_value::<EngineError>(turn(name, 0)["error"]["data"].clone()).unwrap();
+    let refusal = |name: &str| serde_json::from_value::<ShellError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
     let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report")).unwrap();
     assert_eq!(report.engine, AnsweringEngine::Private);

@@ -4,6 +4,7 @@
 //! connection closing.
 use super::{Endpoint, Framed, Stream, WRITE_TIMEOUT, decode as decode_frame};
 use crate::rpc;
+use ibis_core::contract::ErrorCode;
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::picker::connection::{self, Connection, Services, Turned};
 use ibis_engine::{ShellMethod, protocol};
@@ -179,7 +180,11 @@ pub(crate) fn serve(
         };
         let request = match rpc::parse_message_for(&frame, ShellMethod::parse) {
             rpc::Message::Request(request) => request,
-            rpc::Message::Reply(reply) => {
+            // A frame the table cannot answer is refused in the shell's words too.
+            rpc::Message::Reply(mut reply) => {
+                let code =
+                    serde_json::from_value(reply["error"]["data"]["code"].clone()).unwrap_or(ErrorCode::BadInput);
+                reply["error"]["data"] = serde_json::to_value(picker.refusal(code.into()))?;
                 wire.send(&reply)?;
                 continue;
             }
@@ -193,7 +198,7 @@ pub(crate) fn serve(
         })?;
         match turned {
             Turned::Reply(Ok(value)) => wire.send(&rpc::success(&id, value))?,
-            Turned::Reply(Err(error)) => wire.send(&rpc::failure(Some(&id), error))?,
+            Turned::Reply(Err(error)) => wire.send(&rpc::shell_failure(Some(&id), &error))?,
             Turned::Delivered => {}
             Turned::Draining => return Ok(()),
         }

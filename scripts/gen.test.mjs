@@ -29,6 +29,7 @@ const contract = (reply = {}) => [{
   method: "picker/act",
   turn: "change",
   docs: "One intent.",
+  error: { title: "Refusal", type: "object", properties: { text: { type: "string" } }, required: ["text"] },
   params: {
     title: "Intent",
     oneOf: [
@@ -224,7 +225,7 @@ test("headless generation needs no desktop contract and leaves desktop files out
     assert.equal(files["fixtures/engine-contract.schema.json"], "{}\n");
     assert.match(files["native/macos/Sources/IbisNative/PickerWords.swift"], /\.testSettingLabel: "Mac label"/);
     assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["test-setting-label"\] = "Windows label"/);
-    assert.match(files["native/windows/IbisPicker/SettingsContract.g.cs"], /\["requestFailed"\] = "The request could not finish\."/);
+    assert.doesNotMatch(files["native/windows/IbisPicker/SettingsContract.g.cs"], /requestFailed/);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

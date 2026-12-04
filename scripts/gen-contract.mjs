@@ -11,7 +11,8 @@ const TURNS = new Set(["read", "change", "held"]);
 
 /**
  * The methods and named types of a contract, from each method's request and
- * reply schemas. Each method keeps its wire name, turn and catalogue line.
+ * reply schemas and its refusal's. Each method keeps its wire name, turn and
+ * catalogue line.
  * Types are sorted by name.
  *
  * Property types: `{ kind: "ref", name }`, `{ kind: "optional", inner }`,
@@ -110,9 +111,10 @@ export function contractShapes(methods) {
     return tags.length === 1 ? tags[0] : undefined;
   }
 
-  const calls = methods.map(({ method, turn, docs, params, result }) => {
+  const calls = methods.map(({ method, turn, docs, params, result, error }) => {
     if (!TURNS.has(turn)) throw new Error(`${method} needs a turn: ${[...TURNS].join(", ")}`);
-    return { method, turn, docs: docs ?? "", params: root(params), result: root(result) };
+    if (!error) throw new Error(`${method} needs a refusal schema`);
+    return { method, turn, docs: docs ?? "", params: root(params), result: root(result), error: root(error) };
   });
   const types = [...definitions.entries()].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([name, schema]) => ({ name, shape: declaration(schema) }));
