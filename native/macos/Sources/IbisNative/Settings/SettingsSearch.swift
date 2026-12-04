@@ -13,11 +13,25 @@ extension SettingsPane {
     var symbol: String { page.symbol }
 }
 
-extension SettingsRow {
-    /// Rows for features this Mac has. A capability the app does not know yet stays hidden;
-    /// the Updates rows wait for the visible updater.
-    var isSupported: Bool {
-        ["always", "native-paste", "login-item", "picker-appearance"].contains(capability.rawValue)
+extension SettingsDeclaration {
+    /// The words for `id` with the value the shell supplies, such as a version or a time.
+    static func text(_ id: String, _ value: String?) -> String {
+        let words = text(id)
+        return value.map { words.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? words
+    }
+}
+
+/// The features this Mac has. A capability the app does not know yet stays hidden.
+struct SettingsCapabilities: Equatable {
+    /// Builds with an updater show the Updates rows.
+    var updates = false
+
+    func supports(_ row: SettingsRow) -> Bool {
+        switch row.capability.rawValue {
+        case "always", "native-paste", "login-item", "picker-appearance": true
+        case "updates": updates
+        default: false
+        }
     }
 }
 
@@ -32,7 +46,7 @@ struct SettingsMatch: Hashable, Identifiable {
     /// Matches every word of the query against the row's label, help, search words, choices,
     /// group and pane, ignoring case and accents. A label that is the query comes first, then
     /// labels that start with it, then other label matches, then the rest.
-    static func search(_ query: String) -> [SettingsMatch] {
+    static func search(_ query: String, in capabilities: SettingsCapabilities = SettingsCapabilities()) -> [SettingsMatch] {
         let locale = Locale(identifier: PickerWords.language.rawValue)
         let fold = { (text: String) in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale) }
         let words = fold(query).split(whereSeparator: \.isWhitespace)
@@ -42,7 +56,7 @@ struct SettingsMatch: Hashable, Identifiable {
         var described: [SettingsMatch] = []
         for page in SettingsDeclaration.pages {
             for group in page.groups {
-                for row in group.rows where row.isSupported {
+                for row in group.rows where capabilities.supports(row) {
                     let match = SettingsMatch(row: row, pane: page.id)
                     let title = fold(match.title)
                     let ids = [page.title, row.helpLine, row.help] + [group.title, group.footer].compactMap { $0 }

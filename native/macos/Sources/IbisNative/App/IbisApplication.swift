@@ -17,7 +17,7 @@ struct IbisApplication {
 }
 
 @MainActor
-private final class PickerApp: NSObject, NSApplicationDelegate {
+private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private enum LibraryChoice {
         case file(URL)
         case zotero(restoreNightly: Bool)
@@ -60,6 +60,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
         store.didDeliver = { [weak self] in self?.nod() }
         store.didCopy = { NoticeHUD.shared.show($0) }
+        store.performNoticeOffer = { [weak self] prompt in
+            if prompt == .restartToUpdate { self?.restartFromNotice() }
+        }
         return panel
     }()
     private var settingsWindow: NativeSettingsWindow?
@@ -71,6 +74,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             libraries: libraries,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
             reloadLibrary: { [weak self] in self?.store.reload() },
+            updates: updates.status ?? ReviewState.requested?.updateStatus,
             applied: { [weak self] saved, resetText in
                 guard let self else { return }
                 store.applySettings(saved, resetTextSize: resetText)
@@ -99,8 +103,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library(selection: store.librarySelection), pasteEnabled: menuState.pasteEnabled,
               pasteGranted: PermissionHelper.shared.isGranted)
-    }, restartItem: { [weak self] in
-        self?.updates.restartItem
+    }, updateEntry: { [weak self] in
+        self?.updates.status?.menuEntry
     }, perform: { [weak self] action in self?.runStatusAction(action) })
     private lazy var shortcuts: OpeningShortcuts = OpeningShortcuts(engine: engine, action: { [weak self] in
         guard let self else { return }
@@ -158,7 +162,36 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
                                     afterUpdate: afterUpdate != nil, showRequested: launch.show))
         }
         requests.forEach { _ = answerToggle($0) }
+        updates.status?.changed = { [weak self] in self?.updateChanged() }
         updates.start()
+    }
+
+    /// The menus follow the updater, and a staged update offers one picker notice.
+    private func updateChanged() {
+        statusMenu.update()
+        store.offerUpdate(updates.status?.isReady == true)
+    }
+
+    /// Restart in the picker's notice: the picker closes first, and the update
+    /// applies once its dismissal settles with no citation in progress.
+    private func restartFromNotice() {
+        panel.dismiss()
+        Task { [weak self] in
+            for _ in 0..<20 {
+                guard let status = self?.updates.status else { return }
+                if status.canPerform(.restartToUpdate) { return status.perform(.restartToUpdate) }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    @objc private func checkForUpdates() { updates.status?.performMenuEntry() }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(checkForUpdates) else { return true }
+        guard let entry = updates.status?.menuEntry else { return false }
+        menuItem.title = entry.title
+        return entry.isEnabled
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -198,6 +231,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
     private func installAppMenu() {
         let menu = NSMenu()
         menu.addItem(item(PickerWords.text(.about), action: #selector(showAbout)))
+        if updates.status != nil { menu.addItem(item(PickerWords.text(.checkForUpdates), action: #selector(checkForUpdates))) }
         menu.addItem(.separator())
         menu.addItem(item(PickerWords.text(.settings), action: #selector(showSettings), key: ","))
         menu.addItem(.separator())
@@ -308,6 +342,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             PermissionHelper.shared.show(ifEnabled: menuState.pasteEnabled)
         case .settings: showSettings()
         case .about: showAbout()
+        case .update: updates.status?.performMenuEntry()
         case .quit: quit()
         }
     }

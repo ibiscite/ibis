@@ -17,12 +17,13 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
          defaults: PreferenceStore = UserDefaults.standard,
          chooseLibrary: @escaping (NSWindow, URL?) -> Void = { _, _ in },
          reloadLibrary: @escaping () -> Void = {},
+         updates: UpdateStatus? = nil,
          applied: @escaping (SettingsResult, Bool) -> Void) {
         let libraries = libraries ?? LibrarySources()
         self.shortcuts = shortcuts
         self.loginItem = loginItem
         let model = SettingsModel(engine: engine, libraries: libraries, pasteAccess: pasteAccess,
-                                  defaults: defaults) { [weak shortcuts] saved, resetText in
+                                  defaults: defaults, updates: updates) { [weak shortcuts] saved, resetText in
             shortcuts?.restore(saved.shortcut)
             applied(saved, resetText)
         }
@@ -168,22 +169,30 @@ final class SettingsModel: ObservableObject {
     private let pasteAccess: () -> Bool
     private let defaults: PreferenceStore
     private let applied: (SettingsResult, Bool) -> Void
+    /// The updater, in builds that have one.
+    let updates: UpdateStatus?
+    var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          defaults: PreferenceStore = UserDefaults.standard,
+         updates: UpdateStatus? = nil,
          applied: @escaping (SettingsResult, Bool) -> Void) {
         self.engine = engine
+        self.updates = updates
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
         self.defaults = defaults
         self.applied = applied
         let remembered = (defaults.dictionary(forKey: Self.paneKey)?["pane"] as? String).flatMap(SettingsPane.init)
-        pane = remembered.flatMap { SettingsPane.allCases.contains($0) ? $0 : nil } ?? .general
+        let capabilities = SettingsCapabilities(updates: updates != nil)
+        pane = remembered.flatMap { pane in
+            pane.page.groups.contains { $0.rows.contains(where: capabilities.supports) } ? pane : nil
+        } ?? .general
     }
 
     /// The rows a search finds, in the order the panes show them.
-    var matches: [SettingsMatch] { SettingsMatch.search(query) }
+    var matches: [SettingsMatch] { SettingsMatch.search(query, in: capabilities) }
 
     /// The person picked a pane: it opens next time too.
     func choose(_ pane: SettingsPane) {
