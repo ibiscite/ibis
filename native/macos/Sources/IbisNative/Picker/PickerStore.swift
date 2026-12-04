@@ -240,7 +240,7 @@ final class PickerStore: ObservableObject {
         switch notice.action {
         case .fix:
             if let status = notice.status { runFix(status) }
-        case .startOver: startOver()
+        case .undo: undo()
         case .respond:
             if let prompt = notice.prompt {
                 send(.noticeFeedback(feedback: .answered, opening: notice.opening, prompt: prompt))
@@ -503,6 +503,12 @@ final class PickerStore: ObservableObject {
     func changeSize(_ offset: Int) {
         hasTemporaryTextSize = true
         textPercent = min(200, max(100, textPercent + offset))
+        send(.presentation(presentation: presentation(textPercent: textPercent)))
+    }
+
+    func resetSize() {
+        hasTemporaryTextSize = true
+        textPercent = 100
         send(.presentation(presentation: presentation(textPercent: textPercent)))
     }
 

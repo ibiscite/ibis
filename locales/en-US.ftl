@@ -492,6 +492,23 @@ settings-general = General
 settings-shortcuts = Shortcuts
 settings-startup = Startup
 settings-shortcut-line = Opens Ibis from any app.
+settings-picker-keys = In the picker
+settings-key-line = Works while the picker is open.
+settings-key-help = Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.
+settings-key-words = shortcut key keyboard hotkey accelerator binding
+settings-key-notice-action = Notice Action
+settings-key-deliver = Paste or Copy Citation
+settings-key-unreadable = Ibis can’t use that key. Try a letter, number or function key with a modifier.
+settings-key-needs-modifier =
+    { $platform ->
+        [macos] Add Control, Option or Command, so typing in the search field still works.
+       *[other] Add Control or Alt, so typing in the search field still works.
+    }
+settings-key-system = The system or text editing already uses that combination.
+settings-key-taken-open = The shortcut that opens Ibis already uses that combination.
+settings-key-taken = { $command } already uses that combination.
+settings-shortcut-edge-line = Ctrl+Shift+Y also opens Edge Collections; change it here if you use them.
+settings-shortcut-edge = Ctrl+Shift+Y also opens Collections in Microsoft Edge; Ibis takes it while running. Change it here if you use Collections.
 settings-library-ready =
     { $count ->
         [one] Ready · { $count } reference
@@ -603,7 +620,7 @@ general-paste-return-failed = Couldn’t return to your citation. Open Ibis with
 general-paste-stale = Already on, but still waiting? In System Settings, remove { $name } from the list, add this copy again, then turn it on.
 
 general-rows = Rows
-general-rows-description = Compact rows fit more references; comfortable rows give each one more room.
+general-rows-description = Comfortable rows show two lines for each reference; compact rows show one, so more fit.
 general-density-compact = Compact
 general-density-comfortable = Comfortable
 
@@ -1077,8 +1094,8 @@ onboarding-paste-line =
 onboarding-shortcut-title = Open Ibis from any app
 onboarding-shortcut-line =
     { $platform ->
-        [macos] Press the shortcut wherever you write. Choose another if an app already uses it.
-       *[other] Press the shortcut wherever you write. Your system’s settings can change it.
+        [linux] Press the shortcut wherever you write. Your system’s settings can change it.
+       *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
     }
 onboarding-try-title = Try it
 onboarding-try-line =
@@ -2328,7 +2345,8 @@ picker-native-return = Return
 picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
-picker-native-density = Rows
+picker-native-text-reset = Default Text Size
+picker-native-density = Row density
 picker-native-copied = Copied. Press ⌘V to paste.
 picker-native-paste-off = Pasting is off in Settings.
 picker-native-paste-no-target = There’s no app to paste into.
