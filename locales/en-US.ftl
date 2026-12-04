@@ -483,6 +483,7 @@ app-command-source-not-opened = The source could not be opened. Try again.
 settings-pages = Settings pages
 settings-general = General
 settings-shortcuts = Shortcuts
+settings-startup = Startup
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
 

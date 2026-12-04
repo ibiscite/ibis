@@ -136,7 +136,7 @@ enum SettingsDeclaration {
                             searchWords: ["settings-startup-words"]
                         )
                     ],
-                    title: nil
+                    title: "settings-startup"
                 )
             ],
             id: .general,
@@ -302,6 +302,7 @@ enum SettingsDeclaration {
         "settings-paste-words": .settingsPasteWords,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,
+        "settings-startup": .settingsStartup,
         "settings-startup-words": .settingsStartupWords,
         "shortcuts-action-text-size": .shortcutsActionTextSize,
         "shortcuts-description": .shortcutsDescription,

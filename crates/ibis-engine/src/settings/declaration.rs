@@ -249,7 +249,7 @@ fn pages() -> Vec<Page> {
                 },
                 Group {
                     id: "startup",
-                    title: None,
+                    title: Some("settings-startup"),
                     rows: vec![Row {
                         id: RowId::LoginItem,
                         label: "general-login-label",

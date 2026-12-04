@@ -761,38 +761,46 @@ private struct NativeSettingsForm: View {
         .help(SettingsDeclaration.text(row.help))
     }
 
-    private func permissionRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
-        let needsAccess = saved.preferences.paste && !preferences.pasteGranted
-        let wording: PickerWord = if !saved.preferences.paste {
-            .copyMode
-        } else if needsAccess {
-            .settingsPasteAccessNeeded
-        } else {
-            .settingsPasteReady
-        }
-        let status = VStack(alignment: .leading, spacing: 8) {
-            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
-            Text(PickerWords.text(wording)).font(.callout).foregroundStyle(NativeInk.quietText)
-        }
-        return VStack(alignment: .leading, spacing: 8) {
-            if needsAccess {
-                status
-                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(NativeInk.quietText)
-                Text(PickerWords.text(.pasteTryAgain)).foregroundStyle(NativeInk.quietText)
+    /// One row, as System Settings shows a permission: the status trails the label,
+    /// and while macOS still needs consent the row explains why and offers the way there.
+    @ViewBuilder private func permissionRow(_ row: SettingsRow, saved: SettingsResult) -> some View {
+        let title = Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+        if saved.preferences.paste && !preferences.pasteGranted {
+            LabeledContent {
                 control(row.id) {
                     Button(PickerWords.text(.openSystemSettings)) { preferences.openPasteAccess() }
                         .settingsKeyboardFocus(activate: preferences.openPasteAccess)
                 }
-            } else {
-                control(row.id) {
-                    status.accessibilityElement(children: .combine).focusable()
-                }
+            } label: {
+                title
+                status(.settingsPasteAccessNeeded, symbol: "exclamationmark.triangle.fill", tint: .yellow)
+                Text(PickerWords.text(.pasteNeedsAccess)).foregroundStyle(NativeInk.quietText)
             }
+            .help(SettingsDeclaration.text(row.help))
+        } else {
+            control(row.id) {
+                LabeledContent {
+                    if saved.preferences.paste {
+                        status(.settingsPasteReady, symbol: "checkmark.circle.fill", tint: .green)
+                    }
+                } label: {
+                    title
+                    if !saved.preferences.paste {
+                        Text(PickerWords.text(.copyMode)).foregroundStyle(NativeInk.quietText)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .focusable()
+            }
+            .help(SettingsDeclaration.text(row.help))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .help(SettingsDeclaration.text(row.help))
     }
 
+    /// A status with its symbol, so it never rests on colour alone.
+    private func status(_ word: PickerWord, symbol: String, tint: Color) -> some View {
+        Text("\(Text(Image(systemName: symbol)).foregroundStyle(tint)) \(PickerWords.text(word))")
+            .foregroundStyle(NativeInk.quietText)
+    }
 }
 
 /// One setting a search found, with its pane; Return or a click goes there.

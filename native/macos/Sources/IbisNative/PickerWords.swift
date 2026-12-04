@@ -208,6 +208,7 @@ enum PickerWord {
     case settingsPasteWords
     case settingsShortcutWords
     case settingsShortcuts
+    case settingsStartup
     case settingsStartupWords
     case shortcutsActionTextSize
     case shortcutsDescription
@@ -433,6 +434,7 @@ enum PickerWords {
             .settingsPasteWords: "paste copy clipboard Enter",
             .settingsShortcutWords: "keyboard hotkey keybinding",
             .settingsShortcuts: "Shortcuts",
+            .settingsStartup: "Startup",
             .settingsStartupWords: "startup launch restart login",
             .shortcutsActionTextSize: "Make text larger or smaller",
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
