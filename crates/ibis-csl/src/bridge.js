@@ -417,7 +417,7 @@
             const other = shiftedLocator(locator);
             const changed = other === locator ? bare : { ...cite, locator: other };
             const altered = owned(list.map((cite, at) => at === index ? changed : cite));
-            if (original[index] === altered[index]) unprinted_locators.push(request.clusters[groupIndex][index]);
+            if (original[index] === altered[index]) unprinted_locators.push(request.clusters[groupIndex].items[index]);
           });
         }
       }

@@ -4,8 +4,8 @@
 // Events, so one document refreshes in either, and in Zotero. `client.mjs`
 // decides what to write; this reads and writes it.
 //
-// A field is `b<n>` (the nth field of the main text) or `n<note>.<n>` (the nth
-// field of a footnote), counted from 1 as Word counts them.
+// A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
+// footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
 import { editText, joinPrefs, PREF, prefPieces } from "./client.mjs";
 
 const HANGING = 36;
@@ -21,14 +21,14 @@ async function locate(context) {
   props.load("items/key,items/value");
   const fields = body.fields;
   fields.load("items/code");
-  const notes = body.footnotes;
-  notes.load("items");
+  const kinds = [["n", body.footnotes], ["e", body.endnotes]];
+  for (const [, notes] of kinds) notes.load("items");
   await context.sync();
-  const noteFields = notes.items.map((note) => {
+  const notes = kinds.flatMap(([kind, list]) => list.items.map((note, index) => {
     const inNote = note.body.fields;
     inNote.load("items/code");
-    return inNote;
-  });
+    return { kind, index, note, fields: inNote };
+  }));
   const results = [];
   const texts = (field) => {
     const range = field.result;
@@ -36,17 +36,20 @@ async function locate(context) {
     results.push(range);
     return range;
   };
-  // How many note references come before each field of the main text.
-  const before = fields.items.map((field) => notes.items.map((note) => note.reference.compareLocationWith(field.result)));
+  // Where each field of the main text and each note reference sits: by how
+  // many note references come before it.
+  const earlier = (range) => notes.map(({ note }) => note.reference.compareLocationWith(range));
+  const before = fields.items.map((field) => earlier(field.result));
+  const noteBefore = notes.map(({ note }) => earlier(note.reference));
   await context.sync();
+  const count = (places) => places.filter((place) => place.value === "Before" || place.value === "AdjacentBefore").length;
   const found = [];
   fields.items.forEach((field, index) => {
-    const at = before[index].filter((place) => place.value === "Before" || place.value === "AdjacentBefore").length;
-    found.push({ id: `b${index + 1}`, key: [at, 0, index], note: 0, field, result: texts(field) });
+    found.push({ id: `b${index + 1}`, key: [count(before[index]), 0, index], note: 0, field, result: texts(field) });
   });
-  noteFields.forEach((inNote, note) => {
+  notes.forEach(({ kind, index: note, fields: inNote }, at) => {
     inNote.items.forEach((field, index) => {
-      found.push({ id: `n${note + 1}.${index + 1}`, key: [note, 1, index], note: note + 1, field, result: texts(field) });
+      found.push({ id: `${kind}${note + 1}.${index + 1}`, key: [count(noteBefore[at]), 1, index], note: note + 1, field, result: texts(field) });
     });
   });
   await context.sync();
@@ -105,15 +108,17 @@ export async function apply(context, snapshot, answer) {
     for (const [key, value] of prefPieces(answer.prefs)) found.properties.add(key, value);
   }
   const byId = new Map(found.fields.map((entry) => [entry.id, entry]));
+  const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
   const changed = [];
   const indents = [];
   for (const edit of answer.edits) {
     const entry = byId.get(edit.id);
-    if (!entry || entry.field.code !== edit.expect) {
+    if (!entry || entry.field.code !== edit.expect || entry.result.text !== texts.get(edit.id)) {
       changed.push(edit.id);
       continue;
     }
     entry.field.code = edit.code;
+    if (edit.code_only) continue;
     const paragraphs = write(entry.field, edit);
     if (paragraphs) indents.push(paragraphs);
   }

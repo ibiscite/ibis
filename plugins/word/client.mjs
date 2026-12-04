@@ -64,10 +64,12 @@ export async function run(command, values, doc, ibis) {
   let snapshot = await doc.read();
   let set = {};
   if (command === "insert" || command === "bibliography") {
+    // Ask for nothing Ibis would refuse before touching the document.
+    const cites = command === "insert" ? cite(values) : null;
     const notes = command === "insert" && (await ask(ibis, request(snapshot, values.style))).notes;
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
     snapshot = await doc.read();
-    set = { [id]: command === "insert" ? { citation: cite(values) } : "bibliography" };
+    set = { [id]: cites ? { citation: cites } : "bibliography" };
     let answer;
     try {
       answer = await ask(ibis, request(snapshot, values.style, set));

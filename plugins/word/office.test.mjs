@@ -100,6 +100,7 @@ class Word {
         body: {
           fields: { load() {}, get items() { return word.main.filter((item) => item instanceof Field); } },
           footnotes: { load() {}, get items() { return notes(); } },
+          endnotes: { load() {}, items: [] },
         },
         getSelection: () => ({
           insertField: (where, type) => {
@@ -108,7 +109,13 @@ class Word {
           },
           insertFootnote: () => {
             const note = { notes: [], delete: () => this.main.splice(this.main.indexOf(note), 1) };
-            note.reference = { compareLocationWith: (result) => ({ value: this.main.indexOf(note) < this.main.indexOf(result.owner) ? "Before" : "After" }) };
+            note.reference = {
+              owner: note,
+              compareLocationWith: (range) => {
+                const [here, there] = [this.main.indexOf(note), this.main.indexOf(range.owner)];
+                return { value: here < there ? "Before" : here > there ? "After" : "Equal" };
+              },
+            };
             note.body = {
               fields: { load() {}, get items() { return note.notes; } },
               getRange: () => ({ insertField: () => {
