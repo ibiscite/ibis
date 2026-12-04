@@ -939,6 +939,12 @@ it stays on this computer and is not part of a settings backup. While they
 are listed, `tools/list` answers with `cacheScope: private`. The `ibis outline`,
 `ibis read` and `ibis find-in` commands do not need this choice.
 
+Two prompts start the common jobs from a client's prompt list or slash menu:
+`cite` (a `reference`, by key or words, and an optional `style`) and
+`check-manuscript` (the manuscript's `kind`). `completion/complete` offers
+style ids from every official CSL style, citation keys that `search` finds for
+the words typed so far, and the three kinds.
+
 Each answer's `structuredContent` holds the full result. Its text is a short
 summary for the model instead of the same JSON again: one `ref · authors ·
 year · title` line per hit, each notice, loss and warning in words, and any

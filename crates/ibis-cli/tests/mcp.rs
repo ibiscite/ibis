@@ -560,3 +560,65 @@ fn citing_a_doi_row_returns_choices_and_accepts_one_record() {
     assert_eq!(chosen["isError"], false);
     assert_eq!(chosen["structuredContent"]["text"], "[@ValeMarsh21]");
 }
+
+#[test]
+fn prompts_offer_cite_and_check_with_completed_arguments() {
+    let (_dir, engine) = engine();
+    let call = |id, method, params| handle(&engine, &modern(id, method, params)).unwrap();
+    let discover = call(1, "server/discover", json!({}));
+    assert!(discover["result"]["capabilities"]["prompts"].is_object());
+    assert!(discover["result"]["capabilities"]["completions"].is_object());
+    let listed = call(2, "prompts/list", json!({}));
+    let names: Vec<&str> = listed["result"]["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|prompt| prompt["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["cite", "check-manuscript"]);
+
+    let got = call(
+        3,
+        "prompts/get",
+        json!({"name": "cite", "arguments": {"reference": "demo2026", "style": "ieee"}}),
+    );
+    let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    assert!(text.contains("\"demo2026\"") && text.contains("\"ieee\""), "{text}");
+    let check = call(
+        4,
+        "prompts/get",
+        json!({"name": "check-manuscript", "arguments": {"kind": "latex"}}),
+    );
+    assert!(
+        check["result"]["messages"][0]["content"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("kind latex")
+    );
+    for (id, params) in [
+        (5, json!({"name": "cite", "arguments": {}})),
+        (6, json!({"name": "check-manuscript", "arguments": {"kind": "word"}})),
+        (7, json!({"name": "nothing"})),
+    ] {
+        assert_eq!(call(id, "prompts/get", params)["error"]["code"], -32602);
+    }
+
+    let complete = |id, prompt: &str, name: &str, value: &str| {
+        call(
+            id,
+            "completion/complete",
+            json!({"ref": {"type": "ref/prompt", "name": prompt}, "argument": {"name": name, "value": value}}),
+        )["result"]["completion"]["values"]
+            .clone()
+    };
+    assert!(
+        complete(8, "cite", "style", "apa")
+            .as_array()
+            .unwrap()
+            .contains(&json!("apa"))
+    );
+    // Keys come through search's own view.
+    assert_eq!(complete(9, "cite", "reference", "sleep"), json!(["demo2026"]));
+    assert_eq!(complete(10, "cite", "reference", "second synthetic"), json!(["nokey"]));
+    assert_eq!(complete(11, "check-manuscript", "kind", "la"), json!(["latex"]));
+}
