@@ -923,7 +923,6 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
         .label(&row.title)
         .wrap(true)
         .xalign(0.0)
-        .visible(!title.is_empty())
         .build();
     let byline_label = gtk::Label::builder()
         .label(byline)
@@ -1006,7 +1005,7 @@ mod tests {
                 library: ibis_core::contract::LibraryId::new("invented").unwrap(),
                 key: "lanterns".into(),
             },
-            title: Some("Lantern gardens".into()),
+            title: "Lantern gardens".into(),
             bylines: vec!["Imani Vale".into()],
             year: None,
             date_text: Some(literal_date.into()),
