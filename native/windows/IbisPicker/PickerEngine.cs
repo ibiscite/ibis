@@ -78,8 +78,8 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload), cancellation);
+        string? app = null, string? identity = null, string? site = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload, Site: site), cancellation);
 
     /// <summary>Whether Settings let Ibis paste into this app.</summary>
     public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
