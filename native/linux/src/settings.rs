@@ -1,9 +1,9 @@
-use crate::engine::{SettingsState, absolute_filename};
+use crate::engine::absolute_filename;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gio, glib};
 use ibis_core::contract::picker::PickerFix;
-use ibis_core::contract::settings::{Preference, PreferenceValue};
+use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult};
 use ibis_engine::catalogue;
 use ibis_engine::settings::declaration::{self, Binding, Control, Platform, Row};
 use std::cell::{Cell, RefCell};
@@ -184,7 +184,7 @@ impl Settings {
         self.shortcut.set_subtitle(&value);
     }
 
-    pub fn saved(&self, state: &SettingsState) {
+    pub fn saved(&self, state: &SettingsResult) {
         for preference in &self.preferences {
             preference.confirm(&state.preferences.value(preference.key));
         }
