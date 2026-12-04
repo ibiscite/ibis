@@ -145,6 +145,10 @@ pub struct FieldEdit {
     /// Hang each bibliography paragraph's later lines.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hanging_indent: bool,
+    /// Write only the code: the field keeps the text the person gave it,
+    /// and `paragraphs` is empty.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub code_only: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -185,6 +189,9 @@ pub enum FieldsRefusal {
     LocatorNotPrinted(String),
     /// The style could not write the document's citations as a whole.
     StyleCannotWrite,
+    /// The new style puts citations in notes and the old one in the text, or
+    /// the other way round: Ibis does not move citations between them.
+    NotesChange,
 }
 
 /// A field as read: a citation's JSON, or the bibliography's.
@@ -225,7 +232,19 @@ fn refresh(
                 return Ok(Err(FieldsRefusal::UnreadablePrefs));
             };
             if let Some(style) = style.as_deref().filter(|style| *style != prefs.style) {
-                prefs.restyle(style);
+                let writes_notes = |style: &str| ibis_csl::Formatter::style_writes_notes(style).ok();
+                let (before, after) = (writes_notes(&prefs.style), writes_notes(style));
+                let cites = request.fields.iter().any(|field| {
+                    field
+                        .set
+                        .as_ref()
+                        .is_some_and(|set| matches!(set, FieldSet::Citation(_)))
+                        || matches!(Read::parse(&field.code), Some(Read::Citation { .. }))
+                });
+                if cites && before.is_some() && after.is_some() && before != after {
+                    return Ok(Err(FieldsRefusal::NotesChange));
+                }
+                prefs.restyle(style, after.unwrap_or(false));
             }
             prefs
         }
@@ -265,13 +284,49 @@ fn refresh(
         reads.push(read);
     }
 
+    // New citations first, so the library's record of a work is the one
+    // every citation of it is written with, however old the others.
+    let wanted: usize = request
+        .fields
+        .iter()
+        .map(|field| match &field.set {
+            Some(FieldSet::Citation(cites)) => cites.len(),
+            _ => 0,
+        })
+        .sum();
+    ibis_core::citation::check_item_limit(wanted).map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+    let mut fresh: BTreeMap<String, Value> = BTreeMap::new();
+    for (field, read) in request.fields.iter().zip(&mut reads) {
+        cancel.check()?;
+        let (Some(FieldSet::Citation(cites)), Read::Citation { json, .. }) = (&field.set, read) else {
+            continue;
+        };
+        match new_items(engine, cites) {
+            Ok(new) => {
+                for item in &new {
+                    if let (Some(uri), Some(data)) = (first_uri(item), item.get("itemData")) {
+                        fresh.insert(uri, data.clone());
+                    }
+                }
+                json.insert("citationItems".into(), Value::Array(new));
+                json.insert("properties".into(), json!({}));
+            }
+            Err(Err(problem)) => {
+                return Ok(Err(FieldsRefusal::Reference {
+                    field: field.id.clone(),
+                    problem,
+                }));
+            }
+            Err(Ok(failure)) => return Err(failure),
+        }
+    }
+
     // The works the document cites, one record each, by their first URI.
     let library = LibraryId::digest(b"references a document carries");
     let mut works: Vec<Value> = Vec::new();
     let mut by_uri: BTreeMap<String, usize> = BTreeMap::new();
     let mut items = Vec::new();
     let mut clusters = Vec::new();
-    let mut cluster_notes = Vec::new();
     let mut cited: Vec<Option<usize>> = Vec::with_capacity(reads.len());
     for (field, read) in request.fields.iter().zip(&mut reads) {
         cancel.check()?;
@@ -279,21 +334,6 @@ fn refresh(
             cited.push(None);
             continue;
         };
-        if let Some(FieldSet::Citation(cites)) = &field.set {
-            match new_items(engine, cites) {
-                Ok(new) => {
-                    json.insert("citationItems".into(), Value::Array(new));
-                    json.insert("properties".into(), json!({}));
-                }
-                Err(Err(problem)) => {
-                    return Ok(Err(FieldsRefusal::Reference {
-                        field: field.id.clone(),
-                        problem,
-                    }));
-                }
-                Err(Ok(failure)) => return Err(failure),
-            }
-        }
         // A copied citation keeps its own identity.
         let id = json.get("citationID").and_then(Value::as_str).map(str::to_owned);
         let id = match id {
@@ -311,19 +351,26 @@ fn refresh(
         if list.is_empty() {
             return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
         }
-        let mut cluster = Vec::with_capacity(list.len());
+        ibis_core::citation::check_item_limit(items.len() + list.len())
+            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
+        let mut cluster = ibis_csl::Cluster {
+            items: Vec::with_capacity(list.len()),
+            note: field.note,
+            unsorted: json
+                .get("properties")
+                .and_then(|properties| properties.get("unsorted"))
+                .and_then(Value::as_bool)
+                == Some(true),
+        };
         for entry in list {
-            let Some(cite) = read_cite(entry, &library, &mut works, &mut by_uri) else {
+            let Some(cite) = read_cite(entry, &library, &mut works, &mut by_uri, &fresh) else {
                 return Ok(Err(FieldsRefusal::UnreadableField(field.id.clone())));
             };
-            cluster.push(items.len());
+            cluster.items.push(items.len());
             items.push(cite);
         }
-        ibis_core::citation::check_item_limit(items.len())
-            .map_err(|_| EngineError::citation(CitationError::TooManyItems))?;
         cited.push(Some(clusters.len()));
         clusters.push(cluster);
-        cluster_notes.push(field.note);
     }
 
     let formatted = if clusters.is_empty() {
@@ -346,11 +393,10 @@ fn refresh(
             &resolved,
             office_request(&prefs.style, prefs.locale.as_deref(), items),
             &clusters,
-            &cluster_notes,
             cancel,
         )?;
         let field_of = |item: usize| {
-            let cluster = clusters.iter().position(|cluster| cluster.contains(&item))?;
+            let cluster = clusters.iter().position(|cluster| cluster.items.contains(&item))?;
             let field = cited.iter().position(|cited| *cited == Some(cluster))?;
             Some(request.fields[field].id.clone())
         };
@@ -399,16 +445,39 @@ fn refresh(
                 let runs = &formatted.citations[cluster];
                 let plain: String = runs.iter().map(|run| run.text.as_str()).collect();
                 let old = json.get("properties").cloned().unwrap_or_else(|| json!({}));
-                let fresh = field.set.is_some();
-                if !fresh && old.get("dontUpdate").and_then(Value::as_bool) == Some(true) {
-                    kept.push(keep(KeptReason::DontUpdate));
-                    continue;
-                }
+                let new = field.set.is_some();
                 let old_plain = old.get("plainCitation").and_then(Value::as_str);
-                if !fresh && old_plain.is_some_and(|old_plain| old_plain != field.text) {
-                    kept.push(keep(KeptReason::Edited));
+                let kept_as = if new {
+                    None
+                } else if old.get("dontUpdate").and_then(Value::as_bool) == Some(true) {
+                    Some(KeptReason::DontUpdate)
+                } else if old_plain.is_some_and(|old_plain| old_plain != field.text)
+                    || old
+                        .get("custom")
+                        .and_then(Value::as_str)
+                        .is_some_and(|custom| !custom.is_empty())
+                {
+                    Some(KeptReason::Edited)
+                } else {
+                    None
+                };
+                if let Some(reason) = kept_as {
+                    kept.push(keep(reason));
+                    // A copy keeps the person's text but needs its own identity.
+                    if Read::parse(&field.code).is_some_and(|read| read.citation_id() != json.get("citationID")) {
+                        edits.push(FieldEdit {
+                            id: field.id.clone(),
+                            expect: field.code.clone(),
+                            code: citation_code(request.app, &json, &suffix)?,
+                            paragraphs: Vec::new(),
+                            text: field.text.clone(),
+                            hanging_indent: false,
+                            code_only: true,
+                        });
+                    }
                     continue;
                 }
+                with_fresh_data(&mut json, &fresh);
                 let mut properties = old.as_object().cloned().unwrap_or_default();
                 // The same words keep Zotero's own formatting, so neither
                 // program rewrites what the other wrote.
@@ -420,7 +489,7 @@ fn refresh(
                 json.insert("properties".into(), Value::Object(properties));
                 json.entry("schema").or_insert_with(|| json!(SCHEMA));
                 let code = citation_code(request.app, &json, &suffix)?;
-                if fresh || field.text != plain || Read::parse(&field.code).is_none_or(|read| !read.same(&json)) {
+                if new || field.text != plain || Read::parse(&field.code).is_none_or(|read| !read.same(&json)) {
                     edits.push(FieldEdit {
                         id: field.id.clone(),
                         expect: field.code.clone(),
@@ -428,6 +497,7 @@ fn refresh(
                         paragraphs: vec![runs.clone()],
                         text: plain,
                         hanging_indent: false,
+                        code_only: false,
                     });
                 }
             }
@@ -475,6 +545,7 @@ fn refresh(
                         paragraphs,
                         text,
                         hanging_indent,
+                        code_only: false,
                     });
                 }
             }
@@ -530,25 +601,45 @@ fn new_items(engine: &Engine, cites: &[FieldCite]) -> Result<Vec<Value>, Result<
     Ok(items)
 }
 
+/// The URI a citation item's work is known by: its first, as Zotero matches them.
+fn first_uri(entry: &Value) -> Option<String> {
+    Some(match entry.get("uris") {
+        Some(Value::Array(uris)) => uris.first()?.as_str()?.to_owned(),
+        _ => match entry.get("uri") {
+            Some(Value::String(uri)) => uri.clone(),
+            _ => format!("id:{}", entry.get("id")?),
+        },
+    })
+}
+
+/// Write every work a new citation cites with the library's record of it.
+fn with_fresh_data(json: &mut Map<String, Value>, fresh: &BTreeMap<String, Value>) {
+    let Some(Value::Array(items)) = json.get_mut("citationItems") else {
+        return;
+    };
+    for item in items {
+        if let Some(data) = first_uri(item).and_then(|uri| fresh.get(&uri))
+            && let Some(item) = item.as_object_mut()
+        {
+            item.insert("itemData".into(), data.clone());
+        }
+    }
+}
+
 /// One citation item as the formatter reads it, its work recorded once.
 fn read_cite(
     entry: &Value,
     library: &LibraryId,
     works: &mut Vec<Value>,
     by_uri: &mut BTreeMap<String, usize>,
+    fresh: &BTreeMap<String, Value>,
 ) -> Option<CitationItem> {
+    let uri = first_uri(entry)?;
     let entry = entry.as_object()?;
-    let uri = match entry.get("uris") {
-        Some(Value::Array(uris)) => uris.first()?.as_str()?.to_owned(),
-        _ => match entry.get("uri") {
-            Some(Value::String(uri)) => uri.clone(),
-            _ => format!("id:{}", entry.get("id")?),
-        },
-    };
     let work = match by_uri.get(&uri) {
         Some(work) => *work,
         None => {
-            let Some(Value::Object(data)) = entry.get("itemData") else {
+            let Some(Value::Object(data)) = fresh.get(&uri).or_else(|| entry.get("itemData")) else {
                 return None;
             };
             let mut data = data.clone();
@@ -609,6 +700,13 @@ impl Read {
 
     fn same(&self, json: &Map<String, Value>) -> bool {
         matches!(self, Self::Citation { json: old, .. } if old == json)
+    }
+
+    fn citation_id(&self) -> Option<&Value> {
+        match self {
+            Self::Citation { json, .. } => json.get("citationID"),
+            Self::Bibliography { .. } => None,
+        }
     }
 }
 
@@ -751,6 +849,9 @@ fn rtf(runs: &[DisplayRun]) -> String {
     out
 }
 
+const NOTE_TYPE: &str = r#"<pref name="noteType""#;
+const NOTE_FOOTNOTES: &str = r#"<pref name="noteType" value="1"/>"#;
+
 impl Prefs {
     fn new(style: &str, app: FieldsApp) -> Self {
         let notes = ibis_csl::Formatter::style_writes_notes(style).unwrap_or(false);
@@ -769,11 +870,7 @@ impl Prefs {
             prefix = STYLE_PREFIX,
             style = escape(style),
             field_type = field_type,
-            note = if notes {
-                r#"<pref name="noteType" value="1"/>"#
-            } else {
-                ""
-            },
+            note = if notes { NOTE_FOOTNOTES } else { "" },
         );
         Self {
             xml,
@@ -782,8 +879,16 @@ impl Prefs {
         }
     }
 
+    /// Preferences Zotero could have written: a whole `<data>` element of a
+    /// version this reads, 3 or earlier.
     fn read(xml: &str) -> Option<Self> {
-        if !xml.trim_start().starts_with("<data") {
+        let trimmed = xml.trim();
+        if !trimmed.starts_with("<data ") || !trimmed.ends_with("</data>") {
+            return None;
+        }
+        let data = &trimmed[..trimmed.find('>')?];
+        let version: u32 = attribute(data, "data-version")?.parse().ok()?;
+        if version > 3 {
             return None;
         }
         let element = &xml[xml.find("<style ")?..];
@@ -798,8 +903,9 @@ impl Prefs {
         })
     }
 
-    /// The same preferences in another style.
-    fn restyle(&mut self, style: &str) {
+    /// The same preferences in another style, with its notes in footnotes
+    /// when it writes notes.
+    fn restyle(&mut self, style: &str, notes: bool) {
         let Some(start) = self.xml.find("<style ") else {
             return;
         };
@@ -812,6 +918,14 @@ impl Prefs {
         self.xml
             .replace_range(start + from..start + to, &format!("{STYLE_PREFIX}{}", escape(style)));
         self.style = style.into();
+        if let Some(from) = self.xml.find(NOTE_TYPE)
+            && let Some(to) = self.xml[from..].find("/>").map(|to| from + to + 2)
+        {
+            self.xml.replace_range(from..to, "");
+        }
+        if notes && let Some(at) = self.xml.find("<prefs>").map(|at| at + "<prefs>".len()) {
+            self.xml.insert_str(at, NOTE_FOOTNOTES);
+        }
     }
 }
 

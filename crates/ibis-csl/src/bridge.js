@@ -351,22 +351,21 @@
     const engine = newEngine(request, source);
     try {
       const citations = [];
-      const add = (citationItems, noteIndex) => {
-        citations.push({ citationID: `ibis-${citations.length}`, citationItems, properties: { noteIndex } });
+      const add = (citationItems, noteIndex, unsorted) => {
+        citations.push({ citationID: `ibis-${citations.length}`, citationItems, properties: { noteIndex, unsorted } });
         return citations.length - 1;
       };
-      const groups = request.clusters.map((indices, group) => {
-        const note = request.notes[group];
-        if (!Number.isInteger(note) || note < 0) throw unverified;
+      const groups = request.clusters.map(({ items: indices, note, unsorted }) => {
+        if (!Number.isInteger(note) || note < 0 || typeof unsorted !== "boolean") throw unverified;
         const cites = indices.map((index) => request.cites[index]);
         if (cites.some((cite) => !cite)) throw unverified;
-        if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note)] };
+        if (!(cites.length === 1 && cites[0].narrative)) return { cites, parts: [add(cites, note, unsorted)] };
         const { narrative, prefix, suffix, locator, label, ...cite } = cites[0];
         return {
           cites,
           parts: [
-            add([{ ...cite, prefix, "author-only": true, "suppress-author": false }], note),
-            add([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }], note),
+            add([{ ...cite, prefix, "author-only": true, "suppress-author": false }], note, unsorted),
+            add([{ ...cite, suffix, locator, label, "suppress-author": true, "author-only": false }], note, unsorted),
           ],
         };
       });
@@ -404,7 +403,7 @@
             const capture = { engine, format: "text", area: "citation", seen: new Map(), roots: new WeakMap(), parts: [], indices, occurrences: new Map() };
             observation = capture;
             try {
-              engine.previewCitationCluster({ citationItems: list.map((cite) => ({ ...cite })), properties: { noteIndex: citations[part].properties.noteIndex } }, before, after, "text");
+              engine.previewCitationCluster({ citationItems: list.map((cite) => ({ ...cite })), properties: citations[part].properties }, before, after, "text");
               if (engine.tmp.citation_errors.length) throw unverified;
               return ownedText(engine, capture, list.length);
             } finally {
