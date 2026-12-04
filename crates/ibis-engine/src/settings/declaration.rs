@@ -5,7 +5,7 @@ use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, TextSize};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -238,7 +238,13 @@ pub enum RowId {
     AutomaticUpdates,
     Appearance,
     Density,
-    LargerText,
+    TextSize,
+    RowAuthors,
+    RowYear,
+    RowVenue,
+    SettingsFile,
+    ResetSettings,
+    OpenPicker,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -305,6 +311,8 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    // A shell that opens the settings file and asks before resetting it.
+    SettingsFile,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -329,6 +337,12 @@ pub enum Action {
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
+    // Open the settings file in its editor, named by `settings/file`.
+    OpenSettingsFile,
+    // Ask, then `reset-all`.
+    ResetSettings,
+    // Opens the picker, as the shortcut does.
+    OpenPicker,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -439,17 +453,55 @@ const fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
-        Preference::LargerText => (
-            RowId::LargerText,
-            "backup-setting-larger-text",
+        Preference::TextSize => (
+            RowId::TextSize,
+            "look-text-size",
             "look-text-size-line",
             "look-text-size-description",
-            &["look-text-size", "shortcuts-action-text-size"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.larger_text,
+            &["shortcuts-action-text-size", "settings-text-size-words"] as &[_],
+            Control::Choice {
+                options: TextSize::OPTIONS,
+                default: TextSize::DEFAULT.id(),
+                style: ChoiceStyle::Segmented,
             },
             None,
             Capability::PickerAppearance,
+        ),
+        Preference::RowAuthors => (
+            RowId::RowAuthors,
+            "settings-row-authors",
+            "settings-row-authors-line",
+            "settings-row-authors-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_authors,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowYear => (
+            RowId::RowYear,
+            "settings-row-year",
+            "settings-row-year-line",
+            "settings-row-year-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_year,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowVenue => (
+            RowId::RowVenue,
+            "settings-row-venue",
+            "settings-row-venue-line",
+            "settings-row-venue-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_venue,
+            },
+            None,
+            Capability::Always,
         ),
         Preference::Paste => (
             RowId::Paste,
@@ -527,6 +579,67 @@ const fn group(id: &'static str, title: Option<&'static str>, rows: Vec<Row>) ->
     }
 }
 
+/// The libraries Ibis searches, each with its status and fix.
+fn library_row() -> Row {
+    Row {
+        id: RowId::Library,
+        label: "picker-library-region",
+        help_line: "picker-native-settings-library-description",
+        help: "picker-native-settings-library-description",
+        search_words: &[
+            "picker-find-source-unnamed",
+            "picker-native-settings-replace-library",
+            "palette-words-choose-source",
+        ],
+        control: Control::Library,
+        binding: Binding::Action {
+            key: Action::ChooseLibrary,
+        },
+        enabled_when: None,
+        capability: Capability::Always,
+    }
+}
+
+/// The opening shortcut. Linux's desktop portal owns it; the Mac and Windows record it.
+fn shortcut_row(platform: Platform) -> Row {
+    let recordable = !matches!(platform, Platform::Linux);
+    let (help_line, help) = match platform {
+        Platform::MacOS => ("settings-shortcut-line", "shortcuts-description"),
+        // Ctrl+Shift+Y also opens Edge's Collections, so Windows says so where it can be changed.
+        Platform::Windows => ("settings-shortcut-edge-line", "settings-shortcut-edge"),
+        Platform::Linux => ("settings-shortcut-line", "settings-shortcut-line"),
+    };
+    Fact {
+        id: RowId::Shortcut,
+        label: "picker-native-open",
+        help_line,
+        help,
+        search_words: &["settings-shortcut-words", "shortcuts-use-default"],
+        control: Control::Shortcut {
+            recordable,
+            unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
+        },
+        key: Native::OpeningShortcut,
+        capability: Capability::Always,
+    }
+    .into()
+}
+
+/// Whether the system lets Ibis paste, with the way to allow it.
+fn paste_access_row() -> Row {
+    Fact {
+        id: RowId::PasteAccess,
+        label: "picker-native-settings-paste-access",
+        help_line: "settings-paste-access-line",
+        help: "general-paste-guide-why",
+        search_words: &["settings-paste-words", "settings-permission-words"],
+        control: Control::Status { states: PASTE_ACCESS },
+        key: Native::PasteAccess,
+        capability: Capability::NativePaste,
+    }
+    .into()
+}
+
 /// The rows of one pane on `platform`, before rows it cannot offer are left out.
 fn groups(page: PageId, platform: Platform) -> Vec<Group> {
     match page {
@@ -554,36 +667,8 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 ],
             ),
         ],
-        PageId::Libraries => vec![group(
-            "source",
-            None,
-            vec![Row {
-                id: RowId::Library,
-                label: "picker-library-region",
-                help_line: "picker-native-settings-library-description",
-                help: "picker-native-settings-library-description",
-                search_words: &[
-                    "picker-find-source-unnamed",
-                    "picker-native-settings-replace-library",
-                    "palette-words-choose-source",
-                ],
-                control: Control::Library,
-                binding: Binding::Action {
-                    key: Action::ChooseLibrary,
-                },
-                enabled_when: None,
-                capability: Capability::Always,
-            }],
-        )],
+        PageId::Libraries => vec![group("source", None, vec![library_row()])],
         PageId::Shortcuts => {
-            // Linux's desktop portal owns the opening shortcut; the Mac and Windows record it.
-            let recordable = !matches!(platform, Platform::Linux);
-            let (help_line, help) = match platform {
-                Platform::MacOS => ("settings-shortcut-line", "shortcuts-description"),
-                // Ctrl+Shift+Y also opens Edge's Collections, so Windows says so where it can be changed.
-                Platform::Windows => ("settings-shortcut-edge-line", "settings-shortcut-edge"),
-                Platform::Linux => ("settings-shortcut-line", "settings-shortcut-line"),
-            };
             // Every system records a picker command's key: the picker owns those.
             let commands = crate::keys::COMMANDS.into_iter().filter_map(|command| {
                 Some(Row {
@@ -602,46 +687,11 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 })
             });
             vec![
-                group(
-                    "opening",
-                    None,
-                    vec![
-                        Fact {
-                            id: RowId::Shortcut,
-                            label: "picker-native-open",
-                            help_line,
-                            help,
-                            search_words: &["settings-shortcut-words", "shortcuts-use-default"],
-                            control: Control::Shortcut {
-                                recordable,
-                                unavailable: (!recordable).then_some("shortcuts-refusal-unavailable"),
-                            },
-                            key: Native::OpeningShortcut,
-                            capability: Capability::Always,
-                        }
-                        .into(),
-                    ],
-                ),
+                group("opening", None, vec![shortcut_row(platform)]),
                 group("picker-keys", Some("settings-picker-keys"), commands.collect()),
             ]
         }
-        PageId::Permissions => vec![group(
-            "paste",
-            None,
-            vec![
-                Fact {
-                    id: RowId::PasteAccess,
-                    label: "picker-native-settings-paste-access",
-                    help_line: "settings-paste-access-line",
-                    help: "general-paste-guide-why",
-                    search_words: &["settings-paste-words", "settings-permission-words"],
-                    control: Control::Status { states: PASTE_ACCESS },
-                    key: Native::PasteAccess,
-                    capability: Capability::NativePaste,
-                }
-                .into(),
-            ],
-        )],
+        PageId::Permissions => vec![group("paste", None, vec![paste_access_row()])],
         PageId::Updates => vec![group(
             "updates",
             None,
@@ -676,15 +726,145 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             vec![
                 row(Preference::Appearance),
                 row(Preference::Density),
-                row(Preference::LargerText),
+                row(Preference::TextSize),
+                row(Preference::RowAuthors),
+                row(Preference::RowYear),
+                row(Preference::RowVenue),
             ],
         )],
-        PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
+        PageId::Advanced => vec![group(
+            "file",
+            None,
+            vec![
+                Row {
+                    id: RowId::SettingsFile,
+                    label: "settings-file",
+                    help_line: "settings-file-line",
+                    help: "settings-file-line",
+                    search_words: &["settings-file-words"],
+                    control: Control::Action {
+                        button: "settings-file-open",
+                    },
+                    binding: Binding::Action {
+                        key: Action::OpenSettingsFile,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+                Row {
+                    id: RowId::ResetSettings,
+                    label: "settings-reset-all",
+                    help_line: "settings-reset-all-line",
+                    help: "settings-reset-all-confirm-detail",
+                    search_words: &["settings-reset-all-words"],
+                    control: Control::Action {
+                        button: "settings-reset-all-button",
+                    },
+                    binding: Binding::Action {
+                        key: Action::ResetSettings,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+            ],
+        )],
+        PageId::Citations | PageId::Ai => Vec::new(),
     }
 }
 
+/// The Welcome window every shell shows on first run, when no library is saved
+/// yet, and from its Help menu. Each step draws its rows with the same renderers
+/// as Settings, so a row's status and fix come from the engine there too.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "Onboarding")]
+pub struct Onboarding {
+    pub title: &'static str,
+    /// `{IBIS_VALUE}` is the step's number and `{IBIS_COUNT}` how many there are.
+    pub progress: &'static str,
+    pub back: &'static str,
+    pub next: &'static str,
+    pub done: &'static str,
+    pub steps: Vec<Step>,
+}
+
+/// One step of the Welcome window: a title, one or two sentences, and the rows
+/// that set it up. A step whose rows a system cannot offer keeps its words.
+#[derive(Serialize, JsonSchema)]
+#[schemars(rename = "OnboardingStep")]
+pub struct Step {
+    pub id: StepId,
+    pub title: &'static str,
+    pub line: &'static str,
+    pub rows: Vec<Row>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "OnboardingStepId")]
+pub enum StepId {
+    Library,
+    Paste,
+    Shortcut,
+    Try,
+}
+
+/// The steps in order, before rows a system cannot offer are left out.
+fn onboarding(platform: Platform) -> Onboarding {
+    let step = |id, title, line, rows| Step { id, title, line, rows };
+    Onboarding {
+        title: "onboarding-title",
+        progress: "onboarding-progress",
+        back: "onboarding-back",
+        next: "onboarding-next",
+        done: "onboarding-done",
+        steps: vec![
+            step(
+                StepId::Library,
+                "setup-sources-title",
+                "setup-sources-line",
+                vec![library_row()],
+            ),
+            step(
+                StepId::Paste,
+                "onboarding-paste-title",
+                "onboarding-paste-line",
+                vec![row(Preference::Paste), paste_access_row()],
+            ),
+            step(
+                StepId::Shortcut,
+                "onboarding-shortcut-title",
+                "onboarding-shortcut-line",
+                vec![shortcut_row(platform)],
+            ),
+            step(
+                StepId::Try,
+                "onboarding-try-title",
+                "onboarding-try-line",
+                vec![Row {
+                    id: RowId::OpenPicker,
+                    label: "onboarding-try-label",
+                    help_line: "onboarding-try-help",
+                    help: "onboarding-try-help",
+                    search_words: &[],
+                    control: Control::Action {
+                        button: "picker-native-open",
+                    },
+                    binding: Binding::Action {
+                        key: Action::OpenPicker,
+                    },
+                    enabled_when: None,
+                    capability: Capability::Always,
+                }],
+            ),
+        ],
+    }
+}
+
+/// Settings and the Welcome window share row types, so one schema carries both.
 pub fn schema() -> schemars::Schema {
-    schemars::schema_for!(Page)
+    let mut generator = schemars::SchemaGenerator::default();
+    generator.subschema_for::<Onboarding>();
+    generator.into_root_schema_for::<Page>()
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -718,17 +898,24 @@ impl Platform {
             Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
             }
+            Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
         }
     }
 
     /// A word as this system shows it; `{IBIS_VALUE}` marks a value the shell fills in.
     fn text(self, language: Language, id: &'static str) -> Result<String, DeclarationError> {
-        catalogue::text_in(language, id, None, &[("platform", self.id()), ("value", VALUE)])
-            .ok_or(DeclarationError::MissingWord(id))
+        catalogue::text_in(
+            language,
+            id,
+            None,
+            &[("platform", self.id()), ("value", VALUE), ("count", COUNT)],
+        )
+        .ok_or(DeclarationError::MissingWord(id))
     }
 }
 
 const VALUE: &str = "{IBIS_VALUE}";
+const COUNT: &str = "{IBIS_COUNT}";
 
 /// Why a shell's Settings declaration could not be compiled.
 #[derive(Debug, PartialEq, Eq)]
@@ -747,6 +934,7 @@ impl std::fmt::Display for DeclarationError {
 #[derive(Serialize)]
 pub struct Declaration {
     pub pages: Vec<Page>,
+    pub onboarding: Onboarding,
     pub words: BTreeMap<&'static str, String>,
 }
 
@@ -877,13 +1065,24 @@ fn platform_pages(platform: Platform) -> Vec<Page> {
         .collect()
 }
 
-/// The Settings window for one system, with every word it shows in `language`.
+/// The Settings and Welcome windows for one system, with every word they show in `language`.
 pub fn compile(platform: Platform, language: Language) -> Result<Declaration, DeclarationError> {
     let pages = platform_pages(platform);
+    let mut onboarding = onboarding(platform);
+    for step in &mut onboarding.steps {
+        step.rows.retain(|row| platform.supports(row.capability));
+    }
     let mut words = BTreeMap::new();
     let mut add = |id| -> Result<(), DeclarationError> {
         words.insert(id, platform.text(language, id)?);
         Ok(())
+    };
+    let row_words = |row: &Row| {
+        [row.label, row.help_line, row.help]
+            .into_iter()
+            .chain(row.search_words.iter().copied())
+            .chain(row.control.words())
+            .collect::<Vec<_>>()
     };
     for page in &pages {
         add(page.title)?;
@@ -892,17 +1091,33 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
                 add(id)?;
             }
             for row in &group.rows {
-                for id in [row.label, row.help_line, row.help]
-                    .into_iter()
-                    .chain(row.search_words.iter().copied())
-                    .chain(row.control.words())
-                {
-                    add(id)?;
-                }
+                row_words(row).into_iter().try_for_each(&mut add)?;
             }
         }
     }
-    Ok(Declaration { pages, words })
+    let Onboarding {
+        title,
+        progress,
+        back,
+        next,
+        done,
+        ref steps,
+    } = onboarding;
+    for id in [title, progress, back, next, done] {
+        add(id)?;
+    }
+    for step in steps {
+        add(step.title)?;
+        add(step.line)?;
+        for row in &step.rows {
+            row_words(row).into_iter().try_for_each(&mut add)?;
+        }
+    }
+    Ok(Declaration {
+        pages,
+        onboarding,
+        words,
+    })
 }
 
 #[cfg(test)]
@@ -946,7 +1161,17 @@ mod tests {
                     Control::Shortcut { .. } | Control::Library => true,
                     // Both draw a switch or a menu for any saved preference.
                     Control::Toggle { .. } | Control::Choice { .. } => preference,
-                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                    // Linux opens and resets the settings file.
+                    Control::Action { .. } => {
+                        matches!(platform, Platform::Linux)
+                            && matches!(
+                                row.binding,
+                                Binding::Action {
+                                    key: Action::OpenSettingsFile | Action::ResetSettings
+                                }
+                            )
+                    }
+                    Control::Status { .. } | Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1077,7 +1302,7 @@ mod tests {
                 .into_iter()
                 .map(|hit| hit.row)
                 .collect();
-            let setting = rows.iter().position(|row| *row == RowId::LargerText);
+            let setting = rows.iter().position(|row| *row == RowId::TextSize);
             let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
             assert!(
                 key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
@@ -1104,16 +1329,59 @@ mod tests {
                 PageId::Shortcuts,
                 PageId::Permissions,
                 PageId::Updates,
-                PageId::Appearance
+                PageId::Appearance,
+                PageId::Advanced
             ]
         );
-        for platform in [Platform::Windows, Platform::Linux] {
-            assert_eq!(
-                panes(platform),
-                [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
-            );
-        }
+        assert_eq!(
+            panes(Platform::Windows),
+            [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
+        );
+        assert_eq!(
+            panes(Platform::Linux),
+            [
+                PageId::Libraries,
+                PageId::Shortcuts,
+                PageId::Appearance,
+                PageId::Advanced
+            ]
+        );
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
+    }
+
+    #[test]
+    fn every_system_welcomes_with_the_same_four_steps() {
+        for platform in Platform::ALL {
+            let declaration = compile(platform, Language::English).unwrap();
+            let steps = &declaration.onboarding.steps;
+            let ids: Vec<_> = steps.iter().map(|step| step.id).collect();
+            assert_eq!(ids, [StepId::Library, StepId::Paste, StepId::Shortcut, StepId::Try]);
+            let rows = |id| -> Vec<RowId> {
+                let step = steps.iter().find(|step| step.id == id).unwrap();
+                step.rows.iter().map(|row| row.id).collect()
+            };
+            assert_eq!(rows(StepId::Library), [RowId::Library]);
+            assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
+            assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
+            let paste = &declaration.words["onboarding-paste-line"];
+            match platform {
+                Platform::MacOS => {
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
+                    assert!(paste.contains("⌘V"));
+                }
+                // Windows pastes with Return; Alt+Return copies.
+                Platform::Windows => assert!(paste.contains("Alt+Return") && paste.contains("pastes")),
+                // Where Ibis cannot paste, the step explains copying and has nothing to set.
+                Platform::Linux => {
+                    assert!(rows(StepId::Paste).is_empty());
+                    assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
+                }
+            }
+            assert_eq!(
+                declaration.words["onboarding-progress"],
+                "Step {IBIS_VALUE} of {IBIS_COUNT}"
+            );
+        }
     }
 }

@@ -949,7 +949,8 @@ fn zotero_closed(matrix: &mut Matrix) {
         ),
         (
             // Better BibTeX 8 has not yet moved its keys into Zotero's field:
-            // Ibis keeps Zotero's own key and refuses keys it cannot vouch for.
+            // Ibis keeps Zotero's own key and keys pinned in Extra, and refuses
+            // keys it cannot vouch for.
             pending,
             zotero10,
             true,
@@ -960,11 +961,12 @@ fn zotero_closed(matrix: &mut Matrix) {
                     "[@Synthetic2020]",
                     note,
                 ),
+                // A key pinned in Extra is one Better BibTeX always uses.
                 (
                     &["--zotero-group", "4321", "cite", "Synthetic2020", "--format", "pandoc"],
-                    4,
-                    "",
-                    "no reference has the key 'Synthetic2020'",
+                    1,
+                    "[@Synthetic2020]",
+                    note,
                 ),
             ],
         ),

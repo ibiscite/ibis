@@ -898,6 +898,19 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+    transcripts.push(("settings-file", shell_turn(engine, "settings/file", json!({}))));
+    let reset = json!({"operation":"reset-all"});
+    let turn = shell_turn(engine, "settings/change", reset);
+    assert_eq!(
+        reply(&turn)["result"]["preferences"]["appearance"],
+        "system",
+        "{turn:?}"
+    );
+    assert!(
+        reply(&turn)["result"]["libraries"][0].is_object(),
+        "the library stays: {turn:?}"
+    );
+    transcripts.push(("settings-change.reset-all", turn));
     transcripts.push((
         "settings-search",
         shell_turn(engine, "settings/search", json!({"query":"library"})),
@@ -1518,6 +1531,56 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
         }
         reopened.close();
     }
+}
+
+#[test]
+fn settings_changes_reach_the_open_picker_and_practice() {
+    let home = Home::new();
+    let file = home.library();
+    let mut engine = PrivateEngine::start(&home);
+    let set = |key: &str, value: Value| json!({"operation":"set","key":key,"value":value});
+    let size_actions = |state: &Value| {
+        let actions = state["screen"]["actions"].as_array().unwrap();
+        ["larger-text", "smaller-text", "reset-text-size"].map(|id| {
+            actions
+                .iter()
+                .find(|action| action["id"] == id)
+                .map(|action| action["enabled"].clone())
+        })
+    };
+    engine.call("settings/change", json!({"operation":"choose-file","file":file}));
+    engine.call("settings/change", set("text_size", json!("larger")));
+    let ordinary = engine.call("picker/open", json!({"language":"en-US"}));
+    let practice = engine.call("picker/practice-open", json!({"language":"en-US"}));
+    assert_eq!(size_actions(&practice["state"]), size_actions(&ordinary["state"]));
+    assert_eq!(
+        size_actions(&practice["state"])[0],
+        Some(json!(false)),
+        "Larger is already chosen"
+    );
+
+    // A row detail turned off reaches the rows already found.
+    engine.call("picker/open", json!({"language":"en-US"}));
+    let search = json!({"intent":"type","query":"lantern"});
+    let found = engine.call("picker/act", search.clone());
+    let byline = |state: &Value| state["sections"][0]["rows"][0]["bylines"].clone();
+    assert_ne!(byline(&found), json!([]));
+    engine.call("settings/change", set("row_authors", json!(false)));
+    // The preview already shown still delivers.
+    let shown = &found["preview"];
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket": shown["ticket"], "content_hash": shown["content_hash"],
+            "paste": false, "delivery":"0123456789abcdef0123456789abcdee"
+        }),
+    );
+    assert_eq!(grant["text"], shown["text"]);
+    write_frame(&mut engine.input, &json!(true)).unwrap();
+    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
+    assert_eq!(byline(&moved), json!([]));
+
+    engine.close();
 }
 
 #[test]

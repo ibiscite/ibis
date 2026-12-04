@@ -218,6 +218,7 @@ cause-tex-command = it uses a TeX command Ibis does not understand, kept as writ
 cause-unknown-field = a field is not one the format has, so it is left out
     .field = { $field } is not a field the format has, so it is left out
 cause-value = a value cannot be read as written
+cause-keys-not-moved = Better BibTeX has not yet moved its keys into Zotero; open Zotero once so it can finish
     .field = { $field } cannot be read as written
 
 ## The command line’s own sentences about a refusal.
@@ -548,7 +549,28 @@ settings-paste-access-line =
        *[other] Lets Ibis press Ctrl+V in the app you came from.
     }
 picker-native-settings-give-back-line = Puts back what you had copied, a second after a paste.
-look-text-size-line = Bigger words in Ibis and in Settings.
+look-text-size-line = The size of words in the picker and in Settings.
+settings-text-size-words = text size font bigger smaller larger zoom
+settings-row-authors = Show authors
+settings-row-authors-line = Each result names who wrote it under its title.
+settings-row-year = Show year
+settings-row-year-line = Each result shows its date at the end of its row.
+settings-row-venue = Show journal or site
+settings-row-venue-line = Each result names where it appeared, such as its journal or website.
+settings-row-details-words = row details byline authors year date journal venue website site show hide
+settings-file = Settings file
+settings-file-line = Every setting lives in one text file you can edit.
+settings-file-open = Open Settings File
+settings-file-unreadable = Ibis can’t use this file until it’s mended: { $reason }
+settings-file-unknown = Ibis doesn’t use these settings, so it leaves them as they are: { $names }.
+settings-file-words = settings file json text edit editor config configuration advanced
+settings-reset-all = Reset all settings
+settings-reset-all-line = Puts every setting back as Ibis came, apart from your library.
+settings-reset-all-button = Reset All Settings…
+settings-reset-all-confirm = Reset all settings?
+settings-reset-all-confirm-detail = Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.
+settings-reset-all-confirm-button = Reset
+settings-reset-all-words = reset defaults restore clear start over
 settings-density-words = rows spacing compact comfortable list size
 settings-about = About Ibis
 settings-about-description = The version, updates and where Ibis comes from.
@@ -788,6 +810,7 @@ look-text-size-description =
         [macos] The size of the words in Ibis and in Settings, apart from the Mac’s own text size.
        *[other] The size of the words in Ibis and in Settings, apart from the system’s own text size.
     }
+look-text-smaller = Smaller
 look-default-text = Default
 look-larger-text = Larger
 look-sample-title = The quiet garden
@@ -912,7 +935,6 @@ backup-note-library = The backup’s bibliography is not on this computer. It is
 backup-note-shortcut = The backup has no opening shortcut for this system, so this computer’s stays.
 backup-note-repairs = The settings file on this computer is damaged or missing. Restoring writes it again, and keeps any damaged file beside it.
 backup-setting-library = Library
-backup-setting-larger-text = Larger text
 backup-setting-shortcut = Opening shortcut on { $system }
 backup-value-default = Default
 backup-value-on = On
@@ -1075,6 +1097,38 @@ setup-samples-help = Three invented ones to try
 setup-sample-label = Sample
 setup-sample-title = Sample references
 setup-sample-search-help = Search for “lantern”, choose the lantern gardens reference, then press Enter.
+# The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
+onboarding-title = Welcome to Ibis
+onboarding-progress = Step { $value } of { $count }
+onboarding-back = Back
+onboarding-next = Continue
+onboarding-done = Done
+onboarding-paste-title =
+    { $platform ->
+        [macos] Let Ibis paste for you
+        [windows] Ibis pastes for you
+       *[other] You paste with Ctrl+V
+    }
+onboarding-paste-line =
+    { $platform ->
+        [macos] macOS asks you to allow it once. Until then, or with pasting off, Ibis copies the citation and you press ⌘V.
+        [windows] Return pastes the citation into the app you came from. Alt+Return copies it instead.
+       *[other] Ibis copies the citation, and you press Ctrl+V where you’re typing.
+    }
+onboarding-shortcut-title = Open Ibis from any app
+onboarding-shortcut-line =
+    { $platform ->
+        [linux] Press the shortcut wherever you write. Your system’s settings can change it.
+       *[other] Press the shortcut wherever you write. Choose another if an app already uses it.
+    }
+onboarding-try-title = Try it
+onboarding-try-line =
+    { $platform ->
+        [macos] Type a few words of a title or an author, then press Return.
+       *[other] Type a few words of a title or an author, then press Enter.
+    }
+onboarding-try-label = Search your library
+onboarding-try-help = Opens Ibis, as the shortcut does.
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -2282,7 +2336,7 @@ picker-native-settings-read-failed = Ibis could not read your settings.
 picker-native-settings-replace-library = Replace Library…
 picker-native-settings-paste-ready = Allowed
 picker-native-settings-paste-access-needed = Not allowed · Ibis copies instead
-picker-native-library-missing = { $name } can’t be found
+picker-native-library-missing = { $name } was moved or deleted. Choose it again.
 picker-native-library-unreadable = Ibis couldn’t read { $name }
 picker-native-locate-file = Find File…
 # $reason is a complete explanation without its final period.
@@ -2299,7 +2353,6 @@ picker-native-text-limit = The picker is at its text size limit.
 picker-native-no-notice = There’s no notice to act on.
 picker-native-no-search = The search is already clear.
 picker-native-citation-unavailable = Ibis couldn’t prepare this citation. Check the selected references and format.
-picker-native-missing-hint = It may have moved or been renamed.
 picker-native-find-library = Find { $name }…
 picker-native-zotero = Zotero
 picker-native-untitled = Untitled

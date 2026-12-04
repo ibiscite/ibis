@@ -63,7 +63,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
-        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _, _ in }
+        let settings = NativeSettingsWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(), defaults: TestDefaults()) { _ in }
         let window = try XCTUnwrap(settings.window)
         let flags: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
         let old = try OpeningShortcut.parse("Control+Alt+Shift+Command+F18")
@@ -526,10 +526,11 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.added.isEmpty }
         XCTAssertEqual(store.engineNotice?.kind, .removal, "The notice says what left and how to undo it.")
 
-        for _ in 0..<10 {
+        // ⌘= steps through the saved sizes and stops at the largest.
+        for _ in 0..<3 {
             try send("=", key: 24, flags: [.command], to: panel)
         }
-        XCTAssertEqual(store.scale, 2)
+        XCTAssertEqual(store.textSize, .larger)
         try await eventually { panel.frame.width > 700 }
         let screen = try XCTUnwrap(panel.screen)
         XCTAssertTrue(screen.visibleFrame.insetBy(dx: -1, dy: -1).contains(panel.frame))
@@ -568,7 +569,7 @@ final class PickerTests: XCTestCase {
         try fixture.identifyDaemon()
         let engine = fixture.client()
         _ = try await engine.setPreference(.density, .choice(Density.compact))
-        _ = try await engine.setPreference(.largerText, .boolean(true))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         let store = PickerStore(engine: engine, file: fixture.library)
         store.pinnedDestination = ("Invented Writer", nil, IbisCopyOnly)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, useLibrary: { _ in }, defaults: TestDefaults())
@@ -770,7 +771,7 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.canRun(.deliver) && store.anchors[.delivery] != nil }
 
         let reload: [(PickerControl, () throws -> Void)] = [
-            (.format, { try self.send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
+            (.format, { try send("r", key: UInt16(kVK_ANSI_R), flags: [.command], to: panel) }),
             (.actions, {
                 let menu = store.actionsMenu { store.run($0) }
                 let item = try XCTUnwrap(menu.item(withTitle: PickerWords.text(.reload)))
@@ -929,20 +930,5 @@ final class PickerTests: XCTestCase {
             try send("\r", key: UInt16(kVK_Return), to: panel)
             try await eventually { deliveries == 1 }
         }
-    }
-
-    @MainActor
-    private func send(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags = [], to window: NSWindow) throws {
-        if let panel = window as? PickerPanel { FocusTrail.note("sent \(character.debugDescription)", for: panel) }
-        window.sendEvent(try keyEvent(character, key: key, flags: flags, to: window))
-    }
-
-    @MainActor
-    private func keyEvent(_ character: String, key: UInt16, flags: NSEvent.ModifierFlags, to window: NSWindow) throws -> NSEvent {
-        try XCTUnwrap(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
-            windowNumber: window.windowNumber, context: nil, characters: character, charactersIgnoringModifiers: character,
-            isARepeat: false, keyCode: key
-        ))
     }
 }

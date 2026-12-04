@@ -1,7 +1,7 @@
 //! What the native picker and the engine say to each other (decision 0066).
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
-use super::settings::{Appearance, Density, ZoteroPresence};
+use super::settings::{Appearance, Density, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, FormatFrom};
 use schemars::JsonSchema;
@@ -45,7 +45,7 @@ pub struct PickerOpenResult {
     pub copy_confirmation: String,
     pub appearance: Appearance,
     pub density: Density,
-    pub larger_text: bool,
+    pub text_size: TextSize,
     /// The session as it opens, drawn before the first key.
     pub state: PickerState,
 }
@@ -170,6 +170,8 @@ pub enum PickerFix {
     ChooseFormat,
     EditLocator,
     EditCitation,
+    /// Zotero runs without sharing: open it to turn sharing on.
+    OpenZotero,
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
 }
@@ -184,6 +186,7 @@ impl PickerFix {
             Self::ChooseFormat => "picker-change-format",
             Self::EditLocator => "locator-page",
             Self::EditCitation => "picker-citation-details",
+            Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
         }
     }
@@ -282,7 +285,6 @@ pub struct PickerPresentation {
     pub copy: Option<PickerNoticeCopyReason>,
     #[serde(default)]
     pub notice_surface: PickerNoticeSurface,
-    pub text_percent: u16,
 }
 
 #[derive(Clone, Copy, Default, Deserialize, Serialize, JsonSchema, PartialEq, Eq)]
