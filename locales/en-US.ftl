@@ -2112,6 +2112,7 @@ cli-check-quote-not-found = The quotation is not in the cited reference’s text
 cli-check-quote-on-other-page = The quotation is not on the cited page; it is on { $pages }
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page was not checked
 cli-check-quote-unchecked = The cited reference has no attachment whose text could be read
+cli-check-quote-without-locator = The quotation is cited without a page or other locator
 cli-citation-language = note: written in { $language }.
 cli-library-stale-note = (last successful read; refresh failed)
 cli-library-watch-note = (changes are not picked up automatically)

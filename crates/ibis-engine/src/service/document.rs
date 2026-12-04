@@ -205,6 +205,9 @@ pub enum Problem {
     QuotePageUnknown,
     /// The cited reference has no attachment whose text could be read.
     QuoteUnchecked,
+    /// A quotation is cited without a page or other locator, which every
+    /// common style asks for.
+    QuoteWithoutLocator,
 }
 
 impl From<ScanProblem> for Problem {
@@ -398,6 +401,21 @@ impl Engine {
                     key: Some(cite.key.clone()),
                     current,
                     problem,
+                    pages: Vec::new(),
+                });
+            }
+        }
+        // A quotation needs to say where it is in the reference.
+        for cited in &manuscript.citations {
+            if cited.quote.is_some()
+                && let Some(first) = cited.cites.first()
+                && cited.cites.iter().all(|cite| cite.locator.is_none())
+            {
+                findings.push(Finding {
+                    place: Some(cited.place),
+                    key: Some(first.key.clone()),
+                    current: None,
+                    problem: Problem::QuoteWithoutLocator,
                     pages: Vec::new(),
                 });
             }

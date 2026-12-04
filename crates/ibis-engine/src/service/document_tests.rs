@@ -632,7 +632,9 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
         found,
         [
             (Some(3), Problem::QuoteOnOtherPage, vec!["12".to_owned()]),
+            (Some(7), Problem::QuoteWithoutLocator, vec![]),
             (Some(7), Problem::QuoteNotFound, vec![]),
+            (Some(9), Problem::QuoteWithoutLocator, vec![]),
             (Some(9), Problem::QuoteUnchecked, vec![]),
         ]
     );

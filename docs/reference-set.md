@@ -116,6 +116,10 @@ left out. Nothing is guessed or paraphrased.
 | `quote-page-unknown` | The words are there, but the PDF has no printed page labels, so the cited page could not be checked. |
 | `quote-unchecked` | The reference has no attachment whose text Ibis can read. |
 
+Every check, with or without the lookup, also names a quotation cited with
+no page or other locator as `quote-without-locator`, because the common
+styles ask for one.
+
 A citation of several references passes when one of them holds the words on
 its cited page. Pages are printed pages, from the PDF's own labels, never
 the file's page numbers. A cited `12f` holds pages 12 and 13, `12ff` page 12
