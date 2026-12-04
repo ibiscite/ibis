@@ -50,7 +50,6 @@ final class PickerStore: ObservableObject {
     @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
-    private var previousResultsHeight: CGFloat?
     @Published private(set) var isKey = false
     /// While Option is held, Return copies; the delivery button says so.
     @Published private(set) var optionHeld = false
@@ -271,24 +270,17 @@ final class PickerStore: ObservableObject {
     }
 
     private func lowerBands(_ grid: PickerGrid) -> CGFloat {
-        (hasNotice ? grid.status : 0) + (showsFooter || practicing ? 1 + grid.footer : 0)
+        noticeHeight(grid) + (showsFooter || practicing ? 1 + grid.footer : 0)
     }
 
-    /// The panel's height follows its content, as Spotlight's does.
+    /// The panel keeps one height while it is open: the field, a results band and the footer.
+    /// A hint or a notice takes its room from the results, so nothing jumps as results change.
     func height(_ grid: PickerGrid) -> CGFloat {
-        var height = upperBands(grid) + lowerBands(grid)
-        if let empty = screen?.empty { height += 1 + emptyHeight(empty.kind, grid: grid) }
-        else if showsList { height += 1 + resultsLayout(in: .zero, grid: grid).preferredHeight }
-        return ceil(height)
+        ceil(grid.header + 1 + max(PickerResultsLayout.band(grid: grid, density: density), grid.empty) + 1 + grid.footer)
     }
 
-    private func emptyHeight(_ state: PickerEmptyKind, grid: PickerGrid) -> CGFloat {
-        if state == .noMatches, let previousResultsHeight { return previousResultsHeight * grid.s }
-        return grid.empty
-    }
-
-    func emptyViewport(_ state: PickerEmptyKind, in size: CGSize, grid: PickerGrid) -> CGFloat {
-        min(emptyHeight(state, grid: grid), max(0, size.height - upperBands(grid) - 1 - lowerBands(grid)))
+    func emptyViewport(in size: CGSize, grid: PickerGrid) -> CGFloat {
+        max(0, size.height - upperBands(grid) - 1 - lowerBands(grid))
     }
 
     func resultsLayout(in size: CGSize, grid: PickerGrid, offset: CGFloat? = nil) -> PickerResultsLayout {
@@ -317,7 +309,6 @@ final class PickerStore: ObservableObject {
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
                  capture: () -> (site: String?, selection: String?) = { (nil, nil) }) {
         dismiss()
-        previousResultsHeight = nil
         let (site, selection) = capture()
         if let loginOffer {
             availableNoticeOffers = loginOffer.canRegister() ? [.openAtLogin] : []
@@ -692,6 +683,8 @@ final class PickerStore: ObservableObject {
                 }
                 failure = .operation(error)
                 pendingReturn = nil
+                // An add waiting behind a refused search or move would take the wrong row.
+                outbox.removeAll { if case .add = $0 { true } else { false } }
                 if case let .details(_, item) = intent { sentDetails[item] = nil }
                 // The engine started a new session: show the citation it took back
                 // rather than one it no longer holds.
@@ -721,11 +714,6 @@ final class PickerStore: ObservableObject {
 
     private func apply(_ next: PickerState, after intent: PickerIntent? = nil) {
         let previous = state
-        if showsList, next.sections.allSatisfy({ $0.rows.isEmpty }) {
-            let layout = resultsLayout
-            let height = layout.viewport.height > 0 ? layout.viewport.height : layout.preferredHeight
-            previousResultsHeight = height / scale
-        }
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
@@ -745,9 +733,11 @@ final class PickerStore: ObservableObject {
         send(.highlight(item: item))
     }
 
-    /// Tab: what is typed and highlighted joins the citation; the field clears.
+    /// ⇧↩ in search: what is typed and highlighted joins the citation; the field clears.
     func add() {
         guard !practicing, !rows.isEmpty, editing == nil else { return }
+        // A row already added stays as it is, and so does the search.
+        if settled, let highlight, isAdded(highlight) { return }
         query = ""
         send(.add)
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
