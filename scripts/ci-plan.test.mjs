@@ -351,6 +351,19 @@ test("pull requests get the fast Linux checks; every native, CSL and release che
   }
 });
 
+test("the merge queue spends a Mac only on what the Mac app builds from", () => {
+  const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
+  const mac = (paths) => JSON.parse(hostedChecks(plan(paths, workspace), { ...runners, EVENT: "merge_group" }).images).includes("mac");
+  for (const paths of [["docs/testing.md"], ["website/pages/index.html"], ["native/linux/src/main.rs"], ["native/windows/IbisPicker/App.cs"]]) {
+    assert.equal(mac(paths), false, paths[0]);
+  }
+  // The app links the FFI archive, which reaches every workspace crate, and embeds the CLI.
+  for (const paths of [["native/macos/Sources/Picker.swift"], ["crates/ibis-native-ffi/src/bridge.rs"], ["crates/ibis-os/src/lib.rs"], ["crates/ibis-cli/src/daemon.rs"]]) {
+    assert.equal(mac(paths), true, paths[0]);
+  }
+  assert.equal(mac(["scripts/macos-sign.sh"]), true, "unmapped scripts, signing included, run everything");
+});
+
 test("the merge queue runs exactly the checks a push to main runs", () => {
   const runners = { LINUX: "linux", MACOS: "mac", WINDOWS: "windows" };
   const samples = [full, ...[
