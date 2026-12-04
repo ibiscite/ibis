@@ -16,6 +16,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
+/// The settings every native picker reads and writes.
+const PICKER_PROFILE: &str = ibis_engine::settings::Channel::PICKER.profile();
 
 struct Home(tempfile::TempDir);
 
@@ -959,8 +961,11 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-practice.refused",
         shell_turn(engine, "picker/practice", complete.clone()),
     ));
-    let practice = json!({"action":"open","language":"en-US"});
-    transcripts.push(("picker-practice", shell_turn(engine, "picker/practice", practice)));
+    let practice = json!({"language":"en-US"});
+    transcripts.push((
+        "picker-practice-open",
+        shell_turn(engine, "picker/practice-open", practice),
+    ));
     let dismiss = json!({"intent":"dismiss"});
     transcripts.push((
         "picker-act.refused-in-practice",
@@ -1021,6 +1026,28 @@ fn shell_wire_examples_hold_on_a_private_engine() {
         }
         engine.close();
     }
+}
+
+/// A library chosen in a native picker is the one the command line and MCP
+/// read with `--app-libraries`: both name the same settings file.
+#[test]
+fn a_library_chosen_in_the_picker_is_the_apps_library() {
+    let home = Home::new();
+    let library = home.0.path().join("invented.bib");
+    std::fs::write(&library, "@book{lantern,title={Invented Lantern},year={2026}}\n").unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    let chosen = engine.reply("settings/change", json!({"operation":"choose-file","file":library}));
+    assert!(chosen.get("result").is_some(), "{chosen}");
+    engine.close();
+    assert!(home.config().join(PICKER_PROFILE).join("settings.json").is_file());
+
+    let output = home
+        .command()
+        .args(["search", "lantern", "--app-libraries", "--keys"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "lantern");
 }
 
 /// A refusal reaches the diagnostics report as its method and `Problem` code,
@@ -1097,7 +1124,7 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
             ),
         )
         .unwrap();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         std::fs::create_dir_all(&profile).unwrap();
         let settings = profile.join("settings.json");
         std::fs::write(
@@ -1193,6 +1220,48 @@ fn a_warm_picker_copies_as_the_private_engine_does() {
     assert!(outcomes[0]["stale"].is_string(), "{}", outcomes[0]);
 }
 
+/// Which methods a picker connection answers: every shell method and nothing
+/// else, on its own engine and on the warm one; while practising, only an
+/// opening or the practice.
+#[test]
+fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
+    use ibis_engine::ShellMethod;
+    const UNKNOWN: i64 = -32601;
+    for mode in ["__picker_stdio", "__picker_daemon"] {
+        let home = Home::new();
+        let _daemon = (mode == "__picker_daemon").then(|| Process(home.command().arg("daemon").spawn().unwrap()));
+        let mut engine = PrivateEngine::start_with_mode(&home, mode);
+        let code = |engine: &mut PrivateEngine, method: &str| {
+            engine.reply(method, json!({"invented":true}))["error"]["code"].clone()
+        };
+        for method in ShellMethod::ALL {
+            assert_ne!(
+                code(&mut engine, method.as_str()),
+                UNKNOWN,
+                "{mode} {}",
+                method.as_str()
+            );
+        }
+        for method in ["search", "cite", "schema", "picker/unknown"] {
+            assert_eq!(code(&mut engine, method), UNKNOWN, "{mode} {method}");
+        }
+        engine.call("picker/practice-open", json!({"language":"en-US"}));
+        for method in ShellMethod::ALL {
+            let answered = matches!(
+                method,
+                ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+            );
+            assert_eq!(
+                code(&mut engine, method.as_str()) != UNKNOWN,
+                answered,
+                "{mode} {} while practising",
+                method.as_str()
+            );
+        }
+        engine.close();
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_picker_drains_an_older_daemon_that_does_not_know_picker_copy() {
@@ -1237,7 +1306,7 @@ fn a_warm_picker_delivery_finishes_before_a_drain() {
     let home = Home::new();
     let library = home.library();
     let older = home.older_build();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(
         profile.join("settings.json"),
@@ -1310,7 +1379,7 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
     for saved_library in [false, true] {
         let home = Home::new();
         let file = home.library();
-        let profile = home.config().join("com.ibiscite.ibis.native");
+        let profile = home.config().join(PICKER_PROFILE);
         let paths = ["settings.json", "recents.json", "picker-draft.json", "deliveries.json"];
         let saved_files = || {
             paths.map(|name| match std::fs::read(profile.join(name)) {
@@ -1362,12 +1431,9 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let refused = engine.reply(
-            "picker/practice",
-            json!({"action":"open","language":"en-US","file":file}),
-        );
+        let refused = engine.reply("picker/practice-open", json!({"language":"en-US","file":file}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
-        let opened = engine.call("picker/practice", json!({"action":"open","language":"en-US"}));
+        let opened = engine.call("picker/practice-open", json!({"language":"en-US"}));
         assert!(opened["preview"].is_null());
         let refused = engine.reply("picker/practice", json!({"action":"complete"}));
         assert_eq!(refused["error"]["data"]["code"], "bad-input", "{refused}");
@@ -1444,7 +1510,7 @@ fn picker_capture_policy_reads_current_settings_and_the_bound_app_grant() {
     use std::fs;
 
     let home = Home::new();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     fs::create_dir_all(&profile).unwrap();
     let settings = profile.join("settings.json");
     let save = |paste| fs::write(&settings, json!({"schema_version": 2, "paste": paste}).to_string()).unwrap();
@@ -1518,7 +1584,7 @@ fn picker_capture_and_delivery_use_the_native_destination() {
     };
     let app = AppId { system, id: id.into() };
     let identity = "1".repeat(64);
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let grants = Grants::beside(&settings);
     Owner::open(settings)
         .change(|saved| {
@@ -1748,7 +1814,7 @@ fn an_app_that_changes_to_copy_only_before_return_preserves_the_citation() {
     let home = Home::new();
     let library = home.library();
     let delivery = "0123456789abcdef0123456789abcdef";
-    let settings = home.config().join("com.ibiscite.ibis.native/settings.json");
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,
         id: PASTE_TARGET.into(),
@@ -1774,7 +1840,7 @@ fn first_run_paste_holds_app_policy_until_the_native_acknowledgement() {
 
     let home = Home::new();
     let library = home.library();
-    let profile = home.config().join("com.ibiscite.ibis.native");
+    let profile = home.config().join(PICKER_PROFILE);
     let settings = profile.join("settings.json");
     let app = AppId {
         system: ibis_engine::SYSTEM,
@@ -1864,8 +1930,7 @@ fn choosing_a_file_that_is_not_a_library_says_why() {
         let reply = engine.reply("settings/change", json!({"operation":"choose-file","file":file}));
         let error = &reply["error"]["data"];
         assert_eq!(error["reason"], "unknown-format", "{name}: {reply}");
-        assert_eq!(error["message"]["id"], "reason-unknown-format", "{name}: {reply}");
-        assert_eq!(error["recovery"]["action"], "choose-library", "{name}: {reply}");
+        assert!(error["text"].as_str().is_some_and(|text| text.contains("Choose another file")), "{name}: {reply}");
     }
     engine.close();
 }

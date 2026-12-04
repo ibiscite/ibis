@@ -432,7 +432,6 @@ internal static partial class SettingsDeclaration {
             ["settings-shortcuts"] = "Shortcuts",
             ["setup-samples"] = "Try Sample References",
             ["shortcuts-use-default"] = "Use Default",
-            ["requestFailed"] = "Ibis couldn’t finish this request. Try again.",
             ["open"] = "Open Ibis",
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",

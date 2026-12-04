@@ -538,7 +538,7 @@ final class PickerStore: ObservableObject {
             do {
                 await closing?.value
                 try Task.checkCancellation()
-                let reply = try await practiceEngine.practice(.open(language: opening.language))
+                let reply = try await practiceEngine.openPractice(opening.language)
                 try Task.checkCancellation()
                 isOpening = false
                 practiceResult = reply
@@ -1138,7 +1138,7 @@ extension PickerDetails {
 
 func pickerError(_ error: Error) -> String {
     (error as? DaemonError)?.errorDescription
-        ?? (error as? EngineClient.Rejected)?.zoteroDescription
+        ?? (error as? EngineClient.Rejected)?.data.text
         ?? PickerWords.text(.requestFailed)
 }
 

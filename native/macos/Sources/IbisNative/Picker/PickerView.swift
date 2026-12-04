@@ -368,7 +368,7 @@ struct ResultRow: View {
         // The buttons keep their own room beside the title, so they never cover its words and
         // the title does not move when they appear. The tooltip holds the whole title.
         return HStack(spacing: actionGap) {
-            Text(row.title ?? PickerWords.text(.untitled))
+            Text(row.title)
                 .pickerText(.title, grid, selected: emphasized)
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -401,7 +401,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [row.title, row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -419,7 +419,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title ?? PickerWords.text(.untitled)] + row.authors
+        var parts = [row.title] + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }

@@ -301,7 +301,7 @@ impl PickerSession {
                 self.notice_memory.record(prompt, feedback);
             }
             Type { query } => {
-                if query.len() > 64 * 1024 {
+                if !accepts_query(&query) {
                     return Err(ErrorCode::BadInput.into());
                 }
                 self.query = query;
@@ -644,12 +644,7 @@ impl PickerSession {
             return false;
         };
         let (row, details) = self.added.remove(index);
-        let name = row
-            .first_author
-            .as_ref()
-            .or(row.title.as_ref())
-            .cloned()
-            .unwrap_or_else(|| word(self.language, "picker-native-untitled", &[]));
+        let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = word(self.language, "undo-removed", &[("reference", &name)]);
         self.undo = Some(PickerUndo::Removal {
             index,
@@ -853,4 +848,9 @@ impl PickerSession {
             status,
         }
     }
+}
+
+/// Whether a typed query is short enough to search.
+pub(crate) fn accepts_query(query: &str) -> bool {
+    query.len() <= 64 * 1024
 }

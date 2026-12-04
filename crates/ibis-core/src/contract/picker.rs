@@ -194,7 +194,8 @@ pub struct PickerRow {
     pub id: ItemRef,
     #[schemars(with = "String")]
     pub cite: Fingerprint,
-    pub title: Option<String>,
+    /// The record's title, else its citation key, else the word for untitled.
+    pub title: String,
     pub authors: Vec<String>,
     pub first_author: Option<String>,
     pub author_count: usize,
@@ -556,10 +557,16 @@ pub enum NoticeFeedback {
     Dismissed,
 }
 
+/// Open the practice, apart from any library.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPracticeOpenRequest {
+    pub language: Language,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum PickerPracticeRequest {
-    Open { language: Language },
     Type { query: String },
     Move { step: i32 },
     Highlight { item: ItemRef },
@@ -610,6 +617,17 @@ pub enum PickerChangeFormatRequest {
     Forget {
         expected: PickerFormatScope,
     },
+}
+
+/// A shell method's refusal: its kind, why, and the words the shell shows, in
+/// the picker's language. Every shell decodes this one type; none chooses words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellError {
+    pub code: super::ErrorCode,
+    pub reason: Option<super::ErrorReason>,
+    pub citation_error: Option<super::CitationError>,
+    /// What went wrong and what to do, as the person reads it.
+    pub text: String,
 }
 
 /// The current user policy for one app, before an operating-system capture.
