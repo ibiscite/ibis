@@ -12,7 +12,6 @@ extension SettingsPreferences {
     /// The saved value of one row, as the engine takes it back.
     func value(_ key: SettingsPreference) -> PreferenceValue {
         switch key {
-        case .searchGlyph: .string(searchGlyph.rawValue)
         case .appearance: .string(appearance.rawValue)
         case .density: .string(density.rawValue)
         case .largerText: .boolean(largerText)

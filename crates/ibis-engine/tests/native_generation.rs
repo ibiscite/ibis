@@ -1,6 +1,6 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
-use ibis_engine::settings::declaration::{DesktopPlatform, Platform};
+use ibis_engine::settings::declaration::Platform;
 use ibis_engine::{PickerMethod, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
@@ -18,15 +18,9 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
             let languages: BTreeMap<_, _> = Language::ALL
                 .into_iter()
                 .map(|language| {
-                    let settings = match platform {
-                        Platform::MacOS => declaration::macos(language).map(|value| serde_json::json!(value)),
-                        Platform::Windows => declaration::desktop(DesktopPlatform::Windows, language)
-                            .map(|value| serde_json::json!(value)),
-                        Platform::Linux => {
-                            declaration::desktop(DesktopPlatform::Linux, language).map(|value| serde_json::json!(value))
-                        }
-                    }
-                    .unwrap_or_else(|error| panic!("{error} for {} on {}", language.tag(), platform.id()));
+                    let settings = declaration::compile(platform, language)
+                        .map(|value| serde_json::json!(value))
+                        .unwrap_or_else(|error| panic!("{error} for {} on {}", language.tag(), platform.id()));
                     (language.tag(), settings)
                 })
                 .collect();
@@ -41,10 +35,6 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     fs::write(
         directory.join("settings-schema.json"),
         serde_json::to_vec(&declaration::schema())?,
-    )?;
-    fs::write(
-        directory.join("settings-desktop-schema.json"),
-        serde_json::to_vec(&declaration::desktop_schema())?,
     )?;
     fs::write(
         directory.join("settings-declarations.json"),

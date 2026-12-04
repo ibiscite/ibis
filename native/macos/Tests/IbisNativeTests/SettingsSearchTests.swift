@@ -6,15 +6,15 @@ import XCTest
 
 final class SettingsSearchTests: XCTestCase {
     func testDeclaredChoiceLabelsAreSearchable() {
-        let symbol = SettingsDeclaration.searchGlyph
+        let rows = SettingsDeclaration.density
         var search = SettingsSearch()
-        for option in symbol.control.options {
+        for option in rows.control.options {
             search.update(SettingsDeclaration.text(option.label))
-            XCTAssertTrue(search.matches.contains { $0.id == .searchGlyph })
+            XCTAssertTrue(search.matches.contains { $0.id == .density })
         }
-        XCTAssertNil(symbol.control.selection("future-symbol"))
-        guard case .choice(let defaultId, _, _) = symbol.control else { return XCTFail("Expected a choice.") }
-        XCTAssertEqual(symbol.control.selection(defaultId), defaultId)
+        XCTAssertNil(rows.control.selection("future-rows"))
+        guard case .choice(let defaultId, _, _) = rows.control else { return XCTFail("Expected a choice.") }
+        XCTAssertEqual(rows.control.selection(defaultId), defaultId)
     }
 
     func testMatchesPaneControlsByLabelAndTaskWords() throws {
@@ -34,7 +34,7 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(search.highlighted?.id, .library)
 
         search.update(SettingsPane.general.title)
-        XCTAssertTrue(search.matches.contains { $0.id == .shortcut })
+        XCTAssertTrue(search.matches.contains { $0.id == .loginItem })
         XCTAssertTrue(search.matches.contains { $0.id == .paste })
 
         let shortcutWords = try XCTUnwrap(SettingsDeclaration.shortcut.searchWords.first)
@@ -154,15 +154,21 @@ final class SettingsSearchTests: XCTestCase {
         try await eventually { systemStatus == .enabled }
     }
 
+    func testEveryDeclaredPaneIconIsASystemSymbol() {
+        for page in SettingsDeclaration.pages {
+            XCTAssertNotNil(NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil), page.symbol)
+        }
+    }
+
     func testOnlyMenusAndSegmentedChoicesNeedKeyboardNavigationForFocus() {
-        for row in SettingsDeclaration.pages.flatMap({ $0.groups.flatMap(\.rows) }) {
+        for row in SettingsDeclaration.shown.flatMap({ $0.groups.flatMap(\.rows) }) {
             let expected: SettingsFocus = switch row.control {
-            case .libraryList: .libraryAction
+            case .library: .libraryAction
             case .choice: .unchanged
-            case .switch, .permissionStatus, .shortcutRecorder: .control(row.id)
+            case .toggle, .status, .shortcut, .text, .action: .control(row.id)
             }
             XCTAssertEqual(row.focus(keyboardNavigation: false), expected, row.id.rawValue)
-            XCTAssertEqual(row.focus(keyboardNavigation: true), row.control == .libraryList ? .libraryAction : .control(row.id),
+            XCTAssertEqual(row.focus(keyboardNavigation: true), row.control == .library ? .libraryAction : .control(row.id),
                            row.id.rawValue)
         }
     }
@@ -189,7 +195,7 @@ final class SettingsSearchTests: XCTestCase {
             settings.showWindow(nil)
             try await eventually { saved != nil }
 
-            for page in SettingsDeclaration.pages {
+            for page in SettingsDeclaration.shown {
                 for row in page.groups.flatMap(\.rows) {
                     let label = "\(SettingsDeclaration.text(row.label)), access granted \(granted)"
                     settings.show(row: row.id)
@@ -205,7 +211,7 @@ final class SettingsSearchTests: XCTestCase {
                         XCTAssertNil(settings.pendingFocus, label)
                         XCTAssertNil(settings.focusedRow, label)
                     }
-                    if row.control == .shortcutRecorder {
+                    if case .shortcut = row.control {
                         try pressSpace(in: window)
                         try await settings.waitForFocus("Space on \(label) starts recording") { shortcuts.recording }
                         shortcuts.cancelRecording()
