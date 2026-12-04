@@ -3,15 +3,18 @@
 The WinUI 3 picker opens the repository’s invented library. Type `vale` and
 use Down and Up to move between the two matches. The preview follows the
 highlight. The engine supplies notices in English. When a citation is ready,
-the notice gives library warnings priority, then explains why the picker
-copies. Press
-Return or choose **Copy Citation** to copy the highlighted citation as plain
-text. If the selected citation form is unsupported, the notice explains the
-problem and copying is disabled. If a library fails to open, the status line
-names it.
-A successful copy clears the search and shows a localized Ctrl+V instruction.
-Switch back to your document before pressing Ctrl+V. Rust checks the displayed
-citation before WinUI writes it to the clipboard.
+the button names the app that was in front when the picker opened, such as
+**Paste into Notepad**. Press Return or choose it to paste the highlighted
+citation there: the picker hides, the app comes back and receives one Ctrl+V.
+Press Alt+Return to copy instead. When pasting is off, there is no app, or
+Settings make that app copy-only, the notice says why and Return copies. A paste
+that cannot be proven safe at the last moment, such as when the window changed
+or the clipboard was overwritten, only copies and says why in a Windows
+notification. If the selected citation form is unsupported, the notice explains
+the problem and delivery is disabled. If a library fails to open, the status
+line names it. A copy clears the search and shows a localized Ctrl+V
+instruction. Rust checks the displayed citation and writes the clipboard; the
+paste checks live in `crates/ibis-native-ffi/src/windows.rs`.
 Use the format button in the citation bar to choose a format for this
 citation. The highlight stays on the same result. Use **Use default format**
 to restore the engine's usual format.
@@ -42,18 +45,19 @@ Use a Windows x64 development machine with the .NET 8 SDK, Rust, and the
 Visual Studio C++ build tools. From the repository root in PowerShell:
 
 ```powershell
-cargo build -p ibis --locked
+cargo build -p ibis -p ibis-native-ffi --locked
 $bundle = Join-Path $PWD 'target/winui-picker'
 dotnet build native/windows/IbisPicker -p:Platform=x64 --output $bundle
-Copy-Item target/debug/ibis.exe $bundle
+Copy-Item target/debug/ibis.exe, target/debug/ibis_native_ffi.dll $bundle
 Start-Process (Join-Path $bundle 'IbisPicker.exe')
 ```
 
 This is an unpackaged build with the Windows App SDK runtime beside it. The
 bundled CLI relays the picker session to the warm engine, or runs one of its
-own when none can be reached, so search, preview, checked copy and
-acknowledgement share one turn sequence. Paste delivery and an installed MSIX
-package are future work.
+own when none can be reached, so search, preview, checked delivery and
+acknowledgement share one turn sequence. The relay holds the engine's delivery
+fence until the paste has finished. Each showing opens a new search for the
+app then in front. An installed MSIX package is future work.
 
 ## Compare the two transports
 

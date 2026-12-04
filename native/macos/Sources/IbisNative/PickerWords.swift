@@ -94,6 +94,8 @@ enum PickerWord {
     case paste
     case pasteAccessibilityRequired
     case pasteCopyOnly
+    case pasteCtrlAndVHeld
+    case pasteCtrlHeld
     case pasteNeedsAccess
     case pasteNoPermission
     case pasteNoTarget
@@ -104,6 +106,7 @@ enum PickerWord {
     case pasteTargetChanged
     case pasteTryAgain
     case pasteUnavailable
+    case pasteVHeld
     case pasted
     case peek
     case practiceConfirm
@@ -352,6 +355,8 @@ enum PickerWords {
             .paste: "Paste into {IBIS_VALUE}",
             .pasteAccessibilityRequired: "Ibis needs Accessibility access to paste safely.",
             .pasteCopyOnly: "Automatic paste is unavailable in this app.",
+            .pasteCtrlAndVHeld: "Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.",
+            .pasteCtrlHeld: "Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.",
             .pasteNeedsAccess: "To paste safely, Ibis needs Accessibility access to check which window has the keyboard, as well as permission to press ⌘V. It never reads what you type.",
             .pasteNoPermission: "Ibis needs your OK to paste.",
             .pasteNoTarget: "There’s no app to paste into.",
@@ -362,6 +367,7 @@ enum PickerWords {
             .pasteTargetChanged: "The target app or window changed.",
             .pasteTryAgain: "Return to your document and open Ibis again. Press Return to try again.",
             .pasteUnavailable: "Ibis couldn’t confirm where the text would go.",
+            .pasteVHeld: "Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.",
             .pasted: "Pasted list",
             .peek: "Peek at Reference",
             .practiceConfirm: "Practice Citation",

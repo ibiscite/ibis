@@ -124,6 +124,9 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("pasteSecureField", "picker-native-paste-secure-field"),
         ("pasteSecureInput", "picker-native-paste-secure-input"),
         ("pasteUnavailable", "picker-native-paste-unavailable"),
+        ("pasteCtrlHeld", "picker-native-paste-ctrl-held"),
+        ("pasteVHeld", "picker-native-paste-v-held"),
+        ("pasteCtrlAndVHeld", "picker-native-paste-ctrl-and-v-held"),
         ("pasteNoPermission", "picker-native-paste-no-permission"),
         (
             "pasteAccessibilityRequired",
