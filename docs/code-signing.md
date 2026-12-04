@@ -20,7 +20,7 @@ does not execute the app while holding the identity.
 Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc
 signed. With the pin, missing signing secrets fail the job. Stable and Nightly
 use distinct bundle IDs even when they share the certificate. The certificate
-is not a boundary between channels; [updater keys](../RELEASING.md#update-keys)
+is not a boundary between channels; [Sparkle signing](../RELEASING.md#how-a-release-is-built)
 are separate.
 
 ## Roles and review

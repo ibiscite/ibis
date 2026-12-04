@@ -2,9 +2,6 @@
 #![cfg(target_os = "macos")]
 
 mod clipboard;
-pub use clipboard::macos_html;
-#[cfg(feature = "desktop")]
-pub use clipboard::publish_macos;
 
 #[allow(unsafe_code)]
 mod bridge;
