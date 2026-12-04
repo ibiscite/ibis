@@ -184,8 +184,6 @@ final class PickerStore: ObservableObject {
         (showsPaste ? screen?.barShortTitle : screen?.copyShortTitle) ?? ""
     }
 
-    var deliveryKey: String? { key(for: optionHeld ? .copy : .deliver)?.glyph }
-
     /// The captured application's icon is a native effect.
     var destinationIcon: NSImage? {
         guard showsPaste else { return nil }
