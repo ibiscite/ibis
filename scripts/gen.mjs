@@ -57,11 +57,6 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
   }
   const windowsWords = settingsWords("windows");
   for (const [language, words] of Object.entries(windowsWords)) {
-    const requestFailed = pickerWords[language]?.requestFailed;
-    if (typeof requestFailed !== "string" || Object.hasOwn(words, "requestFailed")) {
-      throw new Error(`expected one picker request failure message for ${language}`);
-    }
-    words.requestFailed = requestFailed;
     for (const id of ["open", "choose", "settings", "quit"]) {
       const label = pickerWords[language][id];
       if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker menu label for ${language}: ${id}`);

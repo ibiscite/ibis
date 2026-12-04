@@ -1,7 +1,7 @@
 //! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_engine::settings::declaration::Platform;
-use ibis_engine::{PickerMethod, picker, settings::declaration};
+use ibis_engine::{ShellMethod, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
 
 #[test]
@@ -29,7 +29,7 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     fs::write(
         directory.join("picker-schema.json"),
-        serde_json::to_vec(&PickerMethod::schemas())?,
+        serde_json::to_vec(&ShellMethod::schemas())?,
     )?;
     fs::write(directory.join("picker-words.json"), serde_json::to_vec(&picker_words)?)?;
     fs::write(

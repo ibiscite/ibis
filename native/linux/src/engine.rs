@@ -1,11 +1,11 @@
 //! The shell's subset of the existing framed picker stream.
+use ibis_core::contract::ItemRef;
 use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
     Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsKey,
     SettingsLibrary, SettingsReadRequest,
 };
-use ibis_core::contract::{ItemRef, Message};
-use ibis_engine::{PickerMethod, catalogue, protocol};
+use ibis_engine::{ShellMethod, catalogue, protocol};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::ffi::OsStr;
@@ -168,7 +168,7 @@ pub struct Section {
 #[derive(Deserialize, PartialEq)]
 pub struct Row {
     pub id: ItemRef,
-    pub title: Option<String>,
+    pub title: String,
     pub bylines: Vec<String>,
     pub date_text: Option<String>,
 }
@@ -202,7 +202,7 @@ impl Stream {
         match turn {
             Turn::Open(file) => self.open(file).map(|opened| Reply::Opened(opened, None)),
             Turn::ReadSettings => self
-                .request(PickerMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
+                .request(ShellMethod::SettingsRead.as_str(), json!(SettingsReadRequest::Read {}))
                 .map(Reply::Settings),
             Turn::SetPreference(key, value) => self
                 .change_settings(SettingsChangeRequest::Set { key, value })
@@ -257,7 +257,7 @@ impl Stream {
     }
 
     fn change_settings(&mut self, request: SettingsChangeRequest) -> io::Result<SettingsState> {
-        self.request(PickerMethod::SettingsChange.as_str(), json!(request))
+        self.request(ShellMethod::SettingsChange.as_str(), json!(request))
     }
 
     fn act(&mut self, params: Value) -> io::Result<Reply> {
@@ -309,11 +309,9 @@ fn decode<T: serde::de::DeserializeOwned>(mut reply: Value, id: u64) -> io::Resu
         if data.get("reason").is_none() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let words = serde_json::from_value::<Message>(data["message"].take())
-            .map(|message| catalogue::message(&message, catalogue::Audience::App));
-        return Err(match words {
-            Ok(words) => io::Error::new(io::ErrorKind::InvalidInput, Refused(words)),
-            Err(_) => io::ErrorKind::InvalidInput.into(),
+        return Err(match data["text"].take() {
+            Value::String(words) => io::Error::new(io::ErrorKind::InvalidInput, Refused(words)),
+            _ => io::ErrorKind::InvalidInput.into(),
         });
     }
     serde_json::from_value(reply["result"].take()).map_err(io::Error::other)
@@ -457,9 +455,9 @@ mod tests {
             .sections
             .iter()
             .flat_map(|section| &section.rows)
-            .map(|row| row.title.as_deref())
+            .map(|row| row.title.as_str())
             .collect();
-        assert!(titles.contains(&Some("Invented Lantern")), "{titles:?}");
+        assert!(titles.contains(&"Invented Lantern"), "{titles:?}");
         assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
         let (reply, id) = turn("picker-deliver", 0);
         let grant: Grant = decode(reply, id).unwrap();

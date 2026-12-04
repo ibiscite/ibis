@@ -36,6 +36,37 @@ use ibis_os::atomic_file::{AtomicFile, create_numbered, open_private, sync_direc
 /// Version of the settings format this build reads and writes.
 pub const SCHEMA_VERSION: u32 = 2;
 
+/// Which Ibis app a settings folder belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Channel {
+    Stable,
+    Nightly,
+}
+
+impl Channel {
+    /// Every native picker (Mac, Windows, GTK) ships as the Nightly.
+    pub const PICKER: Self = Self::Nightly;
+
+    /// The app's settings folder under the config directory, one name per
+    /// system and channel. The pickers write it and the command line's
+    /// `--app-libraries` reads it, so both always name the same file.
+    pub const fn profile(self) -> &'static str {
+        match self {
+            Self::Stable => "com.ibiscite.ibis",
+            Self::Nightly if cfg!(target_os = "macos") => "com.ibiscite.ibis.native",
+            Self::Nightly => "com.ibiscite.ibis.nightly",
+        }
+    }
+
+    /// The app's name, as messages about its settings say it.
+    pub const fn app(self) -> &'static str {
+        match self {
+            Self::Stable => "Ibis",
+            Self::Nightly => "Ibis Nightly",
+        }
+    }
+}
+
 /// How many apps keep a format of their own; the least recently chosen goes first.
 pub const MAX_APP_OUTPUTS: usize = 200;
 

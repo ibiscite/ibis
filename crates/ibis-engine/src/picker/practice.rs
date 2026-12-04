@@ -40,7 +40,6 @@ impl PickerPractice {
                 let state = self.session.refresh(&self.engine);
                 return self.result(state, true);
             }
-            PickerPracticeRequest::Open { .. } => return Err(ErrorCode::BadInput.into()),
         };
         let state = self.session.act(&self.engine, intent)?;
         self.result(state, false)

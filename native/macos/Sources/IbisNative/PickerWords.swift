@@ -107,7 +107,6 @@ enum PickerWord {
     case peek
     case practiceConfirm
     case practiceResult
-    case previousZoteroGroupUnavailable
     case previousZoteroUnreadable
     case quit
     case recentlyAdded
@@ -148,19 +147,12 @@ enum PickerWord {
     case token
     case tryAgain
     case undo
-    case unknownFormat
-    case untitled
     case usePreviousZotero
     case useZotero
     case windowMenu
     case wrongPeer
     case zoteroLibraryHint
-    case zoteroNeedsOpening
-    case zoteroNoSpace
-    case zoteroNotFound
     case zoteroPresenceUnknown
-    case zoteroProfileNeeded
-    case zoteroSharingOff
     case appTraySettings
     case generalDensityComfortable
     case generalDensityCompact
@@ -394,7 +386,6 @@ enum PickerWords {
             .peek: "Peek at Reference",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
-            .previousZoteroGroupUnavailable: "A Zotero group from the previous Nightly is unavailable. Choose another library.",
             .previousZoteroUnreadable: "Ibis couldn’t read the library settings from the previous Nightly. Choose a library to search.",
             .quit: "Quit Ibis",
             .recentlyAdded: "Recently added",
@@ -435,19 +426,12 @@ enum PickerWords {
             .token: "Citation: {IBIS_VALUE}",
             .tryAgain: "Try Again",
             .undo: "Undo",
-            .unknownFormat: "This file is not in a format Ibis reads: BibTeX, BibLaTeX, CSL-JSON, RIS or CSV.",
-            .untitled: "Untitled",
             .usePreviousZotero: "Use Zotero from Previous Nightly",
             .useZotero: "Use Zotero",
             .windowMenu: "Window",
             .wrongPeer: "Ibis could not verify its local engine.",
             .zoteroLibraryHint: "Your Zotero library, open or closed",
-            .zoteroNeedsOpening: "Your Zotero library cannot be read while Zotero is closed.",
-            .zoteroNoSpace: "There is not enough free space to read Zotero while it is closed.",
-            .zoteroNotFound: "No Zotero library was found on this computer.",
             .zoteroPresenceUnknown: "Zotero could not be checked.",
-            .zoteroProfileNeeded: "Zotero is closed, and Ibis needs to know which of its profiles to read.",
-            .zoteroSharingOff: "Zotero is open but is not sharing your library with other apps.",
             .appTraySettings: "Settings…",
             .generalDensityComfortable: "Comfortable",
             .generalDensityCompact: "Compact",
