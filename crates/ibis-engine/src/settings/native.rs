@@ -381,10 +381,15 @@ mod tests {
             (key.keys.clone(), key.custom)
         };
         let reload = crate::keys::defaults(Reload, crate::SYSTEM)[0];
+        // A custom key replaces the primary key; fixed aliases such as Linux's F9 stay.
+        let custom: Vec<String> = std::iter::once("F8")
+            .chain(crate::keys::defaults(Peek, crate::SYSTEM).iter().copied().skip(1))
+            .map(str::to_owned)
+            .collect();
 
         let saved = set(Peek, Some("f8"));
         assert_eq!(saved.key_refusal, None);
-        assert_eq!(keys(&saved, Peek), (vec!["F8".to_owned()], true));
+        assert_eq!(keys(&saved, Peek), (custom.clone(), true));
 
         let refused = set(Peek, Some(reload));
         assert!(
@@ -393,7 +398,7 @@ mod tests {
                 .as_deref()
                 .is_some_and(|text| text.contains("Reload"))
         );
-        assert_eq!(keys(&refused, Peek), (vec!["F8".to_owned()], true));
+        assert_eq!(keys(&refused, Peek), (custom, true));
 
         let reset = set(Peek, None);
         let defaults = crate::keys::defaults(Peek, crate::SYSTEM);
