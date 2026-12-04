@@ -38,8 +38,8 @@ final class PeekScaleTests: XCTestCase {
         }
         _ = NSApplication.shared
         let screen = try XCTUnwrap(NSScreen.main)
-        let visible = CGRect(x: screen.visibleFrame.midX - 640, y: screen.visibleFrame.midY - 450,
-                             width: 1280, height: 900)
+        // The display's own area, so placement and the window server agree on every machine.
+        let visible = screen.visibleFrame
 
         for appearance in [Appearance.light, .dark] {
             try await checkPeek(appearance: appearance, screen: screen, visible: visible)

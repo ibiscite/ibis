@@ -98,17 +98,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// Size the picker before placing Peek against it.
     private func followStore() {
+        let grid = PickerGrid(s: store.scale)
         fitHeight()
         store.reconcileKeyboardFocus()
-        placePeek()
-    }
-
-    /// Peek sits against the picker's current frame, however the picker came to move.
-    private func placePeek() {
         guard shown else { return }
         peek.appearance = appearance
         peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
-                  grid: PickerGrid(s: store.scale), visibleFrame: visibleFrame)
+                  grid: grid, visibleFrame: visibleFrame)
     }
 
     deinit {
@@ -227,10 +223,6 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func windowDidBecomeKey(_ notification: Notification) { store.panelKeyChanged(true) }
-
-    func windowDidMove(_ notification: Notification) { placePeek() }
-
-    func windowDidResize(_ notification: Notification) { placePeek() }
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
