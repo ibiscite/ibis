@@ -3,23 +3,21 @@
 //! without Better BibTeX, several libraries at once), each read and cited
 //! through the command line, MCP and the shared engine, cold and warm.
 //!
-//! Every cell runs before any assertion, and the table is written to
-//! `target/matrix/setup.md` (never committed). A cell is `pass`, `fail`,
-//! `known` (a failure with an open report, so main stays green; it fails the
-//! test once it passes), `unsupported` (Ibis does not claim it) or `missing`
-//! (a writing app's syntax Ibis does not write yet). Every record is invented.
+//! The table goes to `target/matrix/setup.md`; see `matrix/mod.rs`. Every record is invented.
 #![cfg(test)]
+
+mod matrix;
 
 use ibis::mcp;
 use ibis_engine::test_support::TestHome;
 use ibis_engine::{Cancellation, Engine};
+use matrix::zotero::{Zotero, zotero_item};
+use matrix::{Known, Matrix, Outcome};
 use serde_json::{Value, json};
-use std::fmt::Write as _;
-use std::io::{BufRead, BufReader, Cursor, Read, Write};
+use std::io::Cursor;
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::Ordering;
 
 const IBIS: &str = env!("CARGO_BIN_EXE_ibis");
 
@@ -27,142 +25,54 @@ fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(name)
 }
 
-/// Failures with an open report: (setup, case, report). The cell still runs;
-/// it shows as `known` while it fails and fails the test once it passes.
-const KNOWN: &[(&str, &str, &str)] = &[
-    (
-        SAME_DOI,
-        "apa: the shared key",
-        "a key two libraries share for one DOI refuses; reported to Core",
-    ),
-    (
-        SAME_DOI,
-        "pandoc: the shared key",
-        "a key two libraries share for one DOI refuses; reported to Core",
-    ),
-    (
-        ZOTERO_AND_EXPORT,
-        "pandoc: the key both hold",
-        "a key two libraries share for one DOI refuses; reported to Core",
-    ),
-    (
-        ZOTERO_AND_EXPORT,
-        "apa: the key both hold",
-        "a key two libraries share for one DOI refuses; reported to Core",
-    ),
-    (
-        "BibTeX (.bib)",
-        "howpublished text is kept",
-        "plain howpublished text is dropped with a warning that it 'is private'; reported to Core",
-    ),
+/// Failures reported elsewhere, each as it shows today.
+const KNOWN: &[Known] = &[
+    Known {
+        setup: SAME_DOI,
+        front: "cli",
+        case: "apa: the shared key",
+        seen: "several references use the citation key",
+        report: SHARED,
+    },
+    Known {
+        setup: SAME_DOI,
+        front: "cli",
+        case: "pandoc: the shared key",
+        seen: "several references use the citation key",
+        report: SHARED,
+    },
+    Known {
+        setup: SAME_DOI,
+        front: "mcp",
+        case: "apa: the shared key",
+        seen: "Several references use this citation key",
+        report: SHARED,
+    },
+    Known {
+        setup: ZOTERO_AND_EXPORT,
+        front: "cli",
+        case: "pandoc: the key both hold",
+        seen: "several references use the citation key",
+        report: SHARED,
+    },
+    Known {
+        setup: ZOTERO_AND_EXPORT,
+        front: "cli",
+        case: "apa: the key both hold",
+        seen: "several references use the citation key",
+        report: SHARED,
+    },
+    Known {
+        setup: "BibTeX (.bib)",
+        front: "cli",
+        case: "howpublished text is kept",
+        seen: "could not be fully converted",
+        report: "plain howpublished text is dropped with a warning that it 'is private'; reported to Core",
+    },
 ];
+const SHARED: &str = "a key two libraries hold for one DOI refuses, though its search row cites; reported to Core";
 const SAME_DOI: &str = "BibTeX + CSL-JSON, same DOI";
 const ZOTERO_AND_EXPORT: &str = "Zotero + its Better BibTeX .bib";
-
-#[derive(Clone)]
-enum Outcome {
-    Pass,
-    Fail(String),
-    /// Ibis does not claim it.
-    Unsupported(&'static str),
-    /// A writing app's syntax Ibis does not write yet.
-    Missing(&'static str),
-}
-
-struct Cell {
-    setup: String,
-    front: &'static str,
-    case: String,
-    outcome: Outcome,
-    seen: String,
-}
-
-#[derive(Default)]
-struct Matrix {
-    cells: Vec<Cell>,
-}
-
-impl Matrix {
-    /// Record a cell: `check` says what is wrong with what was seen, if anything.
-    fn check(&mut self, setup: &str, front: &'static str, case: &str, seen: &str, check: Result<(), String>) {
-        let outcome = match check {
-            Ok(()) => Outcome::Pass,
-            Err(reason) => Outcome::Fail(reason),
-        };
-        self.push(setup, front, case, seen, outcome);
-    }
-
-    fn push(&mut self, setup: &str, front: &'static str, case: &str, seen: &str, outcome: Outcome) {
-        self.cells.push(Cell {
-            setup: setup.to_owned(),
-            front,
-            case: case.to_owned(),
-            outcome,
-            seen: seen.to_owned(),
-        });
-    }
-
-    /// Write the table, then fail on any unexpected result.
-    fn finish(self, name: &str) {
-        let mut table =
-            String::from("| Setup | Front end | Case | Result | What was seen |\n| --- | --- | --- | --- | --- |\n");
-        let mut problems = Vec::new();
-        let (mut pass, mut fail, mut known, mut other) = (0, 0, 0, 0);
-        for cell in &self.cells {
-            let report = KNOWN
-                .iter()
-                .find(|(setup, case, _)| *setup == cell.setup && *case == cell.case)
-                .map(|(_, _, report)| *report);
-            let result = match (&cell.outcome, report) {
-                (Outcome::Pass, None) => {
-                    pass += 1;
-                    "pass".to_owned()
-                }
-                (Outcome::Pass, Some(report)) => {
-                    problems.push(format!(
-                        "{} / {}: passes now; remove it from KNOWN ({report})",
-                        cell.setup, cell.case
-                    ));
-                    fail += 1;
-                    "fail: passes now, remove from KNOWN".to_owned()
-                }
-                (Outcome::Fail(reason), Some(report)) => {
-                    known += 1;
-                    format!("known: {reason} ({report})")
-                }
-                (Outcome::Fail(reason), None) => {
-                    problems.push(format!(
-                        "{} / {} / {}: {reason}\n  seen: {}",
-                        cell.setup, cell.front, cell.case, cell.seen
-                    ));
-                    fail += 1;
-                    format!("fail: {reason}")
-                }
-                (Outcome::Unsupported(why), _) => {
-                    other += 1;
-                    format!("unsupported: {why}")
-                }
-                (Outcome::Missing(why), _) => {
-                    other += 1;
-                    format!("missing: {why}")
-                }
-            };
-            let seen = cell.seen.trim().replace('\n', " ⏎ ").replace('|', "\\|");
-            let seen: String = seen.chars().take(220).collect();
-            let cells = [&cell.setup, cell.front, &cell.case, &result].map(|text| text.replace('|', "\\|"));
-            let _ = writeln!(
-                table,
-                "| {} | {} | {} | {} | `{seen}` |",
-                cells[0], cells[1], cells[2], cells[3]
-            );
-        }
-        let summary = format!("{pass} pass, {fail} fail, {known} known, {other} unsupported or missing\n\n");
-        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/matrix");
-        std::fs::create_dir_all(&directory).unwrap();
-        std::fs::write(directory.join(format!("{name}.md")), format!("{summary}{table}")).unwrap();
-        assert!(problems.is_empty(), "{summary}{}", problems.join("\n"));
-    }
-}
 
 /// One command line, in process, over `engine`: exit code, stdout, stderr.
 fn cli(engine: &Engine, args: &[&str]) -> (u8, String, String) {
@@ -495,6 +405,22 @@ fn file_libraries(matrix: &mut Matrix) {
             &shown(code, &out, &err),
             equal(out.trim_end(), expected),
         );
+        let found = mcp_tool(&engine, "search", json!({"query":query}));
+        let reply = mcp_tool(
+            &engine,
+            "cite",
+            json!({"items":[{"ref":found["structuredContent"]["hits"][0]["ref"]}],"style":"apa"}),
+        );
+        matrix.check(
+            setup,
+            "mcp",
+            "apa: search, then cite",
+            &reply.to_string(),
+            equal(
+                reply["structuredContent"]["text"].as_str().unwrap_or_default(),
+                expected,
+            ),
+        );
         let (code, out, err) = cli(&engine, &["cite", &reference, "--format", "pandoc"]);
         matrix.check(
             setup,
@@ -614,6 +540,34 @@ fn several_libraries(matrix: &mut Matrix) {
             Err(format!("{} rows", hits.len()))
         },
     );
+    let row = hits
+        .first()
+        .and_then(|hit| hit["row"]["reference"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    for (format, expected) in [("apa", "(Vale & Øster, 2024)"), ("pandoc", "[@vale2024]")] {
+        let (code, out, err) = cli(&engine, &["cite", &row, "--format", format]);
+        matrix.check(
+            setup,
+            "cli",
+            &format!("{format}: the search row"),
+            &shown(code, &out, &err),
+            equal(out.trim_end(), expected),
+        );
+    }
+    let reply = mcp_tool(&engine, "search", json!({"query":"lanterns edge"}));
+    let reference = reply["structuredContent"]["hits"][0]["ref"].clone();
+    let reply = mcp_tool(&engine, "cite", json!({"items":[{"ref":reference}],"style":"apa"}));
+    matrix.check(
+        setup,
+        "mcp",
+        "apa: the search row",
+        &reply.to_string(),
+        equal(
+            reply["structuredContent"]["text"].as_str().unwrap_or_default(),
+            "(Vale & Øster, 2024)",
+        ),
+    );
     let (code, out, err) = cli(&engine, &["cite", "vale2024", "--format", "apa"]);
     matrix.check(
         setup,
@@ -677,7 +631,17 @@ fn installed_program(matrix: &mut Matrix) {
     std::fs::copy(fixture("matrix/bibtex.bib"), &library).unwrap();
     let file = library.to_str().unwrap();
     let setup = "BibTeX (.bib)";
+    // The shared engine's own count of clients and library reads; `None`
+    // when no shared engine answers, as when a command ran on its own.
+    let endpoint = ibis::daemon::Endpoint::new(&home.config_dir(), Path::new(IBIS), Some(home.runtime_dir())).unwrap();
+    let status = || {
+        endpoint.connect(Path::new(IBIS)).ok().map(|daemon| {
+            let status = daemon.status();
+            (status.pid, status.cli_connections, status.library_loads)
+        })
+    };
     let cold = run(&["cite", "vale2024", "--format", "apa", "--file", file]);
+    let after_cold = status();
     matrix.check(
         setup,
         "program, cold",
@@ -686,24 +650,39 @@ fn installed_program(matrix: &mut Matrix) {
         equal(cold.1.trim_end(), "(Vale & Øster, 2024)"),
     );
     let warm = run(&["cite", "vale2024", "--format", "apa", "--file", file]);
+    let after_warm = status();
     matrix.check(
         setup,
         "program, warm",
-        "apa: same as cold",
-        &shown(warm.0, &warm.1, &warm.2),
-        equal(&warm.1, &cold.1),
+        "apa: same as cold, from the warm engine without reading again",
+        &format!(
+            "{} ; engine (pid, clients, reads) {after_cold:?} then {after_warm:?}",
+            shown(warm.0, &warm.1, &warm.2)
+        ),
+        match (after_cold, after_warm) {
+            (Some((pid, clients, reads)), Some((same, more, again)))
+                if same == pid && more > clients && again == reads =>
+            {
+                equal(&warm.1, &cold.1)
+            }
+            _ => Err("expected the same shared engine, one more command and no second read".into()),
+        },
     );
     let text = std::fs::read_to_string(&library)
         .unwrap()
         .replace("Vale, Ada and Øster, Åse", "Vale, Ada");
     std::fs::write(&library, text).unwrap();
     let edited = run(&["cite", "vale2024", "--format", "apa", "--file", file]);
+    let after_edit = status();
     matrix.check(
         setup,
         "program, warm",
         "apa: an edit on disk shows",
-        &shown(edited.0, &edited.1, &edited.2),
-        equal(edited.1.trim_end(), "(Vale, 2024)"),
+        &format!("{} ; engine {after_edit:?}", shown(edited.0, &edited.1, &edited.2)),
+        match (after_warm, after_edit) {
+            (Some((pid, ..)), Some((same, ..))) if pid == same => equal(edited.1.trim_end(), "(Vale, 2024)"),
+            _ => Err("expected the same shared engine".into()),
+        },
     );
     // A folder of PDFs with no reference manager: kept once, then cited.
     let setup = "folder of PDFs";
@@ -775,135 +754,12 @@ fn installed_program(matrix: &mut Matrix) {
         "program",
         "keys: EndNote has none",
         &shown(code, &out, &err),
-        if out.trim().is_empty() {
+        if code == 1 && out.is_empty() && err.contains("have no citation key") {
             Ok(())
         } else {
-            Err("expected no keys".into())
+            Err("expected exit 1 saying the hits have no citation key".into())
         },
     );
-}
-
-/// A stand-in for Zotero's local API and Better BibTeX's JSON-RPC.
-struct Zotero {
-    port: u16,
-    stop: Arc<AtomicBool>,
-    /// Zotero's "Allow other applications" setting.
-    sharing_off: Arc<AtomicBool>,
-    bbt: Arc<Mutex<Option<Value>>>,
-}
-
-impl Zotero {
-    /// `items` are Zotero item data; `bbt` maps item keys to Better BibTeX
-    /// keys, or is `None` when Better BibTeX is not installed.
-    fn start(items: Vec<Value>, bbt: Option<Value>) -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let stop = Arc::new(AtomicBool::new(false));
-        let sharing_off = Arc::new(AtomicBool::new(false));
-        let bbt = Arc::new(Mutex::new(bbt));
-        let (stopping, off, keys) = (stop.clone(), sharing_off.clone(), bbt.clone());
-        std::thread::spawn(move || {
-            while !stopping.load(Ordering::Relaxed) {
-                let Ok((stream, _)) = listener.accept() else {
-                    std::thread::sleep(std::time::Duration::from_millis(1));
-                    continue;
-                };
-                stream.set_nonblocking(false).unwrap();
-                let mut reader = BufReader::new(stream);
-                let (mut head, mut line) = (String::new(), String::new());
-                while reader.read_line(&mut line).unwrap_or(0) > 2 {
-                    head.push_str(&line);
-                    line.clear();
-                }
-                let length = head
-                    .lines()
-                    .find_map(|line| {
-                        line.to_ascii_lowercase()
-                            .strip_prefix("content-length:")
-                            .map(|n| n.trim().parse().unwrap_or(0))
-                    })
-                    .unwrap_or(0);
-                let mut body = vec![0; length];
-                let _ = reader.read_exact(&mut body);
-                let (status, reply) = if head.starts_with("POST /better-bibtex/json-rpc") {
-                    match &*keys.lock().unwrap() {
-                        None => ("404 Not Found", json!({})),
-                        Some(keys) => {
-                            let call: Value = serde_json::from_slice(&body).unwrap_or_default();
-                            let result = if call["method"] == "user.groups" {
-                                json!([{"id":1,"name":"My Library"}])
-                            } else {
-                                let names = call["params"][0].as_array().cloned().unwrap_or_default();
-                                names
-                                    .iter()
-                                    .map(|name| {
-                                        (
-                                            name.as_str().unwrap_or_default().to_owned(),
-                                            keys.get(name.as_str().unwrap_or_default())
-                                                .cloned()
-                                                .unwrap_or(Value::Null),
-                                        )
-                                    })
-                                    .collect::<serde_json::Map<_, _>>()
-                                    .into()
-                            };
-                            ("200 OK", json!({"jsonrpc":"2.0","id":call["id"],"result":result}))
-                        }
-                    }
-                } else if off.load(Ordering::Relaxed) {
-                    ("403 Forbidden", json!("Local API is not enabled"))
-                } else if head.contains("format=versions") {
-                    (
-                        "200 OK",
-                        items
-                            .iter()
-                            .map(|item| (item["key"].as_str().unwrap().to_owned(), json!(1)))
-                            .collect::<serde_json::Map<_, _>>()
-                            .into(),
-                    )
-                } else if head.contains("/children") || head.contains("/fulltext") {
-                    ("200 OK", json!([]))
-                } else {
-                    let listed: Vec<Value> = items
-                        .iter()
-                        .map(|item| {
-                            let mut data = item.clone();
-                            data["version"] = json!(1);
-                            data["dateModified"] = json!("2026-10-26T12:00:00Z");
-                            json!({"key":item["key"],"version":1,"library":{"type":"user","id":0},"data":data})
-                        })
-                        .collect();
-                    ("200 OK", Value::Array(listed))
-                };
-                let reply = reply.to_string();
-                let _ = write!(
-                    reader.get_mut(),
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-matrix\r\nLast-Modified-Version: 1\r\nTotal-Results: {}\r\n\r\n{reply}",
-                    reply.len(),
-                    items.len()
-                );
-            }
-        });
-        Self {
-            port,
-            stop,
-            sharing_off,
-            bbt,
-        }
-    }
-}
-
-impl Drop for Zotero {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
-fn zotero_item(key: &str, citation_key: &str, title: &str) -> Value {
-    json!({"key":key,"itemType":"journalArticle","title":title,"date":"2024","citationKey":citation_key,
-        "publicationTitle":"Journal of Invented Studies","DOI":"10.0000/invented.lantern",
-        "creators":[{"creatorType":"author","firstName":"Ada","lastName":"Vale"},{"creatorType":"author","firstName":"Åse","lastName":"Øster"}]})
 }
 
 /// Zotero open with its local API, with and without Better BibTeX, with its
@@ -981,16 +837,21 @@ fn zotero(matrix: &mut Matrix) {
                 Err("expected the Zotero item key".into())
             },
         );
-        let reply = mcp_tool(&engine, "search", json!({"query":"lanterns"}));
-        let hits = reply["structuredContent"]["hits"].as_array().map_or(0, Vec::len);
-        matrix.check(
-            setup,
-            "mcp",
-            "search",
-            &reply.to_string().chars().take(160).collect::<String>(),
-            if hits == 1 { Ok(()) } else { Err(format!("{hits} hits")) },
-        );
-        drop(server.bbt.lock().unwrap().take());
+        let found = mcp_tool(&engine, "search", json!({"query":"lanterns"}));
+        let item = json!([{"ref":found["structuredContent"]["hits"][0]["ref"]}]);
+        let reply = mcp_tool(&engine, "cite", json!({"items":item,"format":"pandoc"}));
+        let text = reply["structuredContent"]["text"].as_str().unwrap_or_default();
+        let check = if pandoc.is_empty() {
+            if reply["isError"] == true {
+                Ok(())
+            } else {
+                Err("expected a refusal: no key".into())
+            }
+        } else {
+            equal(text, pandoc)
+        };
+        matrix.check(setup, "mcp", "pandoc: search, then cite", &reply.to_string(), check);
+        unexpected_requests(matrix, setup, &server);
     }
 
     let setup = "Zotero open, sharing off";
@@ -1001,6 +862,7 @@ fn zotero(matrix: &mut Matrix) {
     server.sharing_off.store(true, Ordering::Relaxed);
     let engine = Engine::with_zotero_port(server.port).unwrap();
     let (code, out, err) = cli(&engine, &["--zotero", "search", "lanterns"]);
+    unexpected_requests(matrix, setup, &server);
     matrix.check(
         setup,
         "cli",
@@ -1055,6 +917,23 @@ fn zotero(matrix: &mut Matrix) {
             equal(out.trim_end(), expected),
         );
     }
+    unexpected_requests(matrix, setup, &server);
+}
+
+/// Ibis asked the stand-in only what Zotero and Better BibTeX answer.
+fn unexpected_requests(matrix: &mut Matrix, setup: &str, server: &Zotero) {
+    let odd = server.unexpected.lock().unwrap().join("; ");
+    matrix.check(
+        setup,
+        "fake Zotero",
+        "only Zotero's own requests",
+        &odd,
+        if odd.is_empty() {
+            Ok(())
+        } else {
+            Err("unexpected requests".into())
+        },
+    );
 }
 
 #[test]
@@ -1065,5 +944,5 @@ fn setup_matrix() {
     several_libraries(&mut matrix);
     installed_program(&mut matrix);
     zotero(&mut matrix);
-    matrix.finish("setup");
+    matrix.finish("setup", KNOWN);
 }
