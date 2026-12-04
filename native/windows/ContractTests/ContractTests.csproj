@@ -11,5 +11,6 @@
   <ItemGroup>
     <Compile Include="../IbisPicker/PickerEngine.cs" Link="PickerEngine.cs" />
     <Compile Include="../IbisPicker/EngineContract.g.cs" Link="EngineContract.g.cs" />
+    <Compile Include="../IbisPicker/PickerLibraryChooser.cs" Link="PickerLibraryChooser.cs" />
   </ItemGroup>
 </Project>

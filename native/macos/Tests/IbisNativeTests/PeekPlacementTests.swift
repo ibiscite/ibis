@@ -57,31 +57,12 @@ final class PeekPlacementTests: XCTestCase {
                        visible.maxX)
     }
 
-    func testPermissionCardUsesTheDisplayWithMostOfSettings() {
+    func testAWindowBelongsToTheDisplayWithMostOfIt() {
         let main = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let other = CGRect(x: -1280, y: 200, width: 1280, height: 800)
-        let settings = CGRect(x: -760, y: 280, width: 960, height: 600)
+        let window = CGRect(x: -760, y: 280, width: 960, height: 600)
 
-        XCTAssertEqual(PanelPlacement.displayIndex(for: settings, in: [main, other]), 1)
-        XCTAssertNil(PanelPlacement.displayIndex(for: settings.offsetBy(dx: -4000, dy: 0), in: [main, other]))
-    }
-
-    func testPermissionCardRecoversItsNaturalSizeAfterClamping() {
-        let naturalSize = CGSize(width: 252, height: 240)
-        let short = CGRect(x: -480, y: 0, width: 480, height: 200)
-        let tall = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let clipped = PanelPlacement.topTrailing(size: naturalSize, within: short, margin: 24)
-        let restored = PanelPlacement.topTrailing(size: naturalSize, within: tall, margin: 24)
-
-        XCTAssertEqual(clipped.height, short.height)
-        XCTAssertEqual(restored.size, naturalSize)
-    }
-
-    func testPermissionFallbackFitsInsideItsVisibleDisplay() {
-        let area = CGRect(x: -320, y: 200, width: 320, height: 240)
-        let frame = PanelPlacement.topTrailing(size: CGSize(width: 300, height: 230), within: area, margin: 24)
-
-        XCTAssertEqual(frame, CGRect(x: -320, y: 200, width: 300, height: 230))
-        XCTAssertTrue(area.contains(frame))
+        XCTAssertEqual(PanelPlacement.displayIndex(for: window, in: [main, other]), 1)
+        XCTAssertNil(PanelPlacement.displayIndex(for: window.offsetBy(dx: -4000, dy: 0), in: [main, other]))
     }
 }

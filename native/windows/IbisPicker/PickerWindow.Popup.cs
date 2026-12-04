@@ -149,6 +149,7 @@ public sealed partial class PickerWindow
 
     private void HidePopup()
     {
+        CancelLibraryChooser(focus: false);
         ClearCopyConfirmation();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();

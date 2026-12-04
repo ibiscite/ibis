@@ -10,18 +10,6 @@ The regions that unfold beside the list ([the model](../design.md#the-model), de
 
 The citation's page, text before, text after and Show as open in one popover from the footer (⌘I or a click on the citation); [Picker › Native macOS app](picker.md#native-macos-app) is the spec.
 
-### Tauri picker
-
-- **Where**: in the drawer (`ui/Drawer`), which rises from the delivery bar across the window's width, on the window's own surface under a hairline: the list gives it room from its end, so it covers no row and no arrow points over a result, and the highlighted result stays in view above it. What it is about (the title, the byline, its notes) leads; Its controls begin on the title column below the full byline. Search, the list and the bar stay live.
-- **Citation controls**. One strip holds the Show as pop-up and a locator type joined to its value field. Quiet text links sit below it. Open the source and Show in Zotero live in More. The token’s × removes it and ⇧← or ⇧→ moves it.
-  - **Show as**: one pop-up naming the form ("Name in brackets"). Its menu lists the forms this output can print by name, each with the engine's real output for this reference on the same line, cut with "…" ("Name in the sentence  Vale (2021)"); the forms it cannot print are left out, and the menu's note says why once ("Name only and Full reference: Not in this output"). Where none can, one quiet line says why in place of the pop-up. Opening the details closes any other menu or popover, and opening More or a sheet closes them.
-  - **Page**: the value field, with the locator type as a quiet pop-up at its start ("p. ▾ 417"), drawn as every pop-up is; its menu lists all 29 CSL locator types and narrows as you type. It takes ranges and lists ("417", "xii–xiv"), a typed label names the type ("ch. 3" sets Chapter), and text that is not a locator stays literal. The engine names any output that cannot print it.
-  - **+ Text before** and **+ Text after**: quiet links that reveal the prefix and suffix fields; a field with text stays shown. The engine formats and escapes the text.
-  - **Keep My Order** at the foot, only when the style sorts.
-  - A warning about the reference shows in words under its title; the section line reports a refusal.
-- **Keys**: focus starts in the locator value. Tab moves through the type, Show as, Text before and Text after. Enter in a field does what the bar's action says. Esc closes an open menu, then the details, and focus returns to the token. Pressing another token moves them; pressing the same one closes them.
-- Closing or replacing the details stops their examples immediately, keeping the citation available to copy. Abandoned examples must not delay the next citation.
-
 ## Native Mac Library
 
 In the native picker, highlight a reference in a file-backed library and
@@ -31,17 +19,6 @@ page's text or **Cite Passage** to render a selectable APA citation using its
 verified printed page. The sidebar keeps listed PDFs visible and gives the reason
 when their text is unavailable. Select a searchable PDF to find and cite a
 passage.
-
-## Inspector
-
-[C19] In the web picker, the Reader and a citation's warnings open in a panel beside the list, as Preview's sidebar does.
-
-- **Where**: in the middle row, on the trailing edge, `--inspector-width` wide, with the shelf running under both. Its divider runs the whole row it splits, as a Mac split view's does: it meets the search bar's divider at the top and the shelf at the bottom, and the content keeps S inside it (checked by `canvas/geometry.ts`). The window stays its one steady size. Search, list, shelf and footer stay where they are and stay live. Below 36 rem wide the panel takes the list's place instead.
-- **Warnings** list what the engine said about the citation, in words.
-  A prepared citation's refusal appears here too, and at the foot of its token's
-  details. The Reader's column keeps the same refusal and the reference's own
-  warnings, so taking the list's place at narrow widths never hides the reason.
-- **A wider panel**: at 34 rem the column keeps its width on the trailing edge and the document sits beside it, scrolling alone.
 
 ## Native Library window (planned)
 
@@ -61,7 +38,7 @@ redesigned to match before #1252 starts.
 
 - **Where**: in the list's place, beside the Inspector column. **Show PDF** (⌘D, Ctrl+D elsewhere) is a row in the column under the fields, and reads **Hide PDF** while open. Opening gives the window a reading shape once, from its top edge and within the screen: as wide as thumbnails, one page at Fit Width and the column, and as tall as the screen allows up to 1.6 times the steady height. It is the one planned exception to [C10], with no animated resize. The list folds away and keeps its selection; search, shelf and footer stay where they were. Typing in Search, Esc or Hide PDF returns the list and the steady size; the details stay open.
 - **Anatomy** [C20], as Preview: thumbnails in a sidebar at the reader's leading edge with its own full-height divider (⌥⌘2 hides and shows them); the pages on one `--surface-grouped` canvas edge to edge between the dividers, each a sheet with one `--separator` edge and `--inset` between them; and the page in view in a small floating bar centred over the bottom of the pages, in the overlay material, holding the page indicator and **Cite This Page ⌘↵** (and, for a page without a printed number, its one question). No toolbar row takes height from the page; zoom is ⌘+ ⌘− ⌘0 and find is ⌘F, as in Preview. With several PDFs a pop-up names each by its title, never a path, and the reader asks before showing one.
-- **Status** (decision 0038): the shell is built against `features/reader/source.ts`'s `PageSource` (printed labels in PDF order, and a cancellable `draw`), with an invented book in the canvas's `reader` scenario and the tests; `pages.ts` is the one model of cited pages for the thumbnails, Page and the shelf. No source exists in the running app, so Show PDF does not appear there. Before it does, #1252 settles: the PDF.js adapter implementing `PageSource` behind the bytes command (decision 0036), with `/PageLabels` read through `citableLabel`; the worker CSP and no-live-worker tests in WKWebView and WebView2; the native resize to the reading shape and back; the reader's keys in `KEY_TABLE` with their handlers (⌘D, ⌘↵, ⇧⌘↵, ⌥⌘2, ⌥↑ ⌥↓) and an "In the reader" group in the keys sheet; keeping a confirmed offset by the file's content hash (today it lasts one opening); and the maintainer's answer on Liberation Sans.
+- **Status** (decision 0038): the reader needs a page source (printed labels in PDF order, and a cancellable `draw`), with an invented book in the canvas's `reader` scenario and the tests; `pages.ts` is the one model of cited pages for the thumbnails, Page and the shelf. No source exists in the running app, so Show PDF does not appear there. Before it does, #1252 settles: the PDF.js adapter implementing `PageSource` behind the bytes command (decision 0036), with `/PageLabels` read through `citableLabel`; the worker CSP and no-live-worker tests in WKWebView and WebView2; the native resize to the reading shape and back; the reader's keys in `KEY_TABLE` with their handlers (⌘D, ⌘↵, ⇧⌘↵, ⌥⌘2, ⌥↑ ⌥↓) and an "In the reader" group in the keys sheet; keeping a confirmed offset by the file's content hash (today it lasts one opening); and the maintainer's answer on Liberation Sans.
 - **Thumbnails** show each page small with its printed label under it ("417", "xii"); a page without a citable label shows "PDF 8" in secondary text, while printed numbers read in the text colour. The cited pages are the selected thumbnails, filled as selected rows are; the page in view has a quiet ring of `--separator`, never the accent.
 - **Page indicator**: "p. 417 · PDF page 8 of 312", `tabular-nums`. An unknown label reads "PDF page 8 of 312 · no printed page"; a label printed on two pages adds "also PDF page 3". The tooltip and accessible description say where the printed page came from: the PDF's page labels, a Zotero annotation, or an offset you confirmed. It never shows the physical number as the citation page. A label that is not a citable page (decision 0036) shows in quotes with "no printed page"; one outside the record's pages shows both ("p. 12 · record pp. 413–440").
 - **Choosing the page** (decision 0038): explicit, never by scrolling. A click on a thumbnail cites that page; ⇧-click extends to a range; ⌘-click adds or removes one page, as Preview selects pages. In the pages, **Cite This Page** (⌘↵) cites the page in view and **Cite Through This Page** (⇧⌘↵) extends the range to it. The Page field, the thumbnails and the citation token always show the same pages, and typing in Page selects the matching thumbnails. A page with no citable label asks once, in the column, "What number is printed on PDF page 8?", with the field and **Use for Nearby Pages**; the answer is an offset you confirmed and applies only to unlabelled pages next to it. A page outside the record's range is cited only after **Cite Anyway**. Choosing a page never copies or pastes; Enter still does what the footer says.

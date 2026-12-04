@@ -234,10 +234,10 @@ fn native_stdio_framing_cancellation_and_transport_errors_use_the_engine() -> Re
 fn stdio_server_exits_when_its_output_closes_while_input_is_open() -> Result<(), Box<dyn std::error::Error>> {
     use std::process::Stdio;
 
-    let config = tempfile::tempdir()?;
-    let mut child = Command::new(env!("CARGO_BIN_EXE_ibis"))
+    let home = ibis_engine::test_support::TestHome::new()?;
+    let mut child = home
+        .command(env!("CARGO_BIN_EXE_ibis"))
         .args(["--file", "../../fixtures/bibtex/empty.bib", "serve", "--stdio"])
-        .env("IBIS_CONFIG_DIR", config.path())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

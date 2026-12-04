@@ -192,6 +192,16 @@ fn with_equivalents(mut ids: Vec<Identifier>) -> Vec<Identifier> {
     ids
 }
 
+/// The work DOI declared in the record's DOI field. A DOI the privacy
+/// projection refuses is no DOI: it never leaves, and its record is not grouped.
+pub fn record_doi(record: &crate::contract::Record) -> Option<String> {
+    let field = serde_json::Map::from_iter([("DOI".to_owned(), record.csl.get("DOI")?.clone())]);
+    match parse_query(crate::citable::CitableFields::new(field).doi()?.identifier())? {
+        Identifier::Doi(doi) => Some(doi),
+        _ => None,
+    }
+}
+
 /// Normalised CSL fields and source-neutral search-only identifiers, without
 /// requiring knowledge of a particular source.
 pub fn of_record(record: &crate::contract::Record) -> Vec<Identifier> {

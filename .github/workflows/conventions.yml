@@ -31,7 +31,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2 # The pull request merge and its base.
       - name: Set up Node.js
         if: github.event_name == 'pull_request'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -40,4 +39,4 @@ jobs:
           package-manager-cache: false
       - name: Check the pull request title
         if: github.event_name == 'pull_request'
-        run: node scripts/pr-lint.mjs --base HEAD^1
+        run: node scripts/pr-lint.mjs

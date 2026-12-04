@@ -9,9 +9,9 @@ use ibis_core::contract::picker::{
     PickerIntent, PickerLibraryCondition, PickerOpenRequest, PickerOpenResult, PickerPracticeRequest,
     PickerPracticeResult,
 };
-use ibis_core::contract::{EngineError, ErrorCode, ItemRef};
+use ibis_core::contract::{CitationError, EngineError, ErrorCode, ItemRef};
 use ibis_core::destination::{AppId, PASTE_DEADLINE_MS};
-use ibis_engine::citations::SessionId;
+use ibis_engine::citations::{SessionError, SessionId};
 use ibis_engine::picker::{self, Drafts, PickerDraft, PickerPractice, PickerSession};
 use ibis_engine::recents::{List, SessionReferences};
 use ibis_engine::{Cancellation, Engine, PickerMethod, PickerRow, diagnostics, picker_methods, protocol, settings};
@@ -396,10 +396,9 @@ pub(crate) fn serve(
             ChangeFormat => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
                 let scope = picker::change_format(request, &owner, picker.target.as_ref(), picker.site.as_ref())?;
-                if picker.session.scope() != Some(&scope) {
-                    picker.engine.citations().invalidate(SessionId::PICKER);
-                }
-                let state = picker.session.set_scope(&picker.engine, scope);
+                let read = owner.read();
+                let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
+                let state = picker.session.set_scope(&picker.engine, scope, saved);
                 picker.keep();
                 Ok(state)
             },
@@ -498,9 +497,7 @@ pub(crate) fn serve(
                             .as_ref()
                             .map(|app| (app, picker.target_identity.as_deref())),
                         |saved| {
-                            picker.session.scope().is_some_and(|scope| {
-                                picker::scope_is_current(scope, saved, picker.target.as_ref(), picker.site.as_ref())
-                            })
+                            picker.session.context_is_current(saved, picker.target.as_ref(), picker.site.as_ref())
                         },
                         |grant: <picker_methods::Deliver as PickerRow>::Result| {
                             pasting = grant.paste;
@@ -527,6 +524,11 @@ pub(crate) fn serve(
                                 picker.session.forget_preview();
                             }
                             continue;
+                        }
+                        Err(error) if error == SessionError::from(CitationError::ChangedItem) => {
+                            picker.session.forget_preview();
+                            noted = true;
+                            Err(EngineError::citation(CitationError::ChangedItem))
                         }
                         Err(error) => {
                             host.problems.note(request.method.as_str(), error.problem());

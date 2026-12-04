@@ -36,7 +36,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     init(store: PickerStore, chooseLibrary: @escaping (URL?) -> Void, useLibrary: @escaping (URL) -> Void,
-         defaults: PreferenceStore = UserDefaults.standard,
+         defaults: PreferenceStore,
          visibleFrame: @escaping (NSScreen) -> NSRect = { $0.visibleFrame }) {
         self.store = store
         chooser = chooseLibrary
@@ -342,6 +342,23 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         let character = event.charactersIgnoringModifiers?.lowercased()
         let isReturn = key == .carriageReturn || key == .enter
         let searchFocused = store.searchField?.hasFocus == true
+        if store.libraryChooser != nil {
+            if modifiers.isEmpty, key == .upArrow || key == .downArrow {
+                store.moveLibraryChoice(key == .upArrow ? -1 : 1)
+                return true
+            }
+            if modifiers.isEmpty, isReturn {
+                if !event.isARepeat { store.confirmLibraryChoice() }
+                return true
+            }
+            if modifiers.isEmpty, character == "\u{1b}" {
+                if !event.isARepeat { store.cancelLibraryChooser() }
+                return true
+            }
+            // Tab visits the chooser's native controls. VoiceOver keeps its shortcuts.
+            return searchFocused && character != "\t" && character != "\u{19}"
+                && !modifiers.isSuperset(of: [.control, .option])
+        }
         if character == "\t" || character == "\u{19}", searchFocused, modifiers.isEmpty || modifiers == [.shift] {
             // Tab moves to the first footer control and Shift-Tab to Actions, when the footer is shown.
             if modifiers.isEmpty {

@@ -36,7 +36,14 @@ pub(super) fn row(record: &Record, partial: bool, typo: bool) -> Row {
 }
 pub(super) fn hit(hit: &ibis_engine::SearchHit) -> Option<Row> {
     match &hit.item.object {
-        LibraryObject::Record(record) => Some(row(record, hit.partial, hit.typo)),
+        LibraryObject::Record(record) => {
+            let mut row = row(record, hit.partial, hit.typo);
+            row.summary.clone_from(&hit.summary);
+            if ibis_engine::row_keys_differ(&hit.row) {
+                row.key = Key::Conflicting;
+            }
+            Some(row)
+        }
         _ => None,
     }
 }

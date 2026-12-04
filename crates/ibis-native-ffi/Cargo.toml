@@ -28,11 +28,6 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = [
 ] }
 block2 = "0.6.2"
 
-[features]
-# The Tauri app's raw clipboard writer. The native app builds without it, so
-# every write it makes is recorded as Ibis's own.
-desktop = []
-
 [lints.rust]
 unsafe_code = "deny"
 

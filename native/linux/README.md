@@ -8,6 +8,12 @@ search. Use **Format** beside the preview to choose an output for the current
 citation. Escape closes the format menu and returns focus to Search. After a
 successful copy, the next citation uses the usual format.
 
+Grouped results show the libraries holding the reference. Choose the source
+mark to change the preview. When citation keys differ and the project's
+bibliography leaves the choice open, **Choose Source…** lists each library's
+exact output. Use the arrow keys to choose and Enter to copy. Escape returns
+to the results.
+
 The picker explains when automatic paste is unavailable. A library warning
 takes priority over that explanation. If the engine refuses a citation, the
 picker shows the reason and disables copying. Screen readers announce changed

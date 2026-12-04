@@ -154,11 +154,7 @@ app. [Alfred Universal Actions](https://www.alfredapp.com/help/features/universa
 · [Raycast Action Panel](https://manual.raycast.com/action-panel)
 · [Recast](https://recast-ai.uk/)
 
-Use the named [canvas scenarios](../../apps/desktop/canvas/scenarios.ts) for
-the starting content. Reuse their invented records and labels in the study
-library and use the same expected results in canvas follow-up checks. The
-session adds the native destination and the actions between boards. Check the
-build, destination, format and expected output before the session.
+Use an invented library and record the expected result for each journey.
 
 ### 1. One long title into Word
 
@@ -310,7 +306,7 @@ denominators and tested conditions.
    maintainer makes or revises a decision, update its record and the owning
    page that day and link the change from the tracking issue. Match the
    repo's [design process](../design.md#how-the-design-changes).
-5. Replay the named canvas case and retest the changed task with people in
+5. Replay the journey and retest the changed task with people in
    the affected workflow. Put the outcome on the finding issue.
 
 ## Privacy and access
