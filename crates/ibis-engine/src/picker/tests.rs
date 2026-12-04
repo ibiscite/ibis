@@ -74,6 +74,141 @@ pub(super) fn two_books() -> (tempfile::TempDir, Engine) {
 }
 
 #[test]
+fn preview_panel_follows_the_saved_choice_and_current_format() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let search = json!({"intent":"type","query":"lanterns"});
+    assert!(act(&mut picker, &engine, search.clone()).peek.is_none());
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            preview_panel: true,
+            ..PickerChoices::default()
+        },
+    );
+    assert!(
+        act(&mut picker, &engine, json!({"intent":"clear-search"}))
+            .peek
+            .is_none()
+    );
+    let state = act(&mut picker, &engine, search.clone());
+    let peek = state.peek.unwrap();
+    assert_eq!(Some(peek.item.clone()), state.highlight);
+    assert_eq!(peek.heading, "Journal article · As it will print in APA");
+    let citation = peek.citation.unwrap();
+    assert_eq!(citation.text, "(Vale, 2024)");
+    assert!(!citation.display.nodes.is_empty());
+    let entry = peek.entry.unwrap();
+    assert_eq!(entry.text.trim_end(), "Vale, M. (2024). Imaginary lanterns.");
+    assert!(!entry.display.nodes.is_empty());
+    assert!(peek.note.is_none());
+
+    let renders = picker.peek_renders();
+    let same = act(&mut picker, &engine, search);
+    assert_eq!(same.peek.unwrap().item, peek.item);
+    assert_eq!(picker.peek_renders(), renders);
+
+    let keys = act(&mut picker, &engine, json!({"intent":"use-format","id":"pandoc"}));
+    let peek = keys.peek.unwrap();
+    assert_eq!(peek.citation.unwrap().text, "[@vale2024]");
+    assert!(peek.entry.is_none());
+    assert_eq!(
+        peek.note.as_deref(),
+        Some("This format has no formatted bibliography entry.")
+    );
+
+    let mut blocked = scope("apa");
+    blocked.requires_bibliography = true;
+    let peek = picker.set_scope(&engine, blocked).peek.unwrap();
+    assert!(peek.citation.is_none() && peek.entry.is_none() && peek.note.is_some());
+
+    let mut missing = scope("");
+    missing.format = None;
+    let peek = picker.set_scope(&engine, missing).peek.unwrap();
+    assert_eq!(peek.heading, "Journal article");
+    assert!(peek.citation.is_none() && peek.entry.is_none() && peek.note.is_some());
+}
+
+#[test]
+fn preview_panel_uses_the_new_citation_fields_after_a_reload() {
+    let (dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            preview_panel: true,
+            ..PickerChoices::default()
+        },
+    );
+    let search = json!({"intent":"type","query":"lanterns"});
+    let before = act(&mut picker, &engine, search.clone()).peek.unwrap();
+    let path = dir.path().join("invented.csljson");
+    let mut records: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    records[0]["issued"] = json!({"date-parts":[[2025]]});
+    std::fs::write(&path, serde_json::to_vec(&records).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+
+    let after = act(&mut picker, &engine, search).peek.unwrap();
+    assert_eq!(before.item, after.item);
+    assert_eq!(before.citation.unwrap().text, "(Vale, 2024)");
+    assert_eq!(after.citation.unwrap().text, "(Vale, 2025)");
+}
+
+#[test]
+fn preview_panel_moving_between_added_rows_leaves_the_delivery_ticket_usable() {
+    let (dir, engine) = library(vec![
+        json!({"id":"vale", "title":"Invented lanterns", "type":"book",
+            "author":[{"family":"Vale","given":"Mira"}], "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"fen", "title":"Invented bridges", "type":"book",
+            "author":[{"family":"Fen","given":"Tavi"}], "issued":{"date-parts":[[2023]]}}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    for query in ["lanterns", "bridges"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let found = act(&mut picker, &engine, json!({"intent":"type","query":"invented"}));
+    assert_eq!(found.citation.len(), 2);
+    let first = found.sections[0].rows[0].id.clone();
+    let second = found.sections[0].rows[1].id.clone();
+    let before = act(&mut picker, &engine, json!({"intent":"highlight","item":first}))
+        .preview
+        .unwrap();
+    assert!(!before.ticket.is_empty());
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            preview_panel: true,
+            ..PickerChoices::default()
+        },
+    );
+    let opened = act(&mut picker, &engine, json!({"intent":"move","step":0}));
+    assert_eq!(opened.peek.unwrap().item, first);
+    let moved = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_eq!(moved.peek.unwrap().item, second);
+    for shown in [opened.preview.unwrap(), moved.preview.unwrap()] {
+        assert_eq!(shown.ticket, before.ticket);
+        assert_eq!(shown.content_hash, before.content_hash);
+    }
+    let (text, _) = deliver(
+        &engine,
+        &dir.path().join("settings.json"),
+        PickerDeliverRequest {
+            ticket: before.ticket,
+            content_hash: before.content_hash,
+            paste: false,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        false,
+        None,
+        |_| true,
+        |grant| grant.text,
+    )
+    .unwrap();
+    assert_eq!(text, before.text);
+}
+
+#[test]
 fn undoing_removed_reference_preserves_newer_locator_edits() {
     let (_dir, engine) = two_books();
     for remove in ["remove", "toggle"] {

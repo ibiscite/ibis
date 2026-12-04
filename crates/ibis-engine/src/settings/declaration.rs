@@ -239,6 +239,7 @@ pub enum RowId {
     Appearance,
     Density,
     TextSize,
+    PreviewPanel,
     RowAuthors,
     RowYear,
     RowVenue,
@@ -500,6 +501,18 @@ const fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
+        Preference::PreviewPanel => (
+            RowId::PreviewPanel,
+            "settings-preview-panel",
+            "settings-preview-panel-line",
+            "settings-preview-panel-line",
+            &["settings-preview-panel-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.preview_panel,
+            },
+            None,
+            Capability::PickerAppearance,
+        ),
         Preference::Paste => (
             RowId::Paste,
             "general-paste-label",
@@ -729,6 +742,7 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowAuthors),
                 row(Preference::RowYear),
                 row(Preference::RowVenue),
+                row(Preference::PreviewPanel),
             ],
         )],
         PageId::Advanced => vec![group(
@@ -1159,6 +1173,11 @@ mod tests {
             assert_eq!(first("Reload Library"), Some(RowId::KeyReload), "{platform:?}");
             // Words beyond the label count, in any case and without accents.
             assert_eq!(first("COMPÁCT"), Some(RowId::Density), "{platform:?}");
+            assert_eq!(
+                first("bibliography preview"),
+                matches!(platform, Platform::MacOS).then_some(RowId::PreviewPanel),
+                "{platform:?}"
+            );
             assert!(declaration.search("  ").is_empty());
             assert!(declaration.search("zzzz").is_empty());
             let hits = declaration.search("library");

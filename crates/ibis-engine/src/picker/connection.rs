@@ -489,7 +489,7 @@ impl<'a> Connection<'a> {
                 if checked.is_some() {
                     self.checked = checked;
                 }
-                // A changed key, size or row detail reaches the open picker's next reply.
+                // Changed keys and appearance choices reach the open picker's next reply.
                 // A changed format does not: the shown preview stops delivering, as for any
                 // format chosen in Settings while the picker is open.
                 if let Ok(settings) = self.owner().read().cites() {

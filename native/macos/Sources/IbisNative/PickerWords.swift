@@ -227,6 +227,9 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsPreviewPanel
+    case settingsPreviewPanelLine
+    case settingsPreviewPanelWords
     case settingsResetAll
     case settingsResetAllButton
     case settingsResetAllConfirmDetail
@@ -506,6 +509,9 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsPreviewPanel: "Preview Panel",
+            .settingsPreviewPanelLine: "Shows the highlighted reference as the chosen format prints it.",
+            .settingsPreviewPanelWords: "bibliography preview side panel peek quick look",
             .settingsResetAll: "Reset all settings",
             .settingsResetAllButton: "Reset All Settings…",
             .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",

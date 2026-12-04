@@ -626,6 +626,17 @@ enum SettingsDeclaration {
                             id: .rowVenue,
                             label: "settings-row-venue",
                             searchWords: ["settings-row-details-words"]
+                        ),
+                        SettingsRow(
+                            binding: .preference(key: .previewPanel),
+                            capability: .pickerAppearance,
+                            control: .toggle(default: false),
+                            enabledWhen: nil,
+                            help: "settings-preview-panel-line",
+                            helpLine: "settings-preview-panel-line",
+                            id: .previewPanel,
+                            label: "settings-preview-panel",
+                            searchWords: ["settings-preview-panel-words"]
                         )
                     ],
                     title: "picker-native-settings-picker"
@@ -713,6 +724,7 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[5].groups[0].rows[3]
     static let rowYear = pages[5].groups[0].rows[4]
     static let rowVenue = pages[5].groups[0].rows[5]
+    static let previewPanel = pages[5].groups[0].rows[6]
     static let advancedPage = pages[6]
     static let settingsFile = pages[6].groups[0].rows[0]
     static let resetSettings = pages[6].groups[0].rows[1]
@@ -796,6 +808,9 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-preview-panel": .settingsPreviewPanel,
+        "settings-preview-panel-line": .settingsPreviewPanelLine,
+        "settings-preview-panel-words": .settingsPreviewPanelWords,
         "settings-reset-all": .settingsResetAll,
         "settings-reset-all-button": .settingsResetAllButton,
         "settings-reset-all-confirm-detail": .settingsResetAllConfirmDetail,

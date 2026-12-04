@@ -944,6 +944,10 @@ fn shell_replies_are_captured_for_the_shells() {
         "picker-act.add",
         shell_turn(engine, "picker/act", json!({"intent":"add"})),
     ));
+    engine.call(
+        "settings/change",
+        json!({"operation":"set","key":"preview_panel","value":true}),
+    );
     let typed = shell_turn(engine, "picker/act", json!({"intent":"type","query":"bridge"}));
     let preview = reply(&typed)["result"]["preview"].clone();
     transcripts.push(("picker-act.type-more", typed));
@@ -1548,6 +1552,17 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     let found = engine.call("picker/act", search.clone());
     let byline = |state: &Value| state["sections"][0]["rows"][0]["bylines"].clone();
     assert_ne!(byline(&found), json!([]));
+    assert!(found["peek"].is_null());
+    let saved = engine.call("settings/change", set("preview_panel", json!(true)));
+    assert_eq!(saved["preferences"]["preview_panel"], true);
+    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
+    assert_eq!(moved["peek"]["item"], found["highlight"]);
+    assert_eq!(moved["peek"]["citation"]["text"], found["preview"]["text"]);
+
+    let saved = engine.call("settings/change", set("preview_panel", json!(false)));
+    assert_eq!(saved["preferences"]["preview_panel"], false);
+    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
+    assert!(moved["peek"].is_null());
     engine.call("settings/change", set("row_authors", json!(false)));
     // The preview already shown still delivers.
     let shown = &found["preview"];
@@ -1562,7 +1577,6 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     write_frame(&mut engine.input, &json!(true)).unwrap();
     let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
     assert_eq!(byline(&moved), json!([]));
-
     engine.close();
 }
 

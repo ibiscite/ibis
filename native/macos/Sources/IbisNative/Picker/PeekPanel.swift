@@ -29,9 +29,8 @@ final class PeekPanel: NSPanel {
         host.rootView = nil
     }
 
-    /// Shows `row` on the picker's display, or hides Peek when `row` is nil.
-    func show(_ row: PickerRow?, beside picker: NSRect, grid: PickerGrid, visibleFrame: (NSScreen) -> NSRect) {
-        guard let row else {
+    func show(_ preview: PickerPeek?, beside picker: NSRect, grid: PickerGrid, visibleFrame: (NSScreen) -> NSRect) {
+        guard let preview else {
             if host.rootView != nil { hide() }
             return
         }
@@ -40,8 +39,8 @@ final class PeekPanel: NSPanel {
         let area = display.map(visibleFrame) ?? picker
         let width = min(300 * grid.s + 2 * grid.edge, area.width)
         let current = host.rootView
-        if row != current?.row || grid.s != current?.grid.s || width != current?.width {
-            host.rootView = PeekView(row: row, grid: grid, width: width)
+        if preview != current?.preview || grid.s != current?.grid.s || width != current?.width {
+            host.rootView = PeekView(preview: preview, grid: grid, width: width)
         }
         let frame = PanelPlacement.beside(size: host.fittingSize, anchor: picker, within: area,
                                          direction: NSApp.userInterfaceLayoutDirection)
@@ -51,39 +50,40 @@ final class PeekPanel: NSPanel {
 }
 
 private struct PeekView: View {
-    let row: PickerRow
+    let preview: PickerPeek
     let grid: PickerGrid
     let width: CGFloat
 
     var body: some View {
         VStack(alignment: .leading, spacing: grid.rowInset) {
-            Label(row.kindLabel, systemImage: row.kind.symbol)
+            Text(preview.heading)
                 .pickerText(.heading, grid)
-            Text(row.title)
-                .pickerText(.panelTitle, grid)
                 .fixedSize(horizontal: false, vertical: true)
-            if !row.authors.isEmpty {
-                Text(row.authors.joined(separator: ", "))
-                    .fixedSize(horizontal: false, vertical: true)
+            if let entry = preview.entry {
+                rendered(entry)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12 * grid.s)
+                    .background(Color(nsColor: .controlBackgroundColor).opacity(0.72),
+                                in: RoundedRectangle(cornerRadius: 10 * grid.s))
             }
-            if row.journal != nil || row.year != nil {
-                HStack(spacing: 6 * grid.s) {
-                    if let journal = row.journal { Text(journal).italic() }
-                    if let year = row.year { Text(year) }
-                }
-                .pickerText(.quiet, grid)
+            if let citation = preview.citation {
+                rendered(citation)
             }
-            if let key = row.citationKey {
-                Text(key)
+            if let note = preview.note {
+                Text(note)
                     .pickerText(.quiet, grid)
-                    .monospaced()
-                    .textSelection(.enabled)
-                    .padding(.top, 2 * grid.s)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .pickerText(.body, grid)
         .padding(grid.edge)
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    private func rendered(_ value: PickerPeekText) -> some View {
+        Text(CitationText.styled(value.display, fallback: value.text, grid: grid, singleLine: false))
+            .fixedSize(horizontal: false, vertical: true)
+            .textSelection(.enabled)
     }
 }

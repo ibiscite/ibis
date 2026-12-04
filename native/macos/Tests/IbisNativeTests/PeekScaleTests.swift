@@ -4,7 +4,7 @@ import XCTest
 
 final class PeekScaleTests: XCTestCase {
     @MainActor
-    func testPeekFitsOnlyThePublicationDetailsItHas() throws {
+    func testPeekFitsTheEngineTextItHas() throws {
         guard CGSessionCopyCurrentDictionary() != nil else {
             throw XCTSkip("A WindowServer session is needed to lay out Peek.")
         }
@@ -15,20 +15,16 @@ final class PeekScaleTests: XCTestCase {
         let peek = PeekPanel()
         defer { peek.hide() }
 
-        func height(venue: String? = nil, year: String? = nil) -> CGFloat {
-            let row = PickerRow(authorCount: 1, authors: ["Mira Vale"], bylines: [], citationKey: "vale-quay",
-                                cite: "fixture", dateText: year, firstAuthor: "Vale", fullByline: "Mira Vale",
-                                id: ItemRef(key: "vale-quay", library: "fixture"), itemType: nil,
-                                journal: venue, kind: .article, kindLabel: "Journal article", matchReasons: [],
-                                title: "Invented lanterns of North Quay", year: year)
-            peek.show(row, beside: anchor, grid: grid, visibleFrame: { _ in area })
+        func height(entry: PickerPeekText? = nil, note: String? = nil) -> CGFloat {
+            let preview = PickerPeek(citation: nil, entry: entry, heading: "Journal article · As it will print in APA",
+                                     item: ItemRef(key: "vale-quay", library: "fixture"), note: note)
+            peek.show(preview, beside: anchor, grid: grid, visibleFrame: { _ in area })
             return peek.frame.height
         }
 
-        let fullHeight = height(venue: "Invented Journal", year: "2024")
-        XCTAssertEqual(height(venue: "Invented Journal"), fullHeight, accuracy: 1)
-        XCTAssertEqual(height(year: "2024"), fullHeight, accuracy: 1)
-        XCTAssertLessThan(height(), fullHeight - grid.rowInset)
+        let entry = PickerPeekText(display: DisplayTree(nodes: []), text: "Vale, M. (2024). Invented lanterns of North Quay.")
+        XCTAssertLessThan(height(), height(entry: entry) - grid.rowInset)
+        XCTAssertLessThan(height(), height(note: "The preview could not be prepared.") - grid.rowInset)
     }
 
     @MainActor
@@ -81,9 +77,14 @@ final class PeekScaleTests: XCTestCase {
 
         let first = try XCTUnwrap(store.rows.first?.id)
         let second = try XCTUnwrap(store.rows.last?.id)
+        try press("=", key: 24, flags: .command)
         try press("y", key: 16, flags: .command)
+        try press("-", key: 27, flags: .command)
         try await eventually { NSApp.windows.contains { $0 is PeekPanel && $0.isVisible } }
         let peek = try XCTUnwrap(NSApp.windows.first { $0 is PeekPanel && $0.isVisible })
+        let enabledByKey = try await engine.readSettings()
+        XCTAssertTrue(enabledByKey.preferences.previewPanel)
+        XCTAssertEqual(enabledByKey.preferences.textSize, .default)
 
         func checkFrame(scale: CGFloat) async throws {
             let expectedPickerWidth = min(640 * scale, visible.width * 0.9)
@@ -120,22 +121,21 @@ final class PeekScaleTests: XCTestCase {
                 let saved = try await engine.setPreference(.textSize, .choice(TextSize.smaller))
                 store.applySettings(saved)
             }
-            XCTAssertEqual(store.peek, first)
+            XCTAssertEqual(store.state?.peek?.item, first)
             XCTAssertEqual(store.scale, scale)
             try await checkFrame(scale: scale)
             let firstHeight = peek.frame.height
             heights.append(firstHeight)
 
             try press("\u{f701}", key: 125) // Down
-            try await eventually { store.settled && store.peek == second && abs(peek.frame.height - firstHeight) > 5 }
+            try await eventually { store.settled && store.state?.peek?.item == second && abs(peek.frame.height - firstHeight) > 5 }
             try await checkFrame(scale: scale)
 
             try press("\u{f700}", key: 126) // Up
-            try await eventually { store.settled && store.peek == first && abs(peek.frame.height - firstHeight) < 1 }
+            try await eventually { store.settled && store.state?.peek?.item == first && abs(peek.frame.height - firstHeight) < 1 }
         }
-        // System line metrics vary with point size.
-        XCTAssertEqual(heights[1], heights[0] * 1.5, accuracy: heights[0] * 0.1)
-        XCTAssertEqual(heights[2], heights[0] * 0.85, accuracy: heights[0] * 0.1)
+        // The narrower panel can wrap an extra line at the minimum font size.
+        XCTAssertGreaterThan(heights[1], max(heights[0], heights[2]))
 
         let saved = try await engine.setPreference(.density, .choice(Density.compact))
         store.applySettings(saved)
@@ -147,5 +147,21 @@ final class PeekScaleTests: XCTestCase {
         try await eventually { store.settled && enabled(.resetTextSize) == false }
         let reset = try await engine.readSettings()
         XCTAssertEqual(reset.preferences.textSize, .default)
+
+        try press("\u{1b}", key: 53)
+        try await eventually { store.settled && store.state?.query == "" }
+        XCTAssertTrue(peek.isVisible)
+        XCTAssertNotNil(store.state?.peek)
+
+        store.type("invented")
+        try await eventually { store.settled && store.rows.count == 2 }
+        let other = try XCTUnwrap(store.rows.first { $0.id != store.highlight }?.id)
+        // Another row's eye moves the open panel to that row; its own eye closes it.
+        store.togglePeek(other)
+        try await eventually { store.settled && store.state?.peek?.item == other && peek.isVisible }
+        store.togglePeek(other)
+        try await eventually { store.highlight == other && store.state?.peek == nil && !peek.isVisible }
+        let disabledByEye = try await engine.readSettings()
+        XCTAssertFalse(disabledByEye.preferences.previewPanel)
     }
 }

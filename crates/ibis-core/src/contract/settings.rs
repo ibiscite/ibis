@@ -74,6 +74,7 @@ macro_rules! preference_table {
             Appearance appearance: Appearance,
             Density density: Density,
             TextSize text_size: TextSize,
+            PreviewPanel preview_panel: bool,
             RowAuthors row_authors: bool,
             RowYear row_year: bool,
             RowVenue row_venue: bool,

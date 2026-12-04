@@ -308,7 +308,7 @@ enum ReviewState: String, CaseIterable {
         case .peek:
             store.type("shore")
             await settle(store)
-            store.togglePeek()
+            if store.state?.peek == nil { store.togglePeek() }
         default: break
         }
         await settle(store)

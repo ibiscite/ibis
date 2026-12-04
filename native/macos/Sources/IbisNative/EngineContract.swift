@@ -856,6 +856,19 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     }
 }
 
+struct PickerPeek: Codable, Hashable, Sendable {
+    let citation: PickerPeekText?
+    let entry: PickerPeekText?
+    let heading: String
+    let item: ItemRef
+    let note: String?
+}
+
+struct PickerPeekText: Codable, Hashable, Sendable {
+    let display: DisplayTree
+    let text: String
+}
+
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
     let language: Language
 }
@@ -1062,6 +1075,7 @@ struct PickerState: Codable, Hashable, Sendable {
     let highlight: ItemRef?
     let keepOrder: Bool
     let notice: PickerNotice?
+    let peek: PickerPeek?
     let preview: PickerPreviewResult?
     let query: String
     let readsAs: String?
@@ -1084,6 +1098,7 @@ struct PickerState: Codable, Hashable, Sendable {
         case highlight = "highlight"
         case keepOrder = "keep_order"
         case notice = "notice"
+        case peek = "peek"
         case preview = "preview"
         case query = "query"
         case readsAs = "reads_as"
@@ -1249,6 +1264,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
     case textSize = "text_size"
+    case previewPanel = "preview_panel"
     case rowAuthors = "row_authors"
     case rowYear = "row_year"
     case rowVenue = "row_venue"
@@ -1261,6 +1277,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
     let density: Density
     let giveBackClipboard: Bool
     let paste: Bool
+    let previewPanel: Bool
     let rowAuthors: Bool
     let rowVenue: Bool
     let rowYear: Bool
@@ -1271,6 +1288,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
         case density = "density"
         case giveBackClipboard = "give_back_clipboard"
         case paste = "paste"
+        case previewPanel = "preview_panel"
         case rowAuthors = "row_authors"
         case rowVenue = "row_venue"
         case rowYear = "row_year"
@@ -1335,6 +1353,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
     case textSize = "text-size"
+    case previewPanel = "preview-panel"
     case rowAuthors = "row-authors"
     case rowYear = "row-year"
     case rowVenue = "row-venue"

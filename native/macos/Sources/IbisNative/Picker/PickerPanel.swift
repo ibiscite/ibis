@@ -103,7 +103,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         store.reconcileKeyboardFocus()
         guard shown else { return }
         peek.appearance = appearance
-        peek.show(store.peek.flatMap { item in store.rows.first { $0.id == item } }, beside: frame,
+        peek.show(store.state?.peek, beside: frame,
                   grid: grid, visibleFrame: visibleFrame)
     }
 

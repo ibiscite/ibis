@@ -15,6 +15,7 @@ mod actions;
 pub mod connection;
 mod draft;
 mod format_scope;
+mod peek;
 mod practice;
 mod session;
 mod words;
@@ -283,16 +284,27 @@ pub struct PickerOpening {
 
 /// What settings choose for the picker, read at each opening and after each
 /// settings change.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<String>>,
     pub text_size: settings_contract::TextSize,
+    pub preview_panel: bool,
     pub details: RowDetails,
 }
 
-/// Which details a result row shows beside its title. Rows keep every
-/// fact for Peek, search and screen readers; only the shown lines change.
+impl Default for PickerChoices {
+    fn default() -> Self {
+        Self {
+            keys: Default::default(),
+            text_size: Default::default(),
+            preview_panel: settings::DEFAULTS.preview_panel,
+            details: RowDetails::default(),
+        }
+    }
+}
+
+/// Which details a result row shows beside its title. Only the shown lines change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowDetails {
     pub authors: bool,

@@ -1398,6 +1398,17 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("status"), JsonRequired] PickerStatus[] Status,
     [property: JsonPropertyName("text_size"), JsonRequired] TextSize TextSize);
 
+public sealed partial record PickerPeek(
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("citation")] PickerPeekText? Citation = null,
+    [property: JsonPropertyName("entry")] PickerPeekText? Entry = null,
+    [property: JsonPropertyName("note")] string? Note = null);
+
+public sealed partial record PickerPeekText(
+    [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
 public sealed partial record PickerPracticeOpenRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
@@ -1621,6 +1632,7 @@ public sealed partial record PickerState(
     [property: JsonPropertyName("format_scope")] PickerFormatScope? FormatScope = null,
     [property: JsonPropertyName("highlight")] ItemRef? Highlight = null,
     [property: JsonPropertyName("notice")] PickerNotice? Notice = null,
+    [property: JsonPropertyName("peek")] PickerPeek? Peek = null,
     [property: JsonPropertyName("preview")] PickerPreviewResult? Preview = null,
     [property: JsonPropertyName("reads_as")] string? ReadsAs = null,
     [property: JsonPropertyName("resumed")] string? Resumed = null);
@@ -1840,7 +1852,7 @@ internal sealed class SettingsPageIdConverter : JsonConverter<SettingsPageId>
 }
 
 [JsonConverter(typeof(SettingsPreferenceConverter))]
-public enum SettingsPreference { Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, Paste, GiveBackClipboard }
+public enum SettingsPreference { Appearance, Density, TextSize, PreviewPanel, RowAuthors, RowYear, RowVenue, Paste, GiveBackClipboard }
 
 internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPreference>
 {
@@ -1849,6 +1861,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         "appearance" => SettingsPreference.Appearance,
         "density" => SettingsPreference.Density,
         "text_size" => SettingsPreference.TextSize,
+        "preview_panel" => SettingsPreference.PreviewPanel,
         "row_authors" => SettingsPreference.RowAuthors,
         "row_year" => SettingsPreference.RowYear,
         "row_venue" => SettingsPreference.RowVenue,
@@ -1862,6 +1875,7 @@ internal sealed class SettingsPreferenceConverter : JsonConverter<SettingsPrefer
         SettingsPreference.Appearance => "appearance",
         SettingsPreference.Density => "density",
         SettingsPreference.TextSize => "text_size",
+        SettingsPreference.PreviewPanel => "preview_panel",
         SettingsPreference.RowAuthors => "row_authors",
         SettingsPreference.RowYear => "row_year",
         SettingsPreference.RowVenue => "row_venue",
@@ -1882,6 +1896,7 @@ public sealed partial record SettingsPreferences(
     [property: JsonPropertyName("density"), JsonRequired] Density Density,
     [property: JsonPropertyName("give_back_clipboard"), JsonRequired] bool GiveBackClipboard,
     [property: JsonPropertyName("paste"), JsonRequired] bool Paste,
+    [property: JsonPropertyName("preview_panel"), JsonRequired] bool PreviewPanel,
     [property: JsonPropertyName("row_authors"), JsonRequired] bool RowAuthors,
     [property: JsonPropertyName("row_venue"), JsonRequired] bool RowVenue,
     [property: JsonPropertyName("row_year"), JsonRequired] bool RowYear,
@@ -1907,7 +1922,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, PreviewPanel, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1924,6 +1939,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
         "text-size" => SettingsRowId.TextSize,
+        "preview-panel" => SettingsRowId.PreviewPanel,
         "row-authors" => SettingsRowId.RowAuthors,
         "row-year" => SettingsRowId.RowYear,
         "row-venue" => SettingsRowId.RowVenue,
@@ -1966,6 +1982,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
         SettingsRowId.TextSize => "text-size",
+        SettingsRowId.PreviewPanel => "preview-panel",
         SettingsRowId.RowAuthors => "row-authors",
         SettingsRowId.RowYear => "row-year",
         SettingsRowId.RowVenue => "row-venue",

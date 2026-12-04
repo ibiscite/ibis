@@ -228,6 +228,7 @@ fn setting_label(setting: &str) -> String {
         "output" => "Default format",
         "density" => "Row density",
         "text_size" => "Text size",
+        "preview_panel" => "Preview Panel",
         "row_authors" => "Authors in result rows",
         "row_year" => "Year in result rows",
         "row_venue" => "Journal or site in result rows",

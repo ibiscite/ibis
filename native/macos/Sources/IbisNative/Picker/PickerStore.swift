@@ -6,7 +6,7 @@ import SwiftUI
 /// The picker's one store. The engine's session owns the citation: the
 /// results, the highlighted row, the references added and what Return
 /// delivers arrive in `state` (decision 0066). The store keeps only what is
-/// the shell's own: the field's text, the window, Peek, the details popover,
+/// the shell's own: the field's text, the windows, the details popover,
 /// focus and the keys.
 @MainActor
 final class PickerStore: ObservableObject {
@@ -49,7 +49,6 @@ final class PickerStore: ObservableObject {
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editing: ItemRef?
-    @Published private(set) var peek: ItemRef?
     @Published private(set) var numbers = false
     @Published private var resultsOffset: CGFloat = 0
     @Published private(set) var isKey = false
@@ -61,9 +60,10 @@ final class PickerStore: ObservableObject {
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
     @Published var textSize: TextSize = .default
-    /// The size the engine last confirmed, and the newest size step still waiting for it.
+    /// The size the engine last confirmed, and the ordered picker preference saves.
     private var savedSize: TextSize = .default
-    private var sizeStep = 0
+    private var preferenceSave: Task<Void, Never>?
+    private var preferenceStep = 0
 
     var anchors: [Anchor: CGRect] = [:]
     var choosingLibrary = false
@@ -484,7 +484,6 @@ final class PickerStore: ObservableObject {
         chosenKind = [:]
         isChangingFormat = false
         closeEditing(refocus: false)
-        peek = nil
         showNumbers(false)
         resetResultsScroll()
         setOptionHeld(false)
@@ -522,15 +521,27 @@ final class PickerStore: ObservableObject {
 
     private func saveSize(_ size: TextSize) {
         guard size != textSize else { return }
-        sizeStep += 1
-        let step = sizeStep
         textSize = size
-        Task { [engine] in
-            _ = try? await engine.setPreference(.textSize, .string(size.rawValue))
-            // Read back what the file holds: a refused write or a reset meanwhile wins over this step,
-            // and only the newest step redraws.
+        savePreference(.textSize) { _ in .string(size.rawValue) }
+    }
+
+    private func savePreference(
+        _ key: SettingsPreference, after intents: Task<Void, Never>? = nil,
+        value: @escaping @MainActor (EngineClient) async throws -> PreferenceValue
+    ) {
+        let previous = preferenceSave
+        preferenceStep += 1
+        let step = preferenceStep
+        preferenceSave = Task { [weak self, engine] in
+            await previous?.value
+            await intents?.value
+            if let desired = try? await value(engine) {
+                _ = try? await engine.setPreference(key, desired)
+            }
+            // A refused write or a reset meanwhile takes its value from the file.
             let saved = try? await engine.readSettings()
-            guard step == sizeStep else { return }
+            guard let self, step == preferenceStep else { return }
+            preferenceSave = nil
             guard let saved else {
                 textSize = savedSize
                 return
@@ -763,8 +774,6 @@ final class PickerStore: ObservableObject {
         state = next
         if !showsList { resetResultsScroll() }
         if let editing, entry(editing) == nil { closeEditing(refocus: false) }
-        // Peek follows the highlight, as Quick Look follows the selection.
-        if peek != nil { peek = highlight.flatMap { item in rows.contains { $0.id == item } ? item : nil } }
         if let editing { examples(for: editing) }
         announcer.update(from: previous, to: next, after: intent) { [weak self] in $0.post(in: self) }
         panel?.fitHeight()
@@ -868,7 +877,6 @@ final class PickerStore: ObservableObject {
     /// Escape closes an open detail first, then returns to search or clears it.
     func escape(returningToSearch: Bool = false) -> Bool {
         if editing != nil { closeEditing(); return true }
-        if peek != nil { peek = nil; return true }
         if returningToSearch, searchField != nil { focusSearch(); return true }
         guard !practicing, !query.isEmpty else { return false }
         query = ""
@@ -888,7 +896,6 @@ final class PickerStore: ObservableObject {
         query = ""
         failure = nil
         closeEditing(refocus: false)
-        peek = nil
         send(.startOver)
         focusSearch()
     }
@@ -1101,7 +1108,6 @@ final class PickerStore: ObservableObject {
     func edit(_ item: ItemRef? = nil) {
         guard let item = item ?? citation.last?.row.id else { return }
         if editing == item { closeEditing(); return }
-        peek = nil
         editing = item
         formExamples = []
         examples(for: item)
@@ -1118,8 +1124,14 @@ final class PickerStore: ObservableObject {
 
     func togglePeek(_ item: ItemRef? = nil) {
         guard !practicing, let item = item ?? highlight else { return }
-        if item != highlight { highlight(item) }
-        peek = peek == item ? nil : item
+        // With the panel open, another row's eye moves the panel to that row.
+        let moves = item != highlight && state?.peek != nil
+        highlight(item)
+        if moves { return }
+        savePreference(.previewPanel, after: pump) { engine in
+            let saved = try await engine.readSettings()
+            return .boolean(!saved.preferences.previewPanel)
+        }
     }
 
     private func examples(for item: ItemRef) {

@@ -487,7 +487,27 @@ pub struct PickerState {
     /// The forms the chosen format offers.
     pub forms: Vec<CitationForm>,
     pub preview: Option<PickerPreviewResult>,
+    /// A side panel for the highlighted reference, independent of delivery.
+    pub peek: Option<PickerPeek>,
     pub status: Vec<PickerStatus>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPeek {
+    pub item: ItemRef,
+    /// The reference kind and chosen format.
+    pub heading: String,
+    /// The highlighted reference's own citation in that format.
+    pub citation: Option<PickerPeekText>,
+    /// The bibliography entry, when the format has one.
+    pub entry: Option<PickerPeekText>,
+    pub note: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PickerPeekText {
+    pub text: String,
+    pub display: DisplayTree,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.

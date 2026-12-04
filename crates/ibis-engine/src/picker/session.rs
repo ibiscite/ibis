@@ -10,6 +10,7 @@ use ibis_core::contract::*;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::actions::ScreenInput;
+use super::peek::PeekCache;
 use super::{PickerChoices, PickerOpening};
 
 mod notice;
@@ -53,6 +54,7 @@ pub struct PickerSession {
     keep_order: bool,
     undo: Option<PickerUndo>,
     rendered: Option<(Vec<PickerEntry>, String, bool, PickerPreviewResult)>,
+    peek_cache: PeekCache,
     problem: Option<PickerStatus>,
     revision: u64,
     dismissed_at: Option<SystemTime>,
@@ -150,6 +152,11 @@ impl PickerSession {
 
     pub(super) fn choices(&self) -> &PickerChoices {
         &self.choices
+    }
+
+    #[cfg(test)]
+    pub(super) fn peek_renders(&self) -> usize {
+        self.peek_cache.renders
     }
 
     /// What this opening remembers of answered notices.
@@ -828,6 +835,22 @@ impl PickerSession {
             text_size: self.choices.text_size,
         }
         .screen();
+        let peek = if self.choices.preview_panel && !self.practice {
+            let row = self.highlight.as_ref().and_then(|item| {
+                self.found
+                    .as_ref()?
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                    .find(|row| &row.id == item)
+            });
+            row.map(|row| {
+                self.peek_cache
+                    .show(engine, row, format.as_deref(), bibliography, language)
+            })
+        } else {
+            None
+        };
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         PickerState {
             revision: self.revision,
@@ -853,6 +876,7 @@ impl PickerSession {
             format_held: self.held.is_some(),
             forms: self.forms(),
             preview,
+            peek,
             status,
         }
     }
