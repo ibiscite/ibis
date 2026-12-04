@@ -2361,6 +2361,9 @@ picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press 
 picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
 picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
+# Windows: snip part of the screen and search the library for its text.
+picker-native-search-from-screen = Search from Screen…
+picker-native-snip-no-text = No text found in the snip.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…
 picker-native-paste-selection-not-shown = Ibis replaces only text it showed you.

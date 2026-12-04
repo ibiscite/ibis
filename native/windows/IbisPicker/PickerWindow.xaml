@@ -29,6 +29,7 @@
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Grid>
                 <TextBox x:Name="Search"
@@ -50,8 +51,13 @@
                             IsHitTestVisible="False"
                             AutomationProperties.AccessibilityView="Raw" />
             </Grid>
-            <Button x:Name="OpenSettingsButton"
+            <Button x:Name="ScreenSearchButton"
                     Grid.Column="1" VerticalAlignment="Center"
+                    Click="ScreenSearchClicked">
+                <SymbolIcon Symbol="Camera" />
+            </Button>
+            <Button x:Name="OpenSettingsButton"
+                    Grid.Column="2" VerticalAlignment="Center"
                     AutomationProperties.Name="Settings"
                     AutomationProperties.AcceleratorKey="Ctrl+,"
                     ToolTipService.ToolTip="Settings (Ctrl+,)"
