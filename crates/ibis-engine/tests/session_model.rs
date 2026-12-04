@@ -277,7 +277,9 @@ impl Connection {
         if self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
-        Ok(self.session.set_scope(&self.engine, scope))
+        let read = owner.read();
+        let saved = read.cites().map_err(ibis_engine::settings_backup::settings_code)?;
+        Ok(self.session.set_scope(&self.engine, scope, saved))
     }
 
     /// `picker/deliver`, copying: the written text and the references it cited.

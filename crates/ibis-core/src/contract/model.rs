@@ -75,6 +75,25 @@ impl ItemRef {
     }
 }
 
+/// The records a search row can cite. All identifiers are safe to pass back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SearchRow {
+    pub id: String,
+    pub reference: String,
+    pub doi: Option<String>,
+    pub representative: String,
+    pub candidates: Vec<SearchCandidate>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SearchCandidate {
+    pub record_id: String,
+    pub library_id: LibraryId,
+    pub source_label: String,
+    pub key: Option<String>,
+    pub fingerprint: Fingerprint,
+}
+
 /// Lowercase hexadecimal, the form every fingerprint has always used.
 fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;

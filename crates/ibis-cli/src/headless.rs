@@ -8,8 +8,8 @@ use ibis_engine::health::Checked;
 use ibis_engine::request::{KeyCitationRequest, ShowRequest, ZoteroLibrary};
 use ibis_engine::settings::{Owner, Watching, backup, writings::Writing};
 use ibis_engine::{
-    Cancellation, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult, LibraryInfo, Method, Reply,
-    SourceWarning, WritingCitation,
+    Cancellation, CitationAlternative, CitationRow, DispatchResult, Engine, FileLoads, Formatting, LibrariesResult,
+    LibraryInfo, Method, Reply, RowResolution, SourceWarning, WritingCitation,
 };
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
@@ -65,6 +65,7 @@ pub(super) enum Intent {
     },
     CiteKeys {
         request: KeyCitationRequest,
+        rows: Vec<CitationRow>,
         writing: Option<Writing>,
     },
     CiteWriting {
@@ -94,6 +95,7 @@ pub(super) enum Intent {
 pub(super) enum Citation {
     Plain(Box<Checked<CitationResult>>),
     Project(Box<WritingCitation>),
+    ChooseLibrary(CitationAlternative),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -162,9 +164,26 @@ fn key_advice(engine: &Engine, key: &str, reason: Option<ErrorReason>) -> KeyAdv
 fn cite_keys(
     engine: &Engine,
     request: &KeyCitationRequest,
+    rows: &[CitationRow],
     writing: Option<&Writing>,
     cancel: &Cancellation,
 ) -> Result<Citation, EngineError> {
+    if !rows.is_empty() {
+        let request = engine.key_request_for_rows(request, rows, cancel)?;
+        let resolved = match engine.resolve_rows(&request, rows, writing, cancel)? {
+            RowResolution::Choose(choice) => return Ok(Citation::ChooseLibrary(choice)),
+            RowResolution::Cite(resolved) => resolved,
+        };
+        let prepared = engine.prepare_consulting(&resolved.request, rows.len() < request.items.len(), cancel)?;
+        let answer = match writing {
+            Some(writing) => {
+                Citation::Project(Box::new(resolved.project_citation(engine, writing, &prepared, cancel)?))
+            }
+            None => Citation::Plain(Box::new(prepared.into_checked())),
+        };
+        resolved.check(engine)?;
+        return Ok(answer);
+    }
     match writing {
         Some(writing) => engine
             .cite_writing_keys(writing, request, cancel)
@@ -316,7 +335,9 @@ impl Host {
                     settings_backup::profile_file(nightly).map_err(|failure| EngineError::new(failure.code()))?;
                 encode(keep_folder(engine, &settings, &folder, &skip, cancel))
             }
-            Intent::CiteKeys { request, writing } => encode(cite_keys(engine, &request, writing.as_ref(), cancel)?),
+            Intent::CiteKeys { request, rows, writing } => {
+                encode(cite_keys(engine, &request, &rows, writing.as_ref(), cancel)?)
+            }
             Intent::CiteWriting { request, writing } => encode(engine.cite_writing(&writing, &request, cancel)?),
             Intent::KeyAdvice { key, reason } => encode(key_advice(engine, &key, reason)),
             Intent::Edit { nightly, edit } => encode(
@@ -545,14 +566,16 @@ impl<'a> Backend<'a> {
     pub fn cite_keys(
         &self,
         request: &KeyCitationRequest,
+        rows: &[CitationRow],
         writing: Option<&Writing>,
         cancel: &Cancellation,
     ) -> Result<Citation, EngineError> {
         match self {
-            Self::Local(engine) => cite_keys(engine, request, writing, cancel),
+            Self::Local(engine) => cite_keys(engine, request, rows, writing, cancel),
             Self::Remote(remote) => locked(remote).call(
                 &Intent::CiteKeys {
                     request: request.clone(),
+                    rows: rows.to_vec(),
                     writing: writing.cloned(),
                 },
                 true,

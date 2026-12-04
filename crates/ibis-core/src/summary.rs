@@ -12,7 +12,7 @@ pub const DATE_TEXT_LIMIT: usize = 20;
 pub const CONTAINER_LIMIT: usize = 120;
 
 /// What every front end shows of a record. Missing parts are `None` or empty.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct RecordSummary {
     /// The title without markup.
     pub title: Option<String>,
@@ -28,7 +28,7 @@ pub struct RecordSummary {
 }
 
 /// One author, as a reading line and as a short name for compact rows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Author {
     /// In reading order: "Ana García", "国立研究所", or "et al." for a list
     /// the source truncated.
