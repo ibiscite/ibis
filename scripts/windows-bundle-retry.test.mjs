@@ -16,7 +16,7 @@ const assets = [
 ];
 const gateway = 'failed to bundle project: `http status: 504`';
 
-function run(t, { nightly = false, failures = [], buildStatus = 0 } = {}) {
+function run(t, { failures = [], buildStatus = 0 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "ibis-win-bundle-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const desktop = join(dir, "apps/desktop"), bin = join(dir, "bin"), calls = join(dir, "calls");
@@ -55,14 +55,13 @@ console.log("packaged pristine executable");
 `, { mode: 0o755 });
   writeFileSync(join(bin, "sleep"), '#!/bin/sh\nprintf \'["sleep","%s"]\\n\' "$1" >> "$STUB_CALLS"\n', { mode: 0o755 });
 
-  const config = nightly ? join(dir, "nightly config.json") : "";
   const result = spawnSync("bash", [script], {
     cwd: desktop, encoding: "utf8", timeout: 10_000,
     env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, RUNNER_OS: "Windows", TARGET: target,
-      CONFIG: config, STUB_CALLS: calls, STUB_EXE: executable, STUB_FAILURES: JSON.stringify(failures),
+      STUB_CALLS: calls, STUB_EXE: executable, STUB_FAILURES: JSON.stringify(failures),
       STUB_BUILD_STATUS: String(buildStatus), STUB_ASSET: assets[0], STUB_GATEWAY: gateway },
   });
-  const flags = ["--ci", "--target", target, "--config", "src-tauri/tauri.bundle.conf.json", ...(nightly ? ["--config", config] : [])];
+  const flags = ["--ci", "--target", target, "--config", "src-tauri/tauri.bundle.conf.json"];
   return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n").map(JSON.parse),
     build: ["tauri", "build", "--no-bundle", ...flags, "--", "--locked"],
     bundle: ["tauri", "bundle", ...flags, "--features", "tauri/custom-protocol"] };
@@ -74,9 +73,9 @@ test("a stable Windows build packages its compiled executable once", posix, (t) 
   assert.deepEqual(result.calls, [result.build, result.bundle]);
 });
 
-test("either pinned NSIS helper returning 504 retries packaging with the pristine nightly executable", posix, (t) => {
+test("either pinned NSIS helper returning 504 retries packaging with the pristine executable", posix, (t) => {
   for (const asset of assets) {
-    const result = run(t, { nightly: true, failures: [{ downloads: [asset], message: gateway }] });
+    const result = run(t, { failures: [{ downloads: [asset], message: gateway }] });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.match(result.stdout, /packaged pristine executable/);
     assert.deepEqual(result.calls, [result.build, result.bundle, ["sleep", "15"], result.bundle]);

@@ -385,16 +385,17 @@ jobs:
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: dotnet build native/windows/IbisPicker/IbisPicker.csproj -p:Platform=x64
 
-      # Every shell reply fixture decodes with the generated C# contract; the probe links the same client.
+      # Every shell reply the daemon tests capture decodes with the generated C# contract; the probe links the same client.
       - name: Test the WinUI engine contract (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.winui == 'true'
         run: |
+          cargo test --locked -p ibis --test daemon shell_replies
           dotnet run --project native/windows/ContractTests
           dotnet build native/windows/Probe
 
       - name: Paste into Notepad (Windows)
         if: runner.os == 'Windows' && needs.plan.outputs.desktop == 'true'
-        run: cargo test -p ibis-desktop --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
+        run: cargo test -p ibis-native --locked one_ctrl_v_pastes_the_clipboard_into_the_app_in_front -- --ignored --nocapture
 
       - name: Test the scripts (macOS and Windows)
         if: (runner.os == 'Windows' || runner.os == 'macOS') && needs.plan.outputs.policy == 'true'
@@ -717,7 +718,7 @@ jobs:
   daily-report:
     name: Report daily checks
     needs: result
-    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.result.result == 'failure')) && github.ref == 'refs/heads/main'
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(fromJSON('["success", "failure"]'), needs.result.result))) && github.ref == 'refs/heads/main'
     runs-on: *linux
     timeout-minutes: 5
     permissions:

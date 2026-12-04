@@ -1,1 +1,0 @@
-{"transcript":[{"shell":{"id":5,"jsonrpc":"2.0","method":"picker/capture-policy","params":{"app":"com.example.writer"}}},{"engine":{"id":5,"jsonrpc":"2.0","result":{"enabled":true,"preference":null}}}]}

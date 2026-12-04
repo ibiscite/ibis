@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The checks CI runs, by part, in one place: CI's jobs call these parts and a
-# machine runs the same ones before it pushes.
+# The checks CI runs, by part, in one place: CI's jobs call these parts, and an
+# Ubuntu machine can run CI's selection for a branch before it pushes.
 #   bash scripts/check.sh           the parts this branch can affect, as CI plans them
 #   bash scripts/check.sh all       every part
 #   bash scripts/check.sh PART...   named parts
@@ -9,12 +9,6 @@
 # daily qualification; the ci:full label has no effect here.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-source scripts/ci-checked-head.sh
-checked_key=''
-if [ "$#" -eq 0 ] && checked_file=$(checked_gate_file); then
-  rm -f -- "$checked_file"
-  if working_tree_clean; then checked_key=$(checked_gate_key) || checked_key=''; fi
-fi
 python=python3
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) python=python;; esac
 
@@ -77,6 +71,8 @@ gtk_available() {
   [ "$(uname -s)" = Linux ] && pkg-config --exists 'gtk4 >= 4.14' 'libadwaita-1 >= 1.4'
 }
 part_gtk() {
+  # The picker's decoder test reads the shell replies this captures into target/shell-replies.
+  cargo test --locked -p ibis --test daemon shell_replies
   CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}" LC_ALL=C.UTF-8 xvfb-run -a dbus-run-session -- \
     cargo test --locked --manifest-path native/linux/Cargo.toml -- --include-ignored
 }
@@ -122,9 +118,4 @@ for part in "${parts[@]}"; do
   printf '\n== %s\n' "$part"
   "part_${part//-/_}"
 done
-if [ -n "$checked_key" ] && working_tree_clean && [ "$(checked_gate_key)" = "$checked_key" ]; then
-  if ! printf '%s\n' "$checked_key" > "$checked_file"; then
-    echo 'The checks passed. The worktree could not save the checked head.' >&2
-  fi
-fi
 printf '\nPassed: %s\n' "${parts[*]}"

@@ -17,9 +17,9 @@ requests a milestone version. Do not edit versions manually.
 | Ibis Nightly | `nightly` | Rolling pre-release. |
 | Ibis update feed | `stable` | Fixed-tag pre-release for permanent download URLs. |
 
-Stable and Nightly have separate app IDs and Linux executable/icon names.
+On Mac, Ibis and Ibis Nightly have separate app IDs.
 Windows ships one NSIS installer, and the same files go to the Microsoft Store
-as an MSIX package (see [The Microsoft Store](#the-microsoft-store)). Nightly omits RPM. Packages use stable names
+as an MSIX package (see [The Microsoft Store](#the-microsoft-store)). Packages use stable names
 such as `Ibis-macOS-Apple-silicon.dmg` and `Ibis-Windows-setup.exe`. CLI archives
 contain `ibis`, `LICENSE`, `NOTICE.md` and `THIRD-PARTY-NOTICES.txt`; every app
 package carries the same three files in its `notices` resource folder. Preview's
@@ -82,30 +82,24 @@ workflow token a tag at a commit when no branch holds all of its workflow files,
 as when main changes a workflow during the build. Publication checks this
 before uploading, stops with the preceding nightly whole, and the next run builds main's head.
 Main CI confirms the full platform matrix. Daily/manual CI adds WebKit, release-mode/MSRV
-checks and bounded fuzzing of the source; Nightly qualification (`nightly.yml`) installs the
-published Nightly and runs the installed journeys on each system that Nightly published. Each failure updates its own issue
+checks and bounded fuzzing of the source. Nightly qualification (`nightly.yml`) installs
+the published Nightly and runs the Mac journey. Each failure updates its own issue
 ([testing](docs/testing.md#where-checks-run)). Run both with `workflow_dispatch` on main
 before a stable release.
 
-Until the native Mac beta ships, the Nightly builds and publishes only the
-native Mac app (Apple silicon and Intel, with its appcasts) and its command
-line ([0074](docs/decisions/0074-latest-os-first.md)). One switch,
-`NIGHTLY_TAURI` at the top of `preview.yml`, pauses the Tauri apps for Windows
-and Linux with their command lines and `tauri-nightly.json`, the Tauri Mac
-pointer, the Windows paste test, the installed-update test and their
-qualification in `nightly.yml`. The files they last published stay on the
-Nightly release as they are, and the release notes say so. Windows and Linux
-share one signed feed, so they resume together: set the switch to `true`.
-Numbered releases always build every platform.
+The Nightly publishes the native Mac app and command line for Apple silicon
+and Intel, with an appcast for each architecture. Publication removes any
+release asset absent from the current build. Windows and Linux users should
+download the [newest numbered release](https://github.com/ibiscite/ibis/releases/latest).
 
 On macOS, the Nightly downloads at the existing Apple silicon and Intel disk
 image links install the native app, replacing the Tauri Mac Nightly. The app
 is named Ibis Nightly, uses bundle ID `com.ibiscite.ibis.native` and requires macOS
-15 or later. It bundles the matching `ibis` command and engine. Open the disk
+26 or later. It bundles the matching `ibis` command and engine. Open the disk
 image and drag Ibis Nightly to Applications. Sparkle checks and downloads
 updates automatically. A staged update applies by itself once Ibis is idle:
 the picker hidden, no citation in progress and no Ibis window open. **Restart to
-Update** in the menu bar applies it at once when no citation is in progress. If updating fails, quit Ibis Nightly,
+Update** in the menu bar applies it at once when the picker is closed and no citation is in progress. If updating fails, quit Ibis Nightly,
 drag it from a fresh disk image to Applications and choose **Replace**.
 
 The native app uses architecture-specific signed appcasts on the rolling
@@ -121,19 +115,6 @@ key and direct existing installs to reinstall from the verified disk image.
 The existing Ibis certificate is self-signed, so recovery cannot rely on
 Sparkle's Developer ID key rotation.
 
-The old Tauri Nightly URL, `latest.json`, stays on the transition release.
-Its signed Mac archives display a notice and link to the native download.
-The Windows and Linux archives from that same version point to
-`tauri-nightly.json` for subsequent updates. The Nightly release keeps the
-four transition archives, their checksums and SBOMs so older installs can
-still reach that release.
-
-If the Tauri pointer feed is broken, remove the `latest.json` asset from the
-rolling Nightly release. This pauses updates for older Tauri installs that
-still use that URL. Land the fix on `main` and publish Nightly from a commit
-newer than the one tagged `nightly` to rebuild the feed and signed archives.
-A rerun at the tagged commit leaves the feed missing.
-
 A manual Preview run on a branch with publication disabled builds ad-hoc
 signed Mac packages and retains artifacts for 14 days. On main and version
 tags, the signing job uses the existing pinned certificate when configured.
@@ -148,8 +129,6 @@ packages and checksum file after `--journey` to test a downloaded build.
 Enable `macos_installed_journey` in a publication-disabled branch Preview
 to exercise the same checks on the hosted Apple silicon runner.
 
-The daily installed-update check uses the previous Windows and Linux Nightly,
-so it pauses with them.
 See [testing](docs/testing.md#native-journeys-and-installed-updates).
 
 ## The Microsoft Store
@@ -219,16 +198,13 @@ website name; that is a maintainer decision.
 
 ## Update keys
 
-Stable and Nightly trust separate public keys. Private keys/passwords belong
-in `updates` (`v*`, required approval) and `nightly` (`main`) respectively.
-Key-holding jobs restore no shared caches. Signatures authenticate the build
-version as well as package bytes. Keep an offline backup of each private key
-and its password, in two places, never in the repository.
-
-The app trusts exactly one key, built into it (`tauri.conf.json` for Ibis,
-`NIGHTLY_PUBKEY` in `scripts/update-feed.mjs` for Nightly), and
-`update-feed.mjs` refuses a feed signed by any key other than the one built
-into the commit being published.
+The numbered app trusts the key in `tauri.conf.json`. The private key and
+password belong in `updates` (`v*`, required approval). The signing job
+restores no shared cache. Signatures authenticate the build version and
+package bytes. Keep two offline backups of the key and password outside
+the repository.
+`update-feed.mjs` checks signatures against the key in the commit being
+published. The native Mac Nightly uses its own Sparkle key, described above.
 
 **Planned rotation** (for example before a key's holder changes):
 
@@ -253,8 +229,7 @@ and install that release by hand. Nothing else changes.
 lost. A leaked key alone cannot reach people: the app fetches updates only
 from this repository's release feed, which needs write access to change. Check
 the release and environment audit logs for unexpected publications, then ship
-the new key as for a lost one. A Nightly key never signs Ibis, so a Nightly
-leak touches only Nightly.
+the new key as for a lost one.
 
 ## One-time setup
 

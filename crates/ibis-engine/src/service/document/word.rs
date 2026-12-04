@@ -1,6 +1,7 @@
 //! The editable document holds stable occurrence IDs and portable reference data.
 //! The formatter still sees one ordered manuscript.
 use super::super::{Cancellation, Engine, error, formatting::formatter_error, select};
+use super::copy::{CopyError, CopyPaths};
 use super::{format::office_request, stop};
 use crate::request::ItemSelector;
 use ibis_core::contract::{
@@ -81,6 +82,18 @@ impl From<EngineError> for WordError {
     }
 }
 
+impl From<CopyError> for WordError {
+    fn from(reason: CopyError) -> Self {
+        match reason {
+            CopyError::Document(reason) => Self::Document(reason),
+            CopyError::Engine(reason) => Self::Engine(reason),
+            CopyError::SameFile => Self::SameFile,
+            CopyError::OutputExists => Self::OutputExists,
+            CopyError::OutputUnwritable => Self::OutputUnwritable,
+        }
+    }
+}
+
 impl Engine {
     /// Initialize, edit, or refresh a disposable DOCX. Always create a new
     /// copy. The parser sees the bytes in the document child, as for format.
@@ -96,24 +109,8 @@ impl Engine {
             return Err(Refusal::Unsupported.into());
         }
         let reader = self.documents.as_ref().ok_or(Refusal::Unavailable)?;
-        let input = std::path::absolute(input).map_err(|_| error(ErrorCode::BadInput))?;
-        let output = std::path::absolute(output).map_err(|_| error(ErrorCode::BadInput))?;
+        let (document, output) = CopyPaths::new(input, output)?.read(cancel)?;
         let stopped = stop(cancel);
-        let document = document::read(&input, document::MAX_OFFICE_BYTES, stopped.clone())?;
-        match ibis_sources::zotero_local::closed::same_local_file(
-            &input,
-            &output,
-            stopped.clone(),
-            document::READ_BUDGET,
-        ) {
-            Ok(Some(true)) => return Err(WordError::SameFile),
-            Ok(Some(false)) => return Err(WordError::OutputExists),
-            Ok(None) => {}
-            Err(_) => {
-                cancel.check()?;
-                return Err(WordError::OutputUnwritable);
-            }
-        }
         let scan = reader.scan_word(&document, &*stopped)?;
         let previous = scan.state;
         let mut state = match edit {
@@ -236,13 +233,7 @@ impl Engine {
             hanging_indent: formatted.hanging_indent,
         };
         let written = reader.write_word(&document, update, &*stopped)?;
-        cancel.check()?;
-        ibis_os::atomic_file::AtomicFile::new(&output, &written)
-            .and_then(|file| file.create())
-            .map_err(|error| match error.kind() {
-                std::io::ErrorKind::AlreadyExists => WordError::OutputExists,
-                _ => WordError::OutputUnwritable,
-            })?;
+        output.create(&written, cancel)?;
         Ok(WordReport {
             citations: occurrences,
             references,

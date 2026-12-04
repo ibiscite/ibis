@@ -18,9 +18,6 @@ permissions:
   contents: read
 
 jobs:
-  # Read the Nightly tag once, so every system installs the same packages, and
-  # whether that Nightly's run published Windows and Linux (NIGHTLY_TAURI in
-  # preview.yml at its commit; before that switch existed, it always did).
   nightly:
     name: Choose the Nightly
     runs-on: &linux ubuntu-26.04
@@ -28,7 +25,6 @@ jobs:
     outputs:
       sha: ${{ steps.tag.outputs.sha }}
       short: ${{ steps.tag.outputs.short }}
-      tauri: ${{ steps.tag.outputs.tauri }}
     steps:
       - name: Read the Nightly tag
         id: tag
@@ -40,32 +36,22 @@ jobs:
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "short=${sha:0:8}" >> "$GITHUB_OUTPUT"
-          tauri=$(gh api "repos/$REPO/contents/.github/workflows/preview.yml?ref=$sha" --jq .content | base64 --decode |
-            python3 -c 'import sys, yaml; print(str((yaml.safe_load(sys.stdin).get("env") or {}).get("NIGHTLY_TAURI", True)).lower())')
-          [[ "$tauri" =~ ^(true|false)$ ]]
-          echo "tauri=$tauri" >> "$GITHUB_OUTPUT"
-          if [ "$tauri" = false ]; then echo "Windows and Linux are paused in this Nightly; only the Mac is qualified." >> "$GITHUB_STEP_SUMMARY"; fi
           echo "Qualifies Nightly $sha with the qualification tools at $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
 
   installed:
     needs: nightly
-    name: Installed journey (${{ matrix.os }}) of Nightly ${{ needs.nightly.outputs.short }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
+    name: Installed Mac journey of Nightly ${{ needs.nightly.outputs.short }}
+    runs-on: xcode-27
+    timeout-minutes: 27
     outputs:
       macos-budget: ${{ steps.install.outputs.macos-budget }}
-    permissions: &installed-permissions
+    permissions:
       contents: read
       attestations: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: xcode-27, timeout: 27, packages: Ibis-macOS-Apple-silicon.dmg }
-    defaults: &installed-defaults
+    defaults:
       run:
         shell: bash
-    steps: &installed-steps
+    steps:
       - name: Checkout qualification tools
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -76,41 +62,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PACKAGES: ${{ matrix.packages }}
           ARTIFACT_REVISION: ${{ needs.nightly.outputs.sha }}
         run: |
-          read -r -a installers <<< "$PACKAGES"
-          patterns=()
-          for installer in "${installers[@]}"; do
-            patterns+=(--pattern "$installer")
-          done
-          gh release download nightly --repo "$REPO" "${patterns[@]}" --dir dist
-          for installer in "${installers[@]}"; do
-            gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$ARTIFACT_REVISION" --signer-workflow "$REPO/.github/workflows/preview.yml"
-          done
-
-      # A slow mirror once took the whole job's time to download the test tools.
-      - name: Choose Ubuntu package cache (installed)
-        if: runner.os == 'Linux'
-        id: apt
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" /var/cache/apt/archives
-          { . /etc/os-release; echo "os=$ID-$VERSION_ID"; } >> "$GITHUB_OUTPUT"
-          bash scripts/ci-ubuntu-deps.sh cache-key installed >> "$GITHUB_OUTPUT"
-
-      - name: Cache Ubuntu package downloads (installed)
-        if: runner.os == 'Linux'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
-        with:
-          path: /var/cache/apt/archives
-          key: apt-${{ steps.apt.outputs.os }}-installed-${{ steps.apt.outputs.key }}
+          installer=Ibis-macOS-Apple-silicon.dmg
+          gh release download nightly --repo "$REPO" --pattern "$installer" --dir dist
+          gh attestation verify "dist/$installer" --repo "$REPO" --source-ref refs/heads/main --source-digest "$ARTIFACT_REVISION" --signer-workflow "$REPO/.github/workflows/preview.yml"
 
       - name: Install, exercise and remove the packages
         id: install
         env:
-          IDENTIFIER: com.ibiscite.ibis.nightly
+          IDENTIFIER: com.ibiscite.ibis.native
           IBIS_INSTALLED_JOURNEY: '1'
-          IBIS_NIGHTLY_BUDGET: ${{ runner.os == 'macOS' && '1' || '0' }}
+          IBIS_NIGHTLY_BUDGET: '1'
           ARTIFACT_REVISION: ${{ needs.nightly.outputs.sha }}
         run: bash scripts/install-and-start.sh
 
@@ -118,30 +81,14 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installed-journey-${{ matrix.os }}-${{ needs.nightly.outputs.short }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: installed-journey-xcode-27-${{ needs.nightly.outputs.short }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: screenshots/*
           if-no-files-found: warn
           retention-days: 14
 
-  installed-windows-linux:
-    needs: nightly
-    if: needs.nightly.outputs.tauri == 'true'
-    name: Installed journey (${{ matrix.os }}) of Nightly ${{ needs.nightly.outputs.short }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
-    permissions: *installed-permissions
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: *linux, timeout: 20, packages: 'Ibis-Linux.AppImage Ibis-Linux.deb' }
-          - { os: windows-2025, timeout: 20, packages: Ibis-Windows-setup.exe }
-    defaults: *installed-defaults
-    steps: *installed-steps
-
   result:
     name: Nightly qualification result
-    needs: [nightly, installed, installed-windows-linux]
+    needs: [nightly, installed]
     if: always()
     runs-on: *linux
     timeout-minutes: 5
@@ -149,14 +96,10 @@ jobs:
       - name: Require every installed journey to pass
         env:
           SHA: ${{ needs.nightly.outputs.sha }}
-          TAURI: ${{ needs.nightly.outputs.tauri }}
-          RESULTS: ${{ needs.nightly.result }} ${{ needs.installed.result }} ${{ needs.installed-windows-linux.result }}
+          RESULTS: ${{ needs.nightly.result }} ${{ needs.installed.result }}
         run: |
           echo "Nightly ${SHA:-unknown}: $RESULTS"
-          # Windows and Linux are skipped only when that Nightly paused them.
-          expected='success success success'
-          if [ "$TAURI" = false ]; then expected='success success skipped'; fi
-          [ "$RESULTS" = "$expected" ] || { echo "::error::Nightly ${SHA:-unknown} did not qualify."; exit 1; }
+          [ "$RESULTS" = 'success success' ] || { echo "::error::Nightly ${SHA:-unknown} did not qualify."; exit 1; }
 
   report:
     name: Report Nightly qualification

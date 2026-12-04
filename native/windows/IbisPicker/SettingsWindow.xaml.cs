@@ -37,6 +37,7 @@ public sealed partial class SettingsWindow : Window
         InitializeComponent();
         BuildPanes(shortcutRegistered);
         SystemBackdrop = new MicaBackdrop();
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
         if (AppWindowTitleBar.IsCustomizationSupported())
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
         Activated += (_, args) =>

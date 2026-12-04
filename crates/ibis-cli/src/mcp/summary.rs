@@ -276,13 +276,14 @@ fn check(data: &Map<String, Value>) -> Vec<String> {
     }
     let findings = array(data, "findings");
     let count = |name: &str| data.get(name).and_then(Value::as_u64).unwrap_or_default();
+    let counted = |count: u64, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
     let mut lines = vec![format!(
-        "Checked {} citation(s) of {} key(s): {}.",
-        count("citations"),
-        count("keys"),
+        "Checked {} of {}: {}.",
+        counted(count("citations"), "citation", "citations"),
+        counted(count("keys"), "key", "keys"),
         match findings.len() as u64 + count("more") {
             0 => "nothing to fix".to_owned(),
-            problems => format!("{problems} problem(s)"),
+            problems => counted(problems, "problem", "problems"),
         }
     )];
     for finding in findings {
@@ -319,7 +320,7 @@ fn styles(data: &Map<String, Value>) -> Vec<String> {
         let id = style["id"].as_str().unwrap_or_default();
         let title = style["title"].as_str().map(line).unwrap_or_default();
         match style["format"].as_str() {
-            Some(format) => lines.push(format!("{id} · {title} ({format})")),
+            Some(format) => lines.push(format!("{id} · {title} · {format}")),
             None => lines.push(format!("{id} · {title}")),
         }
     }

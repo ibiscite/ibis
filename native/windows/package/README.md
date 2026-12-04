@@ -15,4 +15,4 @@ python -B native/windows/qualification/check-picker.py (Join-Path $destination I
 
 Open `IbisPicker.exe` from the extracted folder. It opens the invented sample library and copies citations using the adjacent `ibis.exe`. Keep the whole folder together. Record the tested commit, printed archive digest and qualification output with the result.
 
-This developer zip uses unpackaged deployment. The public Windows Nightly installer and Microsoft Store package follow the existing release workflow. [Microsoft’s self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)
+This developer zip uses unpackaged deployment. For the Windows installer, use the [newest numbered release](https://github.com/ibiscite/ibis/releases/latest). [Microsoft’s self-contained deployment guide](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/self-contained-deploy/deploy-self-contained-apps)

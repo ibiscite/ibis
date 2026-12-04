@@ -263,6 +263,8 @@ pub struct PickerDeliverResult {
     pub html: Option<String>,
     pub rtf: Option<String>,
     pub paste: bool,
+    /// A paste puts back what the clipboard held before, once the paste lands.
+    pub give_back: bool,
 }
 
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
@@ -328,6 +330,7 @@ pub enum PickerActionId {
     Deliver,
     ClearSearch,
     Practice,
+    FocusFooter,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

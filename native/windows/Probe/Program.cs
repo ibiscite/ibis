@@ -15,7 +15,7 @@ if (daemon != stdio)
 await CheckLibraryWarning();
 
 Console.WriteLine($"Both transports displayed: {daemon}");
-Console.WriteLine("The private engine refused a stale ticket and renewed the preview after a refused write.");
+Console.WriteLine("Both transports refused a stale ticket and renewed the preview after a refused write.");
 Console.WriteLine("A citation problem blocks Copy and Return. In the copy-only picker, a library warning takes priority and the preview stays copyable.");
 return 0;
 
@@ -80,7 +80,6 @@ async Task<(string First, string FirstCitation, string Second, string SecondCita
          ("Lantern gardens and the rhythm of imaginary cities", "(Vale, 2024)")]))
         throw new InvalidOperationException($"Unexpected picker results: {visible[0]} / {visible[1]}");
 
-    if (!useDaemon)
     {
         try
         {

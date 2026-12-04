@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs local checks and pushes before requesting squash auto-merge.
+# Runs cheap checks, pushes and requests auto-merge. Hosted CI and the merge
+# queue run the rest (docs/development.md#the-local-first-loop).
 set -euo pipefail
 if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   action=$1 name=${2:-} issue=${3:-}
@@ -202,7 +203,11 @@ if [ "${1:-}" = start ] || [ "${1:-}" = end ]; then
   exit "$result"
 fi
 title_arg='' body_file=''
-source "$(dirname "${BASH_SOURCE[0]}")/ci-checked-head.sh"
+working_tree_clean() {
+  local status
+  status=$(git status --porcelain --untracked-files=all) || return 1
+  [ -z "$status" ]
+}
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --title|--body-file)
@@ -245,19 +250,13 @@ repair='^(fix|revert)[(!:]|^Revert "'
 if [ -n "$red" ] && ! [[ "$title" =~ $repair ]]; then
   echo "Main is red ($red): only a fix or revert title lands until it is green."; exit 1
 fi
-root=$(git rev-parse --show-toplevel)
-export CARGO_TARGET_DIR="$root/target"
-export CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-0}
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
-# Empty values override wrappers set in Cargo's config too.
-export RUSTC_WRAPPER='' RUSTC_WORKSPACE_WRAPPER=''
-# The same checks CI selects for this branch (scripts/check.sh).
-if checked_key=$(checked_gate_key) && checked_file=$(checked_gate_file) &&
-   [ -f "$checked_file" ] && [ "$(cat -- "$checked_file")" = "$checked_key" ]; then
-  printf 'Local checks already passed at %s.\n' "$sha"
-else
-  bash "$root/scripts/check.sh"
-fi
+# Only cheap checks run here; hosted CI and the merge queue gate the merge.
+node scripts/check-agent-identity.mjs
+rust=false
+while IFS= read -r -d '' path; do
+  case "$path" in *.rs) rust=true;; esac
+done < <(git diff --no-renames --name-only -z "origin/main...$sha")
+if [ "$rust" = true ]; then cargo fmt --all --check; fi
 unchanged
 git push -q -u origin "$sha:refs/heads/$branch"
 body=$(mktemp)
@@ -267,16 +266,21 @@ if [ -n "$number" ]; then
 elif [ -n "$body_file" ]; then cp "$body_file" "$body"
 else git show -s --format=%b "$commit" > "$body"
 fi
-trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
+trailers=$(git log --format='%(trailers:key=Signed-off-by,key=Assisted-by,key=Co-authored-by,only,unfold)' "origin/main..$sha" | awk 'NF && !seen[$0]++')
 trailer_args=(--if-exists addIfDifferent)
 while IFS= read -r trailer; do
   [ -z "$trailer" ] || trailer_args+=(--trailer "$trailer")
 done <<< "$trailers"
+# The merge queue writes the squash commit from the PR title and body, so the
+# commits' sign-offs and AI disclosure go into the PR body itself.
 body_text=$(git interpret-trailers "${trailer_args[@]}" < "$body")
-printf '%s\n' "$body_text" > "$body"
 if [ -z "$number" ]; then
+  printf '%s\n' "$body_text" > "$body"
   url=$(gh pr create --repo "$repo" --base main --head "$branch" --title "$title" --body-file "$body")
   number=$url
+elif [ "$body_text" != "$(cat -- "$body")" ]; then
+  printf '%s\n' "$body_text" > "$body"
+  gh pr edit "$number" --repo "$repo" --body-file "$body"
 fi
 # The push can reach the branch before GitHub updates the PR's cached head.
 confirm_pr_head() {
@@ -293,5 +297,6 @@ confirm_pr_head() {
 confirm_pr_head || { echo 'PR head moved; rerun.'; exit 1; }
 unchanged
 if [ "$draft" = true ]; then gh pr ready "$number" --repo "$repo"; fi
-gh pr merge "$number" --repo "$repo" --auto --squash --body-file "$body" --match-head-commit "$sha"
+# The merge queue sets the merge method.
+gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$sha"
 printf 'Auto-merge requested for %s. When the merge queue is enabled, GitHub queues the PR after its required checks pass.\n' "$number"

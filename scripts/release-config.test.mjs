@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -166,9 +166,6 @@ function fixture(t, initial = {}) {
   writeFileSync(join(dir, "dist/Ibis-synthetic.zip"), "invented package");
   const hash = createHash("sha256").update("invented package").digest("hex");
   writeFileSync(join(dir, "dist/SHA256SUMS-synthetic.txt"), `${hash}  Ibis-synthetic.zip\n`);
-  for (const feed of ["latest.json", "tauri-nightly.json"]) {
-    writeFileSync(join(dir, "feed", feed), JSON.stringify({ version: "0.2.3" }));
-  }
   {
     for (const [arch, platform] of [["arm64", "Apple-silicon"], ["x86_64", "Intel"]]) {
       const name = `Ibis-macOS-${platform}-20261031000000-invented.app.tar.gz`;
@@ -183,10 +180,13 @@ function fixture(t, initial = {}) {
   writeFileSync(join(dir, "github.json"), JSON.stringify({ latest: "v0.2.2", releases: { "v0.2.3": draft }, calls: [], ...initial }));
   const state = () => JSON.parse(readFileSync(join(dir, "github.json"), "utf8"));
   // As the workflow runs them: executed from the checkout.
-  const run = (job, env = {}) => spawnSync(`scripts/${scripts[job]}`, [], {
-    cwd: dir, encoding: "utf8", timeout: 15_000,
-    env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), NIGHTLY_TAURI: "true", ...env },
-  });
+  const run = (job, env = {}) => {
+    if (job === "stable-feed") writeFileSync(join(dir, "feed/latest.json"), JSON.stringify({ version: "0.2.3" }));
+    return spawnSync(`scripts/${scripts[job]}`, [], {
+      cwd: dir, encoding: "utf8", timeout: 15_000,
+      env: { ...process.env, [pathKey]: `${dir}${delimiter}${process.env[pathKey] ?? ""}`, REPO: "example/ibis", TAG: "v0.2.3", ACTOR: "maintainer", FEED: "stable", SHA: "a".repeat(40), ...env },
+    });
+  };
   return { dir, state, run };
 }
 
@@ -425,7 +425,6 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
     const result = f.run("nightly", { TAG: "nightly" });
     assert.equal(result.status, 0, result.stdout + result.stderr);
     assert.equal(f.state().releases.nightly.isDraft, false);
-    assert.equal(JSON.parse(f.state().releases.nightly.assets["tauri-nightly.json"]).version, "0.2.3");
     const { calls, releases } = f.state();
     for (const arch of ["arm64", "x86_64"]) {
       const cast = `appcast-${arch}.xml`;
@@ -448,7 +447,7 @@ test("nightly only publishes after a successful ahead comparison or confirmed re
 });
 
 test("nightly uploads nothing when GitHub refuses a tag at the commit", { skip }, (t) => {
-  const assets = { "tauri-nightly.json": '{"version":"0.2.2"}' };
+  const assets = { "appcast-arm64.xml": "<rss />" };
   const f = fixture(t, { currentSha: "b".repeat(40), refusedSha: "a".repeat(40), releases: { nightly: { isDraft: false, assets } } });
   const result = f.run("nightly", { TAG: "nightly" });
   assert.notEqual(result.status, 0);
@@ -457,35 +456,8 @@ test("nightly uploads nothing when GitHub refuses a tag at the commit", { skip }
   assert.ok(f.state().calls.every((args) => args[0] === "api"), "no release mutations after a refused tag");
 });
 
-test("nightly publishes a signed-version bridge once and keeps its feed and archives", { skip }, (t) => {
-  const f = fixture(t, { currentSha: "b".repeat(40) });
-  const names = ["macOS-Apple-silicon.app.tar.gz", "macOS-Intel.app.tar.gz", "Windows-setup.exe", "Linux.AppImage"]
-    .map((suffix) => `Ibis-Nightly-bridge-${suffix}`);
-  mkdirSync(join(f.dir, "feed/bridge"));
-  for (const name of names) writeFileSync(join(f.dir, "feed/bridge", name), "invented bridge package");
-  const legacy = JSON.stringify({ version: "0.2.4-nightly.20261031000000" });
-  writeFileSync(join(f.dir, "feed/bridge/latest.json"), legacy);
-
-  const first = f.run("nightly", { TAG: "nightly" });
-  assert.equal(first.status, 0, first.stdout + first.stderr);
-  const { calls } = f.state();
-  const rolling = calls.findIndex((args) => args.includes("feed/tauri-nightly.json"));
-  const packages = calls.findIndex((args) => names.every((name) => args.includes(`feed/bridge/${name}`)));
-  const freeze = calls.findIndex((args) => args.includes("feed/bridge/latest.json"));
-  assert.ok(rolling >= 0 && packages > rolling && freeze > packages);
-
-  rmSync(join(f.dir, "feed/bridge"), { recursive: true });
-  writeFileSync(join(f.dir, "feed/tauri-nightly.json"), '{"version":"0.2.5-nightly.20261101000000"}');
-  const next = f.run("nightly", { TAG: "nightly" });
-  assert.equal(next.status, 0, next.stdout + next.stderr);
-  const { assets } = f.state().releases.nightly;
-  assert.equal(assets["latest.json"], legacy);
-  for (const name of names) assert.equal(assets[name], "invented bridge package");
-  assert.equal(JSON.parse(assets["tauri-nightly.json"]).version, "0.2.5-nightly.20261101000000");
-});
-
-test("a paused Windows and Linux Nightly keeps its files and feed and replaces only the Mac", { skip }, (t) => {
-  const kept = {
+test("nightly keeps exactly the current build assets", { skip }, (t) => {
+  const stale = {
     "tauri-nightly.json": '{"version":"0.2.2-nightly.20261020000000"}',
     "Ibis-Windows-setup.exe": "earlier package", "ibis-Windows.zip": "earlier package",
     "Ibis-Windows.cdx.json": "{}", "ibis-Windows-cli.cdx.json": "{}",
@@ -493,26 +465,16 @@ test("a paused Windows and Linux Nightly keeps its files and feed and replaces o
     "Ibis-Linux.cdx.json": "{}", "ibis-Linux-cli.cdx.json": "{}",
     "SHA256SUMS-x86_64-pc-windows-msvc.txt": "sums", "SHA256SUMS-x86_64-unknown-linux-gnu.txt": "sums",
     "latest.json": '{"version":"0.2.2-nightly.20261020000000"}',
+    "Ibis-macOS-Intel-20261020000000-earlier.app.tar.gz": "earlier package",
+    "Ibis-Nightly-bridge-macOS-Intel.app.tar.gz": "earlier package",
+    "unknown.txt": "earlier file",
   };
-  const stale = "Ibis-macOS-Intel-20261020000000-earlier.app.tar.gz";
-  const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: { ...kept, [stale]: "earlier package" } } } });
-  // The Tauri feed is signed only while the Tauri apps are built.
-  rmSync(join(f.dir, "feed/tauri-nightly.json"));
-  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "false" });
+  const f = fixture(t, { currentSha: "b".repeat(40), releases: { nightly: { isDraft: false, assets: stale } } });
+  const result = f.run("nightly", { TAG: "nightly" });
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  const { calls, releases } = f.state();
-  for (const [name, bytes] of Object.entries(kept)) assert.equal(releases.nightly.assets[name], bytes, name);
-  assert.equal(releases.nightly.assets[stale], undefined, "the Mac's earlier versioned archive still rotates out");
-  assert.ok(releases.nightly.assets["appcast-arm64.xml"] && releases.nightly.assets["Ibis-synthetic.zip"]);
-  assert.ok(!calls.some((args) => args.includes("feed/tauri-nightly.json")));
-  assert.match(releases.nightly.body, /Windows and Linux Nightly builds are paused until the native Mac beta ships/);
-});
-
-test("nightly publication refuses to guess whether Windows and Linux are paused", { skip }, (t) => {
-  const f = fixture(t, { currentSha: "b".repeat(40) });
-  const result = f.run("nightly", { TAG: "nightly", NIGHTLY_TAURI: "" });
-  assert.notEqual(result.status, 0);
-  assert.equal(f.state().calls.length, 0);
+  const { assets } = f.state().releases.nightly;
+  const built = ["dist", "feed", "sbom"].flatMap((folder) => readdirSync(join(f.dir, folder)));
+  assert.deepEqual(Object.keys(assets).sort(), built.sort());
 });
 
 test("nightly read failures and malformed ref responses stop before any publication mutation", { skip }, (t) => {
@@ -556,7 +518,8 @@ test("nightly has a fixed title, never Latest, and links to the numbered release
     assert.equal(state.latest, "v0.2.2", "the nightly never becomes Latest");
     assert.ok(state.calls.filter((args) => args[1] === "edit").every((args) => args.includes("--latest=false")));
     assert.match(nightly.body, /^\*\*Ibis Nightly 0\.2\.4-nightly\.20261031000000\*\*, built from `aaaaaaaaaaaa` on main/);
-    assert.ok(nightly.body.includes("[newest numbered preview release](https://github.com/example/ibis/releases/latest)"));
+    assert.match(nightly.body, /The Nightly is native Mac only for now\. On Windows and Linux/);
+    assert.ok(nightly.body.includes("[newest numbered release](https://github.com/example/ibis/releases/latest)"));
   }
 });
 
@@ -568,7 +531,7 @@ test("release flags leave versioning and draft tag creation unchanged", () => {
   assert.equal(config["release-type"], "simple");
   assert.equal(config["bump-minor-pre-major"], true);
   assert.equal(config["bump-patch-for-minor-pre-major"], true);
-  assert.ok(read("README.md").includes("[release](https://github.com/ibiscite/ibis/releases/latest)"));
+  assert.ok(read("README.md").includes("[newest numbered release](https://github.com/ibiscite/ibis/releases/latest)"));
 });
 
 test("Release Please bumps every workspace crate in Cargo.lock", () => {

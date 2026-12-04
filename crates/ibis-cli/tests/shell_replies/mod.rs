@@ -1,16 +1,22 @@
-//! The golden shell turns in `fixtures/shell-replies` match the current method
-//! schemas and decode into the engine's own types. `ibis`'s daemon tests
-//! capture them (`shell_replies_match_their_fixtures`).
-#![cfg(test)]
+//! The shell turns `shell_replies_are_captured_for_the_shells` records from a
+//! private engine: checked against the method schemas and the engine's own
+//! types, then written to `target/shell-replies` for the Mac, Windows and GTK
+//! decoders. The hand-written examples in `fixtures/shell-wire` are the wire
+//! contract, matched with aliases that hold within one example.
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{EngineError, ErrorCode, FormDetails};
 use ibis_engine::{PickerMethod, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+
+/// The generated corpus, one transcript per file; never committed.
+const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/shell-replies");
+/// The hand-written wire examples.
+const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/shell-wire");
 
 /// One request and the engine's reply to it, within a transcript.
 struct Turn {
@@ -20,52 +26,57 @@ struct Turn {
     reply: Value,
 }
 
-struct Fixture {
-    name: String,
-    turns: Vec<Turn>,
+/// A transcript is shell frames and engine frames in the order they cross the
+/// wire. Every request is answered by the next frame, with its id; a granted
+/// delivery is held until the shell acknowledges it with a boolean.
+fn turns(name: &str, frames: &[Value]) -> Vec<Turn> {
+    let mut frames = frames.iter().enumerate();
+    let mut turns = Vec::new();
+    while let Some((index, frame)) = frames.next() {
+        let at = format!("{name} frame {index}");
+        let request = &frame["shell"];
+        assert_eq!(request["jsonrpc"], "2.0", "{at} is a shell request");
+        let reply = &frames.next().unwrap_or_else(|| panic!("{at} has no reply")).1["engine"];
+        assert_eq!(reply["jsonrpc"], "2.0", "{at}");
+        assert_eq!(request["id"], reply["id"], "{at}");
+        let method = request["method"].as_str().unwrap().to_owned();
+        if method == "picker/deliver" && reply.get("result").is_some() {
+            let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
+            assert!(
+                acknowledgement.is_some_and(Value::is_boolean),
+                "{at}: a grant is acknowledged"
+            );
+        }
+        turns.push(Turn {
+            at,
+            method,
+            params: request["params"].clone(),
+            reply: reply.clone(),
+        });
+    }
+    assert!(!turns.is_empty(), "{name} is empty");
+    turns
 }
 
-/// Each file is a transcript: shell frames and engine frames in the order they
-/// cross the wire. Every request is answered by the next frame, with its id;
-/// a granted delivery is held until the shell acknowledges it with a boolean.
-fn fixtures() -> Vec<Fixture> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/shell-replies");
-    let mut fixtures: Vec<_> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| {
-            let path = entry.unwrap().path();
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let fixture: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            let mut frames = fixture["transcript"].as_array().unwrap().iter().enumerate();
-            let mut turns = Vec::new();
-            while let Some((index, frame)) = frames.next() {
-                let at = format!("{name} frame {index}");
-                let request = &frame["shell"];
-                assert_eq!(request["jsonrpc"], "2.0", "{at} is a shell request");
-                let reply = &frames.next().unwrap_or_else(|| panic!("{at} has no reply")).1["engine"];
-                assert_eq!(reply["jsonrpc"], "2.0", "{at}");
-                assert_eq!(request["id"], reply["id"], "{at}");
-                let method = request["method"].as_str().unwrap().to_owned();
-                if method == "picker/deliver" && reply.get("result").is_some() {
-                    let acknowledgement = frames.next().map(|(_, frame)| &frame["shell"]);
-                    assert!(
-                        acknowledgement.is_some_and(Value::is_boolean),
-                        "{at}: a grant is acknowledged"
-                    );
-                }
-                turns.push(Turn {
-                    at,
-                    method,
-                    params: request["params"].clone(),
-                    reply: reply.clone(),
-                });
-            }
-            assert!(!turns.is_empty(), "{name} is empty");
-            Fixture { name, turns }
-        })
+/// Check every captured transcript, then replace the corpus with them.
+pub fn check_and_write(transcripts: &[(&str, Vec<Value>)]) {
+    let fixtures: Vec<_> = transcripts
+        .iter()
+        .map(|(name, frames)| (*name, turns(name, frames)))
         .collect();
-    fixtures.sort_by(|a, b| a.name.cmp(&b.name));
-    fixtures
+    cover_every_method(&fixtures);
+    match_the_schemas_and_engine_types(&fixtures);
+    decode_to_the_invented_library(&fixtures);
+
+    let folder = Path::new(CORPUS);
+    match std::fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => panic!("{}: {error}", folder.display()),
+        _ => std::fs::create_dir_all(folder).unwrap(),
+    }
+    for (name, frames) in transcripts {
+        let bytes = serde_json::to_vec(&json!({ "transcript": frames })).unwrap();
+        std::fs::write(folder.join(format!("{name}.json")), bytes).unwrap();
+    }
 }
 
 fn schemas() -> BTreeMap<String, (Value, Value)> {
@@ -82,45 +93,33 @@ fn schemas() -> BTreeMap<String, (Value, Value)> {
         .collect()
 }
 
-#[test]
-fn every_shell_method_has_a_reply_fixture() {
-    let fixtures = fixtures();
-    let turns = || fixtures.iter().flat_map(|fixture| &fixture.turns);
+fn cover_every_method(fixtures: &[(&str, Vec<Turn>)]) {
+    let turns = || fixtures.iter().flat_map(|(_, turns)| turns);
     let replied: BTreeSet<_> = turns()
         .filter(|turn| turn.reply.get("result").is_some())
         .map(|turn| turn.method.as_str())
         .collect();
     for method in schemas().keys() {
-        assert!(
-            replied.contains(method.as_str()),
-            "{method} has no reply fixture; capture one in crates/ibis-cli/tests/daemon.rs"
-        );
+        assert!(replied.contains(method.as_str()), "{method} has no captured reply");
     }
     // A refusal in each family: the picker session, its practice and settings.
     for family in ["picker/deliver", "picker/practice", "settings/"] {
         assert!(
             turns().any(|turn| turn.method.starts_with(family) && turn.reply.get("error").is_some()),
-            "{family} has no refusal fixture"
+            "{family} has no captured refusal"
         );
     }
-    assert!(
-        fixtures
-            .iter()
-            .any(|fixture| fixture.name == "picker-deliver.json" && fixture.turns.len() > 1)
-    );
 }
 
-#[test]
-fn reply_fixtures_match_the_schemas_and_decode_into_engine_types() {
+fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
     let schemas = schemas();
-    for fixture in fixtures() {
-        let first = &fixture.turns[0].method;
+    for (name, turns) in fixtures {
+        let first = &turns[0].method;
         assert!(
-            fixture.name.starts_with(&format!("{}.", first.replace('/', "-"))),
-            "{} is named after {first}",
-            fixture.name
+            name.starts_with(&first.replace('/', "-")),
+            "{name} is named after {first}"
         );
-        for turn in &fixture.turns {
+        for turn in turns {
             let at = &turn.at;
             let (params, result) = &schemas[&turn.method];
             check(params, &turn.params, &format!("{at} params"));
@@ -165,63 +164,130 @@ fn reply_fixtures_match_the_schemas_and_decode_into_engine_types() {
     }
 }
 
-#[test]
-fn reply_fixtures_decode_to_the_invented_library() {
-    let fixtures = fixtures();
-    let turn =
-        |name: &str, index: usize| &fixtures.iter().find(|fixture| fixture.name == name).unwrap().turns[index].reply;
+fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
+    let turn = |name: &str, index: usize| {
+        let (_, turns) = fixtures.iter().find(|(found, _)| *found == name).unwrap();
+        &turns[index].reply
+    };
     let reply = |name: &str| turn(name, 0)["result"].clone();
     let typed = |name: &str| serde_json::from_value::<PickerState>(reply(name)).unwrap();
     let refusal = |name: &str| serde_json::from_value::<EngineError>(turn(name, 0)["error"]["data"].clone()).unwrap();
 
-    let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report.json")).unwrap();
+    let report: DiagnosticsReport = serde_json::from_value(reply("diagnostics-report")).unwrap();
     assert_eq!(report.engine, AnsweringEngine::Private);
-    assert!(
-        report
-            .text
-            .contains("engine: 0.0.0-fixture contract 1 invented-platform"),
-        "{}",
-        report.text
+    let engine = format!(
+        "engine: {} contract 1 {}",
+        ibis_core::VERSION,
+        ibis_engine::diagnostics::platform()
     );
+    assert!(report.text.contains(&engine), "{}", report.text);
     assert!(
         report.text.ends_with("  com.example.notes unknown: secure-input\n"),
         "{}",
         report.text
     );
-    let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file.json")).unwrap();
+    let settings: SettingsResult = serde_json::from_value(reply("settings-change.choose-file")).unwrap();
     let [library] = settings.libraries.as_slice() else {
         panic!("one library")
     };
-    assert_eq!(
-        (library.name.as_str(), library.file.as_deref()),
-        ("invented.bib", Some("/invented/library.bib"))
+    assert_eq!(library.name, "invented.bib");
+    assert!(
+        library
+            .file
+            .as_deref()
+            .is_some_and(|file| file.ends_with("invented.bib"))
     );
-    assert_eq!(settings.version, "0.0.0-fixture");
-    let opened: PickerOpenResult = serde_json::from_value(reply("picker-open.json")).unwrap();
+    assert_eq!(settings.version, ibis_core::VERSION);
+    let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
-    let lantern = typed("picker-act.json");
+    let lantern = typed("picker-act");
     assert_eq!(lantern.preview.unwrap().text, "[@lantern]");
-    let both = typed("picker-act.type-more.json");
+    let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
     assert_eq!(both.citation[0].row.title.as_deref(), Some("Invented Lantern"));
-    let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver.json")).unwrap();
+    let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
     assert_eq!(delivered.text, "[@lantern; @bridge]");
     assert!(!delivered.paste);
     // After the acknowledgement the citation is spent: the next search starts a new one.
-    let after: PickerState = serde_json::from_value(turn("picker-deliver.json", 1)["result"].clone()).unwrap();
+    let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
     assert_eq!(after.citation.len(), 1);
-    let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete.json")).unwrap();
+    let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete")).unwrap();
     assert_eq!(practice.completed.as_deref(), Some("(Vale, 2024) [Sample]"));
 
-    assert_eq!(
-        refusal("settings-change.refused.json").code,
-        ErrorCode::SourceUnavailable
-    );
-    assert_eq!(refusal("picker-practice.refused.json").code, ErrorCode::BadInput);
-    assert_eq!(refusal("picker-act.refused-in-practice.json").code, ErrorCode::Usage);
+    assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
+    assert_eq!(refusal("picker-practice.refused").code, ErrorCode::BadInput);
+    assert_eq!(refusal("picker-act.refused-in-practice").code, ErrorCode::Usage);
     // A changed library and an unknown ticket reach the shell as a cancelled turn today.
-    assert_eq!(refusal("picker-deliver.refused.json").code, ErrorCode::Cancelled);
-    assert_eq!(refusal("picker-forms.refused.json").code, ErrorCode::Cancelled);
+    assert_eq!(refusal("picker-deliver.refused").code, ErrorCode::Cancelled);
+    assert_eq!(refusal("picker-forms.refused").code, ErrorCode::Cancelled);
+}
+
+/// The hand-written wire examples, by file name: each a transcript like the
+/// captured ones, but with only the members that matter in engine frames.
+pub fn examples() -> Vec<(String, Vec<Value>)> {
+    let mut examples: Vec<_> = std::fs::read_dir(EXAMPLES)
+        .unwrap()
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            let example: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+            (name, example["transcript"].as_array().unwrap().clone())
+        })
+        .collect();
+    examples.sort_by(|a, b| a.0.cmp(&b.0));
+    assert!(!examples.is_empty(), "no wire examples in {EXAMPLES}");
+    examples
+}
+
+/// A shell frame with its aliases replaced by the values they hold. An alias
+/// is a whole string starting with `$`, and a shell frame may use only one
+/// that is already bound.
+pub fn fill(frame: &Value, aliases: &BTreeMap<String, Value>, at: &str) -> Value {
+    match frame {
+        Value::String(text) if text.starts_with('$') => aliases
+            .get(text)
+            .unwrap_or_else(|| panic!("{at}: {text} is not bound yet"))
+            .clone(),
+        Value::Object(object) => Value::Object(
+            object
+                .iter()
+                .map(|(name, value)| (name.clone(), fill(value, aliases, &format!("{at}.{name}"))))
+                .collect(),
+        ),
+        Value::Array(values) => Value::Array(values.iter().map(|value| fill(value, aliases, at)).collect()),
+        value => value.clone(),
+    }
+}
+
+/// An engine frame matches an example when every member the example names
+/// matches (an absent member matches `null`), an object is an object, lists
+/// have the example's length, and each alias holds one value
+/// throughout the example: bound where it first appears. Distinct aliases may
+/// hold the same value, as a ticket may equal its content hash.
+pub fn expect(example: &Value, actual: &Value, aliases: &mut BTreeMap<String, Value>, at: &str) {
+    match example {
+        Value::String(alias) if alias.starts_with('$') => {
+            let bound = aliases.entry(alias.clone()).or_insert_with(|| actual.clone());
+            assert_eq!(bound, actual, "{at}: {alias} changed value");
+        }
+        Value::Object(members) => {
+            let Some(object) = actual.as_object() else {
+                panic!("{at}: expected an object, found {actual}")
+            };
+            for (name, member) in members {
+                let found = object.get(name).unwrap_or(&Value::Null);
+                expect(member, found, aliases, &format!("{at}.{name}"));
+            }
+        }
+        Value::Array(items) => {
+            let found = actual.as_array().map_or(&[][..], Vec::as_slice);
+            assert_eq!(items.len(), found.len(), "{at}: {actual}");
+            for (index, (item, found)) in items.iter().zip(found).enumerate() {
+                expect(item, found, aliases, &format!("{at}[{index}]"));
+            }
+        }
+        value => assert_eq!(value, actual, "{at}"),
+    }
 }
 
 /// Decode a turn's parameters and reply into the engine's types, and write the reply back.

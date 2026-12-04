@@ -41,9 +41,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends context libtext-multimarkdown-perl ruby-dev build-essential
-          sudo mtxrun --generate
+          # ConTeXt keeps its file database in the caller's home, so the runner user builds it.
+          mtxrun --generate
           python3 -m pip install --user 'sphinx==8.2.3' 'myst-parser==4.0.1' 'sphinxcontrib-bibtex==2.6.5' 'nbconvert==7.16.6'
-          sudo gem install --no-document asciidoctor:2.0.23 asciidoctor-bibtex:0.9.0 jekyll:4.4.1 jekyll-scholar:7.2.0
+          # latex-decode 0.5.0 removed what bibtex-ruby calls; it is first so no newer one installs.
+          sudo gem install --no-document latex-decode:0.4.2 asciidoctor:2.0.23 asciidoctor-bibtex:0.9.0 jekyll:4.4.1 jekyll-scholar:7.2.0
       - name: Build ibis
         run: cargo build -p ibis --locked
       - name: Check each syntax in its own tool
