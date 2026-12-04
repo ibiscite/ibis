@@ -1071,7 +1071,7 @@ public sealed partial record PickerEntry(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(PickerFixConverter))]
-public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, AllowPaste }
+public enum PickerFix { ChooseLibrary, LocateLibrary, ReloadLibrary, ClearSearch, ChooseFormat, EditLocator, EditCitation, OpenZotero, AllowPaste }
 
 internal sealed class PickerFixConverter : JsonConverter<PickerFix>
 {
@@ -1084,6 +1084,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         "choose-format" => PickerFix.ChooseFormat,
         "edit-locator" => PickerFix.EditLocator,
         "edit-citation" => PickerFix.EditCitation,
+        "open-zotero" => PickerFix.OpenZotero,
         "allow-paste" => PickerFix.AllowPaste,
         _ => null,
     };
@@ -1097,6 +1098,7 @@ internal sealed class PickerFixConverter : JsonConverter<PickerFix>
         PickerFix.ChooseFormat => "choose-format",
         PickerFix.EditLocator => "edit-locator",
         PickerFix.EditCitation => "edit-citation",
+        PickerFix.OpenZotero => "open-zotero",
         PickerFix.AllowPaste => "allow-paste",
         _ => throw new JsonException($"Unknown PickerFix {value}"),
     };
@@ -1885,7 +1887,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, LargerText, OpenPicker, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1902,6 +1904,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "appearance" => SettingsRowId.Appearance,
         "density" => SettingsRowId.Density,
         "larger-text" => SettingsRowId.LargerText,
+        "open-picker" => SettingsRowId.OpenPicker,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -1939,6 +1942,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.Appearance => "appearance",
         SettingsRowId.Density => "density",
         SettingsRowId.LargerText => "larger-text",
+        SettingsRowId.OpenPicker => "open-picker",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",

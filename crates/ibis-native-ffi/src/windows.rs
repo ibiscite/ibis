@@ -10,15 +10,17 @@
 //! new app an answer meant for the old one.
 
 use ibis_core::contract::ClipboardContent;
-use ibis_core::destination::{AppPaste, CopyReason, System};
+use ibis_core::destination::{AppPaste, CopyReason, System, lookup};
 use ibis_native::paste::windows::{self, Host};
-use ibis_native::paste::{CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
+use ibis_native::paste::{Captured, CopiedReason, CopyAttempt, Delivered, LastTarget, capture};
+use ibis_native::site::{self, Front};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 /// Every clipboard write of the process gets the next token; tokens never wrap.
 static NEXT: Mutex<u32> = Mutex::new(1);
 static TARGET: LazyLock<LastTarget> = LazyLock::new(|| LastTarget::new(write_token));
+static SITE: Mutex<Option<&'static str>> = Mutex::new(None);
 /// Picker presentations: one more when it shows, one more when it hides, so a
 /// ticket pastes only after the presentation it was copied in has ended.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -114,10 +116,10 @@ unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
 }
 
 /// Before the picker shows: remember the app in front and its window. Writes
-/// `{"generation","app","identity","name"}` as JSON into `out` and returns its
+/// `{"generation","app","identity","name","site"}` as JSON into `out` and returns its
 /// length, or 0 when it does not fit; `app` is absent when nothing pasteable
-/// was in front. Ibis itself in front keeps the earlier capture, as showing
-/// the picker again should, under the new generation.
+/// was in front and `site` is optional. Ibis itself in front keeps the
+/// earlier capture under the new generation.
 ///
 /// # Safety
 ///
@@ -135,25 +137,56 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     if let Ok(mut pending) = PENDING.lock() {
         *pending = None;
     }
-    let (front, window) = windows::capture();
-    TARGET.publish_capture(
-        capture::captured(System::Windows, front, own),
-        window,
-        generation,
-        || GENERATION.load(Ordering::Acquire),
-    );
-    let mut described = serde_json::json!({ "generation": generation });
-    TARGET.with_captured(|captured| {
-        if let Some(captured) = captured
-            && let Some(app) = &captured.target.app
-        {
-            described["app"] = app.id.clone().into();
-            described["identity"] = captured.app_identity.clone().into();
-            described["name"] = captured.name.clone().into();
-        }
+    let (front, replaced) = site::read(own, || {
+        let (front, window) = windows::capture();
+        let captured = capture::captured(System::Windows, front, own);
+        let replaced = captured.is_some();
+        TARGET.publish_capture(captured, window, generation, || GENERATION.load(Ordering::Acquire));
+        (replaced, TARGET.captured_window())
     });
+    let described = TARGET
+        .with_captured(|captured| {
+            let site = SITE.lock().ok().and_then(|mut site| {
+                if replaced && GENERATION.load(Ordering::Acquire) == generation {
+                    *site = captured.and_then(|captured| captured_site(front, captured));
+                }
+                *site
+            });
+            describe_capture(generation, captured, site)
+        })
+        .unwrap_or_else(|| describe_capture(generation, None, None));
     // SAFETY: The caller's buffer contract is passed on.
     unsafe { give(&described.to_string(), out, capacity) }
+}
+
+fn captured_site(front: Option<Front>, captured: &Captured) -> Option<&'static str> {
+    let Front::App {
+        app,
+        pid,
+        site: Some(site),
+    } = front?
+    else {
+        return None;
+    };
+    if captured.pid != Some(pid) || captured.target.app.as_ref() != Some(&app) {
+        return None;
+    }
+    lookup(&site).map(|entry| entry.id)
+}
+
+fn describe_capture(generation: u64, captured: Option<&Captured>, site: Option<&str>) -> serde_json::Value {
+    let mut described = serde_json::json!({ "generation": generation });
+    if let Some(captured) = captured
+        && let Some(app) = &captured.target.app
+    {
+        described["app"] = app.id.clone().into();
+        described["identity"] = captured.app_identity.clone().into();
+        described["name"] = captured.name.clone().into();
+        if let Some(site) = site {
+            described["site"] = site.into();
+        }
+    }
+    described
 }
 
 /// The engine's answer to `picker/capture-policy` for the capture of
@@ -339,6 +372,54 @@ pub extern "C" fn ibis_native_paste(receipt: u32, peer_open: Option<IbisPeerOpen
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::destination::AppId;
+    use ibis_native::site::{CapturedWindow, Source};
+    use std::time::Instant;
+
+    struct Fake(&'static str);
+
+    impl Source for Fake {
+        fn front(&self) -> Option<(i32, AppId)> {
+            Some((
+                42,
+                AppId {
+                    system: System::Windows,
+                    id: self.0.into(),
+                },
+            ))
+        }
+
+        fn allowed(&self) -> bool {
+            true
+        }
+
+        fn address(&self, window: CapturedWindow, pid: i32, _: Instant) -> Option<String> {
+            assert_eq!(self.0, "msedge.exe");
+            assert_eq!(window, CapturedWindow::Windows(1));
+            assert_eq!(pid, 42);
+            Some("https://www.overleaf.com/project/invented?token=invented".into())
+        }
+    }
+
+    #[test]
+    fn only_a_captured_browser_gives_a_site() {
+        for (id, expected) in [("msedge.exe", Some("overleaf.com")), ("invented.exe", None)] {
+            let source = Fake(id);
+            let (front, mut captured) = site::read_with(&source, 7, || {
+                let (pid, app) = source.front().unwrap();
+                let mut captured = Captured::unknown(System::Windows);
+                captured.pid = Some(pid);
+                captured.target.app = Some(app);
+                (captured, Some(CapturedWindow::Windows(1)))
+            });
+            let site = captured_site(front.clone(), &captured);
+            let described = describe_capture(1, Some(&captured), site);
+            assert_eq!(described["app"], id);
+            assert_eq!(described.get("site").and_then(serde_json::Value::as_str), expected);
+            captured.pid = Some(43);
+            assert_eq!(captured_site(front, &captured), None);
+        }
+    }
 
     fn none() -> IbisUtf8 {
         IbisUtf8 {

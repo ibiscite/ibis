@@ -580,6 +580,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case openZotero = "open-zotero"
     case allowPaste = "allow-paste"
 }
 
@@ -1308,6 +1309,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case appearance = "appearance"
     case density = "density"
     case largerText = "larger-text"
+    case openPicker = "open-picker"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

@@ -806,6 +806,12 @@ impl PickerSession {
             target_app: self.opening.target_app.as_deref(),
             query: &self.query,
             has_rows: self.rows().next().is_some(),
+            library_empty: engine.snapshot().is_ok_and(|snapshot| {
+                !snapshot
+                    .objects()
+                    .iter()
+                    .any(|object| matches!(object.object, ibis_core::contract::LibraryObject::Record(_)))
+            }),
             highlight: self.highlight.as_ref(),
             entries: &entries,
             can_keep_order: self.can_keep_order(),

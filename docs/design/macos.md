@@ -96,7 +96,9 @@ item below is an issue in the tracking issue's **Backlog**, built in that
 order; this page stays the design they follow.
 
 - **Opening Ibis shows the picker** (the maintainer, 2026-11-30,
-  [#2339](https://github.com/ibiscite/ibis/issues/2339)). Open Ibis from
+  [#2339](https://github.com/ibiscite/ibis/issues/2339)), except on first run,
+  when no library is saved: then the [Welcome window](choice-screens.md#welcome-window)
+  opens instead (the maintainer, 2026-12-04). Open Ibis from
   Applications to show the picker, including when Ibis is already running.
   With no library found, the picker offers sample references: Return starts
   a practice citation inside Ibis, and **Use Your Own Library** opens the
@@ -166,7 +168,8 @@ the same source status. **Allow Paste…** appears when automatic paste is on an
 macOS still needs consent. Settings and About follow, and Quit is last.
 
 The app menu bar, shown while an Ibis window is open, has the Ibis, Window and
-Help menus. Help holds **Copy Diagnostics**, which copies the engine's offline
+Help menus. Help holds **Welcome to Ibis**, which opens the Welcome window at
+its first step, and **Copy Diagnostics**, which copies the engine's offline
 report with the app's own facts and shows “Diagnostics copied”. When no engine
 answers it still copies the app's facts, updater facts included, in the
 same lines, rendered by the engine code linked into the app.

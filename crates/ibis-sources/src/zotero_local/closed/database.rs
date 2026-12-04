@@ -322,6 +322,7 @@ pub(super) fn read(
                 .collect(),
             warnings,
             better_bibtex_unknown: false,
+            better_bibtex_unmoved: false,
             owner,
             attachments,
         },
