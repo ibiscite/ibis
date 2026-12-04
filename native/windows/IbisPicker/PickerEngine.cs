@@ -78,8 +78,8 @@ internal sealed class PickerEngine : IDisposable
 
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
-        string? app = null, string? identity = null) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload), cancellation);
+        string? app = null, string? identity = null, string? site = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload, Site: site), cancellation);
 
     /// <summary>Whether Settings let Ibis paste into this app.</summary>
     public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
@@ -91,8 +91,8 @@ internal sealed class PickerEngine : IDisposable
     /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
     public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
         ActAsync(new PickerIntentPresentation(copy is null
-            ? new PickerPresentation(TextPercent: 100, NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
-            : new PickerPresentation(TextPercent: 100, Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+            ? new PickerPresentation(NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
+            : new PickerPresentation(Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);

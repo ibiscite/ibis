@@ -119,7 +119,7 @@ def seed_draft(installed, configuration):
     library = HERE.parent.parent / "Review.csljson"
     _, _, _, selected = engine_call(
         installed, configuration,
-        ("settings", {"library_file": str(library), "appearance": "dark", "larger_text": True}),
+        ("settings", {"library_file": str(library), "appearance": "dark", "text_size": "larger"}),
         ("picker/open", {"language": "en-US"}),
         ("picker/act", {"intent": "type", "query": "shorelines"}),
         ("picker/act", {"intent": "add"}),
@@ -142,7 +142,7 @@ def verify_draft(installed, configuration, before):
         ("settings", {}),
         ("picker/open", {"language": "en-US", "resume": True}),
     )
-    assert settings["appearance"] == "dark" and settings["larger_text"], settings
+    assert settings["appearance"] == "dark" and settings["text_size"] == "larger", settings
     assert settings["library"]["name"] == "Review.csljson", settings
     restored = opened["state"]
     assert len(restored["citation"]) == 1 and restored["citation"][0]["added"], restored

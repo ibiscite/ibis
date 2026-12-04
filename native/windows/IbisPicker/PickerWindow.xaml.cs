@@ -179,7 +179,7 @@ public sealed partial class PickerWindow : Window
             if (captured is not null)
                 NativePaste.Choose(captured, choice);
             opened = await client.OpenAsync(sample, closing.Token, reload: !initial, language: SettingsDeclaration.Language,
-                app: target?.App, identity: target?.Identity);
+                app: target?.App, identity: target?.Identity, site: target?.Site);
             if (closing.IsCancellationRequested)
                 return;
 

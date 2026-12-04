@@ -32,7 +32,7 @@ final class WelcomeTests: XCTestCase {
         var applied = 0
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _, _ in applied += 1 }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in applied += 1 }
         welcome.progress.index = 2
         welcome.showWindow(nil)
         defer { welcome.close() }
@@ -41,7 +41,7 @@ final class WelcomeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(applied, 1, "The welcome applies what the engine read")
 
         let saved = try await engine.chooseLibrary(fixture.library)
-        welcome.didSelectLibrary(saved)
+        welcome.didSave(saved)
         XCTAssertFalse(WelcomeWindow.isFirstRun(saved))
 
         let window = try XCTUnwrap(welcome.window)
@@ -60,7 +60,7 @@ final class WelcomeTests: XCTestCase {
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         let welcome = WelcomeWindow(engine: engine, shortcuts: shortcuts, loginItem: LoginItem(),
                                     libraries: LibrarySources(), updates: nil,
-                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _, _ in }
+                                    chooseLibrary: { _, _ in }, reloadLibrary: {}, openPicker: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
         shortcuts.beginRecording()

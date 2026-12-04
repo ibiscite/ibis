@@ -5,7 +5,7 @@ use super::DEFAULTS;
 use crate::catalogue;
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerActionId;
-use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference};
+use ibis_core::contract::settings::{Appearance, Density, OptionLabel, Preference, TextSize};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -238,7 +238,12 @@ pub enum RowId {
     AutomaticUpdates,
     Appearance,
     Density,
-    LargerText,
+    TextSize,
+    RowAuthors,
+    RowYear,
+    RowVenue,
+    SettingsFile,
+    ResetSettings,
     OpenPicker,
     // One row per picker command whose key a person may change.
     KeyPage,
@@ -311,6 +316,8 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    // A shell that opens the settings file and asks before resetting it.
+    SettingsFile,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -335,6 +342,10 @@ pub enum Action {
     CheckForUpdates,
     InstallUpdate,
     RestartToUpdate,
+    // Open the settings file in its editor, named by `settings/file`.
+    OpenSettingsFile,
+    // Ask, then `reset-all`.
+    ResetSettings,
     // Opens the picker, as the shortcut does.
     OpenPicker,
 }
@@ -447,17 +458,55 @@ const fn row(preference: Preference) -> Row {
             None,
             Capability::Always,
         ),
-        Preference::LargerText => (
-            RowId::LargerText,
-            "backup-setting-larger-text",
+        Preference::TextSize => (
+            RowId::TextSize,
+            "look-text-size",
             "look-text-size-line",
             "look-text-size-description",
-            &["look-text-size", "shortcuts-action-text-size"] as &[_],
-            Control::Toggle {
-                default: DEFAULTS.larger_text,
+            &["shortcuts-action-text-size", "settings-text-size-words"] as &[_],
+            Control::Choice {
+                options: TextSize::OPTIONS,
+                default: TextSize::DEFAULT.id(),
+                style: ChoiceStyle::Segmented,
             },
             None,
             Capability::PickerAppearance,
+        ),
+        Preference::RowAuthors => (
+            RowId::RowAuthors,
+            "settings-row-authors",
+            "settings-row-authors-line",
+            "settings-row-authors-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_authors,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowYear => (
+            RowId::RowYear,
+            "settings-row-year",
+            "settings-row-year-line",
+            "settings-row-year-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_year,
+            },
+            None,
+            Capability::Always,
+        ),
+        Preference::RowVenue => (
+            RowId::RowVenue,
+            "settings-row-venue",
+            "settings-row-venue-line",
+            "settings-row-venue-line",
+            &["settings-row-details-words"] as &[_],
+            Control::Toggle {
+                default: DEFAULTS.row_venue,
+            },
+            None,
+            Capability::Always,
         ),
         Preference::Paste => (
             RowId::Paste,
@@ -682,10 +731,49 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
             vec![
                 row(Preference::Appearance),
                 row(Preference::Density),
-                row(Preference::LargerText),
+                row(Preference::TextSize),
+                row(Preference::RowAuthors),
+                row(Preference::RowYear),
+                row(Preference::RowVenue),
             ],
         )],
-        PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
+        PageId::Advanced => vec![group(
+            "file",
+            None,
+            vec![
+                Row {
+                    id: RowId::SettingsFile,
+                    label: "settings-file",
+                    help_line: "settings-file-line",
+                    help: "settings-file-line",
+                    search_words: &["settings-file-words"],
+                    control: Control::Action {
+                        button: "settings-file-open",
+                    },
+                    binding: Binding::Action {
+                        key: Action::OpenSettingsFile,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+                Row {
+                    id: RowId::ResetSettings,
+                    label: "settings-reset-all",
+                    help_line: "settings-reset-all-line",
+                    help: "settings-reset-all-confirm-detail",
+                    search_words: &["settings-reset-all-words"],
+                    control: Control::Action {
+                        button: "settings-reset-all-button",
+                    },
+                    binding: Binding::Action {
+                        key: Action::ResetSettings,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+            ],
+        )],
+        PageId::Citations | PageId::Ai => Vec::new(),
     }
 }
 
@@ -818,6 +906,7 @@ impl Platform {
             | Capability::LoginItem
             | Capability::PickerAppearance
             | Capability::Updates => matches!(self, Self::MacOS),
+            Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
         }
     }
 
@@ -1095,7 +1184,17 @@ mod tests {
                     Control::Shortcut { .. } | Control::Library => true,
                     // Both draw a switch or a menu for any saved preference.
                     Control::Toggle { .. } | Control::Choice { .. } => preference,
-                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                    // Linux opens and resets the settings file.
+                    Control::Action { .. } => {
+                        matches!(platform, Platform::Linux)
+                            && matches!(
+                                row.binding,
+                                Binding::Action {
+                                    key: Action::OpenSettingsFile | Action::ResetSettings
+                                }
+                            )
+                    }
+                    Control::Status { .. } | Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1226,7 +1325,7 @@ mod tests {
                 .into_iter()
                 .map(|hit| hit.row)
                 .collect();
-            let setting = rows.iter().position(|row| *row == RowId::LargerText);
+            let setting = rows.iter().position(|row| *row == RowId::TextSize);
             let key = rows.iter().position(|row| *row == RowId::KeyLargerText);
             assert!(
                 key.is_some() && setting.is_none_or(|setting| Some(setting) < key),
@@ -1253,7 +1352,8 @@ mod tests {
                 PageId::Shortcuts,
                 PageId::Permissions,
                 PageId::Updates,
-                PageId::Appearance
+                PageId::Appearance,
+                PageId::Advanced
             ]
         );
         assert_eq!(
@@ -1267,7 +1367,12 @@ mod tests {
         );
         assert_eq!(
             panes(Platform::Linux),
-            [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
+            [
+                PageId::Libraries,
+                PageId::Shortcuts,
+                PageId::Appearance,
+                PageId::Advanced
+            ]
         );
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
@@ -1288,16 +1393,21 @@ mod tests {
             assert_eq!(rows(StepId::Shortcut), [RowId::Shortcut]);
             assert_eq!(rows(StepId::Try), [RowId::OpenPicker]);
             let paste = &declaration.words["onboarding-paste-line"];
-            if matches!(platform, Platform::MacOS) {
-                assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
-                assert!(paste.contains("⌘V"));
-            } else if matches!(platform, Platform::Windows) {
-                // Windows pastes with no permission to ask for.
-                assert_eq!(rows(StepId::Paste), [RowId::Paste]);
-            } else {
+            match platform {
+                Platform::MacOS => {
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste, RowId::PasteAccess]);
+                    assert!(paste.contains("⌘V"));
+                }
+                // Windows pastes with Return; Alt+Return copies.
+                Platform::Windows => {
+                    assert_eq!(rows(StepId::Paste), [RowId::Paste]);
+                    assert!(paste.contains("Alt+Return") && paste.contains("pastes"));
+                }
                 // Where Ibis cannot paste, the step explains copying and has nothing to set.
-                assert!(rows(StepId::Paste).is_empty());
-                assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
+                Platform::Linux => {
+                    assert!(rows(StepId::Paste).is_empty());
+                    assert!(paste.contains("Ctrl+V") && paste.contains("copies"));
+                }
             }
             assert_eq!(
                 declaration.words["onboarding-progress"],

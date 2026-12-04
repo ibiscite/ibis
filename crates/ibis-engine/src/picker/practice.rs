@@ -15,14 +15,17 @@ pub struct PickerPractice {
 }
 
 impl PickerPractice {
-    pub fn open(language: Language) -> Result<(Self, PickerPracticeResult), EngineError> {
+    pub fn open(
+        language: Language,
+        choices: super::PickerChoices,
+    ) -> Result<(Self, PickerPracticeResult), EngineError> {
         let records: Vec<serde_json::Value> = serde_json::from_str(SAMPLES).map_err(|_| ErrorCode::Internal)?;
         let loaded = ibis_sources::request_records(&LibraryId::digest(b"ibis-native-practice"), &records)
             .map_err(|_| ErrorCode::Internal)?;
         let snapshot = Snapshot::new(loaded.records.into_iter().map(LibraryObject::Record).collect())
             .map_err(|_| ErrorCode::Internal)?;
         let engine = Engine::from_snapshot(Arc::new(snapshot));
-        let (session, state) = PickerSession::open_practice(&engine, language);
+        let (session, state) = PickerSession::open_practice(&engine, language, choices);
         let practice = Self { engine, session };
         let result = practice.result(state, false)?;
         Ok((practice, result))

@@ -6,7 +6,7 @@ mod fixture;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use ibis_core::contract::settings::Density;
+use ibis_core::contract::settings::{Density, TextSize};
 use ibis_core::destination::System;
 use ibis_engine::settings::backup::{self, BackupError, Note};
 use ibis_engine::settings::{self, LibrarySetting, PickerWindow, Settings, SettingsError, ZoteroLibrary};
@@ -203,14 +203,14 @@ fn a_settings_file_linked_into_a_synced_folder_stays_linked() {
     let path = directory.path().join("settings.json");
     std::os::unix::fs::symlink(&target, &path).unwrap_or_else(|error| panic!("{error}"));
     fixture::edit(&path, |s| {
-        s.portable.larger_text = Some(true);
+        s.portable.text_size = Some(TextSize::Larger);
     })
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.file_type().is_symlink()));
     let saved = fixture::read(&target);
     assert_eq!(
-        (saved.portable.paste, saved.portable.larger_text),
-        (Some(false), Some(true))
+        (saved.portable.paste, saved.portable.text_size),
+        (Some(false), Some(TextSize::Larger))
     );
     assert_eq!(read(&directory.path().join("settings.json.bak")), r#"{"paste":false}"#);
     // No temporary file is left in either folder.
@@ -429,7 +429,7 @@ fn a_restore_shown_before_another_change_is_refused_and_changes_nothing() {
     let plan = backup::plan(&fixture::read(&path), &backup, |_| true);
     // Another window changes a setting after the restore was shown.
     fixture::edit(&path, |s| {
-        s.portable.larger_text = Some(true);
+        s.portable.text_size = Some(TextSize::Larger);
     })
     .unwrap_or_else(|error| panic!("{error}"));
     let changed = read(&path);
