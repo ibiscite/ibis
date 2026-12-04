@@ -64,11 +64,17 @@ public sealed partial class PickerWindow
 
         if (!AppWindow.IsVisible)
         {
-            PlacePopup(GetForegroundWindow());
+            nint foreground = GetForegroundWindow();
+            // Before showing: the app in front is where Return pastes.
+            capture = NativePaste.Capture(Handle);
+            PlacePopup(foreground);
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
             ShowNotice();
-            if (!opening && engine is null)
+            if (engine is not null)
+                // Even mid-open: that open is for the app captured before.
+                OpenForTarget();
+            else if (!opening)
             {
                 initialFocusPending = true;
                 BeginLibraryOpen();
@@ -147,11 +153,19 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void HidePopup()
+    private void HidePopup(bool returnFocus = false)
     {
         ClearCopyConfirmation();
+        bool shown = AppWindow.IsVisible;
+        // Before hiding, while the picker still has the keyboard, so the paste
+        // never has to take it back from the background.
+        if (returnFocus && shown)
+            NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
+        // One end per showing: a paste counts the showing it was copied in.
+        if (shown)
+            NativePaste.Hidden();
     }
 
     private void ReleasePopupShortcut()

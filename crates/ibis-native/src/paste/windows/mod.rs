@@ -153,15 +153,27 @@ fn password_focused(pid: i32) -> Option<bool> {
 }
 
 /// Ctrl+V to whatever has the keyboard, in one call, so no other input lands
-/// between the four events, and only while the app in front can open the clipboard.
+/// between the four events.
 fn send_paste(ready: impl Fn() -> bool, warn_key_release: impl Fn()) -> bool {
     let Ok(mut keys) = KEYS.lock() else {
         warn_key_release();
         return false;
     };
-    keys.paste(send_inputs, std::thread::sleep, warn_key_release, || {
-        ready() && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
-    })
+    keys.paste(send_inputs, std::thread::sleep, warn_key_release, ready)
+}
+
+/// The app in front can open the clipboard now, and nothing wrote it since
+/// `ready` checked it. The probe runs after every slower target query, so a
+/// reader that opened the clipboard during them, without writing, is caught.
+fn clipboard_still_free() -> bool {
+    let seen = sequence();
+    seen.is_some() && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window)) && sequence() == seen
+}
+
+/// Ctrl and V, each still down from a paste that could not release it; the
+/// next delivery releases them first.
+pub fn keys_pending() -> (bool, bool) {
+    KEYS.lock().map_or((true, true), |keys| (keys.control, keys.v))
 }
 
 fn send_inputs(events: &[PasteEvent]) -> u32 {
@@ -184,9 +196,32 @@ pub trait Host {
     fn app_choice(&self, captured: &Captured) -> Result<Option<AppPaste>, CopyReason>;
     fn generation(&self) -> u64;
     fn warn_key_release(&self);
+    /// The engine still holds this delivery's grant, read as the keys go out:
+    /// a grant released early, such as by an engine that quit, pastes nothing.
+    fn delivery_active(&self) -> bool;
 }
 
 /// Paste using the ticket taken by the host at delivery entry.
+/// While the picker still has the keyboard, as it hides for a paste: give it
+/// to the captured window. Done later, from the background, it could take the
+/// keyboard from an app the person turned to.
+pub fn return_focus(host: &impl Host) {
+    let Some(picker) = host.picker_hwnd().and_then(picker_window) else {
+        return;
+    };
+    if w::HWND::GetForegroundWindow().as_ref() != Some(&picker) {
+        return;
+    }
+    let window = host.last_target().target_window();
+    if let Some(window) = window.as_ref().and_then(|window| window.0.lock().ok())
+        && window.IsWindow()
+        && window.IsWindowVisible()
+        && !window.IsIconic()
+    {
+        window.SetForegroundWindow();
+    }
+}
+
 pub fn deliver_copy(host: &impl Host, setting: impl Fn() -> Option<bool>, ticket: Option<DeliveryTicket>) -> Delivered {
     // Resolve the HWND before taking any destination, key or window lock.
     let desk = Win {
@@ -255,9 +290,9 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         {
             return false;
         }
-        if w::HWND::GetForegroundWindow().as_ref() != Some(&*window) {
-            window.SetForegroundWindow();
-        }
+        // The picker handed the app the keyboard as it hid (`return_focus`).
+        // From here the paste only waits for it: forcing it back could take
+        // the keyboard from an app the person turned to meanwhile.
         true
     }
 
@@ -274,11 +309,19 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         sequence()
     }
 
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
             send_paste(
-                || ready() && key == co::VK::CHAR_V.raw() && !keys_held() && foreground_pid() == Some(pid),
+                || {
+                    key == co::VK::CHAR_V.raw()
+                        && !keys_held()
+                        && foreground_pid() == Some(pid)
+                        && ready()
+                        && clipboard_still_free()
+                        && self.host.delivery_active()
+                        && last()
+                },
                 || self.host.warn_key_release(),
             )
         })

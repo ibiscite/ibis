@@ -38,7 +38,9 @@ pub trait TicketDesk {
     fn clipboard_sequence(&self) -> Option<u32>;
     /// Check the ticket after any injection lock/recovery wait, immediately
     /// before sending fresh key-downs. Releasing old keys needs no ticket.
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool;
+    /// `last` runs after every other check and probe, as the very last step:
+    /// the ticket's own clipboard sequence and window, nothing that waits.
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool;
     /// The saved per-app choice, read again just before the paste posts.
     fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
         captured.paste
@@ -78,16 +80,15 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
 
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
         self.current()?;
-        if self
+        let back = self
             .desk
             .frontmost()
             .is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
-            && self.in_front()
-        {
-            Ok(())
-        } else {
-            Err(CopyReason::TargetChanged)
-        }
+            && self.in_front();
+        // The front-app and clipboard probes can wait, and a clipboard manager
+        // can replace the citation meanwhile: the clipboard is checked last.
+        self.current()?;
+        if back { Ok(()) } else { Err(CopyReason::TargetChanged) }
     }
 
     fn checked(&self, request: &DeliveryRequest) -> Result<(), PostResult> {
@@ -177,13 +178,30 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         // Remember the failure that actually prevented injection, rather than
         // re-querying mutable evidence and inventing a different refusal reason.
         let refused = std::cell::Cell::new(None);
-        if self.desk.post_if(request.pid, key, || match self.checked(&request) {
-            Ok(()) => true,
-            Err(result) => {
-                refused.set(Some(result));
-                false
-            }
-        }) {
+        let last = || {
+            let unchanged = self.desk.clipboard_sequence().map(i64::from) == Some(self.ticket.clipboard);
+            let result = if !unchanged {
+                Some(PostResult::ClipboardChanged)
+            } else if !self.in_front() {
+                Some(PostResult::TargetChanged)
+            } else {
+                None
+            };
+            refused.set(result.or(refused.get()));
+            result.is_none()
+        };
+        if self.desk.post_if(
+            request.pid,
+            key,
+            || match self.checked(&request) {
+                Ok(()) => true,
+                Err(result) => {
+                    refused.set(Some(result));
+                    false
+                }
+            },
+            last,
+        ) {
             PostResult::Pasted
         } else if self.desk.keys_unreleased() {
             PostResult::KeyReleaseFailed

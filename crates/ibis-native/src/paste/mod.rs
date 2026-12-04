@@ -216,6 +216,12 @@ impl LastTarget {
         Some(read(captured))
     }
 
+    /// The window the latest capture returns to.
+    #[cfg(target_os = "windows")]
+    pub fn target_window(&self) -> Option<windows::Window> {
+        self.0.lock().ok()?.target.as_ref()?.window.clone()
+    }
+
     /// The exact window retained for paste after capture publication. A
     /// rejected older capture must compare against the window we kept.
     pub fn captured_window(&self) -> Option<crate::site::CapturedWindow> {

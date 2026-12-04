@@ -3,12 +3,14 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { derived } from "./gen.mjs";
+import { derived, WINDOWS_PICKER_WORDS } from "./gen.mjs";
 import { OUTPUTS } from "./generated-paths.mjs";
 
 function writeNativeInputs(folder, macWords = {}, windowsWords = {}) {
   writeFileSync(join(folder, "picker-schema.json"), "[]");
-  writeFileSync(join(folder, "picker-words.json"), '{"en-US":{"requestFailed":"The request could not finish.","open":"Open Ibis","choose":"Choose Library…","settings":"Settings…","quit":"Quit Ibis"}}');
+  const pickerWords = Object.fromEntries(WINDOWS_PICKER_WORDS.map((id) => [id, `Word ${id}`]));
+  writeFileSync(join(folder, "picker-words.json"),
+    JSON.stringify({ "en-US": { ...pickerWords, requestFailed: "The request could not finish.", open: "Open Ibis" } }));
   for (const schema of ["settings-schema.json"]) {
     writeFileSync(join(folder, schema), '{"title":"SettingsPage","type":"object","properties":{}}');
   }

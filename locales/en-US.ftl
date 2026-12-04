@@ -2344,6 +2344,11 @@ picker-native-paste-target-changed = The target app or window changed.
 picker-native-paste-secure-field = This field hides what you type.
 picker-native-paste-secure-input = Secure Keyboard Entry is on.
 picker-native-paste-unavailable = Ibis couldn’t confirm where the text would go.
+# Windows: the paste reached the app, but a key Ibis pressed stayed down.
+# Each names the keys still down and never asks for a second paste.
+picker-native-paste-ctrl-held = Pasted, but Ibis couldn’t release Ctrl. Press and release Ctrl before you type.
+picker-native-paste-v-held = Pasted, but Ibis couldn’t release V. Press and release V, then delete the v it types.
+picker-native-paste-ctrl-and-v-held = Pasted, but Ibis couldn’t release Ctrl or V. Press and release Ctrl, then V, and delete the v it types.
 picker-native-paste-no-permission = Ibis needs your OK to paste.
 picker-native-paste-accessibility-required = Ibis needs Accessibility access to paste safely.
 picker-allow-paste = Turn On Pasting…

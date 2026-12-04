@@ -197,8 +197,8 @@ impl TicketDesk for Fake {
     fn clipboard_sequence(&self) -> Option<u32> {
         self.sequence.get()
     }
-    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool) -> bool {
-        self.post_when_ready(pid, key, ready)
+    fn post_if(&self, pid: i32, key: u16, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
+        self.post_when_ready(pid, key, || ready() && last())
     }
 }
 
@@ -488,8 +488,9 @@ fn partial_send_input_releases_every_key_left_down_by_the_inserted_prefix() {
         let desk = Fake::new("[@synthetic]");
         desk.input_results.borrow_mut().push_back(inserted);
         let delivered = deliver_ticket(&desk, &ticket(), consent(true));
-        if inserted == 4 {
-            assert!(matches!(delivered, Delivered::Pasted { .. }));
+        // V went down with Ctrl from two events on: the app has the paste.
+        if inserted >= 2 {
+            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {inserted}");
         } else {
             assert_eq!(delivered, copied("paste-unavailable"), "prefix {inserted}");
         }
@@ -508,10 +509,14 @@ fn blocked_key_ups_are_retained_warned_and_recovered_before_any_later_paste() {
         desk.input_results
             .borrow_mut()
             .extend(std::iter::repeat_n(0, 3 * releases));
-        assert_eq!(
-            deliver_ticket(&desk, &ticket(), consent(true)),
-            copied("key-release-failed")
-        );
+        let delivered = deliver_ticket(&desk, &ticket(), consent(true));
+        // Once V went down the app has the paste: it is reported as pasted, never
+        // as copied with a prompt to paste again, and the keys stay pending.
+        if prefix >= 2 {
+            assert!(matches!(delivered, Delivered::Pasted { .. }), "prefix {prefix}");
+        } else {
+            assert_eq!(delivered, copied("key-release-failed"));
+        }
         assert!(desk.control_down.get());
         assert_eq!(desk.v_down.get(), prefix == 2);
         assert!(desk.keys_unreleased());
@@ -608,4 +613,21 @@ fn terminals_and_missing_permission_copy_with_a_reason_and_ask_once_per_copy() {
     );
     assert_eq!(desk.asked.get(), 1);
     assert!(desk.posts.borrow().is_empty());
+}
+
+#[test]
+fn a_clipboard_replaced_during_the_last_front_probe_is_caught_before_the_keys() {
+    // A successful delivery asks for the front app four times; the last is
+    // inside the final check that runs just before the key-downs.
+    let mut desk = Fake::new("[@synthetic]");
+    desk.after_front_query = Some(|desk| {
+        if desk.front_queries.get() == 4 {
+            desk.sequence.set(Some(18));
+        }
+    });
+    assert_eq!(
+        deliver_ticket(&desk, &ticket(), consent(true)),
+        copied("clipboard-changed")
+    );
+    assert!(desk.events.borrow().is_empty());
 }
