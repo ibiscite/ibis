@@ -1,16 +1,8 @@
 name: Native Mac installed update
 
+# Pull requests run only the fast Linux checks, and macOS runners are the
+# merge queue's bottleneck, so the installed update runs after each merge.
 on:
-  pull_request:
-    paths:
-      - 'native/macos/**'
-      - 'crates/ibis-native-ffi/**'
-      - 'scripts/native-macos.sh'
-      - 'scripts/macos-sign.sh'
-      - 'scripts/sparkle.sh'
-      - 'scripts/sign-sparkle-nightly.mjs'
-      - 'scripts/mac-update-e2e.*'
-      - '.github/workflows/mac-update-e2e.yml'
   push:
     branches: [main]
 

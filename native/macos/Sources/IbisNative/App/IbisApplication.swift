@@ -70,6 +70,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate {
             engine: engine, shortcuts: shortcuts, loginItem: loginItem,
             libraries: libraries,
             chooseLibrary: { [weak self] window, missing in self?.chooseLibrary(missing: missing, in: window) },
+            reloadLibrary: { [weak self] in self?.store.reload() },
             applied: { [weak self] saved, resetText in
                 guard let self else { return }
                 store.applySettings(saved, resetTextSize: resetText)

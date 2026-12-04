@@ -232,7 +232,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 | Option | Does |
 | --- | --- |
-| `MANUSCRIPT` | The manuscript: Markdown, Quarto, R Markdown, LaTeX or Typst; it is never changed |
+| `MANUSCRIPT` | The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed |
 | `--set SET_FILE` | A reference set (CSL-JSON) the cited records must still match |
 | `--quotes` | Look for each quotation on the cited page of its reference's PDF text |
 
@@ -594,8 +594,8 @@ not to update, is kept as it is and named. `notes` says that the style writes
 footnotes, where a client puts a new citation. `ibis schema fields` lists the
 fields.
 
-[`plugins/word/mac.mjs`](../plugins/word/mac.mjs) drives Word for Mac this way
-through Apple Events, as Zotero does.
+[`plugins/word`](../plugins/word/README.md) has two clients: one that drives
+Word for Mac through Apple Events, as Zotero does, and an Office add-in.
 
 ### Checking a manuscript
 
@@ -604,11 +604,13 @@ ibis check thesis.md --file library.bib
 ibis check thesis.tex --set references.json --quotes
 ```
 
-`check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript and
-never changes it. It prints one line per problem, at its line and column, and
-then how many citations, keys and problems it read. Problems are keys no open
-library holds or holds twice, damaged citations and old keys a library has
-renamed. With `--set`, it also names keys the [reference set](reference-set.md)
+`check` reads a Markdown, Quarto, R Markdown, LaTeX or Typst manuscript, or
+a Word or OpenDocument file with Pandoc markers such as `[@key, p. 4]` in its
+body, and never changes it. It prints one line per problem, at its line and
+column (a Word file's line is the body paragraph), and then how many
+citations, keys and problems it read. Problems are keys no open library holds
+or holds twice, damaged citations, old keys a library has renamed, and
+quotations cited with no page or other locator. With `--set`, it also names keys the [reference set](reference-set.md)
 lacks or holds twice, and records that changed since the set was written. With
 `--quotes`, it looks for each quotation just before a citation in the cited
 reference's PDF text, on the cited page. Exit 0 means nothing to fix and 1
@@ -809,8 +811,7 @@ Plain `cite` has no wrapper.
 
 ### Receipts and strict citations
 
-Complete citations in JSON and RPC carry `receipt`, and MCP's `cite` does with
-`include_receipt: true`: ordered opaque record
+Complete citations in JSON, RPC and MCP's `cite` carry `receipt`: ordered opaque record
 identities, cite fingerprints, resolved options, source read times/findings,
 content hash and formatting versions. Caller snapshots have no source read time;
 caller-record receipts list no library reads and have clean `source_health`.
@@ -929,8 +930,8 @@ read-only tools over stdio:
 | --- | --- |
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
-| `cite` | Items with `ref` and optional locator/affixes/author omission, or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app`, `strict` and `include_receipt`; citation text, notices, losses, warnings, `source_health`, and the receipt when asked. |
-| `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. The server reads no file for it, and does not check quotations; `ibis check --quotes` does. |
+| `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key-syntax `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
+| `check` | A manuscript's `text` and its `kind` (`markdown`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles, total and locales. |
 | `outline` | `ref`; the reference's attachments, each with an `id` for `read` and `find_in` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |
@@ -972,6 +973,17 @@ The newest uses per-request metadata and `server/discover`; older clients use
 `initialize`. Unsupported explicit revisions are refused; initialize negotiates
 an available legacy revision. Claude Code 2.1 speaks the newest and Codex 0.172
 opens with `2025-06-18`; both were checked searching and citing.
+
+A `cite` item marked `quotation` with no locator is refused, telling the agent
+to ask the person for the page, and so is a quotation whose format or style
+cannot print its locator. A `2026-07-28` client that offers form elicitation
+is asked instead, once the rest of the request has been checked: the answer is
+`input_required` with one form per such item, naming the work from the
+library, and its retry cites with those pages. An unanswered form is asked
+again; a declined one leaves the refusal. The request state holds a digest of
+the original arguments, which every retry repeats, and the answers so far; an
+answer never replaces a locator the agent sent. Prefixes and suffixes are at
+most 1,000 characters, since every answer's receipt repeats them.
 
 Every tool sets `_meta["anthropic/maxResultSizeChars"]` to the answer bound, so
 Claude Code keeps a whole answer in the conversation instead of saving answers

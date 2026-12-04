@@ -22,6 +22,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
     [EngineMethods.SettingsRead.Name] = turn => Decode(EngineMethods.SettingsRead, turn),
@@ -102,7 +103,11 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
     ["picker-deliver.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerDeliver, id, new PickerDeliverRequest(
         ContentHash: afterDeliveryPreview.ContentHash,
         Delivery: "0123456789abcdef0123456789abcdef", Paste: false, Ticket: afterDeliveryPreview.Ticket)),
-    ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerChangeFormatRequest()),
+    ["picker-format.json turn 0"] = (id, _) => Request(EngineMethods.PickerFormat, id, new PickerFormatRequest()),
+    ["picker-change-format.json turn 0"] = (id, sent) => Request(EngineMethods.PickerChangeFormat, id,
+        new PickerChangeFormatRequestRemember(
+            Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
+            Format: (string)sent["format"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(

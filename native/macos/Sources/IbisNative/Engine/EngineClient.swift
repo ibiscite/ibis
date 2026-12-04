@@ -9,15 +9,12 @@ extension PreferenceValue {
 }
 
 extension SettingsPreferences {
-    /// The saved value of one row, as the engine takes it back.
+    /// The saved value of one row, as the engine takes it back. Read by key, so a new preference needs no Swift.
     func value(_ key: SettingsPreference) -> PreferenceValue {
-        switch key {
-        case .appearance: .string(appearance.rawValue)
-        case .density: .string(density.rawValue)
-        case .largerText: .boolean(largerText)
-        case .paste: .boolean(paste)
-        case .giveBackClipboard: .boolean(giveBackClipboard)
-        }
+        guard let data = try? JSONEncoder().encode(self),
+              let values = try? JSONDecoder().decode([String: PreferenceValue].self, from: data),
+              let value = values[key.rawValue] else { return .boolean(false) }
+        return value
     }
 }
 
@@ -30,10 +27,6 @@ extension PickerFormsMethod: ReconnectableRPC {}
 // These methods are retried only for the opening and read-only turns above the wire.
 extension PickerPracticeMethod: ReconnectableRPC {}
 extension PickerFormatMethod: ReconnectableRPC {}
-
-extension PickerChangeFormatRequest {
-    static let readOnly = Self(expected: nil, forget: nil, remember: nil)
-}
 
 /// Blocking file descriptors and daemon launches stay on one utility queue.
 /// Reads may reconnect and replay the opening. Picker intents and clipboard
@@ -131,12 +124,19 @@ final class EngineClient: @unchecked Sendable {
         }
     }
 
+    /// The session as the engine holds it now, with its destination's format scope.
+    func readFormat(for opening: PickerOpenRequest) async throws -> PickerState {
+        try await onQueue {
+            guard self.lastOpening == opening else { throw DaemonError.changed }
+            return try self.read(PickerFormatMethod.self, PickerFormatRequest())
+        }
+    }
+
     func changeFormat(_ request: PickerChangeFormatRequest, for opening: PickerOpenRequest) async throws -> PickerState {
         try await onQueue {
             guard self.lastOpening == opening else { throw DaemonError.changed }
-            if request == .readOnly { return try self.read(PickerFormatMethod.self, request) }
             do {
-                return try self.exchange(PickerFormatMethod.self, request, on: self.connect(restoring: true))
+                return try self.exchange(PickerChangeFormatMethod.self, request, on: self.connect(restoring: true))
             } catch let error as Rejected {
                 throw error
             } catch {

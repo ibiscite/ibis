@@ -80,7 +80,10 @@ export function contractShapes(methods) {
       return { kind: "union", tag, variants: schema.oneOf.map((part) =>
         ({ wire: part.properties[tag].const, fields: fields(part, tag) })) };
     }
-    if (schema.type === "object" && schema.properties) return { kind: "record", fields: fields(schema) };
+    // A record with no fields is a closed object, such as a request with no parameters.
+    if (schema.type === "object" && (schema.properties || schema.additionalProperties === false)) {
+      return { kind: "record", fields: fields({ properties: {}, ...schema }) };
+    }
     const kinds = scalarKinds(schema);
     if (kinds) return { kind: "scalars", kinds };
     return { kind: "alias", type: property(schema) };

@@ -15,7 +15,6 @@ pub(super) enum ToolProblem {
     App,
     KeepOrder,
     Strict,
-    IncludeReceipt,
     OutputChoice,
     Format,
     CitationFormat,
@@ -40,6 +39,11 @@ pub(super) enum ToolProblem {
     Writes,
     Busy,
     ManuscriptKind,
+    ManuscriptPath,
+    Quotation,
+    QuotationLocator,
+    QuotationLost,
+    Affix,
     Set,
 }
 impl ToolProblem {
@@ -55,9 +59,10 @@ impl ToolProblem {
             | Self::Style
             | Self::OutputChoice
             | Self::KeyLocale
-            | Self::EmptyOutput => (ErrorCode::BadInput, R::ChooseStyle),
+            | Self::EmptyOutput
+            | Self::QuotationLost => (ErrorCode::BadInput, R::ChooseStyle),
             Self::Locale => (ErrorCode::BadInput, R::ChooseLocale),
-            Self::Locator => (ErrorCode::BadInput, R::EditLocator),
+            Self::Locator | Self::QuotationLocator => (ErrorCode::BadInput, R::EditLocator),
             Self::Arguments
             | Self::UnknownArgument
             | Self::Limit
@@ -67,7 +72,6 @@ impl ToolProblem {
             | Self::App
             | Self::KeepOrder
             | Self::Strict
-            | Self::IncludeReceipt
             | Self::Form
             | Self::HiddenCitation
             | Self::RecordsOrItems
@@ -75,10 +79,13 @@ impl ToolProblem {
             | Self::Records
             | Self::Item
             | Self::Text
+            | Self::Affix
             | Self::OmitAuthor
             | Self::NumberRange
             | Self::NumberMinimum
             | Self::ManuscriptKind
+            | Self::ManuscriptPath
+            | Self::Quotation
             | Self::Set => (ErrorCode::BadInput, R::EditInput),
         };
         let name = serde_json::to_value(self)

@@ -198,6 +198,8 @@ pub enum ErrorReason {
     NoAnswer,
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
+    /// No library was named, and the Ibis app here has none chosen.
+    NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
     ZoteroSharingOff,
     /// Zotero is closed and which profile to read is not settled; name one.

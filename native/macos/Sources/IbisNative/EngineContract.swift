@@ -32,6 +32,12 @@ enum PickerActMethod: PickerRPC {
 
 enum PickerFormatMethod: PickerRPC {
     static let name = "picker/format"
+    typealias Parameters = PickerFormatRequest
+    typealias Reply = PickerState
+}
+
+enum PickerChangeFormatMethod: PickerRPC {
+    static let name = "picker/change-format"
     typealias Parameters = PickerChangeFormatRequest
     typealias Reply = PickerState
 }
@@ -249,6 +255,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case notIbis = "not-ibis"
     case noAnswer = "no-answer"
     case settingsReadTimeout = "settings-read-timeout"
+    case noLibraryChosen = "no-library-chosen"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroProfileNeeded = "zotero-profile-needed"
     case zoteroNeedsOpening = "zotero-needs-opening"
@@ -418,10 +425,28 @@ struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
     let identity: String?
 }
 
-struct PickerChangeFormatRequest: Codable, Hashable, Sendable {
-    let expected: PickerFormatScope?
-    let forget: Bool?
-    let remember: String?
+enum PickerChangeFormatRequest: Encodable, Hashable, Sendable {
+    case remember(expected: PickerFormatScope, format: String)
+    case forget(expected: PickerFormatScope)
+
+    private enum CodingKeys: String, CodingKey {
+        case action = "action"
+        case expected = "expected"
+        case format = "format"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .remember(expected, format):
+            try container.encode("remember", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+            try container.encode(format, forKey: .format)
+        case let .forget(expected):
+            try container.encode("forget", forKey: .action)
+            try container.encode(expected, forKey: .expected)
+        }
+    }
 }
 
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
@@ -517,6 +542,9 @@ struct PickerFormat: Codable, Hashable, Sendable {
     let group: String
     let id: String
     let name: String
+}
+
+struct PickerFormatRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerFormatScope: Codable, Hashable, Sendable {

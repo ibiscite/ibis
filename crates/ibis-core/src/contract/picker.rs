@@ -593,12 +593,23 @@ pub struct PickerFormatScope {
     pub requires_bibliography: bool,
 }
 
+/// Read the session again, with the format scope its destination has now.
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PickerChangeFormatRequest {
-    pub expected: Option<PickerFormatScope>,
-    pub remember: Option<String>,
-    pub forget: Option<bool>,
+pub struct PickerFormatRequest {}
+
+/// Remember or forget the format for the captured destination, if the scope
+/// the shell saw is still current.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerChangeFormatRequest {
+    Remember {
+        expected: PickerFormatScope,
+        format: String,
+    },
+    Forget {
+        expected: PickerFormatScope,
+    },
 }
 
 /// The current user policy for one app, before an operating-system capture.

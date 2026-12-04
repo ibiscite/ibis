@@ -1,0 +1,366 @@
+import SwiftUI
+
+/// The sidebar of panes with search, and the chosen pane beside it.
+struct SettingsRoot: View {
+    @ObservedObject var model: SettingsModel
+    let shortcuts: OpeningShortcuts
+    let loginItem: LoginItem
+    let libraries: LibrarySources
+    let fixLibrary: (PickerFix) -> Void
+    @FocusState private var searchFocus: Bool
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+                .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
+                .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
+        } detail: {
+            SettingsPaneView(pane: model.pane, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                             libraries: libraries, fixLibrary: fixLibrary)
+                .id(model.pane)
+                .modifier(SettingsScale(larger: model.saved?.preferences.largerText == true))
+        }
+        .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
+        .searchFocused($searchFocus)
+        .onSubmit(of: .search) { model.revealHighlighted() }
+        .onChange(of: model.searchFocused) {
+            guard model.searchFocused else { return }
+            searchFocus = true
+            model.searchFocused = false
+        }
+        .navigationTitle(model.pane.title)
+    }
+
+    @ViewBuilder private var sidebar: some View {
+        if model.query.allSatisfy(\.isWhitespace) {
+            List(selection: Binding<SettingsPane?>(get: { model.pane }, set: { if let pane = $0 { model.choose(pane) } })) {
+                ForEach(SettingsPane.allCases.filter { pane in pane.page.groups.contains { $0.rows.contains(where: \.isSupported) } },
+                        id: \.self) { pane in
+                    Label(pane.title, systemImage: pane.symbol).tag(pane)
+                }
+            }
+        } else {
+            let matches = model.matches
+            List(selection: $model.highlighted) {
+                if matches.isEmpty {
+                    Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(NativeInk.quietText)
+                }
+                ForEach(matches) { match in
+                    Button { model.reveal(match) } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(match.title).lineLimit(2)
+                                Text(match.pane.title).font(.caption).foregroundStyle(NativeInk.quietText)
+                            }
+                        } icon: {
+                            Image(systemName: match.pane.symbol)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .tag(match.id)
+                    .accessibilityLabel(Text(match.title))
+                    .accessibilityValue(Text(match.pane.title))
+                }
+            }
+            // Return or a double click on a result, once Tab has moved focus into the list.
+            .contextMenu(forSelectionType: SettingsRowId.self, menu: { _ in }) { _ in model.revealHighlighted() }
+            .accessibilityLabel(Text(PickerWords.text(.settingsSearchResults)))
+        }
+    }
+}
+
+/// Larger Text scales a column's words, controls and spacing together, laid out in the space
+/// that stays visible after scaling. The Mac's own text size is separate.
+private struct SettingsScale: ViewModifier {
+    let larger: Bool
+
+    func body(content: Content) -> some View {
+        let scale: CGFloat = larger ? 1.25 : 1
+        if scale == 1 {
+            content
+        } else {
+            GeometryReader { viewport in
+                content
+                    .frame(width: viewport.size.width / scale, height: viewport.size.height / scale)
+                    .scaleEffect(scale, anchor: .topLeading)
+            }
+            .clipped()
+        }
+    }
+}
+
+/// One pane: a grouped form with a section per declared group.
+private struct SettingsPaneView: View {
+    let pane: SettingsPane
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var shortcuts: OpeningShortcuts
+    @ObservedObject var loginItem: LoginItem
+    @ObservedObject var libraries: LibrarySources
+    let fixLibrary: (PickerFix) -> Void
+    @State private var flashed: SettingsRowId?
+    @FocusState private var focused: SettingsRowId?
+
+    /// Until the engine answers, only rows macOS itself knows can be shown.
+    private func rows(_ group: SettingsGroup) -> [SettingsRow] {
+        group.rows.filter { $0.isSupported && (model.saved != nil || $0.binding == .native(key: .loginItem)) }
+    }
+
+    /// The row a search led to, once this pane shows it.
+    private var revealable: SettingsReveal? {
+        guard let target = model.revealed, pane.page.groups.contains(where: { rows($0).contains { $0.id == target.row } })
+        else { return nil }
+        return target
+    }
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            Form {
+                let saved = model.saved
+                if let problem = model.problem {
+                    Section {
+                        LabeledContent {
+                            if saved == nil { Button(PickerWords.text(.tryAgain)) { model.read() } }
+                        } label: {
+                            Text(problem).foregroundStyle(NativeInk.labelText)
+                        }
+                    }
+                } else if model.busy && saved == nil {
+                    ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+                }
+                if let saved, pane.rawValue == "appearance" {
+                    Section {
+                        AppearancePreview(appearance: saved.preferences.appearance, density: saved.preferences.density)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .accessibilityHidden(true)
+                    }
+                }
+                ForEach(pane.page.groups, id: \.id) { group in
+                    let rows = rows(group)
+                    if !rows.isEmpty {
+                        Section {
+                            ForEach(rows, id: \.id) { row in
+                                SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
+                                                libraries: libraries, fixLibrary: fixLibrary)
+                                    .id(row.id)
+                                    .focused($focused, equals: row.id)
+                                    .listRowBackground(row.id == flashed ? Color.accentColor.opacity(0.15) : nil)
+                            }
+                        } header: {
+                            if let title = group.title {
+                                Text(SettingsDeclaration.text(title)).foregroundStyle(NativeInk.labelText)
+                            }
+                        } footer: {
+                            if let footer = group.footer {
+                                Text(SettingsDeclaration.text(footer)).foregroundStyle(NativeInk.quietText)
+                            }
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            // Waits for the row to exist, so a jump made while Settings still loads lands too.
+            .task(id: revealable) {
+                guard let target = revealable else { return }
+                await Task.yield()
+                withAnimation { scroll.scrollTo(target.row, anchor: .center) }
+                flashed = target.row
+                focused = target.row
+                try? await Task.sleep(for: .seconds(2))
+                withAnimation { flashed = nil }
+                if !Task.isCancelled, model.revealed == target { model.revealed = nil }
+            }
+        }
+    }
+}
+
+/// One declared row, drawn by its kind of control. Its values come from the engine,
+/// or for a native row from macOS, so a new row of an existing kind needs no Swift.
+/// Each row shows its short help line; the longer help is its tooltip.
+private struct SettingsRowView: View {
+    let row: SettingsRow
+    @ObservedObject var model: SettingsModel
+    @ObservedObject var shortcuts: OpeningShortcuts
+    @ObservedObject var loginItem: LoginItem
+    @ObservedObject var libraries: LibrarySources
+    let fixLibrary: (PickerFix) -> Void
+
+    private var title: String { SettingsDeclaration.text(row.label) }
+    private var helpLine: String { SettingsDeclaration.text(row.helpLine) }
+    private var help: String { SettingsDeclaration.text(row.help) }
+    private var locked: Bool { model.busy || shortcuts.saving || libraries.isReplacing }
+    /// The declaration dims a row until the switch it depends on is on.
+    private var dependencyOff: Bool {
+        switch row.enabledWhen {
+        case nil: false
+        case let .on(key): model.saved?.preferences.value(key).isOn != true
+        }
+    }
+
+    var body: some View {
+        content
+            .disabled(locked || dependencyOff)
+            .help(help)
+            .accessibilityIdentifier("ibis.settings.\(row.id.rawValue)")
+    }
+
+    @ViewBuilder private var content: some View {
+        switch row.control {
+        case .toggle:
+            if let isOn {
+                Toggle(isOn: isOn) { label }
+                    .toggleStyle(.switch)
+                    .disabled(row.binding == .native(key: .loginItem) && !loginItem.status.canToggle)
+                if row.binding == .native(key: .loginItem) { LoginItemNotice(item: loginItem) }
+            }
+        case let .choice(_, options, style):
+            if let choice {
+                let picker = Picker(selection: choice) {
+                    ForEach(options, id: \.id) { option in
+                        Text(SettingsDeclaration.text(option.label)).tag(option.id)
+                    }
+                } label: { label }
+                switch style {
+                case .segmented: picker.pickerStyle(.segmented)
+                case .menu: picker.pickerStyle(.menu)
+                }
+            }
+        case .shortcut:
+            if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
+        case .library:
+            library
+        case let .status(states):
+            if let state = statusState(states) { status(state) }
+        case let .action(button):
+            if case let .action(key) = row.binding {
+                LabeledContent {
+                    Button(SettingsDeclaration.text(button)) { perform(key) }
+                } label: { label }
+            }
+        case .text:
+            // No Mac row declares free text yet; it draws once one does.
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder private var label: some View {
+        Text(title).foregroundStyle(NativeInk.labelText)
+        if !helpLine.isEmpty { Text(helpLine).foregroundStyle(NativeInk.quietText) }
+    }
+
+    private var isOn: Binding<Bool>? {
+        switch row.binding {
+        case let .preference(key):
+            Binding(get: { model.saved?.preferences.value(key).isOn ?? false },
+                    set: { model.change(key, .boolean($0)) })
+        case .native(.loginItem):
+            Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
+        case .native, .action, .pickerKey:
+            nil
+        }
+    }
+
+    private var choice: Binding<String>? {
+        guard case let .preference(key) = row.binding else { return nil }
+        return Binding(get: { model.saved?.preferences.value(key).choice ?? "" },
+                       set: { if $0 != model.saved?.preferences.value(key).choice { model.change(key, .string($0)) } })
+    }
+
+    private var shortcutRecorder: some View {
+        let current = shortcuts.active?.label ?? PickerWords.text(.shortcutNotAssigned)
+        let shown = shortcuts.recording ? PickerWords.text(.recordShortcut) : current
+        return LabeledContent {
+            HStack(spacing: 8) {
+                if shortcuts.hasCustomShortcut {
+                    Button(PickerWords.text(.restoreShortcut)) { shortcuts.useDefault() }
+                }
+                Button { shortcuts.beginRecording() } label: {
+                    Text(shown).monospaced(!shortcuts.recording && shortcuts.active != nil).frame(minWidth: 96)
+                }
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(shown))
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if let issue = shortcuts.issue {
+                Text(PickerWords.text(issue)).foregroundStyle(NativeInk.quietText)
+            } else if !helpLine.isEmpty {
+                Text(helpLine).foregroundStyle(NativeInk.quietText)
+            }
+        }
+    }
+
+    /// A picker command's key: press the button and type the new key, or reset it.
+    private func keyRecorder(_ command: PickerActionId) -> some View {
+        let key = model.saved?.keys.first { $0.command == command }
+        let recording = model.recordingKey == command
+        let shown = key?.keys.first.flatMap { PickerActionKey($0)?.glyph } ?? PickerWords.text(.shortcutNotAssigned)
+        return LabeledContent {
+            HStack(spacing: 8) {
+                if key?.custom == true {
+                    Button(PickerWords.text(.restoreShortcut)) { model.setKey(command, nil) }
+                }
+                Button { model.recordKey(for: command) } label: {
+                    Text(recording ? PickerWords.text(.recordShortcut) : shown)
+                        .monospaced(!recording)
+                        .frame(minWidth: 96)
+                }
+                .accessibilityLabel(Text(title))
+                .accessibilityValue(Text(recording ? PickerWords.text(.recordShortcut) : shown))
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            if model.askedKey == command, let refusal = model.saved?.keyRefusal {
+                Text(refusal).foregroundStyle(NativeInk.quietText)
+            } else if !helpLine.isEmpty {
+                Text(helpLine).foregroundStyle(NativeInk.quietText)
+            }
+        }
+    }
+
+    /// The saved library with the engine's status line and its one fix, or a way to replace it.
+    private var library: some View {
+        let fix = libraries.saved?.fix
+        let title = fix?.label ?? PickerWords.text(libraries.saved == nil ? .choose : .settingsReplaceLibrary)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 12) {
+                SettingsLibrarySources(libraries: libraries)
+                Button(title) { fixLibrary(fix?.id ?? .chooseLibrary) }.fixedSize()
+            }
+            if libraries.isReplacing { ProgressView().controlSize(.small) }
+        }
+    }
+
+    /// The state macOS reports for a native status row.
+    private func statusState(_ states: [SettingsStatusState]) -> SettingsStatusState? {
+        let id: String? = switch row.binding {
+        case .native(.pasteAccess):
+            model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+        default: nil
+        }
+        return states.first { $0.id == id }
+    }
+
+    /// A status in the engine's words, with its one action while one is due.
+    private func status(_ state: SettingsStatusState) -> some View {
+        LabeledContent {
+            if let action = state.action {
+                Button(SettingsDeclaration.text(action.label)) { perform(action.id) }
+            }
+        } label: {
+            Text(title).foregroundStyle(NativeInk.labelText)
+            Text(SettingsDeclaration.text(state.text)).foregroundStyle(NativeInk.quietText)
+        }
+    }
+
+    private func perform(_ action: SettingsAction) {
+        switch action {
+        case .allowPaste: model.openPasteAccess()
+        case .chooseLibrary: fixLibrary(.chooseLibrary)
+        // The Updates rows stay hidden until the Mac draws its updater.
+        case .checkForUpdates, .restartToUpdate: break
+        }
+    }
+}

@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ibis</title>
+  <style>
+    :root { color-scheme: light dark; font: 1rem system-ui, sans-serif; }
+    body { margin: 1rem; }
+    form { display: grid; gap: .5rem; }
+    input, button { font: inherit; max-width: 100%; }
+    output { display: block; margin-top: .75rem; }
+  </style>
+  <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+  <script type="module" src="./taskpane.mjs"></script>
+</head>
+<body>
+  <form>
+    <label>Style <input name="style" placeholder="apa"></label>
+    <label>Citation key <input name="key"></label>
+    <label>Page <input name="page"></label>
+    <button name="command" value="insert" disabled>Insert citation</button>
+    <button name="command" value="bibliography" disabled>Insert bibliography</button>
+    <button name="command" value="refresh" disabled>Refresh</button>
+  </form>
+  <output role="status" aria-live="polite"></output>
+</body>
+</html>

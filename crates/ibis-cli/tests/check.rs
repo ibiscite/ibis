@@ -82,8 +82,9 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(status, 1, "{stdout}{stderr}");
     assert_eq!(
         stdout,
-        "5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 1.\n"
+        "5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
+         5:49\tghost\tNo open library has this key\n\
+         Citations read: 4. Keys: 3. Problems: 2.\n"
     );
 
     let (status, stdout, stderr) = project.run(&["check", "draft.md", "--quotes"]);
@@ -91,9 +92,10 @@ fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     assert_eq!(
         stdout,
         "3:46\tatlas2026\tThe quotation is not on the cited page; it is on 2\n\
+         5:31\tokafor2018\tThe quotation is cited without a page or other locator\n\
          5:31\tokafor2018\tThe cited reference has no attachment whose text could be read\n\
          5:49\tghost\tNo open library has this key\n\
-         Citations read: 4. Keys: 3. Problems: 3.\n"
+         Citations read: 4. Keys: 3. Problems: 4.\n"
     );
     // The manuscript's text and the attachment's never reach the report.
     assert!(!stdout.contains("door") && !stdout.contains("Invented page"));
