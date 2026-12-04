@@ -1,0 +1,326 @@
+use super::*;
+use ibis_core::contract::LocatorTerm;
+
+const LIBRARY: &str = "\
+@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
+@article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
+";
+
+fn open(library: Option<&str>) -> (Engine, tempfile::TempDir) {
+    let folder = tempfile::tempdir().unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    if let Some(library) = library {
+        let path = folder.path().canonicalize().unwrap().join("refs.bib");
+        std::fs::write(&path, library).unwrap();
+        engine.open_file(&path, &Cancellation::default()).unwrap();
+    }
+    (engine, folder)
+}
+
+/// A document Word gave back after Zotero refreshed it (`fixtures/zotero/word`).
+fn word_fixture(name: &str) -> FieldsRequest {
+    let path = format!("{}/../../fixtures/zotero/word/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: Some(fixture["prefs"].as_str().unwrap().into()),
+        style: None,
+        fields: serde_json::from_value(fixture["fields"].clone()).unwrap(),
+    }
+}
+
+fn answer(engine: &Engine, request: &FieldsRequest) -> FieldsAnswer {
+    match engine.document_fields(request, &Cancellation::default()).unwrap() {
+        FieldsResult::Refreshed(answer) => answer,
+        FieldsResult::Refused(refusal) => panic!("refused: {refusal:?}"),
+    }
+}
+
+fn refused(engine: &Engine, request: &FieldsRequest) -> FieldsRefusal {
+    match engine.document_fields(request, &Cancellation::default()).unwrap() {
+        FieldsResult::Refused(refusal) => refusal,
+        FieldsResult::Refreshed(answer) => panic!("refreshed: {answer:?}"),
+    }
+}
+
+fn field(id: &str, note: u32, set: Option<FieldSet>) -> Field {
+    Field {
+        id: id.into(),
+        code: String::new(),
+        text: String::new(),
+        note,
+        set,
+    }
+}
+
+fn cite(key: &str, page: Option<&str>) -> FieldCite {
+    FieldCite {
+        item: ItemSelector::Key(key.into()),
+        locator: page.map(|page| Locator {
+            term: LocatorTerm::Page,
+            value: page.into(),
+        }),
+        prefix: String::new(),
+        suffix: String::new(),
+        suppress_author: false,
+    }
+}
+
+/// The client's side: write each edit, as Word would hold it.
+fn apply(request: &mut FieldsRequest, answer: &FieldsAnswer) {
+    request.prefs = Some(answer.prefs.clone());
+    request.style = None;
+    for edit in &answer.edits {
+        let field = request.fields.iter_mut().find(|field| field.id == edit.id).unwrap();
+        assert_eq!(field.code, edit.expect);
+        field.code = edit.code.clone();
+        field.text = edit.text.trim_end_matches('\n').replace('\n', "\r");
+        field.set = None;
+    }
+}
+
+fn code_json(code: &str) -> Value {
+    let start = code.find('{').unwrap();
+    let (json, _) = first_json(&code[start..]).unwrap();
+    json
+}
+
+#[test]
+fn a_new_document_gets_zotero_fields_and_preferences() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![
+            field("one", 0, Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))]))),
+            field(
+                "two",
+                0,
+                Some(FieldSet::Citation(vec![cite("fen2023", None), cite("vale2024", None)])),
+            ),
+            field("bib", 0, Some(FieldSet::Bibliography)),
+        ],
+    };
+    let first = answer(&engine, &request);
+    assert!(!first.notes);
+    assert!(first.prefs.contains(r#"<style id="http://www.zotero.org/styles/apa""#));
+    assert!(first.prefs.contains(r#"<pref name="fieldType" value="Field"/>"#));
+    assert_eq!(first.edits.len(), 3);
+    let one = &first.edits[0];
+    assert_eq!(one.text, "(Vale, 2024, p. 7)");
+    assert!(one.code.starts_with(" ADDIN ZOTERO_ITEM CSL_CITATION {"));
+    assert!(one.code.ends_with("} "));
+    let json = code_json(&one.code);
+    assert_eq!(json["properties"]["plainCitation"], "(Vale, 2024, p. 7)");
+    assert_eq!(json["properties"]["noteIndex"], 0);
+    let item = &json["citationItems"][0];
+    assert_eq!(item["locator"], "7");
+    assert_eq!(item["label"], "page");
+    assert_eq!(item["itemData"]["title"], "Lanterns of the North");
+    assert!(item["uris"][0].as_str().unwrap().starts_with("urn:ibis:"));
+    // One work keeps one URI wherever it is cited.
+    let two = code_json(&first.edits[1].code);
+    assert_eq!(two["citationItems"][1]["uris"], item["uris"]);
+    assert_eq!(first.edits[1].text, "(Fen, 2023; Vale, 2024)");
+    let bibliography = &first.edits[2];
+    assert_eq!(
+        bibliography.code,
+        r#" ADDIN ZOTERO_BIBL {"uncited":[],"omitted":[],"custom":[]} CSL_BIBLIOGRAPHY "#
+    );
+    assert_eq!(bibliography.paragraphs.len(), 2);
+    assert!(bibliography.hanging_indent);
+    assert!(bibliography.text.starts_with("Fen, R. (2023)."));
+
+    // Written back, the document is settled: a second refresh, with no
+    // library open, changes nothing.
+    apply(&mut request, &first);
+    let (bare, _bare_folder) = open(None);
+    let again = answer(&bare, &request);
+    assert_eq!(again.edits, vec![]);
+    assert_eq!(again.prefs, first.prefs);
+}
+
+#[test]
+fn a_locator_edit_keeps_the_citation_and_refreshes_its_text() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = FieldsRequest {
+        app: FieldsApp::Word,
+        prefs: None,
+        style: Some("apa".into()),
+        fields: vec![field(
+            "one",
+            0,
+            Some(FieldSet::Citation(vec![cite("vale2024", Some("7"))])),
+        )],
+    };
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    let id = code_json(&request.fields[0].code)["citationID"].clone();
+    request.fields[0].set = Some(FieldSet::Citation(vec![cite("vale2024", Some("41"))]));
+    let edited = answer(&engine, &request);
+    assert_eq!(edited.edits.len(), 1);
+    assert_eq!(edited.edits[0].text, "(Vale, 2024, p. 41)");
+    assert_eq!(code_json(&edited.edits[0].code)["citationID"], id);
+}
+
+#[test]
+fn zotero_refreshed_word_documents_refresh_without_changes() {
+    let (engine, _folder) = open(None);
+    // Two documents written in Zotero's format by hand, and two Ibis wrote
+    // through `plugins/word/mac.mjs`, each refreshed by Zotero in real Word.
+    for name in ["apa", "notes", "ibis-apa", "ibis-notes"] {
+        let request = word_fixture(name);
+        let answer = answer(&engine, &request);
+        assert_eq!(answer.prefs, request.prefs.clone().unwrap(), "{name}");
+        assert_eq!(answer.kept, vec![], "{name}");
+        // Ibis writes the citations exactly as Zotero did; only the
+        // bibliography, which Word reads back as one line, may differ.
+        assert!(
+            answer.edits.iter().all(|edit| edit.code.contains("ZOTERO_BIBL")),
+            "{name}: {:?}",
+            answer.edits
+        );
+        assert_eq!(answer.notes, name.ends_with("notes"));
+    }
+}
+
+#[test]
+fn a_note_style_numbers_notes_and_shortens_a_repeated_reference() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("notes");
+    let mut repeat = request.fields[0].clone();
+    repeat.id = "c3".into();
+    repeat.note = 3;
+    repeat.code = repeat.code.replace("IbisCit1", "Repeat");
+    repeat.text = String::new();
+    // Refreshed by Ibis, a fresh field shows nothing yet.
+    repeat.code = repeat.code.replace(r#""plainCitation":"#, r#""ignored":"#);
+    request.fields.insert(2, repeat);
+    let answer = answer(&engine, &request);
+    let edit = answer.edits.iter().find(|edit| edit.id == "c3").unwrap();
+    assert_eq!(edit.text, "Quill, “Lantern Signals in Tidal Estuaries.”");
+    assert_eq!(code_json(&edit.code)["properties"]["noteIndex"], 3);
+}
+
+#[test]
+fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.fields[0].text = "(Quill, 2019, as reworded)".into();
+    request.fields[1].code = request.fields[1]
+        .code
+        .replace(r#""noteIndex":1"#, r#""noteIndex":1,"dontUpdate":true"#);
+    let answer = answer(&engine, &request);
+    assert_eq!(
+        answer.kept,
+        vec![
+            KeptField {
+                id: "c1".into(),
+                reason: KeptReason::Edited
+            },
+            KeptField {
+                id: "c2".into(),
+                reason: KeptReason::DontUpdate
+            },
+        ]
+    );
+    assert!(answer.edits.iter().all(|edit| edit.id == "bib"));
+}
+
+#[test]
+fn a_copied_citation_gets_its_own_id_and_a_restyle_rewrites_every_citation() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let mut copy = request.fields[0].clone();
+    copy.id = "copy".into();
+    request.fields.insert(1, copy);
+    request.style = Some("chicago-author-date".into());
+    let answer = answer(&engine, &request);
+    assert!(
+        answer
+            .prefs
+            .contains(r#"<style id="http://www.zotero.org/styles/chicago-author-date""#)
+    );
+    let ids: Vec<_> = answer
+        .edits
+        .iter()
+        .filter(|edit| edit.id != "bib")
+        .map(|edit| code_json(&edit.code)["citationID"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    assert_eq!(ids[0], "IbisCit1");
+    assert_ne!(ids[1], "IbisCit1");
+    assert_eq!(answer.edits[0].text, "(Quill 2019)");
+}
+
+#[test]
+fn libreoffice_marks_keep_their_ending() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    request.app = FieldsApp::Libreoffice;
+    for field in &mut request.fields {
+        field.code = format!("{} RNDinvented1", field.code.trim().trim_start_matches("ADDIN "));
+    }
+    request.style = Some("chicago-author-date".into());
+    let answer = answer(&engine, &request);
+    let edit = answer.edits.iter().find(|edit| edit.id == "c1").unwrap();
+    assert!(edit.code.starts_with("ZOTERO_ITEM CSL_CITATION {"));
+    assert!(edit.code.ends_with("} RNDinvented1"));
+}
+
+#[test]
+fn what_cannot_be_read_or_cited_is_refused_by_name() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = word_fixture("apa");
+    request.prefs = None;
+    assert_eq!(refused(&engine, &request), FieldsRefusal::NoStyle);
+    request.style = Some("not-a-carried-style".into());
+    assert_eq!(
+        refused(&engine, &request),
+        FieldsRefusal::UnknownStyle("not-a-carried-style".into())
+    );
+    let mut request = word_fixture("apa");
+    request.fields[1].code = " ADDIN ZOTERO_ITEM CSL_CITATION {not json ".into();
+    assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
+    let mut request = word_fixture("apa");
+    request.fields[1].id = "c1".into();
+    assert_eq!(refused(&engine, &request), FieldsRefusal::SameId("c1".into()));
+    let mut request = word_fixture("apa");
+    request
+        .fields
+        .push(field("new", 0, Some(FieldSet::Citation(vec![cite("missing", None)]))));
+    assert_eq!(
+        refused(&engine, &request),
+        FieldsRefusal::Reference {
+            field: "new".into(),
+            problem: KeyProblem::Missing
+        }
+    );
+}
+
+#[test]
+fn formatted_citations_are_rtf_as_zotero_writes_them() {
+    let italic = DisplayRun {
+        italic: true,
+        ..plain_run("Paper Harbours")
+    };
+    assert_eq!(
+        rtf(&[plain_run("“A” {x} \\ "), italic]),
+        "\\uc0\\u8220{}A\\uc0\\u8221{} \\{x\\} \\\\ {\\i{}Paper Harbours}"
+    );
+}
+
+/// The CLI and app reach the method through the daemon, which reads the
+/// reply back: an edit has to survive the trip.
+#[test]
+fn a_reply_crosses_the_daemon() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let params = json!({"app":"word","style":"apa","fields":[{"id":"b1","code":" ADDIN ZOTERO_ITEM CSL_CITATION {} ","text":"","note":0,"set":{"citation":[{"item":{"by":"key","value":"fen2023"}}]}}]});
+    let reply = engine
+        .reply(crate::Method::Fields, &params, &Cancellation::default())
+        .unwrap()
+        .data;
+    let back: crate::Reply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
+    assert!(matches!(back, crate::Reply::Fields(FieldsResult::Refreshed(answer)) if answer.edits.len() == 1));
+}

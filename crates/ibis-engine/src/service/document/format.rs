@@ -196,6 +196,7 @@ impl Engine {
             &resolved,
             office_request(&request.style, request.output_locale.as_deref(), items),
             &clusters,
+            &vec![0; clusters.len()],
             cancel,
         )?;
         let formatted = match answer {
@@ -273,12 +274,13 @@ impl Engine {
         resolved: &ibis_csl::ResolvedOutput,
         request: CitationRequest,
         clusters: &[Vec<usize>],
+        notes: &[u32],
         cancel: &Cancellation,
     ) -> Result<ibis_csl::DocumentAnswer, EngineError> {
         let formatter = self.formatting.formatter()?;
         cancel.check()?;
         let task = formatter
-            .submit_document(snapshot, &request, resolved, clusters)
+            .submit_document(snapshot, &request, resolved, clusters, notes)
             .map_err(formatter_error)?;
         let _registration = cancel.track(task.cancellation())?;
         let answer = task.wait_document();

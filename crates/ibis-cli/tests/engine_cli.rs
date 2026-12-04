@@ -43,10 +43,11 @@ fn file_flags_accumulate_across_positions_and_ignore_duplicates() -> Result<(), 
 
 #[test]
 fn every_method_is_listed_and_json_usage_errors_are_envelopes() {
-    // `records` is `cite --records` on the command line.
+    // `records` is `cite --records` on the command line, and `fields` is for
+    // document clients, through `ibis call`.
     for method in ibis_engine::Method::ALL
         .into_iter()
-        .filter(|method| *method != ibis_engine::Method::Records)
+        .filter(|method| !matches!(method, ibis_engine::Method::Records | ibis_engine::Method::Fields))
     {
         let help = ibis(&[method.as_str(), "--help"]);
         assert!(help.status.success(), "{}", method.as_str());

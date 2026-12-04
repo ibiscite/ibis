@@ -268,7 +268,10 @@ private final class SettingsHostWindow: NSWindow {
         contentMinSize = NSSize(width: 640, height: 400)
         titlebarAppearsTransparent = true
         // A toolbar, as System Settings has, so the sidebar floats beside the content.
-        toolbar = NSToolbar(identifier: "Settings")
+        // Icons only: the default mode keeps a band for item labels above the first group.
+        let toolbar = NSToolbar(identifier: "Settings")
+        toolbar.displayMode = .iconOnly
+        self.toolbar = toolbar
         toolbarStyle = .unified
     }
 

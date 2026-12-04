@@ -25,6 +25,27 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 package="$root/native/macos"
 app="$root/target/native-macos/Ibis.app"
+# A local build signs with this Mac's own pinned identity when
+# scripts/macos-local-signing.sh has set one up, so macOS keeps the
+# Accessibility grant across rebuilds. CI and other Macs sign ad hoc; Preview
+# re-signs published builds with the Nightly identity (docs/code-signing.md).
+identity=${IBIS_MACOS_SIGN_IDENTITY:-}
+if [[ -z "$identity" && -z "${CI:-}" && -n "${HOME:-}" ]]; then
+  dev="$HOME/Library/Application Support/IbisDev"
+  keychain="$HOME/Library/Keychains/ibis-dev.keychain-db"
+  if [[ -r "$dev/sign-identity" ]]; then
+    identity=$(tr -d '[:space:]' < "$dev/sign-identity")
+    if [[ -n "$identity" && -r "$dev/keychain-password.txt" && -e "$keychain" ]]; then
+      # A dedicated keychain locks at logout; it holds only this throwaway identity.
+      security unlock-keychain -p "$(<"$dev/keychain-password.txt")" "$keychain" || true
+    fi
+    if [[ -n "$identity" ]] && ! security find-identity -p codesigning | grep -qi "$identity"; then
+      printf 'The local signing identity %s is missing; signing ad hoc, so Accessibility must be granted again.\n' "$identity" >&2
+      identity=''
+    fi
+  fi
+fi
+identity=${identity:--}
 if [[ "$mode" == shots ]]; then
   out='' only='' before=''
   while [[ $# -gt 0 ]]; do
@@ -211,9 +232,9 @@ if [[ "$mode" == package || "$mode" == package-app ]]; then
       plutil -insert IbisReleaseNotes -json "$notes" "$plist"
     fi
   fi
-  codesign --force --sign - "$app/Contents/MacOS/ibis"
+  codesign --force --sign "$identity" "$app/Contents/MacOS/ibis"
 fi
-codesign --force --sign - "$app"
+codesign --force --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 printf 'Built %s\n' "$app"
 

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delight-view"
+description = "Enables the delight_view command without any pre-configured scope."
+commands.allow = ["delight_view"]
+
+[[permission]]
+identifier = "deny-delight-view"
+description = "Denies the delight_view command without any pre-configured scope."
+commands.deny = ["delight_view"]

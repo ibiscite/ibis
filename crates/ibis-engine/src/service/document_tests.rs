@@ -194,7 +194,7 @@ fn formatting_detects_the_same_file_by_checked_handle_identity() {
 #[test]
 fn document_copy_keeps_the_file_created_between_staging_and_commit() {
     use super::copy::BEFORE_COMMIT;
-    use super::{FormatRefusal, FormatRequest, FormatResult, WordEdit, WordError, WordSelection};
+    use super::{FormatRefusal, FormatRequest, FormatResult};
     use std::io::Cursor;
     use zip::write::SimpleFileOptions;
 
@@ -248,27 +248,6 @@ fn document_copy_keeps_the_file_created_between_staging_and_commit() {
     );
     assert_eq!(std::fs::read(formatted).unwrap(), COMPETING);
 
-    let edited = input.with_file_name("edited.docx");
-    BEFORE_COMMIT.set(Some(occupy));
-    assert!(matches!(
-        fixture.engine.word_document(
-            &input,
-            &edited,
-            WordEdit::Start {
-                style: "apa".into(),
-                citations: BTreeMap::from([(
-                    "first".into(),
-                    WordSelection {
-                        item: ItemSelector::Key("vale2024".into()),
-                        locator: None
-                    },
-                )]),
-            },
-            &cancel,
-        ),
-        Err(WordError::OutputExists)
-    ));
-    assert_eq!(std::fs::read(edited).unwrap(), COMPETING);
     assert_eq!(std::fs::read(input).unwrap(), original);
 }
 

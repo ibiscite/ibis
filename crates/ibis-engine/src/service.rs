@@ -42,9 +42,10 @@ mod reading;
 mod share;
 mod shorthand;
 pub use document::{
-    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Finding, FormatIssue,
-    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
-    Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
+    CheckRequest, CheckResult, Checked as DocumentChecked, ExportRequest, ExportResult, Field, FieldCite, FieldEdit,
+    FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest, FieldsResult, Finding, FormatIssue,
+    FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, KeptField, KeptReason,
+    Problem as DocumentProblem, Read as DocumentRead, Which,
 };
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
@@ -223,6 +224,7 @@ pub enum Reply {
     Read(health::Checked<ReadResult>),
     FindIn(health::Checked<FindInResult>),
     Share(health::Checked<ShareResult>),
+    Fields(FieldsResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Schema(Vec<answers::MethodSchema>),
