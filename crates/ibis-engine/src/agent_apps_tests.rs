@@ -358,6 +358,37 @@ fn codex_and_chatgpt_share_one_config_edited_in_place() {
     );
 }
 
+/// An inline `mcp_servers` map stays inline, and Windows line endings stay
+/// Windows line endings.
+#[test]
+fn codex_inline_servers_and_crlf_files_keep_their_form() {
+    let home = AgentHome::new().unwrap();
+    let path = home.root.join(".codex").join("config.toml");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "mcp_servers = { other = { command = \"invented\" } }\n").unwrap();
+    let app = plan(&home, &["codex"]).remove(0);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.starts_with("mcp_servers = { other = { command = \"invented\" }, ibis = {"),
+        "{written}"
+    );
+    assert_eq!(plan(&home, &["codex"]).remove(0).state, AgentAppState::Connected);
+    assert_eq!(
+        plan(&home, &["codex"]).remove(0).disconnect(&home, true, false).outcome,
+        Outcome::Removed
+    );
+    assert!(!fs::read_to_string(&path).unwrap().contains("ibis"));
+
+    let original = "# invented\r\nmodel = \"\"\"\r\ntwo\r\nlines\"\"\"\r\n";
+    fs::write(&path, original).unwrap();
+    let app = plan(&home, &["codex"]).remove(0);
+    assert_eq!(app.connect(&home, true, false, false).outcome, Outcome::Connected);
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(written.starts_with(original), "{written:?}");
+    assert!(!written.replace("\r\n", "").contains('\n'), "{written:?}");
+}
+
 /// Copilot in VS Code reads the portable file, with every tool on.
 #[test]
 fn vs_code_gets_the_copilot_file_with_every_tool() {

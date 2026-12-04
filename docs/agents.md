@@ -158,7 +158,7 @@ Merge this entry into Copilot's `~/.copilot/mcp-config.json` (or
 {"mcpServers":{"ibis":{"type":"stdio","command":"ibis","args":["mcp","--app-libraries"],"tools":["*"]}}}
 ```
 
-Or use [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) and confirm in VS Code.
+Or use [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522ibis%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522ibis%2522%252C%2522args%2522%253A%255B%2522mcp%2522%252C%2522--app-libraries%2522%255D%257D) and confirm in VS Code; the link adds it to VS Code's own MCP settings instead.
 
 ### Gemini CLI
 

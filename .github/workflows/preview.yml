@@ -936,6 +936,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      attestations: read
       id-token: write
     env:
       PUBLISHER: v1.8.21
@@ -952,15 +953,18 @@ jobs:
         with:
           node-version: 26
 
-      # The entry names the bundles as published, so their digests are the
-      # release's, read back after publication.
-      - name: Write the registry entry from the published bundles
+      # The entry names the bundle as published, so its digest is the
+      # release's, read back after publication and checked to be this run's.
+      - name: Write the registry entry from the published bundle
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          SOURCE_SHA: ${{ github.sha }}
         run: |
-          gh release download "$TAG" --repo "$REPO" --pattern 'ibis-mcp-*.mcpb' --dir bundles
+          gh release download "$TAG" --repo "$REPO" --pattern ibis-mcp-macOS.mcpb --dir bundles
+          gh attestation verify bundles/ibis-mcp-macOS.mcpb --repo "$REPO" --source-ref "refs/tags/$TAG" \
+            --source-digest "$SOURCE_SHA" --signer-workflow "$REPO/.github/workflows/preview.yml"
           node scripts/mcpb.mjs server "${TAG#v}" bundles > server.json
           cat server.json
 

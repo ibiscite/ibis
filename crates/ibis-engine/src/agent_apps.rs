@@ -839,31 +839,41 @@ fn edit_toml(path: &Path, command: Option<&str>) -> Result<(), String> {
     edit_file(path, |text| {
         let mut document: toml_edit::DocumentMut =
             text.parse().map_err(|_| "its config.toml can't be read".to_owned())?;
-        let servers = document
-            .entry("mcp_servers")
-            .or_insert_with(|| {
-                let mut table = toml_edit::Table::new();
-                table.set_implicit(true);
-                toml_edit::Item::Table(table)
-            })
-            .as_table_mut()
-            .ok_or_else(|| "its mcp_servers setting is not a table".to_owned())?;
-        match command {
-            Some(command) => {
+        let servers = document.entry("mcp_servers").or_insert_with(|| {
+            let mut table = toml_edit::Table::new();
+            table.set_implicit(true);
+            toml_edit::Item::Table(table)
+        });
+        let args = || ARGS.into_iter().collect::<toml_edit::Array>();
+        // `mcp_servers = { ... }` is as valid as `[mcp_servers]`; keep its form.
+        match (servers, command) {
+            (toml_edit::Item::Table(servers), Some(command)) => {
                 let mut table = toml_edit::Table::new();
                 table.insert("command", toml_edit::value(command));
-                table.insert("args", toml_edit::value(ARGS.into_iter().collect::<toml_edit::Array>()));
+                table.insert("args", toml_edit::value(args()));
                 servers.insert(COMMAND, toml_edit::Item::Table(table));
             }
-            None => {
-                servers.remove(COMMAND);
+            (toml_edit::Item::Value(toml_edit::Value::InlineTable(servers)), Some(command)) => {
+                let mut table = toml_edit::InlineTable::new();
+                table.insert("command", command.into());
+                table.insert("args", toml_edit::Value::Array(args()));
+                servers.insert(COMMAND, toml_edit::Value::InlineTable(table));
             }
+            (servers, None) if servers.is_table_like() => {
+                if let Some(servers) = servers.as_table_like_mut() {
+                    servers.remove(COMMAND);
+                }
+            }
+            _ => return Err("its mcp_servers setting is not a table".to_owned()),
         }
-        let mut written = document.to_string();
-        if text.contains("\r\n") && !written.contains("\r\n") {
-            written = written.replace('\n', "\r\n");
-        }
-        Ok(written)
+        let written = document.to_string();
+        // A file with Windows line endings throughout keeps them throughout.
+        let crlf = text.contains("\r\n") && !text.replace("\r\n", "").contains('\n');
+        Ok(if crlf {
+            written.replace("\r\n", "\n").replace('\n', "\r\n")
+        } else {
+            written
+        })
     })
 }
 

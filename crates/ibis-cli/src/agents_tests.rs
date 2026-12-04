@@ -39,10 +39,7 @@ fn status_and_dry_run_keep_the_terminal_and_json_report_bytes() {
     let status = status.ok().unwrap();
     assert_eq!(questions, "");
     assert_eq!(status.exit_code, ExitCode::Ok);
-    assert_eq!(
-        status.text.unwrap(),
-        "Cursor not connected: run: ibis agents setup"
-    );
+    assert_eq!(status.text.unwrap(), "Cursor not connected: run: ibis agents setup");
     assert_eq!(
         serde_json::to_string(&status.data).unwrap(),
         r#"{"action":"status","apps":[{"detail":"run: ibis agents setup","id":"cursor","name":"Cursor","outcome":"not-connected"}],"dry_run":false,"ibis_on_path":true,"server":{"args":["mcp","--app-libraries"],"command":"ibis"}}"#
