@@ -19,7 +19,7 @@ script-check tools on Ubuntu.
 
 ## Working in parallel
 
-Agents run at the same time on different issues. Stay inside your area's paths, finish overlapping PRs first and follow the shared-file rules.
+Agents run at the same time on different issues, one writing agent per lane ([0076](decisions/0076-lanes-and-thin-clients.md)). At most two agents touch shared picker, clipboard, IPC or settings code at once. One pull request does one item. A red main stops every lane until it is fixed. Stay inside your area's paths, finish overlapping PRs first and follow the shared-file rules.
 
 ### Areas
 
