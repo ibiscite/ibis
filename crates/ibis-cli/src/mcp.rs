@@ -567,7 +567,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                         tool,
                         &elicit::trial(&arguments, &missing),
                         cancel,
-                        None,
+                        session.submission.as_deref(),
                         None,
                     );
                     if trial["isError"] == true {

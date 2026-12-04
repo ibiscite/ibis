@@ -3,7 +3,6 @@
 //! agent cites without one. Clients that cannot show a form, and older
 //! revisions, get cite's refusal to relay instead.
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 
 const KEY: &str = "locator-";
 const STALE: &str = "Invalid params: requestState does not belong to this request";
@@ -124,10 +123,9 @@ fn fingerprint(arguments: &Value) -> String {
     }
     let mut text = String::new();
     canonical(arguments, &mut text);
-    Sha256::digest(text.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    ibis_core::contract::Fingerprint::of_bytes(text.as_bytes())
+        .as_str()
+        .to_owned()
 }
 
 /// A retry's arguments with the person's answers, this round's and those
