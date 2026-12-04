@@ -744,7 +744,8 @@ def generated_files(root):
 
 def drift(source, generated):
     changed = []
-    for name in sorted(generated_files(source) | generated_files(generated)):
+    # Sort by text so the order is the same on Windows, whose paths compare case-insensitively.
+    for name in sorted(generated_files(source) | generated_files(generated), key=lambda path: path.as_posix()):
         before, after = source / name, generated / name
         if before.is_symlink() or after.is_symlink() or not before.is_file() or not after.is_file() or before.read_bytes() != after.read_bytes():
             changed.append(name.as_posix())
