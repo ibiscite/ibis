@@ -28,7 +28,7 @@ struct SettingsCapabilities: Equatable {
 
     func supports(_ row: SettingsRow) -> Bool {
         switch row.capability.rawValue {
-        case "always", "native-paste", "login-item", "picker-appearance": true
+        case "always", "native-paste", "login-item", "picker-appearance", "settings-file": true
         case "updates": updates
         default: false
         }
@@ -82,4 +82,12 @@ extension SettingsControl {
     var options: [SettingsOption] {
         if case let .choice(_, options, _) = self { options } else { [] }
     }
+}
+
+extension SettingsDeclaration {
+    /// Text sizes in the order the Text size row lists them, smallest first.
+    static let textSizes: [TextSize] = {
+        guard case let .choice(_, options, _) = textSize.control else { return [] }
+        return options.compactMap { TextSize(rawValue: $0.id) }
+    }()
 }

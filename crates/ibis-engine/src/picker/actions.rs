@@ -1,7 +1,7 @@
 use super::{problem_status, word};
 use crate::outputs;
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::ZoteroPresence;
+use ibis_core::contract::settings::{TextSize as Size, ZoteroPresence};
 use ibis_core::contract::{ItemRef, Language};
 use ibis_core::destination::FormatFrom;
 
@@ -31,6 +31,7 @@ pub(super) struct ScreenInput<'a> {
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<String>>,
+    pub text_size: Size,
 }
 
 impl ScreenInput<'_> {
@@ -79,7 +80,11 @@ impl ScreenInput<'_> {
             .library_problem
             .is_some_and(|problem| problem.fix == Some(PickerFix::OpenZotero));
         let can_format = ready && self.scope.is_some_and(|scope| !scope.requires_bibliography);
-        let text_percent = self.presentation.text_percent.max(100);
+        let (larger, smaller, reset) = (
+            self.text_size != Size::Larger,
+            self.text_size != Size::Smaller,
+            self.text_size != Size::Default,
+        );
         let toggle = self
             .entries
             .iter()
@@ -119,9 +124,9 @@ impl ScreenInput<'_> {
             (LocateLibrary, w(PickerFix::LocateLibrary.label_id()), "palette-library", locate, NoMissingFile),
             (ChooseLibrary, w(PickerFix::ChooseLibrary.label_id()), "palette-library", true, LibraryRequired),
             (Reload, w(PickerFix::ReloadLibrary.label_id()), "palette-library", self.library.is_some(), LibraryRequired),
-            (LargerText, w("picker-native-text-larger"), "palette-ibis", text_percent < 200, TextSize),
-            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", text_percent > 100, TextSize),
-            (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", text_percent != 100, TextSize),
+            (LargerText, w("picker-native-text-larger"), "palette-ibis", larger, TextSize),
+            (SmallerText, w("picker-native-text-smaller"), "palette-ibis", smaller, TextSize),
+            (ResetTextSize, w("picker-native-text-reset"), "palette-ibis", reset, TextSize),
             (Settings, w("app-tray-settings"), "palette-ibis", true, LibraryRequired),
             (Actions, w("palette-actions-title"), "", true, LibraryRequired),
             (Copy, copy, "", self.can_deliver, NoCitation),

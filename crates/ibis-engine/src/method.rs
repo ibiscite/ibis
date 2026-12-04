@@ -9,7 +9,7 @@ use crate::service::{
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::{SettingsChangeRequest, SettingsReadRequest, SettingsResult};
+use ibis_core::contract::settings::{SettingsChangeRequest, SettingsFileRequest, SettingsReadRequest, SettingsResult};
 use ibis_core::contract::{CitationRequest, CitationResult, EngineError, ErrorCode, FormDetails, SnapshotObject};
 use ibis_sources::SourceCapability;
 use schemars::{JsonSchema, schema_for};
@@ -446,6 +446,8 @@ rows! {
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { turn: Change }
         /// Settings rows matching typed words, ranked the same on every system.
         SettingsSearch "settings/search": crate::settings::declaration::SearchRequest => crate::settings::declaration::SearchResult { turn: Read }
+        /// The settings file, made if missing, and a note when Ibis cannot use it.
+        SettingsFile "settings/file": SettingsFileRequest => ibis_core::contract::settings::SettingsFile { turn: Read }
         /// The diagnostics report, with the shell's own facts.
         Diagnostics "diagnostics/report": DiagnosticsRequest => DiagnosticsReport { turn: Read }
     }

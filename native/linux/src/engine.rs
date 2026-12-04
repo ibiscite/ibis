@@ -7,7 +7,8 @@ use ibis_core::contract::picker::{
     PickerScreen, PickerState, PickerWhyFormat, PickerWhyFormatRequest, ShellError,
 };
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, SettingsChangeRequest, SettingsReadRequest, SettingsResult,
+    Preference, PreferenceValue, SettingsChangeRequest, SettingsFile, SettingsFileRequest, SettingsReadRequest,
+    SettingsResult,
 };
 use ibis_engine::{ShellRow, catalogue, protocol, shell_methods};
 use serde::Serialize;
@@ -68,6 +69,8 @@ pub enum Turn {
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
+    OpenSettingsFile,
+    ResetSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -81,6 +84,8 @@ pub enum Turn {
 pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Settings(SettingsResult),
+    /// The settings file is there for its editor, even when it cannot be read.
+    SettingsFile(SettingsFile),
     State(Box<PickerState>),
     WhyFormat(PickerWhyFormat),
     Copy(String),
@@ -94,17 +99,13 @@ pub fn action(screen: &PickerScreen, id: PickerActionId) -> Option<&PickerAction
 }
 pub type Preview = ibis_core::contract::picker::PickerPreviewResult;
 
-/// The date column: a web page's dated label, else the year; none when blank.
+/// The date column; the engine leaves `date_text` out when the row hides its year.
 pub fn row_date(row: &PickerRow) -> Option<&str> {
-    date(row.date_text.as_deref(), row.year.as_deref())
+    date(row.date_text.as_deref())
 }
 
-fn date<'a>(date_text: Option<&'a str>, year: Option<&'a str>) -> Option<&'a str> {
-    [date_text, year]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .find(|date| !date.is_empty())
+fn date(date_text: Option<&str>) -> Option<&str> {
+    date_text.map(str::trim).filter(|date| !date.is_empty())
 }
 
 impl Stream {
@@ -121,6 +122,12 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
                 .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::SetKey { command, binding })
+                .map(Reply::Settings),
+            Turn::OpenSettingsFile => self
+                .call::<shell_methods::SettingsFile>(&SettingsFileRequest {})
+                .map(Reply::SettingsFile),
+            Turn::ResetSettings => self
+                .call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ResetAll {})
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.call::<shell_methods::SettingsChange>(&SettingsChangeRequest::ChooseFile { file })?;
@@ -166,7 +173,6 @@ impl Stream {
             presentation: PickerPresentation {
                 copy: Some(copy),
                 notice_surface: PickerNoticeSurface::CopyOnlyStatus,
-                text_percent: 100,
                 target_name: None,
                 zotero_presence: None,
                 has_previous_zotero: false,
@@ -377,15 +383,15 @@ mod tests {
     }
 
     #[test]
-    fn row_date_prefers_date_text_and_leaves_undated_rows_quiet() {
-        for (date_text, year, expected) in [
-            (Some("2026-03-04"), Some("2026"), Some("2026-03-04")),
-            (Some("read 2026-03-04"), None, Some("read 2026-03-04")),
-            (None, Some("2026"), Some("2026")),
-            (Some(" "), Some("2026"), Some("2026")),
-            (None, None, None),
+    fn row_date_shows_only_the_engine_date_text() {
+        // The raw year stays in the reply for search; a row with its year hidden shows none.
+        for (date_text, expected) in [
+            (Some("2026-03-04"), Some("2026-03-04")),
+            (Some("read 2026-03-04"), Some("read 2026-03-04")),
+            (Some(" "), None),
+            (None, None),
         ] {
-            assert_eq!(date(date_text, year), expected);
+            assert_eq!(date(date_text), expected);
         }
     }
 }

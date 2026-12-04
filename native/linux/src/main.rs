@@ -308,6 +308,8 @@ enum Input {
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
+    OpenSettingsFile,
+    ResetSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -646,6 +648,14 @@ impl Picker {
                     self,
                     move |command, binding| picker.enqueue(Input::SetKey(command, binding))
                 ),
+                glib::clone!(
+                    #[weak(rename_to = picker)]
+                    self,
+                    move |act| picker.enqueue(match act {
+                        settings::FileAct::Open => Input::OpenSettingsFile,
+                        settings::FileAct::Reset => Input::ResetSettings,
+                    })
+                ),
             );
             view.connect_hidden(glib::clone!(
                 #[weak]
@@ -724,6 +734,8 @@ impl Picker {
                     | Input::ChooseLibrary(_)
                     | Input::SetPreference(..)
                     | Input::SetKey(..)
+                    | Input::OpenSettingsFile
+                    | Input::ResetSettings
             )
         });
         self.enqueue(Input::Search(self.search.text().to_string()));
@@ -748,6 +760,8 @@ impl Picker {
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
                 Input::SetKey(command, binding) => Turn::SetKey(command, binding),
+                Input::OpenSettingsFile => Turn::OpenSettingsFile,
+                Input::ResetSettings => Turn::ResetSettings,
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
                 Input::Move(step) => Turn::Move(step),
@@ -783,7 +797,10 @@ impl Picker {
         let summoning = matches!(turn, Turn::Open(_, true));
         let choosing_library = matches!(turn, Turn::ChooseLibrary(_));
         let reading_settings = matches!(turn, Turn::ReadSettings);
-        let changing_preference = matches!(turn, Turn::SetPreference(..) | Turn::SetKey(..));
+        let changing_preference = matches!(
+            turn,
+            Turn::SetPreference(..) | Turn::SetKey(..) | Turn::OpenSettingsFile | Turn::ResetSettings
+        );
         let presentation = self.presentation.get();
         if !choosing_library && !reading_settings && !changing_preference && !matches!(turn, Turn::WhyFormat(_)) {
             self.format.dismiss();
@@ -854,6 +871,13 @@ impl Picker {
                     picker.stream.set(Some(stream));
                     picker.next();
                 }
+                Ok(Reply::SettingsFile(file)) => {
+                    if let Some(view) = picker.settings.get() {
+                        view.open_file(&file);
+                    }
+                    picker.stream.set(Some(stream));
+                    picker.next();
+                }
                 Ok(Reply::Opened(opened, saved)) => {
                     picker.restarted.set(false);
                     // Settings open beside the picker show what the engine now reads.
@@ -867,7 +891,11 @@ impl Picker {
                         picker.pending.borrow_mut().retain(|input| {
                             matches!(
                                 input,
-                                Input::ReadSettings | Input::SetPreference(..) | Input::SetKey(..)
+                                Input::ReadSettings
+                                    | Input::SetPreference(..)
+                                    | Input::SetKey(..)
+                                    | Input::OpenSettingsFile
+                                    | Input::ResetSettings
                             )
                         });
                         picker.search.set_text("");
