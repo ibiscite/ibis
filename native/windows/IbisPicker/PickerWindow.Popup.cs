@@ -198,7 +198,7 @@ public sealed partial class PickerWindow
                 break;
             case NotificationArea.Command.ChooseLibrary:
             case NotificationArea.Command.Settings:
-                OpenSettings(OpenSettingsButton);
+                OpenSettings();
                 if (settingsWindow is { } settings)
                 {
                     SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(settings));

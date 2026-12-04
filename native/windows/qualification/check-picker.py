@@ -56,10 +56,30 @@ def main():
     system = sys.getwindowsversion()
     print(f"Windows {system.major}.{system.minor} build {system.build}, {platform.machine()}", flush=True)
     with tempfile.TemporaryDirectory(prefix="ibis-winui-proof-") as profile:
-        return run_picker(executable, profile)
+        environment = dict(os.environ, IBIS_CONFIG_DIR=profile)
+        save_fixture(executable.with_name("ibis.exe"), fixture, environment)
+        return run_picker(executable, environment)
 
 
-def run_picker(executable, profile):
+def save_fixture(cli, fixture, environment):
+    # Send the same settings request as Choose Library in WinUI.
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "settings/change",
+                          "params": {"operation": "choose-file", "file": str(fixture)}}).encode("utf-8")
+    saved = subprocess.run([str(cli), "__picker_stdio"], cwd=cli.parent, env=environment,
+                           input=f"Content-Length: {len(request)}\r\n\r\n".encode("ascii") + request,
+                           capture_output=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW)
+    header, _, body = saved.stdout.partition(b"\r\n\r\n")
+    if saved.returncode or header != f"Content-Length: {len(body)}".encode("ascii"):
+        raise AssertionError(f"The engine did not return a library selection reply (exit {saved.returncode})")
+    try:
+        reply = json.loads(body)
+    except ValueError:
+        raise AssertionError("The engine returned an invalid library selection reply") from None
+    if reply.get("id") != 1 or not reply.get("result", {}).get("libraries"):
+        raise AssertionError("The engine did not save the invented library")
+
+
+def run_picker(executable, environment):
     module = load_driver()
     try:
         driver = module.Windows()
@@ -70,8 +90,7 @@ def run_picker(executable, profile):
     # Windows PowerShell has the system UIAutomationClient assembly.
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     helper = Path(__file__).with_suffix(".ps1")
-    process = subprocess.Popen([str(executable)], cwd=executable.parent,
-                               env=dict(os.environ, IBIS_CONFIG_DIR=profile))
+    process = subprocess.Popen([str(executable)], cwd=executable.parent, env=environment)
     print(f"Launched IbisPicker.exe, PID {process.pid}", flush=True)
     window = None
     last = None
@@ -112,10 +131,16 @@ def run_picker(executable, profile):
             raise Refused("Ibis left the foreground, so the check sent no more keys")
         keys()
 
-    def snapshot(handle=None, settings=False):
+    def snapshot(handle=None, settings_page=None, choose_apa=False):
         nonlocal last
+        arguments = [str(powershell), "-NoProfile", "-NonInteractive", "-File", str(helper),
+                     str(handle or window), str(process.pid)]
+        if settings_page:
+            arguments.extend(["-SettingsPage", settings_page])
+        if choose_apa:
+            arguments.append("-ChooseApa")
         observed = subprocess.run(
-            [str(powershell), "-NoProfile", "-NonInteractive", "-File", str(helper), str(handle or window), str(process.pid)] + (["-Settings"] if settings else []),
+            arguments,
             capture_output=True, check=False, timeout=10, creationflags=subprocess.CREATE_NO_WINDOW,
         )
         try:
@@ -178,6 +203,11 @@ def run_picker(executable, profile):
         print("UIA verified the picker opened ready to type", flush=True)
 
         send_checked(lambda: driver.text("vale"), "")
+        wait(lambda: focused(snapshot(), "vale") and last.get("selected") == [titles[0]],
+             "the first fixture result")
+        if last.get("preview") != "(Reed & Vale, 2025)":
+            wait(lambda: foreground() and snapshot(choose_apa=True).get("chosen"),
+                 "APA in the picker's Format menu")
         expect_selection(titles[0], "(Reed & Vale, 2025)")
         send_checked(lambda: driver.send([(0x28, False), (0x28, True)]), "vale")
         expect_selection(titles[1], "(Vale, 2024)")
@@ -194,13 +224,15 @@ def run_picker(executable, profile):
                                       if driver.owner(candidate) == process.pid and
                                       driver.title(candidate) == "Ibis Settings"), None),
                         "the Settings window")
-        wait(lambda: snapshot(settings, settings=True).get("settings"),
-             "the opening shortcut, library action, and search symbol in Settings")
+        for page in ("Shortcuts", "Libraries", "Appearance"):
+            wait(lambda: snapshot(settings, settings_page=page).get("settings"), f"the {page} control in Settings")
         if not foreground(settings):
             bring_forward(settings)
         send(lambda: driver.send([(0x1B, False), (0x1B, True)]), settings)
         wait(lambda: settings not in driver.windows(), "Settings to close")
-        print("UIA verified Settings built all declared rows", flush=True)
+        wait(lambda: focused(snapshot(), "vale"), "Settings to return to the picker's search")
+        print("UIA verified Settings showed the opening shortcut, Replace Library, and Show authors, "
+              "then returned focus to the picker search", flush=True)
         return 0
     finally:
         if process.poll() is None and window and driver.owner(window) == process.pid:

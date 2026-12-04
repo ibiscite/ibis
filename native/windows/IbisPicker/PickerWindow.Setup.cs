@@ -99,7 +99,7 @@ public sealed partial class PickerWindow
         StartPollingSettings();
     }
 
-    private void OpenSettings(Control origin)
+    private void OpenSettings(Control? origin = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -109,6 +109,7 @@ public sealed partial class PickerWindow
             return;
         }
 
+        Control? returnFocus = AppWindow.IsVisible ? origin : null;
         var window = new SettingsWindow(SubmitSettingsChange, ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>
@@ -125,9 +126,10 @@ public sealed partial class PickerWindow
 
             bool reopen = AppWindow.IsVisible && preferencesChanged;
             preferencesChanged = false;
-            if (!AppWindow.IsVisible && welcomeWindow is { } welcome)
+            if (returnFocus is null)
             {
-                welcome.Activate();
+                if (!AppWindow.IsVisible)
+                    welcomeWindow?.Activate();
                 return;
             }
 
@@ -136,7 +138,7 @@ public sealed partial class PickerWindow
                 OpenForTarget();
             dispatcher.TryEnqueue(() =>
             {
-                if (!closing.IsCancellationRequested && settingsWindow is null && !origin.Focus(FocusState.Programmatic))
+                if (!closing.IsCancellationRequested && settingsWindow is null && !returnFocus.Focus(FocusState.Programmatic))
                     FocusPicker();
             });
         };

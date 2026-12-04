@@ -15,15 +15,17 @@ python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe"
 ```
 
 The check creates a temporary profile, verifies that the library matches
-the repository fixture, and prints the Windows build and candidate hashes.
+the repository fixture, and saves it through the engine's Choose Library
+request. It prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
-search focus, `vale`, the two selections and APA previews. Tab must then
+search focus, `vale`, the two selections and APA previews. It chooses APA
+in the Format menu when the captured app uses another format. Tab must then
 move from search to the Settings button, the highlighted result, Format and
 Copy Citation, and back to search; Shift+Tab walks the same order back. The
 check finds each control by its UI Automation id, so a control added to the
 order fails with its name rather than a timeout. It also opens Settings with
-Ctrl+, and checks the opening shortcut, library action, and search field
-symbol. The check records whether the window was already foreground when
+Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
+The check records whether the window was already foreground when
 first observed and may ask Windows to bring it forward, but it sends a key
 only while the picker or its Settings window is in front. Exit status 2 means
 the check could not start, or refused to type, in the given environment.
@@ -49,7 +51,9 @@ when interpreting what the desktop shows and what NVDA reads.
 | Windows 11 x64 | Open | The desktop journey below, including foreground on direct launch. |
 | NVDA | Open | Speech for the search, results, preview, and Copy citation control and status on the systems tested. |
 
-1. Launch the staged picker directly in a signed-in test session. The picker
+1. Launch the staged app with a fresh profile and confirm Welcome opens.
+   Use **Choose Library…** to select the staged `sample.bib` and finish Welcome.
+   Reopen Ibis in the signed-in test session. The picker
    should come forward with search ready to type. Tab should move from search
    to the Settings button, the highlighted result, Format and Copy Citation,
    then back to search, and Shift+Tab should walk back. Type `vale`. Down and Up should change the
