@@ -887,7 +887,9 @@ impl<'a> Connection<'a> {
                 grant(&result)
             },
         );
-        if editor.is_some() {
+        // An answered or ended request leaves the opening; a refused
+        // delivery keeps it bound, so the next Return still answers it.
+        if editor.is_some() && (ended || delivered.is_ok()) {
             self.editor = None;
         }
         if ended {

@@ -1984,6 +1984,13 @@ fn an_editor_request_opens_the_waiting_picker_and_gets_the_citation_chosen() {
     assert!(refused["error"].is_object(), "{refused}");
     let state = shell.call("picker/act", json!({"intent":"type","query":"lantern"}));
     let preview = state["preview"].clone();
+    // A refused delivery leaves the opening answering the editor.
+    let refused = shell.reply(
+        "picker/deliver",
+        json!({"ticket":preview["ticket"],"content_hash":"0".repeat(64),"paste":true,
+               "delivery":"1".repeat(32)}),
+    );
+    assert!(refused["error"].is_object(), "{refused}");
     let grant = shell.call(
         "picker/deliver",
         json!({"ticket":preview["ticket"],"content_hash":preview["content_hash"],"paste":true,
