@@ -201,8 +201,10 @@ struct Picker<'a> {
     settings: PathBuf,
     engine: Engine,
     source: Option<settings::LibrarySetting>,
-    /// The library the last open could not read, and why, for Settings.
-    failed: Option<(settings::LibrarySetting, Option<ErrorReason>)>,
+    /// For Settings: the last library read apart from the one open here, as
+    /// a reference count or the reason the read failed. A failed open or a
+    /// replacement Settings validated sets it; a successful open clears it.
+    checked: Option<(settings::LibrarySetting, Result<usize, Option<ErrorReason>>)>,
     target: Option<AppId>,
     target_identity: Option<String>,
     site: Option<AppId>,
@@ -217,19 +219,25 @@ struct Picker<'a> {
 }
 
 impl Picker<'_> {
-    /// What Settings may say about the library this picker last opened.
+    /// What Settings may say about the library this daemon read last.
     fn opened(&self) -> Option<settings::native::Opened<'_>> {
         use settings::native::Opened;
-        if let Some(library) = &self.source {
-            let (snapshot, _) = self.engine.health().ok()?;
-            let references = ibis_engine::health::counts(&snapshot).values().sum();
-            return Some(Opened::Ready { library, references });
+        match &self.checked {
+            Some((library, Ok(references))) => Some(Opened::Ready {
+                library,
+                references: *references,
+            }),
+            Some((library, Err(reason))) => Some(Opened::Failed {
+                library,
+                reason: *reason,
+            }),
+            None => {
+                let library = self.source.as_ref()?;
+                let (snapshot, _) = self.engine.health().ok()?;
+                let references = ibis_engine::health::counts(&snapshot).values().sum();
+                Some(Opened::Ready { library, references })
+            }
         }
-        let (library, reason) = self.failed.as_ref()?;
-        Some(Opened::Failed {
-            library,
-            reason: *reason,
-        })
     }
 
     fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
@@ -257,11 +265,11 @@ impl Picker<'_> {
             let opened = source.as_ref().map_or(Ok(()), |source| {
                 picker::open_library(&self.engine, source, request.reload, &cancel)
             });
-            self.failed = None;
+            self.checked = None;
             match opened {
                 Ok(()) => self.source = source.clone(),
                 Err(failure) => {
-                    self.failed = source.clone().map(|library| (library, failure.reason));
+                    self.checked = source.clone().map(|library| (library, Err(failure.reason)));
                     error = Some(failure);
                 }
             }
@@ -382,7 +390,7 @@ pub(crate) fn serve(
         settings,
         engine: host.cli_engine().map_err(|_| io::Error::other("engine unavailable"))?,
         source: None,
-        failed: None,
+        checked: None,
         target: None,
         target_identity: None,
         site: None,
@@ -455,8 +463,7 @@ pub(crate) fn serve(
             },
             SettingsChange => |request| {
                 let owner = host.settings_for(picker.settings.clone(), |_| {});
-                use ibis_core::contract::settings::SettingsChangeRequest as Change;
-                let replacing = !matches!(request, Change::Set { .. } | Change::SetShortcut { .. });
+                let mut checked = None;
                 let saved = {
                     let opened = picker.opened();
                     settings::native::change_settings(request, &owner, opened.as_ref(), |library| {
@@ -464,12 +471,13 @@ pub(crate) fn serve(
                         let engine = host.cli_engine()?;
                         picker::open_library(&engine, library, false, &Cancellation::default())?;
                         let (snapshot, _) = engine.health()?;
-                        Ok(ibis_engine::health::counts(&snapshot).values().sum())
+                        let references = ibis_engine::health::counts(&snapshot).values().sum();
+                        checked = Some((library.clone(), Ok(references)));
+                        Ok(references)
                     })?
                 };
-                if replacing {
-                    // The saved library was just read, so an older failure no longer describes it.
-                    picker.failed = None;
+                if checked.is_some() {
+                    picker.checked = checked;
                 }
                 Ok(saved)
             },
