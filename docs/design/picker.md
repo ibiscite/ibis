@@ -2,6 +2,21 @@
 
 Search, list and the delivery bar ([design](../design.md#the-model)). The Inspector and Reader are in [inspector-and-reader.md](inspector-and-reader.md); copying, pasting and notices in [delivery.md](delivery.md).
 
+## Choosing a library for a citation
+
+A shared DOI gets one result with a source mark naming its libraries. When a
+project bibliography confirms exactly one of the differing keys for that DOI,
+Return uses that key. Formatted text and matching keys use the highest-ranked
+record.
+
+When differing keys remain unresolved, the bar shows **Choose Source…**. The
+chooser lists each library with its exact citation output and starts with no
+selection. Use the arrows to select a library, Return to finish delivery and
+Escape to go back to the results. Open the source mark to try a library in the
+preview before delivering. The choice applies to this citation. If the project
+bibliography changes, the picker redraws from the current file and asks again
+when a choice is needed.
+
 ## Native macOS app
 
 Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like Spotlight it is one field, one list and one footer line; the maintainer chose it from A/B mock-ups on 2026-11-28.
@@ -20,7 +35,7 @@ Built from the system's parts ([macOS recipe](macos.md#the-native-recipe)). Like
 - **Actions (⌘K):** a real `NSMenu` of every command that can run now, grouped, with its key equivalent and toggle state. The menu lists Focus Picker Footer (⇧Tab). The current notice’s buttons use those same commands. A generic notice dismisses with a compact × button labelled Dismiss Notice.
 - **Peek (⌘Y):** its own non-activating glass panel, as Quick Look shows a file, with the kind, title, every author, journal, year and citation key. It tries the picker's trailing side first, then the other side, below or above. It stays within the display’s visible area. Typing goes on while it is open.
 - **Copy before Return:** when Ibis knows the captured target cannot receive a paste, the footer shows Copy and one line explains why. If the target changes during delivery, Ibis keeps the citation on the clipboard and explains the fallback. The menu bar reports when Secure Keyboard Entry may block the shortcut.
-- **Paste permission:** asked when Return first copies for lack of permission. A card beside System Settings names the app and its folder. If the app is missing from the Accessibility list, click **+**, select that app in the system file chooser and click **Open**. **Show in Finder** reveals the same installed copy. The card closes when access is on. Until then, citations are copied for ⌘V.
+- **Paste permission:** the first time Return copies for lack of permission, macOS shows its own Accessibility prompt and nothing else. Settings, the menu bar and an update that lost the grant show one short alert that says why, with **Open System Settings** as its default button. After the alert opens the Accessibility list, a small guide window sits beside System Settings: an arrow toward the list, the app's icon to drag in if it is missing, and one line, "Turn on Ibis in the list". It moves only when System Settings becomes active, and closes when access is granted, when System Settings quits, or with its close button (the maintainer, 2026-12-03). Until access is on, citations are copied for ⌘V.
 - **Empty states:** setup and library failures use `ContentUnavailableView`. The no-matches message keeps the results band and footer in place. The setup and library failure cards explain how to get a library ready, so the field has no placeholder on those screens. For a missing or unreadable file, Find File… opens the chooser at its last location. Before a library is chosen, typing in the search field opens the chooser.
 
 ### Adaptive rows

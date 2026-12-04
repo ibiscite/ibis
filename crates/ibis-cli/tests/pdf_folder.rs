@@ -3,9 +3,9 @@
 //! per PDF in its `ibis-references.bib`, holding only what each PDF said.
 #![cfg(test)]
 
+use ibis_engine::test_support::TestHome;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
 <rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:prism="http://prismstandard.org/namespaces/basic/2.0/" prism:doi="10.5555/Invented.Atlas">
@@ -16,15 +16,14 @@ const XMP: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="htt
 </rdf:Description></rdf:RDF></x:xmpmeta>"#;
 
 struct Folder {
-    home: PathBuf,
+    home: TestHome,
     papers: PathBuf,
 }
 
 impl Folder {
-    fn new(name: &str) -> Self {
-        let home = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("pdf-folder-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        let papers = home.join("Papers");
+    fn new() -> Self {
+        let home = TestHome::new().unwrap();
+        let papers = home.path().join("Papers");
         std::fs::create_dir_all(papers.join("older")).unwrap();
         std::fs::write(
             papers.join("atlas.pdf"),
@@ -48,13 +47,10 @@ impl Folder {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String, String) {
-        let output = Command::new(env!("CARGO_BIN_EXE_ibis"))
+        let output = self
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
             .args(args)
-            .env("HOME", &self.home)
-            .env("USERPROFILE", &self.home)
-            .env("APPDATA", self.home.join("AppData"))
-            .env("XDG_CONFIG_HOME", self.home.join("config"))
-            .env("XDG_DATA_HOME", self.home.join("data"))
             .stdin(std::process::Stdio::null())
             .output()
             .unwrap();
@@ -87,7 +83,7 @@ impl Folder {
 
 #[test]
 fn a_kept_folder_cites_what_its_pdfs_said_and_nothing_else() {
-    let folder = Folder::new("keep");
+    let folder = Folder::new();
     // Nothing is a record until the folder is kept, and reading wrote nothing.
     let (status, _, stderr) = folder.with_folder(&["search", "tides"]);
     assert_ne!(status, 0);
@@ -144,12 +140,11 @@ fn a_kept_folder_cites_what_its_pdfs_said_and_nothing_else() {
         libraries.contains("pdfs-not-kept") && libraries.contains("\"folder\""),
         "{libraries}"
     );
-    let _ = std::fs::remove_dir_all(&folder.home);
 }
 
 #[test]
 fn a_persons_edits_win_and_keeping_only_appends() {
-    let folder = Folder::new("edits");
+    let folder = Folder::new();
     let papers = folder.papers.display().to_string();
     assert_eq!(folder.run(&["sources", "keep", "--file", &papers]).0, 0);
     let edited = folder
@@ -166,13 +161,12 @@ fn a_persons_edits_win_and_keeping_only_appends() {
     assert!(bib.starts_with(&edited), "{bib}");
     assert!(bib.contains("file = {:./second.pdf:application/pdf}"), "{bib}");
     assert!(Path::new(&folder.papers).join("atlas.pdf").exists());
-    let _ = std::fs::remove_dir_all(&folder.home);
 }
 
 #[cfg(unix)]
 #[test]
 fn names_that_look_like_drives_or_start_with_a_space_are_kept_once() {
-    let folder = Folder::new("names");
+    let folder = Folder::new();
     for name in ["d:e.pdf", " spaced.pdf"] {
         std::fs::write(
             folder.papers.join(name),
@@ -187,5 +181,4 @@ fn names_that_look_like_drives_or_start_with_a_space_are_kept_once() {
     let (status, stdout, _) = folder.run(&["sources", "keep", "--file", &papers]);
     assert_eq!(status, 0);
     assert!(stdout.contains("kept 0 PDFs"), "{stdout}");
-    let _ = std::fs::remove_dir_all(&folder.home);
 }

@@ -280,10 +280,10 @@ Sharing and sources (the maintainer, 2026-11-28, all eight as proposed):
 - **Updates apply when nobody is using Ibis.** Sparkle downloads and verifies
   an update in the background. Ibis installs it and relaunches, quietly, once
   the picker is hidden with no citation in progress and no Settings, Library or
-  About window, shortcut recording or permission card is open. **Restart to
+  About window, shortcut recording or permission guide is open. **Restart to
   Update** in the menu bar applies it at once when the picker is closed and no
   citation is in progress. If macOS dropped the paste permission during the
-  update, the permission card opens after the relaunch, but only when the build
+  update, the permission alert opens after the relaunch, but only when the build
   it updated from had recorded the permission as on; otherwise the person turns
   Ibis on again in Accessibility. See [0019](../decisions/0019-updates.md).
 

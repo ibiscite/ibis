@@ -39,6 +39,7 @@ pub use answers::MethodSchema;
 mod document;
 mod project;
 mod reading;
+mod rows;
 mod share;
 mod shorthand;
 pub use document::{
@@ -46,11 +47,13 @@ pub use document::{
     FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult, Problem as DocumentProblem,
     Read as DocumentRead, Which, WordEdit, WordError, WordReport, WordSelection,
 };
+pub use ibis_core::contract::{CandidateOutput, CitationAlternative, CitationRow, LibraryChoice, RowSelection};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub use project::{
     EntryResult, ProjectAssessment, ProjectAssessmentState, ProjectKey, ProjectResult, WritingCitation, project_name,
 };
 pub use reading::*;
+pub use rows::*;
 pub use share::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -143,6 +146,9 @@ pub struct ZoteroGroup {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
+    pub row: SearchRow,
+    pub summary: ibis_core::summary::RecordSummary,
+    /// The highest-ranked matching record in the row.
     pub item: SnapshotObject,
     pub score: u32,
     pub matched: Vec<MatchField>,
@@ -596,7 +602,7 @@ impl Engine {
         let query = shorthand
             .as_ref()
             .map_or(request.query.as_str(), |read| read.search.as_str());
-        let (mut hits, total, list) = match (pasted, media_hits) {
+        let (hits, total, list) = match (pasted, media_hits) {
             (Some(list), _) => {
                 let total = list.hits.len();
                 (list.hits, total, Some(PastedList { missing: list.missing }))
@@ -605,78 +611,29 @@ impl Engine {
             (None, None) => {
                 let (hits, total) = state
                     .index
-                    .search_with_total(query, request.limit, request.libraries.as_deref(), &|| {
+                    .search_rows(query, request.limit, request.libraries.as_deref(), false, &|| {
                         cancel.is_cancelled()
                     })
                     .ok_or_else(|| error(ErrorCode::Cancelled))?;
                 (hits, total, None)
             }
         };
-        let complete = list.is_some() || total <= request.limit;
-        if list.is_none() {
-            hits.truncate(request.limit);
-        }
-        #[derive(Serialize)]
-        struct HitView<'a> {
-            item: &'a SnapshotObject,
-            score: u32,
-            matched: &'a [MatchField],
-            typo: bool,
-            partial: bool,
-        }
-        #[derive(Serialize)]
-        struct SearchView<'a> {
-            complete: bool,
-            snapshot: &'a Fingerprints,
-            hits: Vec<HitView<'a>>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            list: Option<&'a PastedList>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            shorthand: Option<&'a ibis_core::shorthand::Shorthand>,
-            source_health: &'a health::SourceHealth,
-        }
-        let view = SearchView {
-            complete,
-            source_health: &source_health,
-            snapshot: state.index.snapshot().fingerprints(),
-            list: list.as_ref(),
-            shorthand: shorthand.as_ref(),
-            hits: hits
-                .iter()
-                .map(|hit| HitView {
-                    item: hit.item,
-                    score: hit.score,
-                    matched: &hit.matched,
-                    typo: hit.typo,
-                    partial: hit.partial,
-                })
-                .collect(),
+        let hits = if list.is_some() { rows::group_pasted(hits) } else { hits };
+        let total = if list.is_some() { hits.len() } else { total };
+        let result = SearchResult {
+            complete: list.is_some() || total <= request.limit,
+            snapshot: state.index.snapshot().fingerprints().clone(),
+            list,
+            hits: self.search_hits(&state, hits, request.libraries.as_deref(), cancel)?,
+            shorthand,
+            kept_words,
+            source_health,
         };
-        ensure_budget(&view)?;
-        drop(view);
+        ensure_budget(&result)?;
         cancel.check()?;
-        Ok((
-            SearchResult {
-                complete,
-                snapshot: state.index.snapshot().fingerprints().clone(),
-                list,
-                hits: hits
-                    .into_iter()
-                    .map(|hit| SearchHit {
-                        item: hit.item.clone(),
-                        score: hit.score,
-                        matched: hit.matched,
-                        typo: hit.typo,
-                        partial: hit.partial,
-                    })
-                    .collect(),
-                shorthand,
-                kept_words,
-                source_health,
-            },
-            total,
-        ))
+        Ok((result, total))
     }
+
     pub fn show(&self, request: &ShowRequest) -> Result<SnapshotObject, EngineError> {
         Ok(self.show_checked(request)?.value)
     }
@@ -712,6 +669,15 @@ impl Engine {
         request: &KeyCitationRequest,
         cancel: &Cancellation,
     ) -> Result<CitationRequest, EngineError> {
+        self.key_request_for_rows(request, &[], cancel)
+    }
+
+    pub fn key_request_for_rows(
+        &self,
+        request: &KeyCitationRequest,
+        rows: &[CitationRow],
+        cancel: &Cancellation,
+    ) -> Result<CitationRequest, EngineError> {
         cancel.check()?;
         if request.keys.is_empty() {
             return Err(error(ErrorCode::BadInput));
@@ -724,9 +690,14 @@ impl Engine {
         let items = request
             .keys
             .iter()
-            .map(|key| {
+            .enumerate()
+            .map(|(index, key)| {
                 cancel.check()?;
-                let selected = select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?;
+                let selected = if let Some(row) = rows.iter().find(|row| row.item == index) {
+                    rows::parse_row(&state, &row.reference)?.0
+                } else {
+                    select(snapshot, &state.libraries, &ItemSelector::Key(key.key.clone()))?
+                };
                 Ok(CitationItem {
                     item: selected.object.id().clone(),
                     expected_cite: Some(selected.fingerprints.cite.clone()),

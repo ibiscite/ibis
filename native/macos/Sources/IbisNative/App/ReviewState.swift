@@ -16,7 +16,7 @@ enum ReviewState: String, CaseIterable {
     case unreadableLibrary = "unreadable-library"
     case practice
     case refusedPaste = "refused-paste"
-    case permissionCard = "permission-card"
+    case permission = "permission"
     case settingsGeneral = "settings-general"
     case settingsAppearance = "settings-appearance"
     case settingsLibrary = "settings-library"
@@ -29,6 +29,7 @@ enum ReviewState: String, CaseIterable {
     case settingsGeneralIncreaseContrast = "settings-general-increase-contrast"
 
     case reloading
+    case permissionGuide = "permission-guide"
 
     private enum Surface: String {
         case picker, settings
@@ -68,14 +69,14 @@ enum ReviewState: String, CaseIterable {
     private var surface: Surface {
         if settingsPane != nil { return .settings }
         switch self {
-        case .choose, .practice, .permissionCard: return .firstRun
+        case .choose, .practice, .permission, .permissionGuide: return .firstRun
         default: return .picker
         }
     }
 
     private var fixture: Fixture {
         switch self {
-        case .choose, .practice, .permissionCard: return .none
+        case .choose, .practice, .permission, .permissionGuide: return .none
         case .missingLibrary: return .missing
         case .unreadableLibrary: return .unreadable
         case .settingsEngineFailure: return .blockedProfile
@@ -144,12 +145,37 @@ enum ReviewState: String, CaseIterable {
             (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID)
                 .map { CGDisplayIsBuiltin($0) != 0 } ?? false
         } ?? NSScreen.main
-        if self == .permissionCard {
-            guard let screen else { return }
-            let card = PermissionHelper.shared.showForReview(on: screen)
-            backdrop(behind: card)
-            _ = await readyWindows { [card] }
-            if let place = area(of: [card]) { report(place) }
+        if self == .permissionGuide {
+            Self.guide = PermissionGuide()
+            let guide = Self.guide!.showForReview()
+            backdrop(behind: guide)
+            await waitFor("the guide on screen") { guide.isVisible && guide.occlusionState.contains(.visible) }
+            try? await Task.sleep(for: .milliseconds(400))
+            if let area = area(of: [guide]) { report(area) }
+            return
+        }
+        if self == .permission {
+            let alert = PermissionHelper.shared.showForReview()
+            backdrop(behind: alert)
+            // AppKit draws the alert in a window server window of its own, so find it there.
+            var previous: CGRect?
+            var shown: CGRect?
+            await waitFor("the alert on screen") {
+                let pid = ProcessInfo.processInfo.processIdentifier
+                let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                let frame = list.first { entry in
+                    entry[kCGWindowOwnerPID as String] as? Int32 == pid
+                        && entry[kCGWindowLayer as String] as? Int == Int(NSWindow.Level.modalPanel.rawValue)
+                }.flatMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
+                defer { previous = frame }
+                guard let frame, frame == previous else { return false }
+                shown = frame
+                return true
+            }
+            if let shown {
+                let area = shown.insetBy(dx: -24, dy: -24)
+                report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
+            }
             return
         }
         if let settingsPane {
@@ -320,6 +346,7 @@ enum ReviewState: String, CaseIterable {
     }
 
     private static var backdropWindow: NSWindow?
+    private static var guide: PermissionGuide?
 
     /// The windows' union in screen points from the top left, as `screencapture -R` takes it.
     private func area(of windows: [NSWindow]) -> String? {
