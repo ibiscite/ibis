@@ -497,6 +497,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case clearSearch = "clear-search"
     case practice = "practice"
     case focusFooter = "focus-footer"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -590,6 +591,7 @@ enum PickerFix: String, Codable, Hashable, Sendable {
     case chooseFormat = "choose-format"
     case editLocator = "edit-locator"
     case editCitation = "edit-citation"
+    case allowPaste = "allow-paste"
 }
 
 struct PickerForm: Codable, Hashable, Sendable {
@@ -973,6 +975,7 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case textSizeLimit = "text-size-limit"
     case noSearch = "no-search"
     case noNotice = "no-notice"
+    case pasteNotAllowed = "paste-not-allowed"
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
