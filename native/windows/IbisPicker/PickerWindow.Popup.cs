@@ -108,7 +108,7 @@ public sealed partial class PickerWindow
 
     private void HideIfInactive()
     {
-        if (active || formatMenuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
+        if (active || menuOpen || closing.IsCancellationRequested || !AppWindow.IsVisible)
             return;
 
         nint foreground = GetForegroundWindow();
@@ -129,7 +129,7 @@ public sealed partial class PickerWindow
 
     private void PopupKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        if (args.Key != VirtualKey.Escape || formatMenuOpen)
+        if (args.Key != VirtualKey.Escape || menuOpen)
             return;
 
         args.Handled = true;

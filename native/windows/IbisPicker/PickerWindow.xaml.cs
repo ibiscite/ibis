@@ -45,7 +45,7 @@ public sealed partial class PickerWindow : Window
     private bool active;
     private bool opening = true;
     private bool initialFocusPending = true;
-    private bool formatMenuOpen;
+    private bool menuOpen;
     private string inputQuery = "";
     private long shownQueryRevision = -1;
     private long queryRevision;
@@ -57,11 +57,12 @@ public sealed partial class PickerWindow : Window
         InitializeComponent();
         dispatcher = DispatcherQueue;
         ConfigurePopup();
+        ConfigureCommands();
         SetInitialSize();
-        FormatMenu.Opened += (_, _) => formatMenuOpen = true;
+        FormatMenu.Opened += (_, _) => menuOpen = true;
         FormatMenu.Closed += (_, _) =>
         {
-            formatMenuOpen = false;
+            menuOpen = false;
             dispatcher.TryEnqueue(HideIfInactive);
         };
         usualFormat.Click += (_, _) => SelectFormat(null);
@@ -226,6 +227,7 @@ public sealed partial class PickerWindow : Window
         }
         else
         {
+            ShowScreen(state?.Screen);
             SetNotice(state?.Notice);
             Status.Text = libraryProblem == notice?.Text ? "" : libraryProblem ?? "";
         }
@@ -324,23 +326,8 @@ public sealed partial class PickerWindow : Window
 
     private void PickerKeyDown(object sender, KeyRoutedEventArgs args)
     {
-        const VirtualKey comma = (VirtualKey)0xBC; // VK_OEM_COMMA
-        if (args.Key == comma && !formatMenuOpen &&
-            Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down))
-        {
+        if (RunKey(args))
             args.Handled = true;
-            OpenSettings(FocusManager.GetFocusedElement(Layout.XamlRoot) as Control ?? OpenSettingsButton);
-        }
-        else if (args.Key == VirtualKey.Enter &&
-            FormatChooser.FocusState == FocusState.Unfocused &&
-            OpenSettingsButton.FocusState == FocusState.Unfocused && !formatMenuOpen)
-        {
-            args.Handled = true;
-            // Alt+Return copies instead of pasting.
-            SubmitCopy(copyOnly: Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Menu)
-                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
-        }
         else if (Search.FocusState != FocusState.Unfocused && (args.Key is VirtualKey.Up or VirtualKey.Down))
         {
             args.Handled = true;
@@ -376,7 +363,12 @@ public sealed partial class PickerWindow : Window
                 preferencesChanged = true;
                 Enqueue(client => UpdateSettings(client, () => client.SetPreferenceAsync(key, value, closing.Token)));
             },
-            ReloadLibrary, shortcutRegistered);
+            (command, binding) =>
+            {
+                preferencesChanged = true;
+                Enqueue(client => UpdateSettings(client, () => client.SetKeyAsync(command, binding, closing.Token)));
+            },
+            SearchSettings, ReloadLibrary, shortcutRegistered);
         settingsWindow = window;
         window.Activated += (_, args) =>
         {
@@ -411,6 +403,36 @@ public sealed partial class PickerWindow : Window
         window.Activate();
         if (!opening && engine is not null)
             Enqueue(client => UpdateSettings(client, () => client.ReadSettingsAsync(closing.Token)));
+    }
+
+    /// <summary>Settings rows for typed words, in the engine's order; null when the engine cannot answer.</summary>
+    private async Task<SettingsHit[]?> SearchSettings(string query)
+    {
+        var found = new TaskCompletionSource<SettingsHit[]?>();
+        Enqueue(async client =>
+        {
+            try
+            {
+                found.TrySetResult((await client.SearchSettingsAsync(query, closing.Token)).Hits);
+            }
+            catch (PickerRequestException)
+            {
+                // A refused search finds nothing; the picker's own line is not for Settings.
+            }
+            finally
+            {
+                found.TrySetResult(null);
+            }
+        });
+        // A turn the engine never runs, because it failed or the picker closed, finds nothing.
+        try
+        {
+            return await found.Task.WaitAsync(TimeSpan.FromSeconds(5), closing.Token);
+        }
+        catch (Exception error) when (error is TimeoutException or OperationCanceledException)
+        {
+            return null;
+        }
     }
 
     private async Task UpdateSettings(PickerEngine client, Func<Task<SettingsResult>> request, SettingsWindow? chooser = null)
@@ -688,6 +710,7 @@ public sealed partial class PickerWindow : Window
 
             if (currentInput)
             {
+                ShowScreen(state.Screen);
                 if (state.Format is { } id && formats.TryGetValue(id, out var format))
                     format.IsChecked = true;
                 FormatLabel.Text = state.Screen.FormatName;
@@ -724,8 +747,13 @@ public sealed partial class PickerWindow : Window
         ShowNotice();
     }
 
-    private void ShowNotice() => SetNoticeBar(notice?.Text,
-        notice?.Kind == PickerNoticeKind.Problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational);
+    private void ShowNotice()
+    {
+        SetNoticeBar(notice?.Text,
+            notice?.Kind == PickerNoticeKind.Problem ? InfoBarSeverity.Warning : InfoBarSeverity.Informational, NoticeButton());
+        // Only a notice the engine lets the person turn down has a close button.
+        NoticeBar.IsClosable = notice is { Dismissible: true, Prompt: not null };
+    }
 
     private void ClearCopyConfirmation()
     {
@@ -733,14 +761,18 @@ public sealed partial class PickerWindow : Window
             SetNoticeBar(null);
     }
 
-    private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational)
+    private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
+        Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null)
     {
         if (message is null)
         {
             NoticeBar.IsOpen = false;
+            NoticeBar.ActionButton = null;
             return;
         }
 
+        NoticeBar.ActionButton = action;
+        NoticeBar.IsClosable = false;
         if (NoticeBar.IsOpen && NoticeBar.Message == message && NoticeBar.Severity == severity)
             return;
 

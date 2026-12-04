@@ -104,6 +104,13 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
 
+    /// <summary>Save a picker command's key on this system, or return it to the default with null.</summary>
+    public Task<SettingsResult> SetKeyAsync(PickerActionId command, string? binding, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestSetKey(command, binding), cancellation);
+
+    public Task<SettingsSearchResult> SearchSettingsAsync(string query, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.SettingsSearch, new SettingsSearchRequest(query), cancellation);
+
     public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
         DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
 
