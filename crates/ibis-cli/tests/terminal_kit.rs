@@ -224,7 +224,8 @@ const COMPLETIONS: &[(&str, &str, &str)] = &[
     ("ibis agents se", "setup", "search"),
     ("ibis agents setup --dr", "--dry-run", "--format"),
     ("ibis settings import --dr", "--dry-run", "--format"),
-    ("ibis agents synthetic setup --", "--help", "--dry-run"),
+    // Windows PowerShell 5.1 never calls a native completer for a bare `-` or `--`.
+    ("ibis agents synthetic setup --h", "--help", "--dry-run"),
     ("ibis cite --format pa", "pandoc", "doctor"),
     ("ibis cite --format=pa", "--format=pandoc", "doctor"),
     ("ibis completions ba", "bash", "doctor"),

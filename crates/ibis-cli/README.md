@@ -67,6 +67,8 @@ In PowerShell, run this line in your current session and add it to your
 ibis completions powershell | Out-String | Invoke-Expression
 ```
 
+Windows PowerShell 5.1 completes flags only after the first letter, such as `--d`.
+
 Add the corresponding line to your shell's startup file to load it next time,
 or save the generated script and source it. Regenerate saved scripts after an
 Ibis update. Completion covers command names, flags, finite argument values
