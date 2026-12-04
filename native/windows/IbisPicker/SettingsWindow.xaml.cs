@@ -64,6 +64,8 @@ public sealed partial class SettingsWindow : Window
                     onChoice: _ => { },
                     onShortcut: shortcut =>
                     {
+                        // Picker key rows wait for a key recorder; this pane draws the opening shortcut.
+                        if (row.Binding is SettingsBinding.PickerKey) return;
                         GeneralHeading.Text = title;
                         ShortcutLabel.Text = label;
                         ToolTipService.SetToolTip(ShortcutLabel, help);
