@@ -84,7 +84,9 @@ enum Mode {
     Cli,
     /// A picker that writes the clipboard itself: search through Copy, never a paste.
     PickerCopy,
-    #[cfg(target_os = "macos")]
+    /// A picker that may paste: the macOS app on its own socket, or the
+    /// Windows shell through its relay, holding the delivery fence each turn.
+    #[cfg(any(target_os = "macos", target_os = "windows"))]
     Picker,
 }
 
@@ -584,7 +586,7 @@ fn serve(
                 picker::PRIVATE_PROFILE,
             )
         }
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
             picker::serve(
@@ -619,16 +621,25 @@ pub fn picker_endpoint() -> io::Result<()> {
 /// A picker shell's engine on its standard streams: the warm daemon over its
 /// authenticated socket, holding one picker session from search through Copy,
 /// or, when no daemon can be reached or it is full, an engine of the shell's own.
+///
+/// On Windows the WinUI shell pastes itself, so its relay opens the paste
+/// mode and holds the delivery fence for each delivery turn; elsewhere the
+/// relay is copy-only (the GTK shell).
 pub fn picker_daemon() -> io::Result<()> {
+    const PASTES: bool = cfg!(target_os = "windows");
     let connection = Endpoint::current().and_then(|endpoint| {
         // An older daemon can reject PickerCopy before comparing builds.
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        endpoint.open(Mode::PickerCopy, Build::here())
+        #[cfg(target_os = "windows")]
+        let mode = Mode::Picker;
+        #[cfg(not(target_os = "windows"))]
+        let mode = Mode::PickerCopy;
+        Ok((endpoint.open(mode, Build::here())?, endpoint))
     });
     match connection {
-        Ok(connection) => relay_picker(connection),
+        Ok((connection, endpoint)) => relay_picker(connection, PASTES.then_some(endpoint)),
         Err(error) if unavailable(&error) || error.kind() == io::ErrorKind::ResourceBusy => {
-            private_picker(picker::PRIVATE_PROFILE, false)
+            private_picker(picker::PRIVATE_PROFILE, PASTES)
         }
         Err(error) => Err(error),
     }
@@ -637,7 +648,9 @@ pub fn picker_daemon() -> io::Result<()> {
 /// Relay the shell's frames in order. A granted delivery waits for the
 /// shell's word that its clipboard write ended and passes it on; a shell that
 /// never gives it closes the connection, as on the private engine's streams.
-fn relay_picker(mut engine: Connection) -> io::Result<()> {
+/// A pasting relay holds ence's delivery lock from the request until that
+/// word, as the macOS app does around its own turn.
+fn relay_picker(mut engine: Connection, fence: Option<Endpoint>) -> io::Result<()> {
     use crate::rpc::{self, Message, Request};
     use ibis_engine::PickerMethod;
     use picker::Wire;
@@ -648,6 +661,10 @@ fn relay_picker(mut engine: Connection) -> io::Result<()> {
             Message::Request(Request {
                 id: Some(_), method, ..
             }) => {
+                let _held = match &fence {
+                    Some(endpoint) if matches!(method, PickerMethod::Deliver) => endpoint.0.lock("delivery")?,
+                    _ => None,
+                };
                 let reply: Value = engine.exchange(frame)?;
                 let acknowledge = matches!(method, PickerMethod::Deliver) && reply.get("result").is_some();
                 shell.send(&reply)?;

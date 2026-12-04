@@ -62,9 +62,11 @@ export function derived(folder, read = (path) => readFileSync(join(root, path), 
       throw new Error(`expected one picker request failure message for ${language}`);
     }
     words.requestFailed = requestFailed;
-    for (const id of ["open", "choose", "settings", "quit"]) {
+    // The notification-area menu, and what became of a paste or copy.
+    for (const id of ["open", "choose", "settings", "quit", "paste", "copied", "copiedWithReason", "copiedClipboardChanged",
+      "pasteOff", "pasteNoTarget", "pasteCopyOnly", "pasteTargetChanged", "pasteSecureField", "pasteUnavailable"]) {
       const label = pickerWords[language][id];
-      if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker menu label for ${language}: ${id}`);
+      if (typeof label !== "string" || Object.hasOwn(words, id)) throw new Error(`expected one picker word for ${language}: ${id}`);
       words[id] = label;
     }
   }

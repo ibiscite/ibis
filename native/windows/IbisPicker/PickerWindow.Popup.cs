@@ -64,7 +64,10 @@ public sealed partial class PickerWindow
 
         if (!AppWindow.IsVisible)
         {
-            PlacePopup(GetForegroundWindow());
+            nint foreground = GetForegroundWindow();
+            // Before showing: the app in front is where Return pastes.
+            pasteTarget = NativePaste.Capture(Handle);
+            PlacePopup(foreground);
             AppWindow.IsShownInSwitchers = true;
             AppWindow.Show();
             ShowNotice();
@@ -74,6 +77,8 @@ public sealed partial class PickerWindow
                 BeginLibraryOpen();
                 ConnectLibrary(initial: true);
             }
+            else if (!opening)
+                OpenForTarget();
         }
         else
             Activate();
@@ -152,6 +157,7 @@ public sealed partial class PickerWindow
         ClearCopyConfirmation();
         AppWindow.IsShownInSwitchers = false;
         AppWindow.Hide();
+        NativePaste.Hidden();
     }
 
     private void ReleasePopupShortcut()

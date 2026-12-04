@@ -145,6 +145,16 @@ internal static partial class SettingsDeclaration {
             ["choose"] = "Choose Library…",
             ["settings"] = "Settings…",
             ["quit"] = "Quit Ibis",
+            ["paste"] = "Paste into {IBIS_VALUE}",
+            ["copied"] = "Copied. Press ⌘V to paste.",
+            ["copiedWithReason"] = "Copied. {IBIS_VALUE} Press ⌘V to paste.",
+            ["copiedClipboardChanged"] = "Copied. The clipboard changed since. Copy the citation again.",
+            ["pasteOff"] = "Pasting is off in Settings.",
+            ["pasteNoTarget"] = "There’s no app to paste into.",
+            ["pasteCopyOnly"] = "Automatic paste is unavailable in this app.",
+            ["pasteTargetChanged"] = "The target app or window changed.",
+            ["pasteSecureField"] = "This field hides what you type.",
+            ["pasteUnavailable"] = "Ibis couldn’t confirm where the text would go.",
         },
     };
 }

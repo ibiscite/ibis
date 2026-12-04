@@ -153,10 +153,10 @@ export function plan(paths, workspace) {
     return { ...FULL, full: true, reason: "only the fuzz crate changed, which no pull request job tests" };
   }
   const workspaceAffected = tested.some((crate) => crate.workspace);
-  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon.
+  // GTK links Rust crates directly and runs the CLI's engine. WinUI calls the CLI daemon and loads the FFI library.
   // Each decodes the shell replies the CLI's tests capture.
   const gtk = nativeShells.has("linux") || affected.has("ibis-engine") || affected.has("ibis-native") || affected.has("ibis");
-  const winui = nativeShells.has("windows") || affected.has("ibis");
+  const winui = nativeShells.has("windows") || affected.has("ibis-native-ffi") || affected.has("ibis");
   // The Mac app links the FFI archive and embeds the CLI.
   const macos = nativeShells.has("macos") || affected.has("ibis-native-ffi") || affected.has("ibis");
   const parts = [...[...affected].sort(), ...[...nativeShells].sort().map((shell) => `the native ${shell} shell`)];

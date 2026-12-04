@@ -62,15 +62,23 @@ internal sealed class PickerEngine : IDisposable
         output = new BufferedStream(process.StandardOutput.BaseStream);
     }
 
-    public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS) =>
-        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, File: file, Reload: reload), cancellation);
+    /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
+    public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
+        string? app = null, string? identity = null) =>
+        CallAsync(EngineMethods.PickerOpen, new PickerOpenRequest(Language: language, App: app, File: file, Identity: identity, Reload: reload), cancellation);
+
+    /// <summary>Whether Settings let Ibis paste into this app.</summary>
+    public Task<PasteChoice> CapturePolicyAsync(string app, string? identity, CancellationToken cancellation) =>
+        CallAsync(EngineMethods.PickerCapturePolicy, new PickerCapturePolicyRequest(app, identity), cancellation);
 
     public Task<PickerState> ActAsync(PickerIntent intent, CancellationToken cancellation) =>
         CallAsync(EngineMethods.PickerAct, intent, cancellation);
 
-    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason copy, CancellationToken cancellation) =>
-        ActAsync(new PickerIntentPresentation(new PickerPresentation(TextPercent: 100, Copy: copy,
-            NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
+    /// <summary>Say why this showing copies, or with no reason, that Return pastes into <paramref name="target"/>.</summary>
+    public Task<PickerState> SetCopyPresentationAsync(PickerNoticeCopyReason? copy, CancellationToken cancellation, string? target = null) =>
+        ActAsync(new PickerIntentPresentation(copy is null
+            ? new PickerPresentation(TextPercent: 100, NoticeSurface: PickerNoticeSurface.Delivery, TargetName: target)
+            : new PickerPresentation(TextPercent: 100, Copy: copy, NoticeSurface: PickerNoticeSurface.CopyOnlyStatus)), cancellation);
 
     public Task<SettingsResult> ReadSettingsAsync(CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsRead, new SettingsReadRequestRead(), cancellation);
@@ -82,22 +90,34 @@ internal sealed class PickerEngine : IDisposable
     public Task<SettingsResult> ChooseLibraryAsync(string file, CancellationToken cancellation) =>
         CallAsync(EngineMethods.SettingsChange, new SettingsChangeRequestChooseFile(file), cancellation);
 
-    public async Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation)
+    public Task<bool> CopyAsync(PickerPreviewResult preview, Func<string, bool> write, CancellationToken cancellation) =>
+        DeliverAsync(preview, paste: false, grant => write(grant.Text) ? 1u : 0u, _ => Task.CompletedTask, cancellation);
+
+    /// <summary>
+    /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
+    /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
+    /// delivery until then. True when the citation was written.
+    /// </summary>
+    public async Task<bool> DeliverAsync(PickerPreviewResult preview, bool paste, Func<PickerDeliverResult, uint> write,
+        Func<uint, Task> pasteWritten, CancellationToken cancellation)
     {
         long started = Stopwatch.GetTimestamp();
         var grant = await CallAsync(EngineMethods.PickerDeliver, new PickerDeliverRequest(
-            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: false, Ticket: preview.Ticket), cancellation);
+            ContentHash: preview.ContentHash, Delivery: Guid.NewGuid().ToString("N"), Paste: paste, Ticket: preview.Ticket), cancellation);
 
-        bool copied = false;
+        uint receipt = 0;
         try
         {
-            copied = !cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
-                !grant.Paste && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0') && write(grant.Text);
-            return copied;
+            if (!cancellation.IsCancellationRequested && Stopwatch.GetElapsedTime(started) < CopyGrantBudget &&
+                (paste || !grant.Paste) && !string.IsNullOrEmpty(grant.Text) && !grant.Text.Contains('\0'))
+                receipt = write(grant);
+            if (receipt != 0 && grant.Paste)
+                await pasteWritten(receipt);
+            return receipt != 0;
         }
         finally
         {
-            await WriteFrameAsync(copied ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
+            await WriteFrameAsync(receipt != 0 ? "true"u8.ToArray() : "false"u8.ToArray(), cancellation);
         }
     }
 

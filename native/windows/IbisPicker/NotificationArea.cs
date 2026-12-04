@@ -129,6 +129,19 @@ internal sealed class NotificationArea : IDisposable
             invoke((Command)command);
     }
 
+    /// <summary>A quiet Windows notification from the icon, for news while the picker is hidden.</summary>
+    internal void Notify(string message)
+    {
+        if (!IsRegistered)
+            return;
+        var data = Data();
+        data.Flags = 0x10; // NIF_INFO
+        data.Info = message.Length < 256 ? message : message[..255];
+        data.InfoTitle = "Ibis";
+        data.InfoFlags = 0x10; // NIIF_NOSOUND
+        ShellNotifyIcon(Modify, ref data);
+    }
+
     public void Dispose()
     {
         if (WasRegistered)
