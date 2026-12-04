@@ -137,12 +137,15 @@ impl PickerSession {
         self.refresh(engine)
     }
 
-    /// What settings choose for this picker. True when rows already shown
-    /// need drawing again for other details.
-    pub fn set_choices(&mut self, choices: PickerChoices) -> bool {
+    /// What settings choose for this picker. Rows already found take other
+    /// details at once; the preview and its ticket stay as they are.
+    pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
         let rows_changed = self.choices.details != choices.details;
         self.choices = choices;
-        rows_changed
+        if rows_changed && self.found.is_some() {
+            // A failed search keeps the old rows until the next one.
+            let _ = self.search(engine);
+        }
     }
 
     pub(super) fn choices(&self) -> &PickerChoices {

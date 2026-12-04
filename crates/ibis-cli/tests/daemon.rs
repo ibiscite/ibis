@@ -1474,6 +1474,17 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     let byline = |state: &Value| state["sections"][0]["rows"][0]["bylines"].clone();
     assert_ne!(byline(&found), json!([]));
     engine.call("settings/change", set("row_authors", json!(false)));
+    // The preview already shown still delivers.
+    let shown = &found["preview"];
+    let grant = engine.call(
+        "picker/deliver",
+        json!({
+            "ticket": shown["ticket"], "content_hash": shown["content_hash"],
+            "paste": false, "delivery":"0123456789abcdef0123456789abcdee"
+        }),
+    );
+    assert_eq!(grant["text"], shown["text"]);
+    write_frame(&mut engine.input, &json!(true)).unwrap();
     let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
     assert_eq!(byline(&moved), json!([]));
 

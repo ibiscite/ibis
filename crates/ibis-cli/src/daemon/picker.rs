@@ -282,7 +282,7 @@ impl Picker<'_> {
         let recent = self.history().recent(&self.settings, self.target.as_ref());
         // Each opening reads what settings choose for the picker.
         if let Ok(saved) = settings::load(&self.settings).cites() {
-            self.session.set_choices(saved.portable.picker_choices());
+            self.session.set_choices(&self.engine, saved.portable.picker_choices());
         }
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
@@ -505,19 +505,13 @@ pub(crate) fn serve(
                 // A changed key, size or row detail reaches the open picker's next reply,
                 // and a reset format takes over the open citation.
                 if let Ok(settings) = owner.read().cites() {
-                    let rows_changed = picker.session.set_choices(settings.portable.picker_choices());
+                    picker.session.set_choices(&picker.engine, settings.portable.picker_choices());
                     let scope = picker.session.scope().map(|_| {
-                        picker::for_destination(&settings, picker.target.as_ref(), picker.site.as_ref())
+                        picker::for_destination(settings, picker.target.as_ref(), picker.site.as_ref())
                     });
-                    match scope {
-                        Some(scope) if picker.session.scope() != Some(&scope) => {
-                            picker.engine.citations().invalidate(SessionId::PICKER);
-                            picker.session.set_scope(&picker.engine, scope);
-                        }
-                        Some(_) if rows_changed => {
-                            picker.session.refresh(&picker.engine);
-                        }
-                        _ => (),
+                    if let Some(scope) = scope.filter(|scope| picker.session.scope() != Some(scope)) {
+                        picker.engine.citations().invalidate(SessionId::PICKER);
+                        picker.session.set_scope(&picker.engine, scope);
                     }
                 }
                 Ok(saved)

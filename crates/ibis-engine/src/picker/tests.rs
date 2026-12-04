@@ -905,10 +905,13 @@ fn text_size_actions_follow_the_saved_size() {
         (TextSize::Default, true, true, false),
         (TextSize::Larger, false, true, true),
     ] {
-        picker.set_choices(PickerChoices {
-            text_size: size,
-            ..PickerChoices::default()
-        });
+        picker.set_choices(
+            &engine,
+            PickerChoices {
+                text_size: size,
+                ..PickerChoices::default()
+            },
+        );
         let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
         assert_eq!(
             [
@@ -942,10 +945,13 @@ fn every_action_carries_this_systems_keys_and_a_custom_key_comes_first() {
         assert_eq!(keys(&state, id), defaults(id), "{id:?}");
     }
     let custom = std::collections::BTreeMap::from([(Peek, "F8".to_owned())]);
-    picker.set_choices(PickerChoices {
-        keys: crate::keys::picker_keys(crate::SYSTEM, None, &custom),
-        ..PickerChoices::default()
-    });
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            keys: crate::keys::picker_keys(crate::SYSTEM, None, &custom),
+            ..PickerChoices::default()
+        },
+    );
     let state = act(&mut picker, &engine, json!({"intent":"type","query":"lantern"}));
     let peek = keys(&state, Peek);
     assert_eq!(peek[0], "F8");
