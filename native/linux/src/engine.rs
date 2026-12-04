@@ -1,7 +1,8 @@
 //! The shell's subset of the existing framed picker stream.
 use ibis_core::contract::picker::{PickerActionId, PickerNoticeSurface};
 use ibis_core::contract::settings::{
-    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsKey, SettingsLibrary, SettingsReadRequest,
+    Preference, PreferenceValue, Preferences, SettingsChangeRequest, SettingsFile, SettingsKey, SettingsLibrary,
+    SettingsReadRequest,
 };
 use ibis_core::contract::{ItemRef, Message};
 use ibis_engine::{PickerMethod, catalogue, protocol};
@@ -65,6 +66,8 @@ pub enum Turn {
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
+    OpenSettingsFile,
+    ResetSettings,
     ChooseLibrary(String),
     Search(String),
     Move(i32),
@@ -76,6 +79,8 @@ pub enum Turn {
 pub enum Reply {
     Opened(Opened, Option<Box<SettingsState>>),
     Settings(SettingsState),
+    /// The settings file is there for its editor.
+    SettingsFile(SettingsState),
     State(State),
     Copy(String),
 }
@@ -87,6 +92,7 @@ pub struct SettingsState {
     pub library_extensions: Vec<String>,
     pub keys: Vec<SettingsKey>,
     pub key_refusal: Option<String>,
+    pub file: SettingsFile,
 }
 
 #[derive(Deserialize)]
@@ -207,6 +213,12 @@ impl Stream {
                 .map(Reply::Settings),
             Turn::SetKey(command, binding) => self
                 .change_settings(SettingsChangeRequest::SetKey { command, binding })
+                .map(Reply::Settings),
+            Turn::OpenSettingsFile => self
+                .change_settings(SettingsChangeRequest::PrepareFile {})
+                .map(Reply::SettingsFile),
+            Turn::ResetSettings => self
+                .change_settings(SettingsChangeRequest::ResetAll {})
                 .map(Reply::Settings),
             Turn::ChooseLibrary(file) => {
                 let saved = self.change_settings(SettingsChangeRequest::ChooseFile { file })?;

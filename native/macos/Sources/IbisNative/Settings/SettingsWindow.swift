@@ -331,16 +331,19 @@ final class NativePreferences: ObservableObject {
     private let libraries: LibrarySources
     private let pasteAccess: () -> Bool
     private let keyboardNavigation: () -> Bool
+    private let openFile: (URL) -> Void
     private let applied: (SettingsResult) -> Void
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
          pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          keyboardNavigation: @escaping () -> Bool = { NSApp.isFullKeyboardAccessEnabled },
+         openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
          applied: @escaping (SettingsResult) -> Void) {
         self.engine = engine
         self.libraries = libraries ?? LibrarySources()
         self.pasteAccess = pasteAccess
         self.keyboardNavigation = keyboardNavigation
+        self.openFile = openFile
         self.applied = applied
     }
 
@@ -392,6 +395,18 @@ final class NativePreferences: ObservableObject {
     func read() { send { [engine] in try await engine.readSettings() } }
 
     func refreshPasteAccess() { pasteGranted = pasteAccess() }
+
+    /// Opens the one settings file in the app that edits JSON here.
+    func openSettingsFile() {
+        send { [engine, openFile] in
+            let saved = try await engine.prepareSettingsFile()
+            openFile(URL(fileURLWithPath: saved.file.path))
+            return saved
+        }
+    }
+
+    /// Puts every setting back; the reply re-registers the opening shortcut.
+    func resetAll() { send { [engine] in try await engine.resetSettings() } }
 
     func openPasteAccess() {
         refreshPasteAccess()
@@ -607,6 +622,7 @@ private struct NativeSettingsForm: View {
     @ObservedObject var libraries: LibrarySources
     @FocusState private var focused: SettingsRowId?
     @AccessibilityFocusState(for: .voiceOver) private var spoken: SettingsRowId?
+    @State private var confirmingReset = false
     let libraryButton: SettingsLibraryButton
 
     var body: some View { detail }
@@ -701,6 +717,20 @@ private struct NativeSettingsForm: View {
             if saved != nil { libraryRow(row).disabled(locked) }
         case .action(.allowPaste), .action(.checkForUpdates), .action(.restartToUpdate):
             EmptyView() // Status buttons; no row binds them yet.
+        case .action(.openSettingsFile):
+            if let saved {
+                actionRow(row, line: saved.file.note, act: preferences.openSettingsFile).disabled(locked)
+            }
+        case .action(.resetSettings):
+            if saved != nil {
+                actionRow(row) { confirmingReset = true }
+                    .disabled(locked)
+                    .confirmationDialog(PickerWords.text(.settingsResetConfirm), isPresented: $confirmingReset) {
+                        Button(PickerWords.text(.settingsResetConfirmButton), role: .destructive) { preferences.resetAll() }
+                    } message: {
+                        Text(SettingsDeclaration.text(row.help))
+                    }
+            }
         case .pickerKey(let command):
             if let saved { keyRow(row, command, saved: saved).disabled(locked) }
         case .preference(let preference):
@@ -817,6 +847,20 @@ private struct NativeSettingsForm: View {
     }
 
     /// A picker command's key: press the button and type the new key, or reset it.
+    /// A row whose one button acts; `line` replaces the help line when the engine has news.
+    private func actionRow(_ row: SettingsRow, line: String? = nil, act: @escaping () -> Void) -> some View {
+        let button = if case let .action(button) = row.control { button } else { row.label }
+        return LabeledContent {
+            control(row.id) {
+                Button(SettingsDeclaration.text(button), action: act).settingsKeyboardFocus(activate: act)
+            }
+        } label: {
+            Text(SettingsDeclaration.text(row.label)).foregroundStyle(NativeInk.labelText)
+            Text(line ?? SettingsDeclaration.text(row.helpLine)).font(.callout).foregroundStyle(NativeInk.quietText)
+        }
+        .help(SettingsDeclaration.text(row.help))
+    }
+
     private func keyRow(_ row: SettingsRow, _ command: PickerActionId, saved: SettingsResult) -> some View {
         let title = SettingsDeclaration.text(row.label)
         let key = saved.keys.first { $0.command == command }

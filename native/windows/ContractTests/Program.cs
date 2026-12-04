@@ -123,6 +123,10 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new SettingsChangeRequestChooseFile((string)sent["file"]!)),
     ["settings-change.set-key.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
+    ["settings-change.prepare-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestPrepareFile()),
+    ["settings-change.reset-all.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestResetAll()),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),
 };

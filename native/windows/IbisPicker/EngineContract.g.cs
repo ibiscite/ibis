@@ -1641,6 +1641,8 @@ internal sealed class ScriptConverter : JsonConverter<Script>
 [JsonDerivedType(typeof(SettingsChangeRequestChooseFile), "choose-file")]
 [JsonDerivedType(typeof(SettingsChangeRequestChooseZotero), "choose-zotero")]
 [JsonDerivedType(typeof(SettingsChangeRequestRestoreNightly), "restore-nightly")]
+[JsonDerivedType(typeof(SettingsChangeRequestPrepareFile), "prepare-file")]
+[JsonDerivedType(typeof(SettingsChangeRequestResetAll), "reset-all")]
 public abstract partial record SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSet(
     [property: JsonPropertyName("key"), JsonRequired] SettingsPreference Key,
@@ -1654,6 +1656,12 @@ public sealed partial record SettingsChangeRequestChooseFile(
     [property: JsonPropertyName("file"), JsonRequired] string File) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestChooseZotero : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestRestoreNightly : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestPrepareFile : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestResetAll : SettingsChangeRequest;
+
+public sealed partial record SettingsFile(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("note")] string? Note = null);
 
 public sealed partial record SettingsFix(
     [property: JsonPropertyName("id"), JsonRequired] PickerFix Id,
@@ -1771,6 +1779,7 @@ public sealed partial record SettingsReadRequestRead : SettingsReadRequest;
 public sealed partial record SettingsReadRequestDiscover : SettingsReadRequest;
 
 public sealed partial record SettingsResult(
+    [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,
     [property: JsonPropertyName("keys"), JsonRequired] SettingsKey[] Keys,
     [property: JsonPropertyName("libraries"), JsonRequired] SettingsLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
@@ -1782,7 +1791,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_presence")] ZoteroPresence? ZoteroPresence = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
+public enum SettingsRowId { Shortcut, Paste, GiveBackClipboard, PasteAccess, LoginItem, Library, Updates, AutomaticUpdates, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, SettingsFile, ResetSettings, KeyPage, KeyPeek, KeyFormat, KeyKeepOrder, KeyUndo, KeyStartOver, KeyClearSearch, KeyRespondToNotice, KeyDismissNotice, KeyLibrary, KeyOpenSource, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeyLargerText, KeySmallerText, KeyResetTextSize, KeySettings, KeyActions, KeyCopy, KeyPractice }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -1802,6 +1811,8 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "row-authors" => SettingsRowId.RowAuthors,
         "row-year" => SettingsRowId.RowYear,
         "row-venue" => SettingsRowId.RowVenue,
+        "settings-file" => SettingsRowId.SettingsFile,
+        "reset-settings" => SettingsRowId.ResetSettings,
         "key-page" => SettingsRowId.KeyPage,
         "key-peek" => SettingsRowId.KeyPeek,
         "key-format" => SettingsRowId.KeyFormat,
@@ -1842,6 +1853,8 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.RowAuthors => "row-authors",
         SettingsRowId.RowYear => "row-year",
         SettingsRowId.RowVenue => "row-venue",
+        SettingsRowId.SettingsFile => "settings-file",
+        SettingsRowId.ResetSettings => "reset-settings",
         SettingsRowId.KeyPage => "key-page",
         SettingsRowId.KeyPeek => "key-peek",
         SettingsRowId.KeyFormat => "key-format",

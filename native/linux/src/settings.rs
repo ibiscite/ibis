@@ -5,7 +5,7 @@ use gtk::{gdk, gio, glib};
 use ibis_core::contract::picker::{PickerActionId, PickerFix};
 use ibis_core::contract::settings::{Preference, PreferenceValue};
 use ibis_engine::catalogue;
-use ibis_engine::settings::declaration::{self, Binding, Control, Platform, Row};
+use ibis_engine::settings::declaration::{self, Action, Binding, Control, Platform, Row};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,6 +20,15 @@ pub struct Settings {
     files: Rc<RefCell<FileOptions>>,
     preferences: Vec<Rc<PreferenceRow>>,
     keys: Rc<KeyRows>,
+    /// The settings file row, whose line names settings Ibis leaves alone.
+    file: Option<(adw::ActionRow, String)>,
+}
+
+/// What the Advanced rows ask of the settings file.
+#[derive(Clone, Copy)]
+pub enum FileAct {
+    Open,
+    Reset,
 }
 
 #[derive(Default)]
@@ -34,6 +43,7 @@ impl Settings {
         select: impl Fn(String) + 'static,
         select_preference: impl Fn(Preference, PreferenceValue) + 'static,
         set_key: impl Fn(PickerActionId, Option<String>) + 'static,
+        file_act: impl Fn(FileAct) + 'static,
     ) -> Self {
         let window = adw::PreferencesWindow::builder()
             .title(word("shortcuts-command-settings"))
@@ -61,6 +71,8 @@ impl Settings {
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let mut preferences = Vec::new();
         let mut keys = Vec::new();
+        let mut file = None;
+        let file_act: Rc<dyn Fn(FileAct)> = Rc::new(file_act);
 
         let declaration = declaration::compile(Platform::Linux, catalogue::language())
             .unwrap_or_else(|id| panic!("missing settings word {id}"));
@@ -107,7 +119,44 @@ impl Settings {
                                 preferences.push(preference);
                             }
                         }
-                        Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => (),
+                        Control::Action { button } => {
+                            let act = match row.binding {
+                                Binding::Action {
+                                    key: Action::OpenSettingsFile,
+                                } => FileAct::Open,
+                                Binding::Action {
+                                    key: Action::ResetSettings,
+                                } => FileAct::Reset,
+                                _ => continue,
+                            };
+                            let shown = adw::ActionRow::builder()
+                                .title(label)
+                                .subtitle(text(row.help_line))
+                                .tooltip_text(text(row.help))
+                                .use_markup(false)
+                                .build();
+                            let press = gtk::Button::builder()
+                                .label(text(button))
+                                .valign(gtk::Align::Center)
+                                .build();
+                            shown.add_suffix(&press);
+                            shown.set_activatable_widget(Some(&press));
+                            let file_act = Rc::clone(&file_act);
+                            let confirm = (text(row.help).to_owned(), window.downgrade());
+                            press.connect_clicked(move |_| match act {
+                                FileAct::Open => file_act(FileAct::Open),
+                                FileAct::Reset => {
+                                    if let Some(window) = confirm.1.upgrade() {
+                                        confirm_reset(&window, &confirm.0, Rc::clone(&file_act));
+                                    }
+                                }
+                            });
+                            section.add(&shown);
+                            if matches!(act, FileAct::Open) {
+                                file = Some((shown, text(row.help_line).to_owned()));
+                            }
+                        }
+                        Control::Status { .. } | Control::Text { .. } => (),
                     }
                 }
                 shown.add(&section);
@@ -168,7 +217,17 @@ impl Settings {
             files,
             preferences,
             keys,
+            file,
         }
+    }
+
+    /// Opens the settings file in the app this desktop edits it with.
+    pub fn open_file(&self, path: &str) {
+        gtk::FileLauncher::new(Some(&gio::File::for_path(path))).launch(
+            Some(&self.window),
+            None::<&gio::Cancellable>,
+            |_| (),
+        );
     }
 
     pub fn present(&self, shortcut: Option<&str>) {
@@ -200,6 +259,9 @@ impl Settings {
             preference.confirm(&state.preferences.value(preference.key));
         }
         self.keys.saved(state);
+        if let Some((row, line)) = &self.file {
+            row.set_subtitle(state.file.note.as_deref().unwrap_or(line));
+        }
         let saved = state.libraries.first();
         let name = saved.map_or_else(
             || word("library-none-chosen"),
@@ -255,6 +317,24 @@ impl Settings {
         show_problem(&self.problem, "settings-read-failed");
         self.choose.set_sensitive(false);
     }
+}
+
+/// Asks before every setting goes back; nothing changes unless the person says Reset.
+fn confirm_reset(window: &adw::PreferencesWindow, detail: &str, file_act: Rc<dyn Fn(FileAct)>) {
+    let dialog = adw::MessageDialog::new(Some(window), Some(&word("settings-reset-all-confirm")), Some(detail));
+    dialog.add_responses(&[
+        ("cancel", &word("writing-cancel")),
+        ("reset", &word("settings-reset-all-confirm-button")),
+    ]);
+    dialog.set_response_appearance("reset", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+    dialog.connect_response(None, move |_, response| {
+        if response == "reset" {
+            file_act(FileAct::Reset);
+        }
+    });
+    dialog.present();
 }
 
 /// The picker's keys: each row's button records a new key, and Reset returns to the default.
@@ -636,6 +716,7 @@ mod tests {
             |_| panic!("opening Settings saved a library"),
             |_, _| panic!("opening Settings saved a preference"),
             |_, _| panic!("opening Settings saved a key"),
+            |_| panic!("opening Settings acted on the settings file"),
         );
         let declaration = declaration::compile(Platform::Linux, catalogue::language()).unwrap();
         for page in declaration.pages {
@@ -654,6 +735,17 @@ mod tests {
                         let preference = settings.preferences.iter().find(|shown| shown.key == key).unwrap();
                         preference.row.title()
                     }
+                    Control::Action { .. }
+                        if matches!(
+                            row.binding,
+                            Binding::Action {
+                                key: Action::OpenSettingsFile
+                            }
+                        ) =>
+                    {
+                        settings.file.as_ref().unwrap().0.title()
+                    }
+                    Control::Action { .. } => continue,
                     _ => panic!("Linux draws no {:?}", row.id),
                 };
                 assert_eq!(title.as_str(), declaration.words[row.label]);

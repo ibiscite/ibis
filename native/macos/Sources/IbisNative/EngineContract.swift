@@ -1075,6 +1075,8 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
     case chooseFile(file: String)
     case chooseZotero
     case restoreNightly
+    case prepareFile
+    case resetAll
 
     private enum CodingKeys: String, CodingKey {
         case operation = "operation"
@@ -1106,8 +1108,17 @@ enum SettingsChangeRequest: Encodable, Hashable, Sendable {
             try container.encode("choose-zotero", forKey: .operation)
         case .restoreNightly:
             try container.encode("restore-nightly", forKey: .operation)
+        case .prepareFile:
+            try container.encode("prepare-file", forKey: .operation)
+        case .resetAll:
+            try container.encode("reset-all", forKey: .operation)
         }
     }
+}
+
+struct SettingsFile: Codable, Hashable, Sendable {
+    let note: String?
+    let path: String
 }
 
 struct SettingsFix: Codable, Hashable, Sendable {
@@ -1199,6 +1210,7 @@ enum SettingsReadRequest: Encodable, Hashable, Sendable {
 }
 
 struct SettingsResult: Codable, Hashable, Sendable {
+    let file: SettingsFile
     let keyRefusal: String?
     let keys: [SettingsKey]
     let libraries: [SettingsLibrary]
@@ -1210,6 +1222,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let zoteroPresence: ZoteroPresence?
 
     enum CodingKeys: String, CodingKey {
+        case file = "file"
         case keyRefusal = "key_refusal"
         case keys = "keys"
         case libraries = "libraries"
@@ -1237,6 +1250,8 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case rowAuthors = "row-authors"
     case rowYear = "row-year"
     case rowVenue = "row-venue"
+    case settingsFile = "settings-file"
+    case resetSettings = "reset-settings"
     case keyPage = "key-page"
     case keyPeek = "key-peek"
     case keyFormat = "key-format"

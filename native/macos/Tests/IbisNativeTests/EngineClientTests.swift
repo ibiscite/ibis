@@ -164,7 +164,7 @@ final class EngineClientTests: XCTestCase {
             case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected"}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
-            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"version":"fixture"}}' ;;
+            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}' ;;
         esac
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -212,7 +212,7 @@ final class EngineClientTests: XCTestCase {
           fi
           echo read >> "$calls"
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-          reply='{"jsonrpc":"2.0","id":'"$id"',"result":{'"$preferences"',"libraries":[],"library_extensions":[],"keys":[],"version":"fixture"}}'
+          reply='{"jsonrpc":"2.0","id":'"$id"',"result":{'"$preferences"',"libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}'
           printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         done
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -236,6 +236,31 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(preferences.saved?.preferences.paste, false)
         XCTAssertEqual(applied, 3)
         XCTAssertEqual(try String(contentsOf: calls, encoding: .utf8), "read\nwrite\ndrop\ndrop\nread\nwrite\nread\nread\n")
+    }
+
+    @MainActor
+    func testAdvancedRowsOpenTheSettingsFileAndResetKeepsTheLibrary() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        _ = try await engine.chooseLibrary(fixture.library)
+        _ = try await engine.setPreference(.paste, .boolean(false))
+        _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
+        var opened: [URL] = []
+        var applied: [SettingsResult] = []
+        let preferences = NativePreferences(engine: engine, openFile: { opened.append($0) }) { applied.append($0) }
+
+        preferences.openSettingsFile()
+        try await eventually { !preferences.busy && !opened.isEmpty }
+        XCTAssertEqual(opened.map(\.lastPathComponent), ["settings.json"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.settings.path))
+
+        preferences.resetAll()
+        try await eventually { !preferences.busy && applied.count == 2 }
+        let reset = try XCTUnwrap(preferences.saved)
+        XCTAssertTrue(reset.preferences.paste)
+        XCTAssertEqual(reset.preferences.textSize, .default)
+        XCTAssertEqual(reset.libraries.count, 1, "the library stays chosen")
     }
 
     @MainActor
@@ -287,7 +312,7 @@ final class EngineClientTests: XCTestCase {
         discovery=''
         [ "$operation" != discover ] || discovery=',"zotero_presence":"available"'
         id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"version":"fixture"'"$discovery"'}}'
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"'"$discovery"'}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)

@@ -457,13 +457,13 @@
           "linux": {"state": "open"}
         },
         {
-          "outcome": "Choose compact spacing or larger text.",
+          "outcome": "Choose compact spacing, a text size and which details each result row shows.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Settings/SettingsWindow.swift"},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "open", "note": "Row details are kept; spacing and text size are open."}
         },
         {
-          "outcome": "Make the picker text larger or smaller for this session with a keyboard shortcut.",
+          "outcome": "Make the picker text larger, smaller or the default size with a keyboard shortcut, and keep that size.",
           "macos": {"state": "kept", "path": "native/macos/Sources/IbisNative/Picker/PickerCommands.swift"},
           "windows": {"state": "open"},
           "linux": {"state": "open"}
@@ -488,9 +488,9 @@
         },
         {
           "outcome": "Open the settings file for inspection and get help with a settings error.",
-          "macos": {"state": "open"},
+          "macos": {"state": "open", "note": "Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings."},
           "windows": {"state": "open"},
-          "linux": {"state": "open"}
+          "linux": {"state": "open", "note": "Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings."}
         },
         {
           "outcome": "Back up settings to a file and preview and confirm a restore.",

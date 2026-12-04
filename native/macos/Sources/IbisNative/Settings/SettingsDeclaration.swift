@@ -5,6 +5,8 @@ enum SettingsAction: String, Hashable, Sendable {
     case allowPaste = "allow-paste"
     case checkForUpdates = "check-for-updates"
     case restartToUpdate = "restart-to-update"
+    case openSettingsFile = "open-settings-file"
+    case resetSettings = "reset-settings"
 }
 enum SettingsBinding: Hashable, Sendable {
     case preference(key: SettingsPreference)
@@ -18,6 +20,7 @@ enum SettingsCapability: String, Hashable, Sendable {
     case loginItem = "login-item"
     case pickerAppearance = "picker-appearance"
     case updates = "updates"
+    case settingsFile = "settings-file"
 }
 enum SettingsChoiceStyle: String, Hashable, Sendable {
     case menu = "menu"
@@ -620,6 +623,42 @@ enum SettingsDeclaration {
             symbol: "circle.lefthalf.filled",
             title: "settings-look"
         ),
+        SettingsPage(
+            groups: [
+                SettingsGroup(
+                    footer: nil,
+                    id: "file",
+                    rows: [
+                        SettingsRow(
+                            binding: .action(key: .openSettingsFile),
+                            capability: .settingsFile,
+                            control: .action(button: "settings-file-open"),
+                            enabledWhen: nil,
+                            help: "settings-file-line",
+                            helpLine: "settings-file-line",
+                            id: .settingsFile,
+                            label: "settings-file",
+                            searchWords: ["settings-file-words"]
+                        ),
+                        SettingsRow(
+                            binding: .action(key: .resetSettings),
+                            capability: .settingsFile,
+                            control: .action(button: "settings-reset-all-button"),
+                            enabledWhen: nil,
+                            help: "settings-reset-all-confirm-detail",
+                            helpLine: "settings-reset-all-line",
+                            id: .resetSettings,
+                            label: "settings-reset-all",
+                            searchWords: ["settings-reset-all-words"]
+                        )
+                    ],
+                    title: nil
+                )
+            ],
+            id: .advanced,
+            symbol: "slider.horizontal.3",
+            title: "settings-advanced-title"
+        ),
     ]
     static let generalPage = pages[0]
     static let paste = pages[0].groups[0].rows[0]
@@ -662,6 +701,9 @@ enum SettingsDeclaration {
     static let rowAuthors = pages[5].groups[0].rows[3]
     static let rowYear = pages[5].groups[0].rows[4]
     static let rowVenue = pages[5].groups[0].rows[5]
+    static let advancedPage = pages[6]
+    static let settingsFile = pages[6].groups[0].rows[0]
+    static let resetSettings = pages[6].groups[0].rows[1]
 
     static func text(_ id: String) -> String {
         words[id].map { PickerWords.text($0) } ?? id
@@ -724,8 +766,13 @@ enum SettingsDeclaration {
         "picker-native-text-smaller": .pickerNativeTextSmaller,
         "picker-reload-library": .pickerReloadLibrary,
         "picker-undo": .pickerUndo,
+        "settings-advanced-title": .settingsAdvancedTitle,
         "settings-appearance-words": .settingsAppearanceWords,
         "settings-density-words": .settingsDensityWords,
+        "settings-file": .settingsFile,
+        "settings-file-line": .settingsFileLine,
+        "settings-file-open": .settingsFileOpen,
+        "settings-file-words": .settingsFileWords,
         "settings-general": .settingsGeneral,
         "settings-key-help": .settingsKeyHelp,
         "settings-key-line": .settingsKeyLine,
@@ -737,6 +784,11 @@ enum SettingsDeclaration {
         "settings-permission-words": .settingsPermissionWords,
         "settings-permissions": .settingsPermissions,
         "settings-picker-keys": .settingsPickerKeys,
+        "settings-reset-all": .settingsResetAll,
+        "settings-reset-all-button": .settingsResetAllButton,
+        "settings-reset-all-confirm-detail": .settingsResetAllConfirmDetail,
+        "settings-reset-all-line": .settingsResetAllLine,
+        "settings-reset-all-words": .settingsResetAllWords,
         "settings-row-authors": .settingsRowAuthors,
         "settings-row-authors-line": .settingsRowAuthorsLine,
         "settings-row-details-words": .settingsRowDetailsWords,

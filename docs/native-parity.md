@@ -96,12 +96,12 @@ Track what each native shell still needs before release. Kept outcomes link to t
 | Follow the system language and use Ibis in English, German or Arabic with right-to-left layout. | Open. English only until the string freeze (decision 0073). | Open | Open |
 | Choose a different interface language in Settings. | Open | Open | Open |
 | Follow the system’s appearance or choose light or dark. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | Open |
-| Choose compact spacing or larger text. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | Open |
-| Make the picker text larger or smaller for this session with a keyboard shortcut. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
+| Choose compact spacing, a text size and which details each result row shows. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | Open | Open. Row details are kept; spacing and text size are open. |
+| Make the picker text larger, smaller or the default size with a keyboard shortcut, and keep that size. | [Kept](../native/macos/Sources/IbisNative/Picker/PickerCommands.swift) | Open | Open |
 | Choose the symbol shown in the search field. | [Kept](../native/macos/Sources/IbisNative/Settings/SettingsWindow.swift) | [Kept](../native/windows/IbisPicker/SettingsWindow.xaml.cs) | [Kept](../native/linux/src/settings.rs) |
 | Use the Ibis accent or the system accent and preview appearance changes. | Open. Appearance has a live preview. The Ibis accent option is open. | Open | Open |
 | Turn Small Surprises on or off to show or hide occasional messages and effects. | Open | Open | Open |
-| Open the settings file for inspection and get help with a settings error. | Open | Open | Open |
+| Open the settings file for inspection and get help with a settings error. | Open. Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings. | Open | Open. Open Settings File, Reset All Settings and the note naming unknown settings are kept. A file Ibis cannot read still stops Settings. |
 | Back up settings to a file and preview and confirm a restore. | Open | Open | Open |
 | See which bundled command your terminal will run and make that command available on PATH. | Open | Open | Open |
 

@@ -198,6 +198,11 @@ final class EngineClient: @unchecked Sendable {
         try await changeSettings(restoreNightly ? .restoreNightly : .chooseZotero)
     }
 
+    /// Writes the settings file if it is not there yet; its path is in the reply.
+    func prepareSettingsFile() async throws -> SettingsResult { try await changeSettings(.prepareFile) }
+
+    func resetSettings() async throws -> SettingsResult { try await changeSettings(.resetAll) }
+
     private func changeSettings(
         _ request: SettingsChangeRequest, confirming matches: (@Sendable (SettingsResult) -> Bool)? = nil
     ) async throws -> SettingsResult {

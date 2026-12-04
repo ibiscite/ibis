@@ -1,9 +1,10 @@
-use super::{LibrarySetting, Owner, Portable, SettingsError, ZoteroLibrary, unless_default};
+use super::{LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
 use crate::{Cancellation, discovery, health::InspectionPolicy, settings_backup::settings_code};
 use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::{
     Appearance, Density, Preference, PreferenceType, PreferenceValue, Preferences, PreviousNightlyZotero,
-    SettingsChangeRequest, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest, SettingsResult, TextSize,
+    SettingsChangeRequest, SettingsFile, SettingsFix, SettingsKey, SettingsLibrary, SettingsReadRequest,
+    SettingsResult, TextSize,
 };
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use std::path::{Path, PathBuf};
@@ -39,7 +40,7 @@ pub fn read_settings(
 ) -> Result<SettingsResult, EngineError> {
     let loaded = owner.read();
     let settings = loaded.cites().map_err(settings_code)?;
-    let mut result = result(&settings.portable, opened);
+    let mut result = result(settings, owner.path(), opened);
     if let SettingsReadRequest::Discover {} = request {
         if result.libraries.is_empty() {
             result.previous_nightly_zotero = match previous_nightly_zotero(owner.path()) {
@@ -97,7 +98,7 @@ pub fn change_settings(
                         Ok(accepted) => Some(accepted),
                         // A refusal changes nothing and says why, in the reply.
                         Err(refusal) => {
-                            let mut result = result(&saved.portable, opened);
+                            let mut result = result(saved, owner.path(), opened);
                             result.key_refusal = Some(key_refusal(refusal));
                             return Ok(result);
                         }
@@ -113,6 +114,25 @@ pub fn change_settings(
                 }
                 Ok(())
             });
+        }
+        SettingsChangeRequest::PrepareFile {} => {
+            owner.ensure_file().map_err(|problem| settings_code(&problem))?;
+            let loaded = owner.read();
+            return Ok(result(loaded.cites().map_err(settings_code)?, owner.path(), opened));
+        }
+        SettingsChangeRequest::ResetAll {} => {
+            let (saved, ()) = owner
+                .change(|settings| {
+                    settings.portable = super::Portable {
+                        library: settings.portable.library.take(),
+                        ..super::Portable::default()
+                    };
+                    settings.device.picker_windows.clear();
+                    settings.unknown.clear();
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(|problem| settings_code(&problem))?;
+            return Ok(result(&saved, owner.path(), opened));
         }
         SettingsChangeRequest::SetShortcut { binding } => {
             return change(owner, opened, |portable| {
@@ -173,7 +193,7 @@ fn change(
     let (saved, ()) = owner
         .change(|settings| change(&mut settings.portable))
         .map_err(|problem| settings_code(&problem))?;
-    Ok(result(&saved.portable, opened))
+    Ok(result(&saved, owner.path(), opened))
 }
 
 /// How a preference is kept in the saved file.
@@ -236,7 +256,8 @@ fn previous_nightly_zotero(native: &Path) -> Result<Option<LibrarySetting>, Erro
     }
 }
 
-fn result(portable: &Portable, opened: Option<&Opened>) -> SettingsResult {
+fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> SettingsResult {
+    let portable = &settings.portable;
     let custom = portable.keys_here();
     let mut effective = portable.effective_keys();
     SettingsResult {
@@ -263,9 +284,22 @@ fn result(portable: &Portable, opened: Option<&Opened>) -> SettingsResult {
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
         previous_nightly_zotero: None,
+        file: SettingsFile {
+            path: file.to_string_lossy().into_owned(),
+            note: unknown_note(settings),
+        },
         version: ibis_core::VERSION.to_owned(),
         key_refusal: None,
     }
+}
+
+/// Names the settings this Ibis does not know; it keeps them in the file untouched.
+fn unknown_note(settings: &Settings) -> Option<String> {
+    let names: Vec<_> = settings.unknown.keys().map(String::as_str).collect();
+    if names.is_empty() {
+        return None;
+    }
+    crate::catalogue::text("settings-file-unknown", None, &[("names", &names.join(", "))])
 }
 
 /// One saved library as a Settings row: its name, its file, one status line
@@ -357,6 +391,54 @@ mod tests {
             count.fetch_add(1, Ordering::Relaxed);
         });
         mutations
+    }
+
+    #[test]
+    fn the_file_names_unknown_settings_and_reset_keeps_the_library_and_this_computers_data() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let owner = Owner::open(path.clone());
+        let change = |request| change_settings(request, &owner, None, |_| Ok(0)).unwrap();
+
+        // Nothing is written until an editor needs the file; then defaults are.
+        let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        assert_eq!(read.file.path, path.to_string_lossy());
+        assert!(!path.exists() && read.file.note.is_none());
+        change(SettingsChangeRequest::PrepareFile {});
+        assert!(path.is_file());
+
+        std::fs::write(
+            &path,
+            serde_json::json!({
+                "schema_version": crate::settings::SCHEMA_VERSION,
+                "library": {"bibtex": "/invented/library.bib"},
+                "paste": false,
+                "text_size": "larger",
+                "keys": {"peek": {"macos": "F8", "windows": "F8", "linux": "F8"}},
+                "picker_windows": {"invented-display": {"width": 700, "height": 500, "custom_size": true}},
+                "writings": [],
+                "invented_setting": true,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let read = read_settings(SettingsReadRequest::Read {}, &owner, None).unwrap();
+        assert!(
+            read.file
+                .note
+                .as_deref()
+                .is_some_and(|note| note.contains("invented_setting"))
+        );
+
+        let reset = change(SettingsChangeRequest::ResetAll {});
+        assert!(reset.file.note.is_none());
+        assert!(reset.preferences.paste);
+        assert_eq!(reset.preferences.text_size, TextSize::DEFAULT);
+        assert!(reset.keys.iter().all(|key| !key.custom));
+        assert_eq!(reset.libraries.len(), 1);
+        let saved = crate::settings::load(&path);
+        let saved = saved.cites().unwrap();
+        assert!(saved.device.picker_windows.is_empty() && saved.unknown.is_empty());
     }
 
     #[test]
@@ -536,7 +618,9 @@ mod tests {
             let expected_library = match &request {
                 SettingsChangeRequest::Set { .. }
                 | SettingsChangeRequest::SetShortcut { .. }
-                | SettingsChangeRequest::SetKey { .. } => None,
+                | SettingsChangeRequest::SetKey { .. }
+                | SettingsChangeRequest::PrepareFile {}
+                | SettingsChangeRequest::ResetAll {} => None,
                 SettingsChangeRequest::ChooseFile { .. } => Some(LibrarySetting::Bibtex(file.clone())),
                 SettingsChangeRequest::ChooseZotero {} => Some(LibrarySetting::Zotero(ZoteroLibrary::User.into())),
                 SettingsChangeRequest::RestoreNightly {} => {

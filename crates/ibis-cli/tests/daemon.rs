@@ -896,6 +896,23 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("settings-change", shell_turn(engine, "settings/change", dark)));
     let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
+    let prepare = json!({"operation":"prepare-file"});
+    transcripts.push((
+        "settings-change.prepare-file",
+        shell_turn(engine, "settings/change", prepare),
+    ));
+    let reset = json!({"operation":"reset-all"});
+    let turn = shell_turn(engine, "settings/change", reset);
+    assert_eq!(
+        reply(&turn)["result"]["preferences"]["appearance"],
+        "system",
+        "{turn:?}"
+    );
+    assert!(
+        reply(&turn)["result"]["libraries"][0].is_object(),
+        "the library stays: {turn:?}"
+    );
+    transcripts.push(("settings-change.reset-all", turn));
     transcripts.push((
         "settings-search",
         shell_turn(engine, "settings/search", json!({"query":"library"})),

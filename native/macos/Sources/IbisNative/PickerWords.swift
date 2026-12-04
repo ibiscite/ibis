@@ -129,6 +129,8 @@ enum PickerWord {
     case settingsPasteReady
     case settingsReadFailed
     case settingsReplaceLibrary
+    case settingsResetConfirm
+    case settingsResetConfirmButton
     case settingsSaveFailed
     case settingsSearch
     case settingsSearchResults
@@ -214,8 +216,13 @@ enum PickerWord {
     case pickerNativeTextSmaller
     case pickerReloadLibrary
     case pickerUndo
+    case settingsAdvancedTitle
     case settingsAppearanceWords
     case settingsDensityWords
+    case settingsFile
+    case settingsFileLine
+    case settingsFileOpen
+    case settingsFileWords
     case settingsGeneral
     case settingsKeyHelp
     case settingsKeyLine
@@ -227,6 +234,11 @@ enum PickerWord {
     case settingsPermissionWords
     case settingsPermissions
     case settingsPickerKeys
+    case settingsResetAll
+    case settingsResetAllButton
+    case settingsResetAllConfirmDetail
+    case settingsResetAllLine
+    case settingsResetAllWords
     case settingsRowAuthors
     case settingsRowAuthorsLine
     case settingsRowDetailsWords
@@ -399,6 +411,8 @@ enum PickerWords {
             .settingsPasteReady: "Allowed",
             .settingsReadFailed: "Ibis could not read your settings.",
             .settingsReplaceLibrary: "Replace Library…",
+            .settingsResetConfirm: "Reset all settings?",
+            .settingsResetConfirmButton: "Reset",
             .settingsSaveFailed: "Ibis could not save this choice; the saved value is shown.",
             .settingsSearch: "Search Settings",
             .settingsSearchResults: "Search results",
@@ -484,8 +498,13 @@ enum PickerWords {
             .pickerNativeTextSmaller: "Smaller Text",
             .pickerReloadLibrary: "Reload Library",
             .pickerUndo: "Undo",
+            .settingsAdvancedTitle: "Advanced",
             .settingsAppearanceWords: "dark mode light theme system",
             .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsFile: "Settings file",
+            .settingsFileLine: "Every setting lives in one text file you can edit.",
+            .settingsFileOpen: "Open Settings File",
+            .settingsFileWords: "settings file json text edit editor config configuration advanced",
             .settingsGeneral: "General",
             .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
@@ -497,6 +516,11 @@ enum PickerWords {
             .settingsPermissionWords: "permission accessibility privacy security allow access",
             .settingsPermissions: "Permissions",
             .settingsPickerKeys: "In the picker",
+            .settingsResetAll: "Reset all settings",
+            .settingsResetAllButton: "Reset All Settings…",
+            .settingsResetAllConfirmDetail: "Shortcuts, keys, text size, row details, pasting and formats go back to how Ibis came. Your library, writings and permissions stay. You can’t undo this.",
+            .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
+            .settingsResetAllWords: "reset defaults restore clear start over",
             .settingsRowAuthors: "Show authors",
             .settingsRowAuthorsLine: "Each result names who wrote it under its title.",
             .settingsRowDetailsWords: "row details byline authors year date journal venue website site show hide",

@@ -242,6 +242,8 @@ pub enum RowId {
     RowAuthors,
     RowYear,
     RowVenue,
+    SettingsFile,
+    ResetSettings,
     // One row per picker command whose key a person may change.
     KeyPage,
     KeyPeek,
@@ -307,6 +309,8 @@ pub enum Capability {
     LoginItem,
     PickerAppearance,
     Updates,
+    // A shell that opens the settings file and asks before resetting it.
+    SettingsFile,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -330,6 +334,10 @@ pub enum Action {
     AllowPaste,
     CheckForUpdates,
     RestartToUpdate,
+    // Open the settings file in its editor, after `prepare-file`.
+    OpenSettingsFile,
+    // Ask, then `reset-all`.
+    ResetSettings,
 }
 
 /// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
@@ -703,7 +711,43 @@ fn groups(page: PageId, platform: Platform) -> Vec<Group> {
                 row(Preference::RowVenue),
             ],
         )],
-        PageId::Citations | PageId::Ai | PageId::Advanced => Vec::new(),
+        PageId::Advanced => vec![group(
+            "file",
+            None,
+            vec![
+                Row {
+                    id: RowId::SettingsFile,
+                    label: "settings-file",
+                    help_line: "settings-file-line",
+                    help: "settings-file-line",
+                    search_words: &["settings-file-words"],
+                    control: Control::Action {
+                        button: "settings-file-open",
+                    },
+                    binding: Binding::Action {
+                        key: Action::OpenSettingsFile,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+                Row {
+                    id: RowId::ResetSettings,
+                    label: "settings-reset-all",
+                    help_line: "settings-reset-all-line",
+                    help: "settings-reset-all-confirm-detail",
+                    search_words: &["settings-reset-all-words"],
+                    control: Control::Action {
+                        button: "settings-reset-all-button",
+                    },
+                    binding: Binding::Action {
+                        key: Action::ResetSettings,
+                    },
+                    enabled_when: None,
+                    capability: Capability::SettingsFile,
+                },
+            ],
+        )],
+        PageId::Citations | PageId::Ai => Vec::new(),
     }
 }
 
@@ -742,6 +786,7 @@ impl Platform {
             Capability::NativePaste | Capability::LoginItem | Capability::PickerAppearance | Capability::Updates => {
                 matches!(self, Self::MacOS)
             }
+            Capability::SettingsFile => matches!(self, Self::MacOS | Self::Linux),
         }
     }
 
@@ -970,7 +1015,17 @@ mod tests {
                     Control::Shortcut { .. } | Control::Library => true,
                     // Both draw a switch or a menu for any saved preference.
                     Control::Toggle { .. } | Control::Choice { .. } => preference,
-                    Control::Status { .. } | Control::Text { .. } | Control::Action { .. } => false,
+                    // Linux opens and resets the settings file.
+                    Control::Action { .. } => {
+                        matches!(platform, Platform::Linux)
+                            && matches!(
+                                row.binding,
+                                Binding::Action {
+                                    key: Action::OpenSettingsFile | Action::ResetSettings
+                                }
+                            )
+                    }
+                    Control::Status { .. } | Control::Text { .. } => false,
                 };
                 assert!(drawn, "{platform:?} cannot draw {:?}", row.id);
                 // Neither window dims a row by another switch yet.
@@ -1128,15 +1183,23 @@ mod tests {
                 PageId::Shortcuts,
                 PageId::Permissions,
                 PageId::Updates,
-                PageId::Appearance
+                PageId::Appearance,
+                PageId::Advanced
             ]
         );
-        for platform in [Platform::Windows, Platform::Linux] {
-            assert_eq!(
-                panes(platform),
-                [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
-            );
-        }
+        assert_eq!(
+            panes(Platform::Windows),
+            [PageId::Libraries, PageId::Shortcuts, PageId::Appearance]
+        );
+        assert_eq!(
+            panes(Platform::Linux),
+            [
+                PageId::Libraries,
+                PageId::Shortcuts,
+                PageId::Appearance,
+                PageId::Advanced
+            ]
+        );
         let mac = compile(Platform::MacOS, Language::English).unwrap();
         assert_eq!(mac.words["settings-updates-checked"], "Last checked {IBIS_VALUE}");
     }

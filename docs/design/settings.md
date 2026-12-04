@@ -6,9 +6,11 @@ Settings is a resizable native window opened from the Ibis menu, the menu bar it
 
 Settings opens on **General**, which groups the working shortcut, automatic paste and its access status, and Open at Login. **Libraries** and **Appearance** are available in the sidebar.
 
-**Appearance** shows a live preview beneath its display controls, using the picker’s bird and result rows with invented references. Theme, Rows and Larger text save through the daemon and update the picker. Larger text also scales the Settings search field, sidebar and grouped form together. ⌘+ and ⌘− are temporary picker zoom.
+**Appearance** shows a live preview beneath its display controls, using the picker’s bird and result rows with invented references. Its **Picker** group holds Theme, Rows, **Text size** (Smaller, Default, Larger) and three switches for what each result row shows: authors, year, and journal or site. They save through the daemon and update the picker. The engine leaves hidden details out of each row’s lines on every system; Peek, search and screen readers keep them. Larger also scales the Settings search field, sidebar and grouped form together. In the picker ⌘+, ⌘− and ⌘0 step through the same sizes and save them.
 
-An open Peek follows the picker’s text size as it changes through Larger text or the keyboard shortcuts. It shows the venue and year when available.
+An open Peek follows the picker’s text size as it changes through Settings or the keyboard shortcuts. It shows the venue and year when available.
+
+**Advanced** opens the one settings file in the app that edits JSON, writing it first if it is not there yet. When the file holds settings this Ibis does not know, the row names them; Ibis leaves them as they are. **Reset All Settings…** asks first, then puts every setting back as Ibis came: preferences, the opening shortcut, picker keys and window sizes, and those unknown settings. The library, writings, permissions and grants stay. Linux shows the same two rows.
 
 **Libraries** shows the saved library by name with the engine’s one status line, such as “Ready · 1,204 references” or “Can’t find this file”, and opens the file chooser as a sheet. Ibis checks that a replacement can open before saving the change. If the saved file moves, **Find** opens the chooser for a replacement. The status reflects what the picker last found for that library, including unreadable files. A successful replacement through Settings or the picker clears the previous replacement error. The source name, path and status are readable separately from the action.
 
