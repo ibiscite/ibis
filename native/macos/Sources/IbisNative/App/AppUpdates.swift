@@ -66,6 +66,8 @@ final class StagedUpdate {
     private var requested = false
     private var timer: Timer?
     private(set) var restarting = false
+    /// Whether an update may install by itself when Ibis is idle (Keep Ibis up to date).
+    var quiet = true
 
     /// `canRestart` says no citation is in progress; `isIdle` adds that nobody
     /// is working in Ibis at all.
@@ -89,11 +91,16 @@ final class StagedUpdate {
         // authorization: the new block waits as the first did.
         restarting = false
         self.requested = self.requested || requested
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
+        schedule()
+        RunLoop.main.perform(inModes: [.default]) { [weak self] in
             MainActor.assumeIsolated { _ = self?.installIfIdle() }
         }
-        RunLoop.main.perform(inModes: [.default]) { [weak self] in
+    }
+
+    /// A requested update looks every second, so it applies soon after a citation ends.
+    private func schedule() {
+        timer?.invalidate()
+        timer = Timer.scheduledTimer(withTimeInterval: requested ? min(interval, 1) : interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { _ = self?.installIfIdle() }
         }
     }
@@ -105,12 +112,15 @@ final class StagedUpdate {
     /// The person asked to restart: now when no citation is in progress, otherwise once none is.
     @discardableResult
     func request() -> Bool {
+        let first = !requested
         requested = true
-        return restartNow()
+        if restartNow() { return true }
+        if first, isStaged { schedule() }
+        return false
     }
 
     @discardableResult
-    func installIfIdle() -> Bool { apply(when: canRestart && (requested || isIdle())) }
+    func installIfIdle() -> Bool { apply(when: canRestart && (requested || (quiet && isIdle()))) }
 
     private func apply(when ready: Bool) -> Bool {
         guard ready, let install, !restarting else { return false }
