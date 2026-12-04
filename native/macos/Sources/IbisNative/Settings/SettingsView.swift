@@ -233,8 +233,14 @@ private struct SettingsRowView: View {
             library
         case let .status(states):
             if let state = statusState(states) { status(state) }
-        case .text, .action:
-            // No Mac row declares these yet; they draw once one does.
+        case let .action(button):
+            if case let .action(key) = row.binding {
+                LabeledContent {
+                    Button(SettingsDeclaration.text(button)) { perform(key) }
+                } label: { label }
+            }
+        case .text:
+            // No Mac row declares free text yet; it draws once one does.
             EmptyView()
         }
     }
