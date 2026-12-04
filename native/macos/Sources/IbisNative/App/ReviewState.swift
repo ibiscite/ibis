@@ -212,7 +212,7 @@ enum ReviewState: String, CaseIterable {
             }
             if self == .settingsSearch {
                 // A query that finds rows on more than one pane.
-                settings.searchForReview("paste")
+                settings.searchForReview("search")
                 await waitFor("search results") { !settings.reviewMatches.isEmpty }
             }
             _ = await readyWindows { [window] }

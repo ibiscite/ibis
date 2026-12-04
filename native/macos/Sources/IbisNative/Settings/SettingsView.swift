@@ -22,7 +22,7 @@ struct SettingsRoot: View {
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: Text(PickerWords.text(.settingsSearch)))
         .searchFocused($searchFocus)
-        .onSubmit(of: .search) { if let first = model.matches.first { model.reveal(first) } }
+        .onSubmit(of: .search) { model.revealHighlighted() }
         .onChange(of: model.searchFocused) {
             guard model.searchFocused else { return }
             searchFocus = true
@@ -41,7 +41,7 @@ struct SettingsRoot: View {
             }
         } else {
             let matches = model.matches
-            List {
+            List(selection: $model.highlighted) {
                 if matches.isEmpty {
                     Text(PickerWords.text(.settingsNoResults, model.query)).foregroundStyle(NativeInk.quietText)
                 }
@@ -59,10 +59,13 @@ struct SettingsRoot: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .tag(match.id)
                     .accessibilityLabel(Text(match.title))
                     .accessibilityValue(Text(match.pane.title))
                 }
             }
+            // Return or a double click on a result, once Tab has moved focus into the list.
+            .contextMenu(forSelectionType: SettingsRowId.self, menu: { _ in }) { _ in model.revealHighlighted() }
             .accessibilityLabel(Text(PickerWords.text(.settingsSearchResults)))
         }
     }
@@ -97,6 +100,19 @@ private struct SettingsPaneView: View {
     @ObservedObject var libraries: LibrarySources
     let chooseLibrary: () -> Void
     @State private var flashed: SettingsRowId?
+    @FocusState private var focused: SettingsRowId?
+
+    /// Until the engine answers, only rows macOS itself knows can be shown.
+    private func rows(_ group: SettingsGroup) -> [SettingsRow] {
+        group.rows.filter { $0.isSupported && (model.saved != nil || $0.binding == .native(key: .loginItem)) }
+    }
+
+    /// The row a search led to, once this pane shows it.
+    private var revealable: SettingsRowId? {
+        guard let target = model.revealed, pane.page.groups.contains(where: { rows($0).contains { $0.id == target } })
+        else { return nil }
+        return target
+    }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -123,14 +139,14 @@ private struct SettingsPaneView: View {
                     }
                 }
                 ForEach(pane.page.groups, id: \.id) { group in
-                    // Until the engine answers, only rows macOS itself knows can be shown.
-                    let rows = group.rows.filter { $0.isSupported && (saved != nil || $0.binding == .native(key: .loginItem)) }
+                    let rows = rows(group)
                     if !rows.isEmpty {
                         Section {
                             ForEach(rows, id: \.id) { row in
                                 SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                                                 libraries: libraries, chooseLibrary: chooseLibrary)
                                     .id(row.id)
+                                    .focused($focused, equals: row.id)
                                     .listRowBackground(row.id == flashed ? Color.accentColor.opacity(0.15) : nil)
                             }
                         } header: {
@@ -142,14 +158,16 @@ private struct SettingsPaneView: View {
                 }
             }
             .formStyle(.grouped)
-            .task(id: model.revealed) {
-                guard let target = model.revealed else { return }
+            // Waits for the row to exist, so a jump made while Settings still loads lands too.
+            .task(id: revealable) {
+                guard let target = revealable else { return }
                 await Task.yield()
                 withAnimation { scroll.scrollTo(target, anchor: .center) }
-                model.revealed = nil
                 flashed = target
+                focused = target
                 try? await Task.sleep(for: .seconds(2))
                 withAnimation { flashed = nil }
+                if !Task.isCancelled { model.revealed = nil }
             }
         }
     }

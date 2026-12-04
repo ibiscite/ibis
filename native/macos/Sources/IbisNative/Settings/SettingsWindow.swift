@@ -40,6 +40,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
         window.contentViewController = host
         window.setContentSize(NSSize(width: 720, height: 520))
         window.find = { [weak model] in model?.searchFocused = true }
+        window.arrow = { [weak model] step in model?.moveHighlight(step) ?? false }
         window.delegate = self
     }
 
@@ -90,6 +91,8 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 private final class SettingsHostWindow: NSWindow {
     private let shortcuts: OpeningShortcuts
     var find: (() -> Void)?
+    /// Up or down in the search field; true when it moved a result.
+    var arrow: ((Int) -> Bool)?
 
     init(shortcuts: OpeningShortcuts) {
         self.shortcuts = shortcuts
@@ -118,7 +121,14 @@ private final class SettingsHostWindow: NSWindow {
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown { shortcuts.cancelRecording() }
-        if !shortcuts.recordKey(event) { super.sendEvent(event) }
+        if shortcuts.recordKey(event) { return }
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+           let step = [125: 1, 126: -1][event.keyCode],
+           ((firstResponder as? NSText)?.delegate as? NSSearchField) != nil,
+           arrow?(step) == true {
+            return
+        }
+        super.sendEvent(event)
     }
 }
 
@@ -130,7 +140,9 @@ final class SettingsModel: ObservableObject {
     @Published private(set) var problem: String?
     @Published private(set) var pasteGranted = false
     @Published var pane: SettingsPane
-    @Published var query = ""
+    @Published var query = "" { didSet { if query != oldValue { highlighted = matches.first?.id } } }
+    /// The result Return opens: the first match, moved with the arrow keys.
+    @Published var highlighted: SettingsRowId?
     @Published var searchFocused = false
     /// The row a search led to: scrolled into view and tinted for a moment.
     @Published var revealed: SettingsRowId?
@@ -161,7 +173,21 @@ final class SettingsModel: ObservableObject {
     /// The person picked a pane: it opens next time too.
     func choose(_ pane: SettingsPane) {
         self.pane = pane
+        revealed = nil
         defaults.set(["pane": pane.rawValue], forKey: Self.paneKey)
+    }
+
+    /// Up and down arrows in the search field move through the results.
+    func moveHighlight(_ step: Int) -> Bool {
+        let matches = matches
+        guard !matches.isEmpty else { return false }
+        let index = matches.firstIndex { $0.id == highlighted } ?? -step
+        highlighted = matches[min(max(index + step, 0), matches.count - 1)].id
+        return true
+    }
+
+    func revealHighlighted() {
+        if let match = matches.first(where: { $0.id == highlighted }) ?? matches.first { reveal(match) }
     }
 
     func reveal(_ match: SettingsMatch) {

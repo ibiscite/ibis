@@ -21,7 +21,8 @@ final class SettingsSearchTests: XCTestCase {
         for page in SettingsDeclaration.pages {
             for row in page.groups.flatMap(\.rows) where row.isSupported {
                 let found = SettingsMatch.search(SettingsDeclaration.text(row.label))
-                XCTAssertTrue(found.contains { $0.row.id == row.id && $0.pane == page.id }, "\(row.id)")
+                XCTAssertEqual(found.first?.row.id, row.id, "A row's own label finds it first")
+                XCTAssertEqual(found.first?.pane, page.id)
             }
         }
     }
@@ -35,6 +36,23 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(model.pane, .appearance)
         XCTAssertEqual(model.revealed, SettingsDeclaration.density.id)
         XCTAssertEqual(model.query, "")
+    }
+
+    func testArrowsChooseWhichResultReturnOpens() throws {
+        let engine = EngineClient(binary: URL(fileURLWithPath: "/usr/bin/false"))
+        let model = SettingsModel(engine: engine, defaults: TestDefaults()) { _, _ in }
+        model.query = "search"
+        let matches = model.matches
+        XCTAssertGreaterThan(Set(matches.map(\.pane)).count, 1, "The review query reaches more than one pane")
+        XCTAssertEqual(model.highlighted, matches.first?.id)
+        XCTAssertTrue(model.moveHighlight(1))
+        XCTAssertTrue(model.moveHighlight(-1))
+        XCTAssertTrue(model.moveHighlight(1))
+        model.revealHighlighted()
+        XCTAssertEqual(model.revealed, matches[1].id)
+        XCTAssertEqual(model.pane, matches[1].pane)
+        XCTAssertNil(model.highlighted)
+        XCTAssertFalse(model.moveHighlight(1), "Arrows move the cursor when there is no search")
     }
 
     func testRemembersThePaneInItsStore() {

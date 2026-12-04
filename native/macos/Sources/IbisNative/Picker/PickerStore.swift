@@ -883,7 +883,9 @@ final class PickerStore: ObservableObject {
     /// Return delivers what the footer shows, once the engine has caught up.
     /// ⌥Return copies it instead of pasting.
     func deliver(copyOnly: Bool = false) {
-        deliver(copyOnly: copyOnly, shown: pasteDecision)
+        // A footer still waiting for the engine says Copy, so this Return copies.
+        let shown = pasteDecision == IbisPasted && !showsPaste ? IbisCopied : pasteDecision
+        deliver(copyOnly: copyOnly, shown: shown)
     }
 
     private func deliver(copyOnly: Bool, shown: IbisDelivery?) {

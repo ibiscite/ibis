@@ -43,13 +43,15 @@ struct SettingsMatch: Hashable, Identifiable {
     var title: String { SettingsDeclaration.text(row.label) }
 
     /// Matches every word of the query against the row's label, help, search words, choices,
-    /// group and pane, ignoring case and accents. Label matches come first.
+    /// group and pane, ignoring case and accents. A label that is the query comes first, then
+    /// labels that start with it, then other label matches, then the rest.
     static func search(_ query: String) -> [SettingsMatch] {
         let locale = Locale(identifier: PickerWords.language.rawValue)
         let fold = { (text: String) in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: locale) }
         let words = fold(query).split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return [] }
-        var titled: [SettingsMatch] = []
+        let phrase = words.joined(separator: " ")
+        var titled: [(rank: Int, match: SettingsMatch)] = []
         var described: [SettingsMatch] = []
         for page in SettingsDeclaration.pages {
             for group in page.groups {
@@ -59,12 +61,16 @@ struct SettingsMatch: Hashable, Identifiable {
                     let ids = [page.title, row.help] + [group.title].compactMap { $0 }
                         + row.searchWords + row.control.options.map(\.label)
                     let text = title + " " + fold(ids.map(SettingsDeclaration.text).joined(separator: " "))
-                    if words.allSatisfy({ title.contains($0) }) { titled.append(match) }
+                    if words.allSatisfy({ title.contains($0) }) {
+                        titled.append((title == phrase ? 0 : title.hasPrefix(phrase) ? 1 : 2, match))
+                    }
                     else if words.allSatisfy({ text.contains($0) }) { described.append(match) }
                 }
             }
         }
-        return titled + described
+        // A stable sort keeps the panes' order within each rank.
+        return titled.enumerated().sorted { ($0.element.rank, $0.offset) < ($1.element.rank, $1.offset) }
+            .map(\.element.match) + described
     }
 }
 
