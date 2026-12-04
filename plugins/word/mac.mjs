@@ -109,6 +109,21 @@ export function read() {
   return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
 }
 
+// Formatting moves the selection into the field; the caret goes back to
+// just after the citation in the text, after its note reference for a note,
+// as Zotero leaves it.
+function caretAfter(id) {
+  const note = /^([ne])(\d+)\./.exec(id);
+  if (!note) return `
+      select (result range of ${fieldRef(id)})
+      set selection start of selection to (selection end of selection)
+    end if`;
+  return `
+      set q to end of content of note reference of ${note[1] === "n" ? "footnote" : "endnote"} ${note[2]} of d
+      select (create range d start q end q)
+    end if`;
+}
+
 /**
  * Write one edit into the document named `name`, only into a field that
  * still has the code and the text it was read with.
@@ -170,10 +185,7 @@ on run argv
         if flags contains "s" then set subscript of font object of selection to true
       end if
     end repeat
-    if spans is not "" then
-      select (result range of ${ref})
-      set selection start of selection to (selection end of selection)
-    end if
+    if spans is not "" then ${caretAfter(edit.id)}
   end tell
   return "written"
 end run`;
@@ -234,6 +246,8 @@ on run argv
       set content of field code of field 1 of text object of footnote j of d to code
       return "n" & j & ".1"
     end if
+    -- At the end of the selection, never over it.
+    set selection start of selection to (selection end of selection)
     set p to selection start of selection
     make new field at text object of selection with properties {field type:field print date}
     set lo to p - 1
@@ -252,16 +266,29 @@ on run argv
   end tell
 end run`;
 
+// Only the placeholder, still empty, goes: a field or note that moved into
+// its place, or that someone wrote in meanwhile, stays.
 const REMOVE = `
 on run argv
-  set {docName, which} to argv
+  set {docName, which, code} to argv
   tell application "Microsoft Word"
     set d to document docName
     if which starts with "b" then
-      delete field ((text 2 thru -1 of which) as integer) of d
+      set i to (text 2 thru -1 of which) as integer
+      if i > (count of fields of d) then return
+      if content of field code of field i of d is code then delete field i of d
     else
       set AppleScript's text item delimiters to "."
-      delete footnote ((text 2 thru -1 of (text item 1 of which)) as integer) of d
+      set j to (text 2 thru -1 of (text item 1 of which)) as integer
+      if j > (count of footnotes of d) then return
+      set holder to text object of footnote j of d
+      if (count of fields of holder) is not 1 then return
+      if content of field code of field 1 of holder is not code then return
+      set noteText to content of holder
+      set shown to content of result range of field 1 of holder
+      if noteText is missing value then set noteText to ""
+      if shown is missing value then set shown to ""
+      if noteText is shown then delete footnote j of d
     end if
   end tell
 end run`;
@@ -281,6 +308,7 @@ function main() {
   }
   // Every step acts on the document that was in front when this started.
   let name = null;
+  const placed = new Map();
   const doc = {
     read() {
       const snapshot = read();
@@ -288,9 +316,13 @@ function main() {
       if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
       return snapshot;
     },
-    placeholder: (code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]),
+    placeholder(code, footnote) {
+      const id = osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]);
+      placed.set(id, code);
+      return id;
+    },
     apply,
-    remove: (id) => osascript(REMOVE, [name, id]),
+    remove: (id) => placed.has(id) && osascript(REMOVE, [name, id, placed.get(id)]),
   };
   run(command, values, doc, (params) => fields(process.env.IBIS || "ibis", options, params)).then(
     (written) => console.log(JSON.stringify(written)),

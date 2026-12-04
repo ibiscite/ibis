@@ -233,7 +233,9 @@ fn refresh(
             };
             if let Some(style) = style.as_deref().filter(|style| *style != prefs.style) {
                 let writes_notes = |style: &str| ibis_csl::Formatter::style_writes_notes(style).ok();
-                let (before, after) = (writes_notes(&prefs.style), writes_notes(style));
+                // Where citations sit now: by the old style, else by Zotero's own note setting.
+                let before = writes_notes(&prefs.style).or_else(|| prefs.note_type().map(|kind| kind != 0));
+                let after = writes_notes(style);
                 let cites = request.fields.iter().any(|field| {
                     field
                         .set
@@ -241,7 +243,7 @@ fn refresh(
                         .is_some_and(|set| matches!(set, FieldSet::Citation(_)))
                         || matches!(Read::parse(&field.code), Some(Read::Citation { .. }))
                 });
-                if cites && before.is_some() && after.is_some() && before != after {
+                if cites && after.is_some() && before != after {
                     return Ok(Err(FieldsRefusal::NotesChange));
                 }
                 prefs.restyle(style, after.unwrap_or(false));
@@ -289,8 +291,12 @@ fn refresh(
     let wanted: usize = request
         .fields
         .iter()
-        .map(|field| match &field.set {
-            Some(FieldSet::Citation(cites)) => cites.len(),
+        .zip(&reads)
+        .map(|(field, read)| match (&field.set, read) {
+            (Some(FieldSet::Citation(cites)), _) => cites.len(),
+            (None, Read::Citation { json, .. }) => {
+                json.get("citationItems").and_then(Value::as_array).map_or(0, Vec::len)
+            }
             _ => 0,
         })
         .sum();
@@ -463,8 +469,11 @@ fn refresh(
                 };
                 if let Some(reason) = kept_as {
                     kept.push(keep(reason));
-                    // A copy keeps the person's text but needs its own identity.
-                    if Read::parse(&field.code).is_some_and(|read| read.citation_id() != json.get("citationID")) {
+                    // The person's text stays, but a copy needs its own identity
+                    // and every citation of a work carries its newest record, or
+                    // the next refresh would take an older one back.
+                    with_fresh_data(&mut json, &fresh);
+                    if Read::parse(&field.code).is_some_and(|read| !read.same(&json)) {
                         edits.push(FieldEdit {
                             id: field.id.clone(),
                             expect: field.code.clone(),
@@ -701,13 +710,6 @@ impl Read {
     fn same(&self, json: &Map<String, Value>) -> bool {
         matches!(self, Self::Citation { json: old, .. } if old == json)
     }
-
-    fn citation_id(&self) -> Option<&Value> {
-        match self {
-            Self::Citation { json, .. } => json.get("citationID"),
-            Self::Bibliography { .. } => None,
-        }
-    }
 }
 
 /// The JSON at the start of `text`, and what follows it (a LibreOffice mark's `RND…`).
@@ -883,7 +885,7 @@ impl Prefs {
     /// version this reads, 3 or earlier.
     fn read(xml: &str) -> Option<Self> {
         let trimmed = xml.trim();
-        if !trimmed.starts_with("<data ") || !trimmed.ends_with("</data>") {
+        if !trimmed.starts_with("<data ") || !well_formed(trimmed) {
             return None;
         }
         let data = &trimmed[..trimmed.find('>')?];
@@ -903,9 +905,17 @@ impl Prefs {
         })
     }
 
-    /// The same preferences in another style, with its notes in footnotes
-    /// when it writes notes.
+    /// Zotero's note setting: 0 in the text, 1 footnotes, 2 endnotes.
+    fn note_type(&self) -> Option<u8> {
+        let from = self.xml.find(NOTE_TYPE)?;
+        let element = &self.xml[from..from + self.xml[from..].find("/>")?];
+        attribute(element, "value")?.parse().ok()
+    }
+
+    /// The same preferences in another style. A style that writes notes keeps
+    /// the document's kind of note, footnotes when it had none.
     fn restyle(&mut self, style: &str, notes: bool) {
+        let kind = self.note_type().filter(|kind| *kind != 0).unwrap_or(1);
         let Some(start) = self.xml.find("<style ") else {
             return;
         };
@@ -924,7 +934,40 @@ impl Prefs {
             self.xml.replace_range(from..to, "");
         }
         if notes && let Some(at) = self.xml.find("<prefs>").map(|at| at + "<prefs>".len()) {
-            self.xml.insert_str(at, NOTE_FOOTNOTES);
+            self.xml.insert_str(at, &format!(r#"{NOTE_TYPE} value="{kind}"/>"#));
+        }
+    }
+}
+
+/// One `<data>` element, its tags all closed in order, with a `<style>` in it.
+fn well_formed(xml: &str) -> bool {
+    use quick_xml::events::Event;
+    let mut reader = quick_xml::Reader::from_str(xml);
+    reader.config_mut().check_end_names = true;
+    let (mut depth, mut roots, mut style) = (0usize, 0usize, false);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(tag)) => {
+                if depth == 0 {
+                    roots += 1;
+                    if tag.name().as_ref() != "data" {
+                        return false;
+                    }
+                }
+                style |= depth == 1 && tag.name().as_ref() == "style";
+                depth += 1;
+            }
+            Ok(Event::Empty(tag)) => {
+                if depth == 0 {
+                    return false;
+                }
+                style |= depth == 1 && tag.name().as_ref() == "style";
+            }
+            Ok(Event::End(_)) => depth -= 1,
+            Ok(Event::Text(text)) if depth == 0 && !text.as_ref().trim().is_empty() => return false,
+            Ok(Event::Eof) => return depth == 0 && roots == 1 && style,
+            Ok(_) => {}
+            Err(_) => return false,
         }
     }
 }

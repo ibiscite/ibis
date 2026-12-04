@@ -51,8 +51,22 @@ function request(snapshot, style, set = {}) {
 
 async function ask(ibis, params) {
   const result = await ibis(params);
-  if (result.outcome !== "refreshed") throw new Error(`Ibis refused: ${JSON.stringify(result)}`);
+  // The reason is one of Ibis's fixed codes; the rest can quote the document.
+  if (result.outcome !== "refreshed") throw new Error(`Ibis refused: ${String(result.reason ?? "unknown").replace(/[^a-z-]/g, "")}`);
   return result;
+}
+
+/** Whether the document still holds what `snapshot` read: every field, in order, and the preferences. */
+function unchanged(now, snapshot) {
+  const shape = ({ prefs, fields }) => JSON.stringify([prefs, fields.map(({ id, code, text, note }) => [id, code, text, note])]);
+  return shape(now) === shape(snapshot);
+}
+
+// An answer covers the whole document as read, so it is written only into
+// that document: a change anywhere meanwhile leaves everything as it is.
+async function store(doc, snapshot, answer) {
+  if (!unchanged(await doc.read(), snapshot)) throw new Error("The document changed while Ibis worked; nothing was written. Run it again.");
+  return doc.apply(snapshot, answer);
 }
 
 /**
@@ -70,20 +84,23 @@ export async function run(command, values, doc, ibis) {
     const id = await doc.placeholder(command === "insert" ? PLACEHOLDER : BIBLIOGRAPHY, notes);
     snapshot = await doc.read();
     set = { [id]: cites ? { citation: cites } : "bibliography" };
-    let answer;
     try {
-      answer = await ask(ibis, request(snapshot, values.style, set));
+      return await store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
     } catch (failure) {
-      // Leave no empty field behind, nor a footnote made to hold it.
-      await doc.remove(id);
+      // Leave no empty field behind, nor a footnote made to hold it; a
+      // client removes only its own placeholder, still empty.
+      try {
+        await doc.remove(id);
+      } catch {
+        failure.message += " Its empty field may still be in the document.";
+      }
       throw failure;
     }
-    return doc.apply(snapshot, answer);
   }
   if (command === "edit") {
     set = { [values.field]: { citation: cite(values) } };
   } else if (command !== "refresh") {
     throw new Error(`unknown command: ${command}`);
   }
-  return doc.apply(snapshot, await ask(ibis, request(snapshot, values.style, set)));
+  return store(doc, snapshot, await ask(ibis, request(snapshot, values.style, set)));
 }

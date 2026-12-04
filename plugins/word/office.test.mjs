@@ -39,6 +39,9 @@ class Result {
     return this.runs.map((run) => run.text).join("").replaceAll("\n", "\r");
   }
   load() {}
+  compareLocationWith(range) {
+    return { value: range.owner === this.owner ? "Equal" : "Before" };
+  }
   insertText(text, where) {
     const run = { text, font: {} };
     if (where === "Replace") this.runs = [run];
@@ -74,6 +77,7 @@ class Field {
     this.result = new Result("");
     this.result.owner = this;
   }
+  load() {}
   delete() {
     this.story.splice(this.story.indexOf(this), 1);
   }
@@ -104,7 +108,7 @@ class Word {
         },
         getSelection: () => ({
           insertField: (where, type) => {
-            assert.deepEqual([where, type], ["Replace", "Addin"]);
+            assert.deepEqual([where, type], ["End", "Addin"]);
             return this.place(new Field(this.main));
           },
           insertFootnote: () => {
@@ -117,6 +121,8 @@ class Word {
               },
             };
             note.body = {
+              load() {},
+              get text() { return note.notes.map((field) => field.result.text).join(""); },
               fields: { load() {}, get items() { return note.notes; } },
               getRange: () => ({ insertField: () => {
                 const field = new Field(note.notes);
@@ -189,4 +195,36 @@ test("a reference Ibis cannot find leaves no empty field or footnote", async () 
     await assert.rejects(run("insert", { style, key: "absent" }, document(word.context), ibis), /refused/);
     assert.deepEqual(word.main, [], style);
   }
+});
+
+test("a document changed while Ibis works is left as it is", async () => {
+  const word = new Word();
+  await apa(word, "insert", { key: "vale2024" });
+  const busy = async (params) => {
+    if (params.fields.some((field) => field.set)) word.main[0].result.runs = [{ text: "(Vale, as I put it)", font: {} }];
+    return ibis(params);
+  };
+  await assert.rejects(run("insert", { style: "apa", key: "fen2023" }, document(word.context), busy), /changed/);
+  assert.deepEqual(word.texts(), ["(Vale, as I put it)"]);
+});
+
+test("a refused footnote takes away only its own note, wherever the notes moved", async () => {
+  const word = new Word();
+  const notes = (values, ask = ibis) => run("insert", { style: "chicago-notes-bibliography", ...values }, document(word.context), ask);
+  await notes({ key: "vale2024", page: "7" });
+  word.caret = 0;
+  // The person adds a note of their own before Ibis's while Ibis is asked.
+  const meanwhile = async (params) => {
+    if (params.fields.some((field) => field.set)) {
+      const caret = word.caret;
+      word.caret = 0;
+      const own = word.context.document.getSelection().insertFootnote("").body.getRange("Start").insertField();
+      own.code = " PRINTDATE ";
+      own.result.runs = [{ text: "Invented note.", font: {} }];
+      word.caret = caret + 1;
+    }
+    return ibis(params);
+  };
+  await assert.rejects(notes({ key: "absent" }, meanwhile), /refused/);
+  assert.deepEqual(word.texts(), ["[1] Invented note.", "[2] Avery Vale, Lanterns of the North (Imaginary Press, 2024), 7."]);
 });
