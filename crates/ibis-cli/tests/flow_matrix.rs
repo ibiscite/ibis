@@ -764,8 +764,8 @@ fn zotero(matrix: &mut Matrix) {
         "picker",
         "Zotero closed when the engine starts",
         &seen(&closed),
-        // Where no library is found, or (on Windows, which does not look
-        // in this private home) none can be read while Zotero is closed.
+        // macOS says no library is found; Windows that a closed Zotero's
+        // library cannot be read.
         if ["No Zotero library was found", "cannot be read while it is closed"]
             .iter()
             .any(|said| seen(&closed).contains(said))
