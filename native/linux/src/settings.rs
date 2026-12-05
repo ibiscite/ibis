@@ -168,7 +168,7 @@ impl Settings {
 
         let keys = KeyRows::new(keys, &window, set_key);
         let toast = adw::ToastOverlay::new();
-        toast.set_child(Some(&search::layout(pages, targets, declaration)));
+        toast.set_child(Some(&search::layout(&window, pages, targets, declaration)));
         window.set_content(Some(&toast));
 
         Self {
@@ -277,13 +277,16 @@ impl LibraryRow {
     ) -> Self {
         let row = action_row(row, words);
         row.set_subtitle(&word("library-checking"));
+        let label = word("picker-choose-library-menu");
         let choose = gtk::Button::builder()
-            .label(word("picker-choose-library-menu"))
+            .label(&label)
             .valign(gtk::Align::Center)
             .sensitive(false)
             .build();
         row.add_suffix(&choose);
         row.set_activatable_widget(Some(&choose));
+        choose.reset_relation(gtk::AccessibleRelation::LabelledBy);
+        choose.update_property(&[gtk::accessible::Property::Label(&label)]);
         let problem = adw::ActionRow::builder().use_markup(false).visible(false).build();
         let files = Rc::new(RefCell::new(FileOptions::default()));
         let select = Rc::new(select);
@@ -385,7 +388,7 @@ fn action_row(row: &Row, words: &BTreeMap<&'static str, String>) -> adw::ActionR
 }
 
 fn show_shortcut(row: &adw::ActionRow, status: Option<&str>) {
-    let value = status.map_or_else(|| word("shortcuts-refusal-unavailable"), str::to_owned);
+    let value = status.map_or_else(|| word("shortcuts-not-assigned"), str::to_owned);
     row.set_subtitle(&value);
 }
 
@@ -822,6 +825,19 @@ mod tests {
 
         let toolbar = settings.toast.child().and_downcast::<adw::ToolbarView>().unwrap();
         let search = descendant::<gtk::SearchEntry>(toolbar.upcast_ref()).unwrap();
+        assert!(gtk::test_accessible_has_property(
+            &search,
+            gtk::AccessibleProperty::Label
+        ));
+        assert_eq!(search.key_capture_widget().as_ref(), Some(settings.window.upcast_ref()));
+        assert!(gtk::test_accessible_has_property(
+            &settings.library.choose,
+            gtk::AccessibleProperty::Label
+        ));
+        assert!(!gtk::test_accessible_has_relation(
+            &settings.library.choose,
+            gtk::AccessibleRelation::LabelledBy
+        ));
         let content = toolbar.content().and_downcast::<gtk::Stack>().unwrap();
         let file = settings.file.as_ref().unwrap().0.title();
         search.set_text("configuration");
@@ -833,6 +849,64 @@ mod tests {
         let pages = descendant::<adw::ViewStack>(&content.visible_child().unwrap()).unwrap();
         let page = pages.visible_child().and_downcast::<adw::PreferencesPage>().unwrap();
         assert_eq!(page.title(), result.subtitle().unwrap());
+
+        settings.window.set_default_size(550, 320);
+        settings.window.present();
+        let ctrl_f = gtk::ShortcutTrigger::parse_string("<Control>f").unwrap().to_str();
+        let search_shortcut = settings
+            .window
+            .observe_controllers()
+            .iter::<glib::Object>()
+            .filter_map(|controller| controller.ok()?.downcast::<gtk::ShortcutController>().ok())
+            .find_map(|controller| {
+                controller
+                    .iter::<glib::Object>()
+                    .filter_map(|shortcut| shortcut.ok()?.downcast::<gtk::Shortcut>().ok())
+                    .find(|shortcut| shortcut.trigger().is_some_and(|trigger| trigger.to_str() == ctrl_f))
+            })
+            .unwrap();
+        assert!(search_shortcut.action().unwrap().activate(
+            gtk::ShortcutActionFlags::EXCLUSIVE,
+            &settings.window,
+            search_shortcut.arguments().as_ref(),
+        ));
+        let focus = || gtk::prelude::GtkWindowExt::focus(&settings.window).unwrap();
+        assert!(focus().is_ancestor(&search));
+        settings.keys.set_enabled(true);
+        let text_size = &settings
+            .keys
+            .rows
+            .iter()
+            .find(|row| row.command == PickerActionId::ResetTextSize)
+            .unwrap()
+            .row;
+        search.set_text("text size");
+        let results = descendant::<gtk::ListBox>(&content.visible_child().unwrap()).unwrap();
+        let result = (0..)
+            .map_while(|index| results.row_at_index(index))
+            .filter_map(|row| row.downcast::<adw::ActionRow>().ok())
+            .find(|row| row.title() == text_size.title())
+            .unwrap();
+        adw::prelude::ActionRowExt::activate(&result);
+        let control = text_size.activatable_widget().unwrap();
+        assert_eq!(focus(), control);
+        let viewport = text_size
+            .ancestor(gtk::Viewport::static_type())
+            .and_downcast::<gtk::Viewport>()
+            .unwrap();
+        let context = glib::MainContext::default();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !text_size.compute_bounds(&viewport).is_some_and(|bounds| {
+            bounds.height() > 0.0 && bounds.y() >= 0.0 && bounds.y() + bounds.height() <= viewport.height() as f32
+        }) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Default Text Size stayed outside its viewport"
+            );
+            context.iteration(false);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(viewport.vadjustment().unwrap().value() > 0.0);
 
         settings.window.close();
         parent.close();

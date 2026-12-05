@@ -29,6 +29,7 @@ const RESPONSE: Duration = Duration::from_secs(120);
 pub enum Failure {
     Unavailable,
     Denied,
+    NeedsLauncher,
 }
 
 impl From<()> for Failure {
@@ -73,12 +74,25 @@ async fn bounded<T, E>(future: impl std::future::Future<Output = Result<T, E>>) 
         .map_err(|_| ())
 }
 
+enum Request<'a> {
+    Create,
+    Bind(&'a OwnedObjectPath, &'a str),
+    List(&'a OwnedObjectPath),
+}
+
+fn create_failure(error: zbus::Error) -> Failure {
+    match error {
+        zbus::Error::MethodError(name, Some(reason), _)
+            if name.as_str() == "org.freedesktop.portal.Error.NotAllowed" && reason == "An app id is required" =>
+        {
+            Failure::NeedsLauncher
+        }
+        _ => Failure::Unavailable,
+    }
+}
+
 /// Subscription is installed before sending, including for immediate responses.
-async fn request(
-    proxy: &Proxy<'_>,
-    method: &str,
-    session: Option<&OwnedObjectPath>,
-) -> Result<(Dict, Sequence), Failure> {
+async fn request(proxy: &Proxy<'_>, request: Request<'_>) -> Result<(Dict, Sequence), Failure> {
     static SERIAL: AtomicU64 = AtomicU64::new(0);
     let token = format!("ibis_{}", SERIAL.fetch_add(1, Ordering::Relaxed));
     let sender = proxy.connection().unique_name().ok_or(())?.as_str()[1..].replace('.', "_");
@@ -92,20 +106,29 @@ async fn request(
     .await?;
     let mut signals = bounded(response.receive_signal("Response")).await?;
     let mut options = HashMap::from([("handle_token", Value::from(token.as_str()))]);
-    let returned: OwnedObjectPath = match session {
-        None => {
+    let returned: OwnedObjectPath = match request {
+        Request::Create => {
             options.insert("session_handle_token", Value::from(token.as_str()));
-            bounded(proxy.call(method, &(options,))).await?
+            tokio::time::timeout(CALL, proxy.call("CreateSession", &(options,)))
+                .await
+                .map_err(|_| ())?
+                .map_err(create_failure)?
         }
-        Some(session) if method == "BindShortcuts" => {
-            bounded(proxy.call(method, &(session, vec![binding()], "", options))).await?
+        Request::Bind(session, parent) => {
+            bounded(proxy.call("BindShortcuts", &(session, vec![binding()], parent, options))).await?
         }
-        Some(session) => bounded(proxy.call(method, &(session, options))).await?,
+        Request::List(session) => bounded(proxy.call("ListShortcuts", &(session, options))).await?,
     };
     if returned.as_str() != path {
         return Err(Failure::Unavailable);
     }
-    let result = tokio::time::timeout(RESPONSE, poll_fn(|cx| Pin::new(&mut signals).poll_next(cx))).await;
+    let response_signal = poll_fn(|cx| Pin::new(&mut signals).poll_next(cx));
+    // Consent belongs to the person. Keep waiting for a reply or for the
+    // session/portal to close, even if they leave the dialog open.
+    let result = match request {
+        Request::Bind(..) => Ok(response_signal.await),
+        _ => tokio::time::timeout(RESPONSE, response_signal).await,
+    };
     match result {
         Ok(Some(message)) => Ok((
             successful(message.body().deserialize().map_err(|_| ())?)?,
@@ -120,6 +143,7 @@ async fn request(
 
 #[derive(PartialEq, Eq)]
 pub enum Event {
+    WaitingForApproval,
     Trigger(Option<String>),
     Activated(Option<String>),
 }
@@ -129,6 +153,7 @@ pub enum Event {
 impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::WaitingForApproval => f.write_str("WaitingForApproval"),
             Self::Trigger(label) => f.debug_tuple("Trigger").field(label).finish(),
             Self::Activated(_) => f.write_str("Activated([redacted])"),
         }
@@ -201,12 +226,12 @@ impl Configure {
         self.version >= 2
     }
 
-    pub async fn open(&self) -> Result<(), Failure> {
+    pub async fn open(&self, parent: &str) -> Result<(), Failure> {
         if !self.supported() {
             return Err(Failure::Unavailable);
         }
         let proxy = bounded(Proxy::new(&self.connection, self.owner.as_str(), ROOT, INTERFACE)).await?;
-        bounded(proxy.call::<_, _, ()>("ConfigureShortcuts", &(&self.session, "", Dict::new())))
+        bounded(proxy.call::<_, _, ()>("ConfigureShortcuts", &(&self.session, parent, Dict::new())))
             .await
             .map_err(Into::into)
     }
@@ -262,7 +287,7 @@ impl Portal {
         if version == 0 {
             return Err(Failure::Unavailable);
         }
-        let session = session_handle(request(&proxy, "CreateSession", None).await?.0)?;
+        let session = session_handle(request(&proxy, Request::Create).await?.0)?;
         let configure = Configure {
             connection: connection.clone(),
             owner: owner.clone(),
@@ -283,7 +308,7 @@ impl Portal {
     /// Activation is coalesced until consent succeeds; denial emits no events.
     /// Closed/owner loss/transport failure ends this session. App wiring and owner restart
     /// recovery remain separate; callbacks must not block this signal loop.
-    pub async fn run(self, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
+    pub async fn run(self, parent: &str, mut emit: impl FnMut(Event)) -> Result<(), Failure> {
         let Self {
             connection,
             owner,
@@ -299,7 +324,8 @@ impl Portal {
             .map_err(|_| ())?
             .build();
         let mut signals = bounded(MessageStream::for_match_rule(rule, &connection, Some(64))).await?;
-        let mut binding = std::pin::pin!(Self::bind(&connection, &owner, &session));
+        let mut binding = std::pin::pin!(Self::bind(&connection, &owner, &session, parent));
+        emit(Event::WaitingForApproval);
         let mut ready = false;
         let mut completed = None;
         let mut remaining = 0usize;
@@ -353,6 +379,7 @@ impl Portal {
                     // or malformed: retaining an older authorization would reuse it.
                     Some(Signal::Event(event @ Event::Activated(_))) => activation = Some(event),
                     Some(Signal::Event(Event::Trigger(label))) => changed = Some((label, message.recv_position())),
+                    Some(Signal::Event(Event::WaitingForApproval)) => {}
                     None => {}
                 },
                 Next::Signal(_) => return Err(Failure::Unavailable),
@@ -372,10 +399,11 @@ impl Portal {
         connection: &Connection,
         owner: &str,
         session: &OwnedObjectPath,
+        parent: &str,
     ) -> Result<(Option<String>, Sequence), Failure> {
         let proxy = bounded(Proxy::new(connection, owner, ROOT, INTERFACE)).await?;
-        let bound = request(&proxy, "BindShortcuts", Some(session)).await?;
-        let listed = request(&proxy, "ListShortcuts", Some(session)).await.unwrap_or(bound);
+        let bound = request(&proxy, Request::Bind(session, parent)).await?;
+        let listed = request(&proxy, Request::List(session)).await.unwrap_or(bound);
         Ok((
             listed
                 .0
@@ -512,10 +540,19 @@ mod tests {
         use std::sync::{Arc, Mutex, atomic::AtomicU32};
 
         const APP_ID: &str = "org.example.Ibis";
+        const PARENT: &str = "wayland:synthetic-toplevel";
         type Registration = Arc<Mutex<Option<String>>>;
 
         struct Fake(Arc<AtomicU32>, Option<Registration>);
         struct Registry(Registration);
+
+        #[derive(Debug, zbus::DBusError)]
+        #[zbus(prefix = "org.freedesktop.portal.Error")]
+        enum CreateError {
+            NotAllowed(String),
+            #[zbus(error)]
+            ZBus(zbus::Error),
+        }
 
         #[zbus::interface(name = "org.freedesktop.host.portal.Registry")]
         impl Registry {
@@ -593,7 +630,7 @@ mod tests {
             ) -> zbus::fdo::Result<()> {
                 assert_ne!(self.0.load(Ordering::Relaxed), 13, "version 1 must never be configured");
                 assert_eq!(session.as_str(), format!("{ROOT}/session/fake"));
-                assert!(parent.is_empty());
+                assert_eq!(parent, PARENT);
                 assert!(options.is_empty());
                 Ok(())
             }
@@ -603,7 +640,7 @@ mod tests {
                 options: Dict,
                 #[zbus(connection)] connection: &Connection,
                 #[zbus(header)] header: zbus::message::Header<'_>,
-            ) -> zbus::fdo::Result<OwnedObjectPath> {
+            ) -> Result<OwnedObjectPath, CreateError> {
                 if let Some(registration) = &self.1 {
                     assert_eq!(
                         registration.lock().unwrap().as_deref(),
@@ -612,6 +649,9 @@ mod tests {
                     );
                 }
                 let code = self.0.load(Ordering::Relaxed);
+                if code == 16 {
+                    return Err(CreateError::NotAllowed("An app id is required".into()));
+                }
                 if code == 6 {
                     // The unique connection stays alive and responds, without Closed.
                     connection.release_name(SERVICE).await?;
@@ -624,18 +664,21 @@ mod tests {
                     header,
                 )
                 .await
+                .map_err(zbus::Error::from)
+                .map_err(Into::into)
             }
 
             async fn bind_shortcuts(
                 &self,
                 session: OwnedObjectPath,
                 shortcuts: Shortcuts,
-                _parent: String,
+                parent: String,
                 options: Dict,
                 #[zbus(connection)] connection: &Connection,
                 #[zbus(header)] header: zbus::message::Header<'_>,
             ) -> zbus::fdo::Result<OwnedObjectPath> {
                 assert_eq!(shortcuts.len(), 1);
+                assert_eq!(parent, PARENT);
                 assert_eq!(shortcuts[0].0, ID);
                 assert_eq!(<&str>::try_from(&shortcuts[0].1["description"]).ok(), Some("Open Ibis"));
                 assert_eq!(
@@ -791,15 +834,20 @@ mod tests {
                     let portal = Portal::connect(None).await.map_err(|_| "session failed")?;
                     assert_eq!(portal.session.as_str(), format!("{ROOT}/session/fake"));
                     assert_eq!(portal.configure.version, 2);
-                    assert_eq!(portal.configure.open().await, Ok(()));
+                    assert_eq!(portal.configure.open(PARENT).await, Ok(()));
                     code.store(13, Ordering::Relaxed);
                     let v1 = Portal::connect(Some(APP_ID))
                         .await
                         .map_err(|_| "version 1 session failed")?;
                     assert_eq!(v1.configure.version, 1);
-                    assert_eq!(v1.configure.open().await, Err(Failure::Unavailable));
+                    assert_eq!(v1.configure.open(PARENT).await, Err(Failure::Unavailable));
                     code.store(14, Ordering::Relaxed);
                     assert!(matches!(Portal::connect(None).await, Err(Failure::Unavailable)));
+                    code.store(16, Ordering::Relaxed);
+                    assert!(matches!(
+                        Portal::connect(Some(APP_ID)).await,
+                        Err(Failure::NeedsLauncher)
+                    ));
                     for response in [0, 1, 2, 3, 4, 5, 10, 11, 12, 15] {
                         code.store(0, Ordering::Relaxed);
                         let portal = Portal::connect(None).await.map_err(|_| "session failed")?;
@@ -809,7 +857,7 @@ mod tests {
                         let session = portal.session.clone();
                         let result = tokio::time::timeout(Duration::from_secs(3), async {
                             let result = portal
-                                .run(|event| {
+                                .run(PARENT, |event| {
                                     if matches!(event, Event::Activated(_)) {
                                         code.store(0, Ordering::Relaxed);
                                         let server = server.clone();
@@ -843,9 +891,16 @@ mod tests {
                                 _ => Some("Ctrl+Shift+Y".into()),
                             };
                             let token = (response == 10).then(|| "synthetic-latest-token".to_string());
-                            assert_eq!(events, [Event::Trigger(label), Event::Activated(token)]);
+                            assert_eq!(
+                                events,
+                                [
+                                    Event::WaitingForApproval,
+                                    Event::Trigger(label),
+                                    Event::Activated(token)
+                                ]
+                            );
                         } else {
-                            assert!(events.is_empty(), "consent failure must not activate");
+                            assert_eq!(events, [Event::WaitingForApproval], "consent failure must not activate");
                         }
                         assert_eq!(
                             result,
@@ -921,7 +976,7 @@ mod tests {
                 let mut change_task = None;
                 let result = tokio::time::timeout(Duration::from_secs(3), async {
                     let result = portal
-                        .run(|event| {
+                        .run(PARENT, |event| {
                             if matches!(event, Event::Trigger(_)) && phase >= 8 {
                                 let old = server.clone();
                                 let new = replacement.clone();
@@ -950,11 +1005,19 @@ mod tests {
                 .map_err(|_| "owner loss without Closed must terminate the session")??;
                 assert_eq!(result, Err(Failure::Unavailable));
                 if phase <= 7 {
-                    assert!(events.is_empty(), "setup ownership loss must precede binding/events");
+                    assert_eq!(
+                        events,
+                        [Event::WaitingForApproval],
+                        "ownership loss must precede activation"
+                    );
                 } else {
                     assert_eq!(
                         events,
-                        [Event::Trigger(Some("Ctrl+Shift+Y".into())), Event::Activated(None)]
+                        [
+                            Event::WaitingForApproval,
+                            Event::Trigger(Some("Ctrl+Shift+Y".into())),
+                            Event::Activated(None)
+                        ]
                     );
                 }
                 replacement.release_name(SERVICE).await?;

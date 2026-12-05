@@ -646,7 +646,7 @@ internal static partial class SettingsDeclaration {
             ["onboarding-shortcut-line"] = "Press the shortcut wherever you write. Choose another if an app already uses it.",
             ["onboarding-shortcut-title"] = "Open Ibis from any app",
             ["onboarding-title"] = "Welcome to Ibis",
-            ["onboarding-try-help"] = "Opens Ibis, as the shortcut does.",
+            ["onboarding-try-help"] = "Opens the picker so you can try a search.",
             ["onboarding-try-label"] = "Search your library",
             ["onboarding-try-line"] = "Type a few words of a title or an author, then press Enter.",
             ["onboarding-try-shortcut"] = "Press {IBIS_VALUE} in any app.",

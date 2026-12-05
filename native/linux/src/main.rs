@@ -15,7 +15,7 @@ use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsResult}
 use ibis_core::destination::PASTE_DEADLINE_MS;
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
-use ibis_native::shortcut_portal::Event;
+use ibis_native::shortcut_portal::{Event, Failure};
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
 use std::io;
@@ -95,6 +95,7 @@ fn main() -> ExitCode {
 struct PickerApplication {
     window: RefCell<Option<Rc<PickerWindow>>>,
     hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+    shortcut_started: Cell<bool>,
     shortcut_status: RefCell<Option<String>>,
     live_shortcut: RefCell<Option<String>>,
 }
@@ -159,9 +160,11 @@ impl PickerApplication {
             self,
             move |_, _| {
                 if let Some(window) = state.window.borrow().as_ref() {
-                    window
-                        .picker
-                        .show_welcome(&window.window, state.live_shortcut.borrow().as_deref());
+                    window.picker.show_welcome(
+                        &window.window,
+                        state.live_shortcut.borrow().as_deref(),
+                        state.shortcut_status.borrow().as_deref(),
+                    );
                 }
             }
         ));
@@ -204,7 +207,7 @@ impl PickerApplication {
                     && window.picker.search.is_mapped()
                 {
                     let picker = &window.picker;
-                    picker.enqueue(Input::InputUsed(Some(PickerActionId::Actions), false));
+                    picker.enqueue(Input::RecordUse(Some(PickerActionId::Actions), false));
                     if picker.online_actions.is_visible() {
                         picker.online_actions.popup();
                     } else {
@@ -214,22 +217,44 @@ impl PickerApplication {
             }
         ));
         app.add_action(&actions);
+    }
 
-        if !shortcut::is_wayland() {
+    fn start_shortcut(self: &Rc<Self>, app: &adw::Application, window: &impl IsA<gtk::Window>) {
+        if self.shortcut_started.replace(true) {
             return;
         }
-        let Ok(mut updates) = shortcut::start(app.application_id().map(String::from)) else {
-            self.update_shortcut(app, None, word("shortcuts-refusal-unavailable"));
-            return;
-        };
+        let surface = window.upcast_ref::<gtk::Window>().surface();
         let state = Rc::downgrade(self);
         let app = app.downgrade();
         glib::spawn_future_local(async move {
+            let parent = match surface {
+                Some(surface) => shortcut::Parent::export(surface).await,
+                None => None,
+            };
+            let Some(parent) = parent else {
+                if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
+                    state.update_shortcut(&app, None, word("shortcuts-parent-unavailable"));
+                }
+                return;
+            };
+            let Ok(mut updates) = shortcut::start(application_id(), &parent) else {
+                if let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) {
+                    state.update_shortcut(&app, None, word("shortcuts-failed"));
+                }
+                return;
+            };
+            let mut parent = Some(parent);
             while let Some(update) = updates.recv().await {
                 let (Some(state), Some(app)) = (state.upgrade(), app.upgrade()) else {
                     break;
                 };
+                if !matches!(update, Ok(Event::WaitingForApproval)) {
+                    parent.take();
+                }
                 match update {
+                    Ok(Event::WaitingForApproval) => {
+                        state.update_shortcut(&app, None, word("shortcuts-awaiting-approval"));
+                    }
                     Ok(Event::Trigger(Some(trigger))) => {
                         let status = catalogue::text("app-tray-open-shortcut", None, &[("shortcut", &trigger)])
                             .unwrap_or_else(|| trigger.clone());
@@ -240,7 +265,13 @@ impl PickerApplication {
                         state.show(&app, None, token.as_deref(), true);
                     }
                     Ok(Event::Activated(_)) => {}
-                    Err(_) => state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable")),
+                    Err(Failure::NeedsLauncher) => {
+                        state.update_shortcut(&app, None, word("shortcuts-open-from-launcher"));
+                    }
+                    Err(Failure::Denied) => state.update_shortcut(&app, None, word("shortcuts-not-assigned")),
+                    Err(Failure::Unavailable) => {
+                        state.update_shortcut(&app, None, word("shortcuts-refusal-unavailable"))
+                    }
                 }
             }
         });
@@ -258,7 +289,10 @@ impl PickerApplication {
                     if from_shortcut && welcome.waiting_for_shortcut() {
                         welcome.hide();
                     } else {
-                        welcome.present(self.live_shortcut.borrow().as_deref());
+                        welcome.present(
+                            self.live_shortcut.borrow().as_deref(),
+                            self.shortcut_status.borrow().as_deref(),
+                        );
                         return;
                     }
                 }
@@ -288,22 +322,30 @@ impl PickerApplication {
                 if may_show_welcome {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
-                    let token = token.map(str::to_owned);
                     let stay_open = app.hold();
+                    let app = app.downgrade();
+                    let token = token.map(str::to_owned);
                     window.picker.first_open.replace(Some(Box::new(move |no_library| {
                         let _hold = stay_open;
-                        if let (Some(owner), Some(window)) = (owner.upgrade(), weak_window.upgrade()) {
+                        if let (Some(owner), Some(window), Some(app)) =
+                            (owner.upgrade(), weak_window.upgrade(), app.upgrade())
+                        {
                             if no_library {
-                                window
-                                    .picker
-                                    .show_welcome(&window.window, owner.live_shortcut.borrow().as_deref());
+                                let welcome = window.picker.show_welcome(
+                                    &window.window,
+                                    owner.live_shortcut.borrow().as_deref(),
+                                    owner.shortcut_status.borrow().as_deref(),
+                                );
+                                owner.start_shortcut(&app, welcome.window());
                             } else {
                                 window.present(token.as_deref());
+                                owner.start_shortcut(&app, &window.window);
                             }
                         }
                     })));
                 } else {
                     window.present(token);
+                    self.start_shortcut(app, &window.window);
                 }
                 window.picker.start(false, !may_show_welcome);
             }
@@ -329,7 +371,7 @@ impl PickerApplication {
         if let Some(window) = self.window.borrow().as_ref() {
             window.set_shortcut_status(Some(&status));
             if let Some(welcome) = window.picker.welcome.get() {
-                welcome.set_shortcut(shortcut.as_deref());
+                welcome.set_shortcut(shortcut.as_deref(), Some(&status));
             }
         }
         self.shortcut_status.replace(Some(status));
@@ -371,13 +413,14 @@ impl PickerWindow {
 enum Input {
     /// A summon of the open window: opens again on the same connection.
     Open,
+    Reload,
     ReadSettings,
     SetPreference(Preference, PreferenceValue),
     SetKey(PickerActionId, Option<String>),
     OpenSettingsFile,
     ResetSettings,
     UndoReset(u64),
-    InputUsed(Option<PickerActionId>, bool),
+    RecordUse(Option<PickerActionId>, bool),
     NoticeShown(u64, NoticePrompt),
     ChooseLibrary(String),
     Search(String),
@@ -389,6 +432,8 @@ enum Input {
     Submit(Option<ItemRef>),
     Copy,
 }
+
+type FirstOpen = Box<dyn FnOnce(bool)>;
 
 struct Picker {
     search: gtk::Entry,
@@ -406,7 +451,7 @@ struct Picker {
     declaration: OnceCell<Rc<Declaration>>,
     settings: OnceCell<settings::Settings>,
     welcome: OnceCell<settings::Welcome>,
-    first_open: RefCell<Option<Box<dyn FnOnce(bool)>>>,
+    first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     file: RefCell<Option<String>>,
     library_extensions: RefCell<Vec<String>>,
@@ -452,9 +497,12 @@ impl Picker {
             .focusable(false)
             .selection_mode(gtk::SelectionMode::Browse)
             .build();
+        results.update_property(&[gtk::accessible::Property::Label(&word("picker-results"))]);
         search.update_relation(&[gtk::accessible::Relation::Controls(&[results.upcast_ref()])]);
+        // Search drives keyboard selection, so Tab skips the whole results subtree.
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
+            .can_focus(false)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .propagate_natural_height(true)
             .max_content_height(280)
@@ -646,7 +694,7 @@ impl Picker {
                         .current_event_device()
                         .is_some_and(|device| device.source() == gdk::InputSource::Mouse)
                     {
-                        picker.enqueue(Input::InputUsed(action, true));
+                        picker.enqueue(Input::RecordUse(action, true));
                     }
                 }
             ));
@@ -844,7 +892,12 @@ impl Picker {
         })
     }
 
-    fn show_welcome(self: &Rc<Self>, window: &adw::ApplicationWindow, shortcut: Option<&str>) {
+    fn show_welcome(
+        self: &Rc<Self>,
+        window: &adw::ApplicationWindow,
+        shortcut: Option<&str>,
+        status: Option<&str>,
+    ) -> &settings::Welcome {
         self.hide();
         let view = self.welcome.get_or_init(|| {
             settings::Welcome::new(
@@ -868,11 +921,12 @@ impl Picker {
                 ),
             )
         });
-        view.present(shortcut);
+        view.present(shortcut, status);
         self.enqueue(Input::ReadSettings);
         if self.process.borrow().is_none() {
             self.start(true, false);
         }
+        view
     }
 
     fn settings_saved(&self, state: &SettingsResult) {
@@ -934,6 +988,7 @@ impl Picker {
             matches!(
                 input,
                 Input::Open
+                    | Input::Reload
                     | Input::ReadSettings
                     | Input::UseFormat(_)
                     | Input::ChooseLibrary(_)
@@ -963,11 +1018,11 @@ impl Picker {
                 return;
             };
             let turn = match input {
-                Input::Open => Turn::Open {
+                Input::Open | Input::Reload => Turn::Open {
                     file: self.file.borrow().clone(),
                     resume: true,
-                    reload: false,
-                    summoned: true,
+                    reload: matches!(input, Input::Reload),
+                    summoned: matches!(input, Input::Open),
                 },
                 Input::ReadSettings => Turn::ReadSettings,
                 Input::SetPreference(key, value) => Turn::SetPreference(key, value),
@@ -975,7 +1030,7 @@ impl Picker {
                 Input::OpenSettingsFile => Turn::OpenSettingsFile,
                 Input::ResetSettings => Turn::ResetSettings,
                 Input::UndoReset(token) => Turn::UndoReset(token),
-                Input::InputUsed(action, mouse) => Turn::InputUsed(action, mouse),
+                Input::RecordUse(action, mouse) => Turn::InputUsed(action, mouse),
                 Input::NoticeShown(opening, prompt) => Turn::NoticeShown(opening, prompt),
                 Input::ChooseLibrary(path) => Turn::ChooseLibrary(path),
                 Input::Search(query) => Turn::Search(query),
@@ -1030,17 +1085,11 @@ impl Picker {
                                 continue;
                             }
                             Some(Reload) => {
+                                // Leave the palette in the engine before opening again with its
+                                // current query. A later search would clear the reload notice.
                                 self.search.set_text("");
-                                self.request(
-                                    Turn::Open {
-                                        file: self.file.borrow().clone(),
-                                        resume: true,
-                                        reload: true,
-                                        summoned: false,
-                                    },
-                                    stream,
-                                );
-                                return;
+                                self.pending.borrow_mut().push_back(Input::Reload);
+                                continue;
                             }
                             Some(_) => {
                                 self.request(Turn::RunPalette, stream);
@@ -1267,6 +1316,7 @@ impl Picker {
                 .collect(),
         );
         self.show_online_actions(&state);
+        let palette = state.palette.is_some();
         self.palette.replace(state.palette);
         if let Some(notice) = &state.notice
             && let Some(prompt) = notice.prompt
@@ -1296,7 +1346,7 @@ impl Picker {
                 self.results.remove(&child);
             }
             for row in &rows {
-                self.results.append(&make_row(row));
+                self.results.append(&make_row(row, palette));
             }
             self.rows.replace(rows);
         }
@@ -1486,12 +1536,17 @@ impl Picker {
     }
 }
 
-fn make_row(row: &Row) -> gtk::ListBoxRow {
+fn make_row(row: &Row, palette: bool) -> gtk::ListBoxRow {
     let byline = row.bylines.first().map_or("", String::as_str);
+    let byline = if palette && Binding::parse(byline).is_some() {
+        keys::shown(byline)
+    } else {
+        byline.to_owned()
+    };
     let date = row_date(row);
     let title = gtk::Label::builder().label(&row.title).wrap(true).xalign(0.0).build();
     let byline_label = gtk::Label::builder()
-        .label(byline)
+        .label(&byline)
         .ellipsize(pango::EllipsizeMode::End)
         .xalign(0.0)
         .hexpand(true)
@@ -1506,7 +1561,6 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
         .build();
     if let Some(date) = date {
         date_label.set_tooltip_text(Some(date));
-        date_label.update_property(&[gtk::accessible::Property::Label(date)]);
     }
     let metadata = gtk::Box::builder()
         .spacing(12)
@@ -1515,6 +1569,7 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
     metadata.append(&byline_label);
     metadata.append(&date_label);
     let content = gtk::Box::builder()
+        .accessible_role(gtk::AccessibleRole::Presentation)
         .orientation(gtk::Orientation::Vertical)
         .margin_top(8)
         .margin_bottom(8)
@@ -1523,13 +1578,14 @@ fn make_row(row: &Row) -> gtk::ListBoxRow {
         .build();
     content.append(&title);
     content.append(&metadata);
-    let row = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
-    row.update_relation(&[gtk::accessible::Relation::LabelledBy(&[
-        title.upcast_ref(),
-        byline_label.upcast_ref(),
-        date_label.upcast_ref(),
-    ])]);
-    row
+    let view = gtk::ListBoxRow::builder().focusable(false).child(&content).build();
+    let name = [row.title.as_str(), &byline, date.unwrap_or_default()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    view.update_property(&[gtk::accessible::Property::Label(&name)]);
+    view
 }
 
 fn set_search_mark(search: &gtk::Entry, dark: bool) {
@@ -1550,6 +1606,37 @@ fn set_search_mark(search: &gtk::Entry, dark: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn tabs_from_actions_to_format_without_stopping_in_the_results() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let window = Picker::new_window(&app, None);
+        let picker = &window.picker;
+        picker.format.button.set_popover(Some(&gtk::Popover::new()));
+        picker.format.button.set_sensitive(true);
+        window.present(None);
+        let focus = || gtk::prelude::GtkWindowExt::focus(&window.window).unwrap();
+        let tab = || {
+            window
+                .window
+                .emit_by_name::<()>("move-focus", &[&gtk::DirectionType::TabForward])
+        };
+        assert!(focus().is_ancestor(&picker.search));
+        tab();
+        assert!(focus().is_ancestor(&picker.menu));
+        tab();
+        assert!(
+            focus().is_ancestor(&picker.format.button),
+            "focus stayed on {}",
+            focus().type_().name()
+        );
+        window.window.close();
+    }
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
@@ -1574,7 +1661,7 @@ mod tests {
             "match_reasons": [],
         }))
         .unwrap();
-        let row = make_row(&reference);
+        let row = make_row(&reference, false);
         let date = row
             .child()
             .unwrap()
@@ -1591,10 +1678,36 @@ mod tests {
         assert!(date.layout().is_ellipsized());
         assert_eq!(date.text(), literal_date);
         assert_eq!(date.tooltip_text().as_deref(), Some(literal_date));
-        assert!(gtk::test_accessible_has_property(&date, gtk::AccessibleProperty::Label));
-        assert!(gtk::test_accessible_has_relation(
-            &row,
-            gtk::AccessibleRelation::LabelledBy
+        assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+        assert!(gtk::test_accessible_has_role(
+            &row.child().unwrap(),
+            gtk::AccessibleRole::Presentation
         ));
+
+        let mut command = reference;
+        command.title = "Reload Library".into();
+        command.date_text = None;
+        for (binding, label) in [
+            ("Escape", "Escape"),
+            ("Control+Shift+f", "Shift+Ctrl+F"),
+            ("Control+Shift+o", "Shift+Ctrl+O"),
+            ("Control+r", "Ctrl+R"),
+            ("Control+,", "Ctrl+,"),
+            ("Control++", "Ctrl++"),
+            ("Choose a library first.", "Choose a library first."),
+        ] {
+            command.bylines = vec![binding.into()];
+            let row = make_row(&command, true);
+            let byline = row
+                .child()
+                .unwrap()
+                .last_child()
+                .unwrap()
+                .first_child()
+                .and_downcast::<gtk::Label>()
+                .unwrap();
+            assert_eq!(byline.text(), label);
+            assert!(gtk::test_accessible_has_property(&row, gtk::AccessibleProperty::Label));
+        }
     }
 }

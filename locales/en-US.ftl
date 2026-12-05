@@ -673,6 +673,9 @@ shortcuts-record = Type a shortcut…
 shortcuts-use-default = Use Default
 shortcuts-change = Change…
 shortcuts-not-assigned = Not assigned
+shortcuts-awaiting-approval = The shortcut is waiting for approval in your desktop’s window.
+shortcuts-open-from-launcher = Open Ibis from your application launcher to set up the shortcut.
+shortcuts-parent-unavailable = Ibis could not open the desktop’s shortcut window.
 shortcuts-configure-failed = The desktop could not open its shortcut settings. Try again.
 shortcuts-failed = Ibis could not change the shortcut. Try again.
 shortcuts-read-failed = Ibis could not check the shortcut. Try reopening Settings.
@@ -1155,7 +1158,7 @@ onboarding-try-line =
        *[other] Type a few words of a title or an author, then press Enter.
     }
 onboarding-try-label = Search your library
-onboarding-try-help = Opens Ibis, as the shortcut does.
+onboarding-try-help = Opens the picker so you can try a search.
 setup-own-library = Use Your Own Library
 setup-own-library-help = Choose Zotero or a library file instead of samples
 setup-empty-line = Add references to it, or choose another library.
@@ -1564,6 +1567,7 @@ library-opening = Opening { $name }…
 library-opening-unnamed = Opening library…
 library-reloading = Reloading { $name }…
 library-reloading-unnamed = Reloading library…
+library-reloaded = Reloaded { $name }
 library-zotero-not-read = { $name } could not be read. { $reason }
 library-open-zotero-then-reload = Open Zotero, then reload.
 library-file-not-opened = The library could not be opened: { $name }. { $reason } Choose it again or reconnect the drive.

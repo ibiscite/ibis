@@ -52,24 +52,14 @@ pub fn matches(keys: &[Binding], key: gdk::Key, modifiers: gdk::ModifierType) ->
     Binding::parse(&binding(key, modifiers)).is_some_and(|pressed| keys.contains(&pressed))
 }
 
-/// A key as Linux writes it, such as Ctrl+Shift+C.
+/// The same label GTK uses for its accelerators.
 pub fn shown(binding: &str) -> String {
-    let (modifiers, key) = split(binding);
-    let mut parts: Vec<String> = modifiers
-        .split('+')
-        .filter(|modifier| !modifier.is_empty())
-        .map(|modifier| match modifier {
-            "Control" => "Ctrl".to_owned(),
-            "Command" => "Super".to_owned(),
-            other => other.to_owned(),
-        })
-        .collect();
-    parts.push(if key.chars().count() == 1 {
-        key.to_uppercase()
-    } else {
-        key.to_owned()
-    });
-    parts.join("+")
+    accelerator(binding)
+        .and_then(|key| gtk::accelerator_parse(&key))
+        .map_or_else(
+            || binding.to_owned(),
+            |(key, modifiers)| gtk::accelerator_get_label(key, modifiers).into(),
+        )
 }
 
 /// A key in the engine's grammar as a GTK accelerator, such as `<Control><Shift>c`.
@@ -137,6 +127,7 @@ const SYMBOLS: [(&str, &str); 32] = [
 fn split(binding: &str) -> (&str, &str) {
     match binding.strip_suffix("++") {
         Some(modifiers) => (modifiers, "+"),
+        None if binding == "+" => ("", "+"),
         None => binding.rsplit_once('+').unwrap_or(("", binding)),
     }
 }
@@ -146,7 +137,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pressed_key_is_written_in_the_engine_grammar_and_shown_the_linux_way() {
+    fn a_pressed_key_is_written_in_the_engine_grammar() {
         let control_shift = gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK;
         assert_eq!(binding(gdk::Key::C, control_shift), "Control+Shift+C");
         assert_eq!(binding(gdk::Key::F8, gdk::ModifierType::empty()), "F8");
@@ -156,9 +147,6 @@ mod tests {
         );
         let saved = ibis_engine::keys::Binding::parse(&binding(gdk::Key::C, control_shift)).unwrap();
         assert_eq!(saved.to_string(), "Control+Shift+c");
-        assert_eq!(shown("Control+Shift+c"), "Ctrl+Shift+C");
-        assert_eq!(shown("Control++"), "Ctrl++");
-        assert_eq!(shown("Escape"), "Escape");
         assert!(is_modifier(gdk::Key::Control_L) && !is_modifier(gdk::Key::a));
     }
 
