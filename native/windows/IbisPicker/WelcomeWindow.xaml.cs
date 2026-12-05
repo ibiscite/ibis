@@ -18,7 +18,7 @@ public sealed partial class WelcomeWindow : Window
     internal SettingsRows Rows { get; }
 
     internal WelcomeWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, string?> chooseFile,
-        Action reloadLibrary, bool shortcutRegistered, Action openPicker)
+        Action reloadLibrary, OpeningShortcutHost opening, Action openPicker)
     {
         InitializeComponent();
         Title = SettingsDeclaration.Text(Words.Title);
@@ -26,7 +26,7 @@ public sealed partial class WelcomeWindow : Window
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Tray.ico"));
         if (AppWindow.Presenter is OverlappedPresenter presenter)
             presenter.IsMaximizable = false;
-        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, shortcutRegistered, openPicker);
+        Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openPicker);
         steps = Words.Steps.Select(step =>
         {
             var panel = new StackPanel { Spacing = 4 };
@@ -44,18 +44,22 @@ public sealed partial class WelcomeWindow : Window
     }
 
     private bool IsLast => stepIndex == steps.Length - 1;
+    internal bool WaitingForShortcut => IsLast && Rows.LiveShortcut is not null;
 
     private void ShowStep()
     {
         var step = Words.Steps[stepIndex];
         Heading.Text = SettingsDeclaration.Text(step.Title);
-        Line.Text = SettingsDeclaration.Text(step.Line);
-        StepRows.Content = steps[stepIndex].Panel;
+        Line.Text = WaitingForShortcut
+            ? SettingsDeclaration.Text("onboarding-try-shortcut").Replace("{IBIS_VALUE}", Rows.LiveShortcut)
+            : SettingsDeclaration.Text(step.Line);
+        StepRows.Content = WaitingForShortcut ? null : steps[stepIndex].Panel;
         Progress.Text = SettingsDeclaration.Text(Words.Progress)
             .Replace("{IBIS_VALUE}", (stepIndex + 1).ToString())
             .Replace("{IBIS_COUNT}", steps.Length.ToString());
         Back.IsEnabled = stepIndex != 0;
-        SetLabel(Next, IsLast ? Words.Done : Words.Next);
+        Next.Visibility = IsLast ? Visibility.Collapsed : Visibility.Visible;
+        SetLabel(Next, Words.Next);
         if (FrameworkElementAutomationPeer.FromElement(Progress) is { } peer)
             peer.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
@@ -90,14 +94,12 @@ public sealed partial class WelcomeWindow : Window
 
     private void GoNext(object sender, RoutedEventArgs args)
     {
+        stepIndex++;
+        ShowStep();
         if (IsLast)
-            Close();
+            (WaitingForShortcut ? Back : steps[stepIndex].FirstControl ?? Back).Focus(FocusState.Programmatic);
         else
-        {
-            stepIndex++;
-            ShowStep();
             Next.Focus(FocusState.Programmatic);
-        }
     }
 
     private void WelcomeKeyDown(object sender, KeyRoutedEventArgs args)

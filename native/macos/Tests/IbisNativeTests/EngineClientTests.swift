@@ -49,7 +49,7 @@ final class EngineClientTests: XCTestCase {
         let picker = fixture.client()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
-                                        reload: nil, resume: nil, site: nil)
+                                        reload: nil, resume: nil, site: nil, summoned: false)
         let regular = try await picker.open(opening)
         XCTAssertTrue(regular.libraries.isEmpty)
         let practice = try await picker.openPractice(.enUS)
@@ -81,7 +81,7 @@ final class EngineClientTests: XCTestCase {
         try await picker.leavePractice()
         _ = try await picker.capturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, file: nil, identity: nil, language: .enUS,
-                                         reload: nil, resume: true, site: nil)
+                                         reload: nil, resume: true, site: nil, summoned: false)
         let empty = try await picker.open(resuming)
         XCTAssertTrue(empty.libraries.isEmpty)
         _ = try await settings.chooseLibrary(fixture.library)
@@ -98,7 +98,8 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let settings = fixture.client()
-        let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS, reload: nil, resume: nil, site: nil)
+        let opening = PickerOpenRequest(app: nil, file: nil, identity: nil, language: .enUS,
+                                        reload: nil, resume: nil, site: nil, summoned: nil)
         let empty = try await settings.open(opening)
         XCTAssertTrue(empty.libraries.isEmpty)
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -164,7 +165,7 @@ final class EngineClientTests: XCTestCase {
             case "$request" in *Rejected*) reply='{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"Rejected","data":{"code":"bad-input","text":"The input is not valid."}}}';; *) exit 0;; esac ;;
           *)
             echo read >> "$(dirname "$0")/calls"
-            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}' ;;
+            reply='{"jsonrpc":"2.0","id":2,"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"small_surprises":true,"paste":true,"give_back_clipboard":false,"online_actions":false},"shortcut":"Control+F18","libraries":[],"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"}}' ;;
         esac
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
@@ -206,9 +207,9 @@ final class EngineClientTests: XCTestCase {
               echo drop >> "$calls"
               exit 0
             fi
-            preferences='"preferences":{"appearance":"dark","density":"comfortable","text_size":"larger","row_authors":true,"row_year":true,"row_venue":true,"paste":false,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"dark","density":"comfortable","text_size":"larger","row_authors":true,"row_year":true,"row_venue":true,"small_surprises":true,"paste":false,"give_back_clipboard":false,"online_actions":false}'
           else
-            preferences='"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":true,"give_back_clipboard":false}'
+            preferences='"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"small_surprises":true,"paste":true,"give_back_clipboard":false,"online_actions":false}'
           fi
           echo read >> "$calls"
           id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
@@ -323,7 +324,7 @@ final class EngineClientTests: XCTestCase {
         discovery=''
         [ "$operation" != discover ] || discovery=',"zotero_presence":"available"'
         id=$(printf '%s' "$request" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"paste":'"$paste"',"give_back_clipboard":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"'"$discovery"'}}'
+        reply='{"jsonrpc":"2.0","id":'"$id"',"result":{"preferences":{"appearance":"system","density":"compact","text_size":"default","row_authors":true,"row_year":true,"row_venue":true,"small_surprises":true,"paste":'"$paste"',"give_back_clipboard":false,"online_actions":false},"libraries":'"$libraries"',"library_extensions":[],"keys":[],"file":{"path":"/invented/settings.json"},"version":"fixture"'"$discovery"'}}'
         printf 'Content-Length: %s\r\n\r\n%s' "${#reply}" "$reply"
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
@@ -389,7 +390,8 @@ final class EngineClientTests: XCTestCase {
         XCTAssertEqual(stored.rememberedFor, text.app)
 
         func browser(_ site: String) -> PickerOpenRequest {
-            PickerOpenRequest(app: "com.apple.Safari", file: fixture.library.path, identity: nil, language: .enUS, reload: nil, resume: nil, site: site)
+            PickerOpenRequest(app: "com.apple.Safari", file: fixture.library.path, identity: nil, language: .enUS,
+                              reload: nil, resume: nil, site: site, summoned: nil)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")

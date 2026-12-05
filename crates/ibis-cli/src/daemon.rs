@@ -20,6 +20,8 @@ mod native;
 #[path = "daemon/windows.rs"]
 mod native;
 
+#[cfg(windows)]
+pub(crate) use native::create_user_file;
 use native::{Address, Stream};
 
 const PROTOCOL: u32 = 1;
@@ -84,9 +86,8 @@ enum Mode {
     Cli,
     /// A picker that writes the clipboard itself: search through Copy, never a paste.
     PickerCopy,
-    /// A picker that may paste: the macOS app on its own socket, or the
-    /// Windows shell through its relay, holding the delivery fence each turn.
-    #[cfg(any(target_os = "macos", target_os = "windows"))]
+    /// A picker that may paste while holding the delivery fence.
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     Picker,
 }
 
@@ -607,7 +608,7 @@ fn serve(
                 picker::PRIVATE_PROFILE,
             )
         }
-        #[cfg(any(target_os = "macos", target_os = "windows"))]
+        #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
         Mode::Picker => {
             let endpoint = Endpoint::current()?;
             picker::serve(
@@ -643,17 +644,16 @@ pub fn picker_endpoint() -> io::Result<()> {
 /// authenticated socket, holding one picker session from search through Copy,
 /// or, when no daemon can be reached or it is full, an engine of the shell's own.
 ///
-/// On Windows the WinUI shell pastes itself, so its relay opens the paste
-/// mode and holds the delivery fence for each delivery turn; elsewhere the
-/// relay is copy-only (the GTK shell).
+/// WinUI and GTK perform the desktop write. Their relay holds the delivery
+/// fence until they acknowledge that the write has finished.
 pub fn picker_daemon() -> io::Result<()> {
-    const PASTES: bool = cfg!(target_os = "windows");
+    const PASTES: bool = cfg!(any(target_os = "windows", target_os = "linux"));
     let connection = Endpoint::current().and_then(|endpoint| {
         // An older daemon can reject PickerCopy before comparing builds.
         drop(endpoint.connect_or_start(Mode::Rpc)?);
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let mode = Mode::Picker;
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "linux")))]
         let mode = Mode::PickerCopy;
         Ok((endpoint.open(mode, Build::here())?, endpoint))
     });

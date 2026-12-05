@@ -11,7 +11,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use super::Highlight;
+use super::{CollectionData, Highlight, valid_key};
 use crate::zotero_local::api::{Response, Transport, TransportError};
 use ibis_core::source::IdentityClaims;
 pub use ibis_core::zotero::Library;
@@ -84,6 +84,8 @@ pub struct ItemData {
     pub item_type: String,
     pub creators: Vec<CreatorData>,
     pub fields: BTreeMap<String, String>,
+    pub tags: Vec<String>,
+    pub collections: Vec<String>,
 }
 impl fmt::Debug for ItemData {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -187,6 +189,7 @@ struct Entry {
 struct State {
     inventory: Inventory,
     entries: BTreeMap<String, Arc<Entry>>,
+    collections: Arc<BTreeMap<String, CollectionData>>,
 }
 
 /// A failed/cancelled refresh never replaces the last successful state.
@@ -229,6 +232,9 @@ impl LiveReader {
             .filter_map(|entry| entry.item.as_ref())
             .collect()
     }
+    pub fn collections(&self) -> impl Iterator<Item = (&String, &CollectionData)> {
+        self.state.iter().flat_map(|state| state.collections.iter())
+    }
     /// Per-item warnings survive cache reuse without retaining skipped payloads.
     pub fn warnings(&self) -> impl Iterator<Item = LiveWarning> + '_ {
         self.state
@@ -264,7 +270,17 @@ impl LiveReader {
                 for (name, value) in &item.fields {
                     bytes = bytes.saturating_add(128 + name.capacity() + value.capacity());
                 }
+                for text in item.tags.iter().chain(&item.collections) {
+                    bytes = bytes.saturating_add(64 + text.capacity());
+                }
             }
+        }
+        for (key, collection) in state.collections.iter() {
+            bytes = bytes.saturating_add(
+                128 + key.capacity()
+                    + collection.name.capacity()
+                    + collection.parent.as_ref().map_or(0, String::capacity),
+            );
         }
         for key in state.inventory.versions.keys() {
             bytes = bytes.saturating_add(96 + key.capacity());
@@ -318,10 +334,11 @@ impl LiveReader {
                 outcome => outcome?,
             };
             budget.check()?;
-            let changed = self
-                .state
-                .as_ref()
-                .is_none_or(|old| old.entries != next.entries || old.inventory.server != next.inventory.server);
+            let changed = self.state.as_ref().is_none_or(|old| {
+                old.entries != next.entries
+                    || old.collections != next.collections
+                    || old.inventory.server != next.inventory.server
+            });
             let previous = self.state.replace(next);
             let (items, bytes) = self.retained_size();
             if items > self.limits.items || bytes > self.limits.bytes {
@@ -454,10 +471,14 @@ impl LiveReader {
                 entries.insert(key.clone(), Arc::new(malformed_entry()));
             }
         }
+        let collections = match previous.filter(|s| s.inventory.version == before.version) {
+            Some(state) => state.collections.clone(),
+            None => Arc::new(self.read_collections(transport, budget, &before)?),
+        };
         let after = self.inventory(transport, budget)?;
         if before.server != after.server
             || after.version < seen_version
-            || before.server.major != 10 && before.version != after.version
+            || before.version != after.version
             || before.versions != after.versions
             || entries.len() != after.versions.len()
         {
@@ -466,7 +487,68 @@ impl LiveReader {
         Ok(State {
             inventory: after,
             entries,
+            collections,
         })
+    }
+
+    fn read_collections(
+        &self,
+        transport: &mut impl Transport,
+        budget: &mut Budget<'_>,
+        inventory: &Inventory,
+    ) -> Result<BTreeMap<String, CollectionData>, LiveError> {
+        const PAGE: usize = 100;
+        let mut collections = BTreeMap::new();
+        let mut expected = None;
+        loop {
+            let start = collections.len();
+            let response = budget.get(
+                transport,
+                &format!(
+                    "{}/collections?format=json&include=data&limit={PAGE}&start={start}",
+                    self.prefix()
+                ),
+            )?;
+            if fence(&response, inventory)? != inventory.version {
+                return Err(LiveError::Changing);
+            }
+            let total = count(&response)?;
+            if total > budget.limits.items {
+                return Err(LiveError::Limit);
+            }
+            let page = rows(&response)?;
+            if *expected.get_or_insert(total) != total || page.len() != total.saturating_sub(start).min(PAGE) {
+                return Err(LiveError::Changing);
+            }
+            for row in page {
+                let data = row.get("data").ok_or(LiveError::Incomplete)?;
+                let key = row_key(&row)?.ok_or(LiveError::Incomplete)?;
+                let name = data["name"].as_str().ok_or(LiveError::Incomplete)?;
+                if name.len() > 256 * 1024 {
+                    return Err(LiveError::Limit);
+                }
+                let parent = match data.get("parentCollection") {
+                    None | Some(Value::Bool(false)) => None,
+                    Some(Value::String(key)) if valid_key(key) => Some(key.clone()),
+                    _ => return Err(LiveError::Incomplete),
+                };
+                if collections
+                    .insert(
+                        key.to_owned(),
+                        CollectionData {
+                            name: name.to_owned(),
+                            parent,
+                        },
+                    )
+                    .is_some()
+                {
+                    return Err(LiveError::Changing);
+                }
+            }
+            if collections.len() == total {
+                return Ok(collections);
+            }
+        }
     }
 }
 
@@ -556,9 +638,6 @@ fn count(response: &Response) -> Result<usize, LiveError> {
 }
 fn rows(response: &Response) -> Result<Vec<Value>, LiveError> {
     serde_json::from_slice::<Vec<Value>>(&response.body).map_err(|_| LiveError::Incomplete)
-}
-fn valid_key(key: &str) -> bool {
-    key.len() == 8 && key.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 pub(super) fn timestamp(text: &str) -> Option<i64> {
     let bytes = text.as_bytes();
@@ -772,11 +851,27 @@ fn item_data(data: &serde_json::Map<String, Value>, key: &str, kind: &str) -> Re
     if fields.len() > 256 {
         return Err(LiveError::Limit);
     }
+    let strings = |field, read: fn(&Value) -> Option<&str>| -> Result<Vec<String>, LiveError> {
+        let Some(values) = data.get(field) else {
+            return Ok(Vec::new());
+        };
+        let mut values = values
+            .as_array()
+            .ok_or(LiveError::Incomplete)?
+            .iter()
+            .map(|value| read(value).map(str::to_owned).ok_or(LiveError::Incomplete))
+            .collect::<Result<Vec<_>, _>>()?;
+        values.sort_unstable();
+        values.dedup();
+        Ok(values)
+    };
     Ok(ItemData {
         key: key.into(),
         item_type: kind.into(),
         creators,
         fields,
+        tags: strings("tags", |value| value.get("tag")?.as_str().filter(|tag| !tag.is_empty()))?,
+        collections: strings("collections", |value| value.as_str().filter(|key| valid_key(key)))?,
     })
 }
 

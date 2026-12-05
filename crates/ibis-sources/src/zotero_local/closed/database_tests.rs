@@ -2,6 +2,35 @@ use super::*;
 use crate::zotero_local::closed::tests::{edit, fixture, read_fixture};
 
 #[test]
+fn closed_reference_tags_and_collections_keep_library_and_parent() {
+    let source = fixture(10);
+    edit(
+        source.path(),
+        "
+        INSERT INTO tags VALUES(1,'maps'),(2,'atlas');
+        INSERT INTO itemTags VALUES(10,1,0),(10,2,1),(12,1,0);
+        INSERT INTO collections VALUES
+            (1,1,'COL00000','Invented maps',NULL),
+            (2,1,'COL00100','Renamed maps',1),
+            (3,2,'COL00100','Group maps',NULL),
+            (4,1,'COL00004','Trashed maps',NULL),
+            (5,1,'COL00005','Child of trash',4);
+        INSERT INTO deletedCollections VALUES(4);
+        INSERT INTO collectionItems VALUES(2,10),(3,11),(4,10),(5,10),(2,12);",
+    );
+    let snapshot = read_fixture(source.path()).unwrap();
+    let personal = &snapshot.libraries[0];
+    assert_eq!(personal.items[0].data.tags, ["atlas", "maps"]);
+    assert_eq!(personal.items[0].data.collections, ["COL00100"]);
+    assert_eq!(personal.collections.len(), 2);
+    assert_eq!(personal.collections["COL00100"].name, "Renamed maps");
+    assert_eq!(personal.collections["COL00100"].parent.as_deref(), Some("COL00000"));
+    let group = &snapshot.libraries[1];
+    assert_eq!(group.items[0].data.collections, ["COL00100"]);
+    assert_eq!(group.collections["COL00100"].name, "Group maps");
+}
+
+#[test]
 fn break_foundation_orphaned_library_is_not_silently_discarded() {
     let dir = fixture(10);
     edit(dir.path(), "UPDATE items SET libraryID=999 WHERE itemID=10;");
@@ -242,9 +271,13 @@ fn attachments_carry_zoteros_index_counts_and_never_fail_a_read() {
          INSERT INTO itemAttachments VALUES(17,10,3,NULL,NULL);
          INSERT INTO fulltextItems(itemID,indexedPages,totalPages) VALUES(14,2,12);
          INSERT INTO itemDataValues VALUES(900,'Invented full text');
-         INSERT INTO itemData VALUES(14,1,900);",
+         INSERT INTO itemData VALUES(14,1,900);
+         INSERT INTO items VALUES(18,2,'NOTE0002',2,3,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+         INSERT INTO itemNotes(itemID,parentItemID,note) VALUES(13,10,'Invented note'),(18,11,'Deleted invented note');
+         INSERT INTO deletedItems(itemID) VALUES(18);",
     );
     let snapshot = read_fixture(dir.path()).unwrap();
+    assert_eq!(snapshot.note_parents, [(1, "SYNTH001".to_owned())]);
     let attachments = snapshot.attachments.unwrap();
     assert_eq!(attachments.len(), 2);
     let pdf = attachments

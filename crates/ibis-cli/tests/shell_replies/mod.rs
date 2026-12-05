@@ -154,6 +154,7 @@ fn match_the_schemas_and_engine_types(fixtures: &[(&str, Vec<Turn>)]) {
                 ShellMethod::Practice => decode::<PickerPracticeRequest, PickerPracticeResult>(turn),
                 ShellMethod::Act => decode::<PickerIntent, PickerState>(turn),
                 ShellMethod::Format => decode::<PickerFormatRequest, PickerState>(turn),
+                ShellMethod::FormatPreview => decode::<PickerFormatPreviewRequest, PickerFormatPreviewResult>(turn),
                 ShellMethod::ChangeFormat => decode::<PickerChangeFormatRequest, PickerState>(turn),
                 ShellMethod::Forms => decode::<PickerFormsRequest, FormDetails>(turn),
                 ShellMethod::Deliver => decode::<PickerDeliverRequest, PickerDeliverResult>(turn),
@@ -207,6 +208,7 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
             .is_some_and(|file| file.ends_with("invented.bib"))
     );
     assert_eq!(settings.version, ibis_core::VERSION);
+    assert_eq!(settings.build_commit.as_deref(), ibis_engine::about::BUILD_COMMIT);
     let opened: PickerOpenResult = serde_json::from_value(reply("picker-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     let lantern = typed("picker-act");
@@ -421,6 +423,7 @@ impl Validator<'_> {
                     let range = match rule.as_str() {
                         Some("uint" | "uint64") => 0..=i128::from(u64::MAX),
                         Some("uint16") => 0..=i128::from(u16::MAX),
+                        Some("uint32") => 0..=i128::from(u32::MAX),
                         Some("int32") => i128::from(i32::MIN)..=i128::from(i32::MAX),
                         Some("int64") => i128::from(i64::MIN)..=i128::from(i64::MAX),
                         _ => return Err(format!("{at}: unsupported format {rule}")),

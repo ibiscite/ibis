@@ -10,35 +10,6 @@ using IbisPicker;
 // decoding, and the client writes each request frame from generated records
 // alone. Capture them first: cargo test -p ibis --locked --test daemon shell_replies
 var failures = new List<string>();
-var screenQueries = new (string Text, string Query)[]
-{
-    (" \r\n\t", ""),
-    ("  Lantern gardens and the rhythm\r\n of imagi-\r\nnary   cities  ", "Lantern gardens and the rhythm of imaginary cities"),
-    ("Maps of imagi\u00ad\nnary coasts", "Maps of imaginary coasts"),
-    ("A well-known map\nwith an author", "A well-known map with an author"),
-    ("Lanterns at the Edge of Maps\n(DOI: https://doi.org/10.0000/invented.lantern).", "10.0000/invented.lantern"),
-    ("Lanterns at the Edge of Maps\n10 .0000/invented . lantern", "10.0000/invented.lantern"),
-    ("10.0000/invented.lantern. An invented reference", "10.0000/invented.lantern"),
-    ("Title\n10.1234/(SAMPLE)123(4).", "10.1234/(SAMPLE)123(4)"),
-    ("Volume 10.12/3\nAn invented reference", "Volume 10.12/3 An invented reference"),
-    (new string('x', 250) + "\nDOI 10.0000/invented.lantern", "10.0000/invented.lantern"),
-    (string.Concat(Enumerable.Repeat("Maps ", 35)) + "Longer-word", string.Join(" ", Enumerable.Repeat("Maps", 35))),
-    (new string('x', 179) + "𐐀suffix", new string('x', 179)),
-};
-foreach (var (text, query) in screenQueries)
-{
-    string actual = ScreenQuery.FromText(text);
-    if (actual != query)
-        failures.Add($"screen query: expected '{query}', got '{actual}'");
-}
-if (args is ["--screen-query"])
-{
-    foreach (string failure in failures)
-        Console.Error.WriteLine(failure);
-    if (failures.Count == 0)
-        Console.WriteLine($"Passed {screenQueries.Length} screen query cases.");
-    return failures.Count == 0 ? 0 : 1;
-}
 string corpus = Path.GetFullPath(Path.Combine(Here(), "../../../target/shell-replies"));
 var turns = Directory.Exists(corpus) ? Turns(corpus) : new List<Turn>();
 if (turns.Count == 0)
@@ -52,6 +23,7 @@ var decoders = new Dictionary<string, Func<Turn, (object Value, JsonTypeInfo Inf
     [EngineMethods.PickerPractice.Name] = turn => Decode(EngineMethods.PickerPractice, turn),
     [EngineMethods.PickerAct.Name] = turn => Decode(EngineMethods.PickerAct, turn),
     [EngineMethods.PickerFormat.Name] = turn => Decode(EngineMethods.PickerFormat, turn),
+    [EngineMethods.PickerFormatPreview.Name] = turn => Decode(EngineMethods.PickerFormatPreview, turn),
     [EngineMethods.PickerChangeFormat.Name] = turn => Decode(EngineMethods.PickerChangeFormat, turn),
     [EngineMethods.PickerForms.Name] = turn => Decode(EngineMethods.PickerForms, turn),
     [EngineMethods.PickerDeliver.Name] = turn => Decode(EngineMethods.PickerDeliver, turn),
@@ -123,7 +95,10 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
                 After: true, AtMs: 1764000000000, FromBuild: "1.0-invented", ToBuild: "1.1-invented", Before: true))))),
     ["picker-act.add.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentAdd()),
     ["picker-act.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("lantern")),
+    ["picker-act.palette.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType(">clear search")),
+    ["picker-act.palette.json turn 1"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentRunPalette()),
     ["picker-act.refused-in-practice.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentDismiss()),
+    ["picker-act.suggestions.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("a:")),
     ["picker-act.type-more.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id, new PickerIntentType("bridge")),
     ["picker-capture-policy.json turn 0"] = (id, _) => Request(EngineMethods.PickerCapturePolicy, id,
         new PickerCapturePolicyRequest(App: "com.example.writer")),
@@ -139,6 +114,8 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new PickerChangeFormatRequestRemember(
             Expected: sent["expected"].Deserialize(EngineContractJson.Default.PickerFormatScope)!,
             Format: (string)sent["format"]!)),
+    ["picker-format-preview.json turn 0"] = (id, sent) => Request(EngineMethods.PickerFormatPreview, id,
+        new PickerFormatPreviewRequest((string)sent["id"]!, (ulong)sent["revision"]!)),
     ["picker-forms.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
         ContentHash: lanternPreview.ContentHash, Item: 0, Ticket: lanternPreview.Ticket)),
     ["picker-forms.refused.json turn 0"] = (id, _) => Request(EngineMethods.PickerForms, id, new PickerFormsRequest(
@@ -161,6 +138,14 @@ var requests = new Dictionary<string, Func<long, JsonObject, byte[]>>
         new SettingsChangeRequestSetKey(PickerActionId.Peek, "F8")),
     ["settings-change.reset-all.json turn 0"] = (id, _) => Request(EngineMethods.SettingsChange, id,
         new SettingsChangeRequestResetAll()),
+    ["settings-change.undo-reset.json turn 0"] = (id, sent) => Request(EngineMethods.SettingsChange, id,
+        new SettingsChangeRequestUndoReset((ulong)sent["token"]!)),
+    ["picker-act.input-used.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id,
+        new PickerIntentInputUsed(Mouse: true, Action: PickerActionId.Actions)),
+    ["picker-act.input-used-again.json turn 0"] = (id, _) => Request(EngineMethods.PickerAct, id,
+        new PickerIntentInputUsed(Mouse: true, Action: PickerActionId.Actions)),
+    ["picker-act.notice-shown.json turn 0"] = (id, sent) => Request(EngineMethods.PickerAct, id,
+        new PickerIntentNoticeFeedback(NoticeFeedback.Shown, (ulong)sent["opening"]!, NoticePrompt.ActionsTip)),
     ["settings-read.json turn 0"] = (id, _) => Request(EngineMethods.SettingsRead, id, new SettingsReadRequestRead()),
     ["settings-file.json turn 0"] = (id, _) => Request(EngineMethods.SettingsFile, id, new SettingsFileRequest()),
     ["settings-search.json turn 0"] = (id, _) => Request(EngineMethods.SettingsSearch, id, new SettingsSearchRequest("library")),

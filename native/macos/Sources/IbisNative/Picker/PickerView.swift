@@ -51,7 +51,7 @@ struct PickerView: View {
             let layout = store.resultsLayout(in: geometry.size, grid: grid)
             VStack(spacing: 0) {
                 SearchHeader(store: store, grid: grid)
-                if let readsAs = store.state?.readsAs {
+                if let readsAs = store.readsAs {
                     Text(readsAs)
                         .pickerText(.quiet, grid)
                         .lineLimit(1)
@@ -78,6 +78,11 @@ struct PickerView: View {
                     PickerNoticeLine(text: notice.text, kind: notice.kind, notice: notice, store: store, grid: grid, focus: $focusedControl)
                         .id(InlineNoticeIdentity(opening: notice.opening, prompt: notice.prompt))
                         .onAppear { store.noticeShown(notice) }
+                        .task(id: notice.text) {
+                            guard notice.kind == .remark else { return }
+                            try? await Task.sleep(for: .seconds(8))
+                            if !Task.isCancelled { store.updateNoticeContext() }
+                        }
                         .anchor(.status)
                 } else if let problem = store.clientProblem {
                     PickerNoticeLine(text: problem, kind: .problem, store: store, grid: grid, focus: $focusedControl).anchor(.status)
@@ -267,7 +272,10 @@ private struct ResultsList: View {
                          added: added, note: store.entry(row.id)?.note, number: store.numbers ? layout.number(for: row.id) : nil,
                          density: store.density, grid: grid, marksColumns: row.id == store.rows.first?.id,
                          actions: store.practicing ? RowActions() :
-                            RowActions(toggle: { store.toggle(row.id) }, peek: { store.togglePeek(row.id) }))
+                            RowActions(toggle: {
+                                if !added { store.reportButton(.toggle) }
+                                store.toggle(row.id)
+                            }, peek: { store.togglePeek(row.id) }))
             .onTapGesture { click(row) }
             .contextMenu { if !store.practicing { rowMenu(row, added: added) } }
         if highlighted, ReviewState.requested == .larger {
@@ -680,12 +688,15 @@ private struct Footer: View {
             .anchor(.delivery)
 
             PickerTextAction(PickerWords.text(.actionsTitle), grid: grid, style: .command,
-                             perform: store.openActionsMenu)
+                             perform: {
+                                 store.reportButton(.actions)
+                                 store.openActionsMenu()
+                             })
             .disabled(store.isOpening)
             .pickerKeyboardFocus(activate: store.openActionsMenu)
             .fixedSize()
             .focused(focus, equals: .actions)
-            .help(PickerWords.text(.actionsTitle) + "  ⌘K")
+            .help([PickerWords.text(.actionsTitle), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
             .accessibilityLabel(PickerWords.text(.actionsTitle))
             .anchor(.actions)
         }
@@ -770,6 +781,7 @@ private struct DetailsPopover: View {
                     font: grid.fieldFont(.body),
                     textColor: grid.fieldColor(.body),
                     register: { store.locatorField = $0 },
+                    clicked: { store.reportInput(.page, mouse: true) },
                     change: { value in store.changeLocator(item, value: value) }
                 )
                 .frame(width: 120 * grid.s)

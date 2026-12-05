@@ -464,6 +464,11 @@ fn changing_libraries(matrix: &mut Matrix) {
 fn typing(matrix: &mut Matrix) {
     let setup = "typing";
     let (_home, _library, mut picker) = with_library();
+    let settings = picker.call(
+        "settings/change",
+        json!({"operation":"set","key":"small_surprises","value":false}),
+    );
+    assert_eq!(settings["result"]["preferences"]["small_surprises"], false);
     picker.open(VS_CODE, None, false);
     let early = picker.typed("m");
     let late = picker.typed("muller");

@@ -25,10 +25,15 @@ pub struct PickerOpenRequest {
     pub language: Language,
     #[serde(default)]
     pub reload: bool,
-    /// Continue an existing opening, including recovery on a new connection.
-    /// A regular summon can resume a recently dismissed picker.
+    /// Ask to recover a recent saved citation on a new connection, or
+    /// continue the current citation on an existing connection.
+    /// A summon can always resume a recently dismissed warm session.
     #[serde(default)]
     pub resume: bool,
+    /// Whether this opens the window. By default a request to continue the
+    /// draft refreshes the current window, and a request to start over opens it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summoned: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -73,6 +78,24 @@ pub struct PickerFormat {
     pub forms: Vec<CitationForm>,
     /// The heading for this format in the menu.
     pub group: String,
+    /// Offer this choice only for the current citation, outside remembered formats.
+    pub once_only: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerFormatPreviewRequest {
+    pub id: String,
+    /// The PickerState revision the shell is showing.
+    pub revision: u64,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerFormatPreviewResult {
+    /// Bounded display text. Absent if the revision or citation is unavailable,
+    /// or the choice cannot render it. This read issues no delivery ticket.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -130,10 +153,12 @@ pub enum PickerProblemKind {
     NoSelection,
     OrderUnavailable,
     NothingToUndo,
+    NothingToRedo,
     NoDraft,
     NoMissingFile,
     TextSizeLimit,
     NoSearch,
+    NoScreenText,
     NoNotice,
     /// Pasting needs the person's permission, which only they can give.
     PasteNotAllowed,
@@ -174,6 +199,8 @@ pub enum PickerFix {
     OpenZotero,
     /// Ask for the permission to paste: the system's own steps and a guide.
     AllowPaste,
+    AllowScreenRecording,
+    UseCopiedScreenshot,
 }
 
 impl PickerFix {
@@ -188,6 +215,8 @@ impl PickerFix {
             Self::EditCitation => "picker-citation-details",
             Self::OpenZotero => "picker-open-zotero",
             Self::AllowPaste => "picker-allow-paste",
+            Self::AllowScreenRecording => "picker-allow-screen-recording",
+            Self::UseCopiedScreenshot => "picker-use-copied-screenshot",
         }
     }
 }
@@ -324,9 +353,13 @@ pub enum PickerActionId {
     Format,
     KeepOrder,
     Undo,
+    Redo,
     StartOver,
     Library,
     OpenSource,
+    OpenReference,
+    OpenAtPage,
+    RevealInZotero,
     LocateLibrary,
     ChooseLibrary,
     Reload,
@@ -338,9 +371,33 @@ pub enum PickerActionId {
     Copy,
     Deliver,
     ClearSearch,
+    SearchFromScreen,
     Practice,
     FocusFooter,
     AllowPaste,
+    LookupOnline,
+    RetractionCheck,
+    DeadLinkCheck,
+    ArchiveLink,
+    SaveArchiveLink,
+    AddLookupBibtex,
+    AddLookupZotero,
+    UndoLookup,
+    CopyOnlineResult,
+}
+
+impl PickerActionId {
+    pub const ONLINE: [Self; 9] = [
+        Self::LookupOnline,
+        Self::RetractionCheck,
+        Self::DeadLinkCheck,
+        Self::ArchiveLink,
+        Self::SaveArchiveLink,
+        Self::AddLookupBibtex,
+        Self::AddLookupZotero,
+        Self::UndoLookup,
+        Self::CopyOnlineResult,
+    ];
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -405,6 +462,10 @@ pub enum PickerIntent {
     Type {
         query: String,
     },
+    /// Lines recognized on the device, in top-to-bottom reading order.
+    ScreenText {
+        lines: Vec<String>,
+    },
     Highlight {
         item: ItemRef,
     },
@@ -439,15 +500,27 @@ pub enum PickerIntent {
         id: Option<String>,
     },
     Undo,
+    Redo,
+    /// Run an explicitly selected online action on the current query or reference.
+    Online {
+        command: PickerActionId,
+    },
+    DismissOnlineResult,
     /// Escape with text: the field clears, the citation stays.
     ClearSearch,
+    /// Run the highlighted action that the engine handles itself.
+    RunPalette,
     /// Notice offers and delivery history supplied by the shell.
     NoticeContext {
         offers: Vec<NoticePrompt>,
-        tip: bool,
         /// Real deliveries observed by this shell. The engine decides when to offer.
         #[serde(default)]
         completed_deliveries: u64,
+    },
+    /// A native control or a picker key was used. No action means the search field.
+    InputUsed {
+        action: Option<PickerActionId>,
+        mouse: bool,
     },
     Presentation {
         presentation: PickerPresentation,
@@ -479,6 +552,7 @@ pub struct PickerState {
     pub revision: u64,
     pub query: String,
     pub screen: PickerScreen,
+    pub palette: Option<PickerPalette>,
     pub resumed: Option<String>,
     pub notice: Option<PickerNotice>,
     pub sections: Vec<PickerSection>,
@@ -498,6 +572,7 @@ pub struct PickerState {
     pub keep_order: bool,
     pub can_keep_order: bool,
     pub can_undo: bool,
+    pub can_redo: bool,
     pub format_scope: Option<PickerFormatScope>,
     /// The format the citation is rendered in, and whether it is used once.
     pub format: Option<String>,
@@ -506,6 +581,13 @@ pub struct PickerState {
     pub forms: Vec<CitationForm>,
     pub preview: Option<PickerPreviewResult>,
     pub status: Vec<PickerStatus>,
+}
+
+/// The selected command, with a link when the shell should open one.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerPalette {
+    pub action: Option<PickerActionId>,
+    pub uri: Option<String>,
 }
 
 /// One piece of feedback, as it should appear in the picker's notice line.
@@ -525,12 +607,14 @@ pub struct PickerNotice {
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 pub enum PickerNoticeKind {
+    OnlineResult,
     Problem,
     Removal,
     Copy,
     ResumedDraft,
     Offer,
     Tip,
+    Remark,
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -564,6 +648,12 @@ pub enum NoticePrompt {
     OpenAtLogin,
     RestartToUpdate,
     ShorthandTip,
+    PageTip,
+    AddTip,
+    ActionsTip,
+    AuthorTip,
+    YearTip,
+    CommandsTip,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

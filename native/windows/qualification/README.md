@@ -1,9 +1,9 @@
 # Qualify the native Windows picker
 
-The unpackaged x64 build uses the invented library bundled with
-[the WinUI development build](../README.md). Record the source commit and the
-tested build with each result. Keep a hosted result in its own row, even when
-it exercises the same steps as a Windows desktop.
+The repeatable check runs [the WinUI development build](../README.md) against
+the invented [BibTeX matrix library](../../../fixtures/matrix/bibtex.bib).
+Record the source commit and tested build with each result. Keep a hosted
+result in its own row, even when it exercises the same steps as a Windows desktop.
 
 ## Hosted and repeatable
 
@@ -14,21 +14,28 @@ from the checkout on an unlocked Windows desktop with Python 3 on PATH.
 python -B native/windows/qualification/check-picker.py "$bundle/IbisPicker.exe"
 ```
 
-The check creates a temporary profile, verifies that the library matches
-the repository fixture, and saves it through the engine's Choose Library
-request. It prints the Windows build and candidate hashes.
+The check creates a temporary profile, saves the fixture through the engine's
+Choose Library request, and prints the Windows build and candidate hashes.
 It opens the actual app, checks the HWND and its owning PID, then checks
-search focus, `vale`, the two selections and APA previews. It chooses APA
+search focus, `invented`, the Best matches heading, both selections and their APA previews. It chooses APA
 in the Format menu when the captured app uses another format. Tab must then
 move from search to Actions, Search from screen, Settings, the highlighted
-result, Format and Copy Citation, then back to search. Shift+Tab walks the
+result, Format, the citation preview and Copy Citation, then back to search. Shift+Tab walks the
 same order back. The check finds each control by its UI Automation id, so a
 control added to the order fails with its name. It also opens Settings with
 Ctrl+, and checks the opening shortcut, Replace Library, and Show authors.
+It adds two references with Shift+Enter, checks the Page 417 hint, switches the
+second reference to Year only with Ctrl+L, then uses Backspace and Ctrl+Z to
+remove and restore the reference with its locator and form. It checks Keep My
+Order in the references menu, reopens the picker, and clears the restored draft
+through Start Over in Actions.
+It checks that search keeps every letter typed immediately after Shift+Enter in
+Pandoc, after Backspace removes a reference, and after Ctrl+Z restores it.
 The check records whether the window was already foreground when
 first observed and may ask Windows to bring it forward, but it sends a key
 only while the picker or its Settings window is in front. Exit status 2 means
-the check could not start, or refused to type, in the given environment.
+the check could not start, or refused to type, in the given environment. The
+check closes the picker and its engine when it finishes.
 
 | Evidence | System and source | Covered |
 | --- | --- | --- |

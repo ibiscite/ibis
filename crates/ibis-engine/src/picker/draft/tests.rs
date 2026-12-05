@@ -24,7 +24,7 @@ fn a_citation_saved_by_one_engine_comes_back_in_another() -> io::Result<()> {
     drafts_in(&directory).save(&draft)?;
     let saved = fs::read_to_string(directory.path().join("picker-draft.json"))?;
     assert!(!saved.contains("vale 12"), "the typed search is never saved");
-    let loaded = drafts_in(&directory).load();
+    let loaded = drafts_in(&directory).load().map(|(draft, _)| draft);
     assert_eq!(loaded.as_ref(), Some(&draft));
 
     let mut restarted = session(&engine, "apa");

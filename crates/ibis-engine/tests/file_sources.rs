@@ -22,6 +22,8 @@ fn file_to_search_to_citation_uses_one_private_source_owner() {
     let hits = engine
         .search(
             &SearchRequest {
+                tag: None,
+                collection: None,
                 interpret_locator: false,
                 query: "research".into(),
                 limit: 10,
@@ -36,7 +38,7 @@ fn file_to_search_to_citation_uses_one_private_source_owner() {
             &KeyCitationRequest {
                 keys: vec!["demo".into()],
                 output: OutputSpec::Key {
-                    syntax: KeySyntax::Pandoc,
+                    syntax: "pandoc".into(),
                     command: None,
                 },
                 form: CitationForm::Normal,
@@ -171,6 +173,8 @@ fn watcher_refreshes_search_and_notifies_without_mutating_prior_snapshots() {
     let result = engine
         .search(
             &SearchRequest {
+                tag: None,
+                collection: None,
                 interpret_locator: false,
                 query: "تجربة".into(),
                 limit: 10,
@@ -206,7 +210,7 @@ fn a_repeated_key_is_named_and_selects_nothing_until_it_is_fixed() {
             &KeyCitationRequest {
                 keys: vec![key.into()],
                 output: OutputSpec::Key {
-                    syntax: KeySyntax::Pandoc,
+                    syntax: "pandoc".into(),
                     command: None,
                 },
                 form: CitationForm::Normal,

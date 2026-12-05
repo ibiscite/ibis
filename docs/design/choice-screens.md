@@ -4,9 +4,8 @@
 
 On first run, when no library is saved yet, every shell opens the Welcome
 window instead of the picker (the maintainer, 2026-12-04, choice A; decision
-[0071](../decisions/0071-native-consolidation.md) point 3). The Mac draws it
-now; Windows and Linux render the same engine steps next. Help › **Welcome to
-Ibis** opens it again at its first step. A library file given at launch is a
+[0071](../decisions/0071-native-consolidation.md) point 3). On Mac, Help ›
+**Welcome to Ibis** opens it again at its first step. A library file given at launch is a
 library, so it does not welcome.
 
 The engine declares the steps in `onboarding` beside the Settings panes, so
@@ -23,12 +22,13 @@ offer keeps its words.
    and Linux the step explains copying with Ctrl+V.
 3. **Open Ibis from any app.** The shortcut row, which records a new shortcut
    on the Mac.
-4. **Try it.** **Open Ibis** ends the welcome and opens the picker over the app
-   the person returns to. With no library yet, the picker offers its practice
-   with sample references.
+4. **Try it.** The step names the working shortcut and asks the person to
+   press it in any app. The shortcut closes Welcome and opens the picker.
+   **Open Ibis** does the same when the computer has no working shortcut.
+   With no library yet, the picker offers its practice with sample references.
 
-Continue and Back move between steps, Done or Escape closes the window, and a
-dot row with "Step 2 of 4" shows the place.
+Continue and Back move between steps. Escape closes the window. The progress
+line shows the current step.
 
 ## The picker's first opening
 

@@ -18,11 +18,18 @@ The `ibis` program contains these unmodified third-party files:
 - **Zotero's item schema** from https://github.com/zotero/zotero-schema, part
   of the Zotero project.
 
+The Word pane embeds Microsoft's **Fluent UI Web Components**, **Fluent UI
+theme tokens** and selected **Fluent System Icons** under the MIT License.
+The [upstream versions and licence texts](plugins/word/vendor/README.md)
+are in `plugins/word/vendor/` and the licence and bundled dependency notices
+are also served under `/vendor/` by `ibis word serve`.
+
 Exact upstream revisions and hashes are in `crates/ibis-csl/vendor/manifest.json`
 and `crates/ibis-sources/vendor/zotero/manifest.json` in the source.
 
-Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time:
-the copyright and licence text of the Rust crates compiled into Ibis.
+Every package also carries `THIRD-PARTY-NOTICES.txt`, generated at build time,
+with the copyright and licence texts for the Rust crates and Fluent UI assets
+compiled into Ibis.
 
 The Windows app also contains the **Windows Community Toolkit** settings
 controls (`CommunityToolkit.WinUI.Controls.SettingsControls` and the toolkit

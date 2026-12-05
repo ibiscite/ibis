@@ -19,6 +19,8 @@ use unicode_normalization::UnicodeNormalization;
 
 mod reader;
 pub use reader::{ReaderPage, ReaderPageRequest};
+mod quote;
+pub use quote::QuoteResult;
 
 /// Pages one `read` returns at most.
 pub const MAX_READ_PAGES: u32 = 5;
@@ -41,7 +43,7 @@ pub struct OutlineResult {
 /// One attachment, without its text.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AttachmentOutline {
-    /// Pass to `read` or `find-in` while the library's content, attachment
+    /// Pass to `read`, `find-in` or `quote` while the library's content, attachment
     /// revision and indexed text remain unchanged.
     pub id: String,
     /// The attachment's title as safe bibliographic text, omitting private locations.
@@ -86,6 +88,8 @@ pub enum TextAvailability {
     NotPdf,
     /// The PDF is damaged or could not be parsed.
     Damaged,
+    /// The PDF has no searchable text.
+    NoText,
     /// Reading the PDF took longer than ten seconds.
     TimedOut,
 }
@@ -98,6 +102,7 @@ impl From<Refusal> for TextAvailability {
             Refusal::NotPdf => Self::NotPdf,
             Refusal::TooLarge => Self::TooLarge,
             Refusal::Damaged => Self::Damaged,
+            Refusal::NoText => Self::NoText,
             Refusal::TimedOut => Self::TimedOut,
             Refusal::Unavailable => Self::NotYet,
         }
@@ -154,6 +159,8 @@ pub struct Passage {
     pub cite_page: Option<String>,
     /// About 400 characters around the words, on one line.
     pub text: String,
+    /// The words that matched, normalized for quoting, without the surrounding text.
+    pub quote: String,
 }
 
 /// Where a reference's attachments come from.
@@ -165,6 +172,52 @@ pub(super) enum Owner {
 }
 
 impl Engine {
+    pub fn zotero_link(
+        &self,
+        request: &ZoteroLinkRequest,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<ZoteroLinkResult>, EngineError> {
+        use ibis_sources::zotero_local::open::{item_uri, pdf_uri};
+        cancel.check()?;
+        let state = self.state()?;
+        let parent = select(state.index.snapshot(), &state.libraries, &request.item)?;
+        let id = parent.object.id();
+        let library = state
+            .libraries
+            .get(&id.library)
+            .filter(|_| matches!(parent.object, LibraryObject::Record(_)))
+            .and_then(|info| info.zotero)
+            .ok_or_else(|| EngineError::because(ErrorCode::BadInput, ErrorReason::ZoteroReferenceNeeded))?;
+        let uri = match &request.target {
+            ZoteroLinkTarget::Reveal {} => item_uri(library, &id.key),
+            ZoteroLinkTarget::Pdf { attachment, page } => {
+                let owner = self.owner(&state, parent)?;
+                let found = self.listed(&state, &owner, parent)?;
+                let mut pdfs = found.iter().filter(|pdf| {
+                    !pdf.link_only
+                        && pdf.media_type.eq_ignore_ascii_case("application/pdf")
+                        && attachment.as_ref().is_none_or(|key| pdf.key == *key)
+                });
+                let pdf = pdfs
+                    .next()
+                    .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::ZoteroPdfMissing))?;
+                if pdfs.next().is_some() {
+                    return Err(EngineError::because(
+                        ErrorCode::BadInput,
+                        ErrorReason::ZoteroPdfChoiceNeeded,
+                    ));
+                }
+                pdf_uri(library, &pdf.key, *page)
+            }
+        }
+        .ok_or_else(|| error(ErrorCode::NotFound))?;
+        cancel.check()?;
+        Ok(health::Checked {
+            source_health: consulted(&state, &request.item, &id.library),
+            value: ZoteroLinkResult { uri },
+        })
+    }
+
     /// The attachments of one reference, and whether their text can be read.
     pub fn outline(
         &self,
@@ -246,7 +299,7 @@ impl Engine {
         request: &ReadRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<ReadResult>, EngineError> {
-        let (state, parent, text) = self.attachment_text(&request.attachment, cancel)?;
+        let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
         let (pages, next) = read_pages(&text, request)?;
         let result = ReadResult {
             attachment: request.attachment.clone(),
@@ -268,7 +321,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<FindInResult>, EngineError> {
         let query = passage_query(&request.query)?;
-        let (state, parent, text) = self.attachment_text(&request.attachment, cancel)?;
+        let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
         let (passages, complete) = find_passages(&text, &query, cancel)?;
         let result = FindInResult {
             attachment: request.attachment.clone(),
@@ -432,6 +485,7 @@ impl Engine {
     fn attachment_text(
         &self,
         attachment: &str,
+        pdf_only: bool,
         cancel: &Cancellation,
     ) -> Result<(Arc<State>, SnapshotObject, DocumentText), EngineError> {
         cancel.check()?;
@@ -446,6 +500,9 @@ impl Engine {
             .into_iter()
             .find(|listed| attachment_slot(&parent, listed, &revision) == slot)
             .ok_or_else(|| error(ErrorCode::NotFound))?;
+        if pdf_only && !listed.is_pdf() {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::QuoteNeedsPdf));
+        }
         cancel.check()?;
         let text = self.text(&owner, &parent, &listed, cancel)?;
         // The library changed while this read ran: the id is stale.
@@ -460,6 +517,10 @@ impl Engine {
             }
             // Other text than the outline saw, such as a replaced PDF.
             TextState::Text(_) => Err(error(ErrorCode::NotFound)),
+            TextState::Refused(Refusal::NoText) => Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::NoPdfText,
+            )),
             // A file that cannot be read now says so, even under an id given
             // while it could: a timeout is not a stale id.
             TextState::NotIndexed | TextState::NoFile | TextState::NotYet | TextState::Refused(_) => Err(
@@ -470,7 +531,7 @@ impl Engine {
 }
 
 fn passage_query(query: &str) -> Result<String, EngineError> {
-    let folded = fold(query.trim()).0;
+    let folded = fold(&quote::normalize(query)).0;
     if folded.trim().is_empty() || query.chars().count() > MAX_QUERY_CHARS {
         return Err(error(ErrorCode::BadInput));
     }
@@ -787,14 +848,16 @@ fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Res
     let mut passages = Vec::new();
     for (page, body) in pages {
         cancel.check()?;
-        for (start, end) in matches(body, query) {
+        let body = quote::normalize(body);
+        for (start, end) in matches(&body, query) {
             if passages.len() == MAX_PASSAGES {
                 return Ok((passages, false));
             }
             passages.push(Passage {
                 pdf_page: page,
                 cite_page: page.and_then(|page| text.cite_page(page)),
-                text: passage(body, start, end),
+                text: passage(&body, start, end),
+                quote: body[start..end].to_owned(),
             });
         }
     }
@@ -894,19 +957,30 @@ fn typographic(text: &str) -> String {
 /// A word hyphenated at a line break, as one word.
 fn dehyphenated(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find("-\n") {
-        let before = &rest[..at];
-        let after = rest[at + 2..].trim_start_matches([' ', '\t']);
-        let joins = before.chars().next_back().is_some_and(char::is_alphabetic)
-            && after.chars().next().is_some_and(char::is_lowercase);
-        out.push_str(before);
-        if !joins {
-            out.push_str("-\n");
+    let mut lines = text.split('\n').peekable();
+    let mut joined = false;
+    while let Some(line) = lines.next() {
+        out.push_str(if joined {
+            line.trim_start_matches([' ', '\t'])
+        } else {
+            line
+        });
+        let Some(next) = lines.peek() else { break };
+        let stem = out
+            .trim_end_matches([' ', '\t', '\r'])
+            .strip_suffix(['-', '\u{2010}', '\u{ad}']);
+        joined = stem.is_some_and(|stem| stem.chars().next_back().is_some_and(char::is_alphabetic))
+            && next
+                .trim_start_matches([' ', '\t'])
+                .chars()
+                .next()
+                .is_some_and(char::is_lowercase);
+        if let Some(stem) = stem.filter(|_| joined) {
+            out.truncate(stem.len());
+        } else {
+            out.push('\n');
         }
-        rest = if joins { after } else { &rest[at + 2..] };
     }
-    out.push_str(rest);
     out
 }
 
@@ -942,10 +1016,7 @@ fn matches(text: &str, query: &str) -> Vec<(usize, usize)> {
     let (folded, origins) = fold(text);
     let mut found: Vec<(usize, usize)> = Vec::new();
     let mut covered = 0;
-    for (at, _) in folded.match_indices(query) {
-        let start = origins[at] as usize;
-        let last = origins[at + query.len() - 1] as usize;
-        let end = last + text[last..].chars().next().map_or(0, char::len_utf8);
+    for (start, end) in matched_ranges(text, query, &folded, &origins) {
         if start < covered {
             continue;
         }
@@ -956,6 +1027,24 @@ fn matches(text: &str, query: &str) -> Vec<(usize, usize)> {
         }
     }
     found
+}
+
+/// Source ranges of matches, keeping complete characters across case folding.
+fn matched_ranges<'a>(
+    text: &'a str,
+    query: &'a str,
+    folded: &'a str,
+    origins: &'a [u32],
+) -> impl Iterator<Item = (usize, usize)> + 'a {
+    folded.match_indices(query).filter_map(move |(at, _)| {
+        let last = at + query.len() - 1;
+        if (at > 0 && origins[at - 1] == origins[at]) || origins.get(last + 1) == origins.get(last) {
+            return None;
+        }
+        let start = origins[at] as usize;
+        let last = origins[last] as usize;
+        Some((start, last + text[last..].chars().next()?.len_utf8()))
+    })
 }
 
 /// About [`PASSAGE_CHARS`] characters of `text` around `start..end`.
@@ -977,7 +1066,7 @@ fn passage_bounds(text: &str, start: usize, end: usize) -> (usize, usize) {
 
 fn passage(text: &str, start: usize, end: usize) -> String {
     let (from, to) = passage_bounds(text, start, end);
-    let words = clean(&text[from..to]).split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = text[from..to].trim();
     format!(
         "{}{words}{}",
         if from > 0 { "…" } else { "" },

@@ -198,6 +198,12 @@ pub enum ErrorReason {
     NoAnswer,
     /// The app's library settings did not finish loading in time.
     SettingsReadTimeout,
+    OnlineActionsOff,
+    OnlineService,
+    OnlineNotFound,
+    OnlineInput,
+    OnlineZotero,
+    OnlineBib,
     /// No library was named, and the Ibis app here has none chosen.
     NoLibraryChosen,
     /// Zotero is running but does not let other applications read it.
@@ -210,6 +216,12 @@ pub enum ErrorReason {
     ZoteroNotFound,
     /// A closed read needs a private copy and there is no room for it.
     ZoteroNoSpace,
+    /// This link needs a reference from a Zotero library.
+    ZoteroReferenceNeeded,
+    /// No PDF matched the requested Zotero attachment.
+    ZoteroPdfMissing,
+    /// The reference has several PDFs. The caller must choose one.
+    ZoteroPdfChoiceNeeded,
     /// A CSV file's first row does not name the columns of Ibis's template.
     CsvTemplate,
     /// Nothing has the key in what was read, and a library was too large to read whole.
@@ -224,18 +236,30 @@ pub enum ErrorReason {
     /// The attachment has no text Ibis can read: Zotero has not indexed it,
     /// it is a link, or its file is missing, damaged or one Ibis cannot read.
     NoAttachmentText,
+    /// The PDF has no searchable text.
+    NoPdfText,
     /// The resolved attachment file is outside its library's folder, and
     /// this computer has not explicitly allowed reading it.
     AttachmentOutsideLibrary,
     /// The attachment has no text for the pages asked for, or its pages are
     /// not known; `outline` says which.
     NoSuchPages,
+    /// The words were not found together on a PDF page.
+    QuoteNotFound,
+    /// Only PDFs can supply a quotation with a verified physical page.
+    QuoteNeedsPdf,
+    /// The words occur on more than one PDF page.
+    QuoteMultiplePages,
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
     /// A pack of references could not be written there: the place is not an
     /// absolute path, its folder is missing or read-only, or the disk is full.
     DestinationUnwritable,
+    /// A manuscript could not supply a complete list of resolved citation keys.
+    DocumentCitations,
+    /// No supported citation markers with keys were found in the manuscript.
+    NoDocumentCitations,
     /// No built-in or explicitly configured adapter could be started.
     SourceNotFound,
     /// The reference manager must be open to be read.
@@ -269,6 +293,11 @@ pub enum ZoteroTable {
     DeletedItems,
     ItemNotes,
     ItemAttachments,
+    Tags,
+    ItemTags,
+    Collections,
+    CollectionItems,
+    DeletedCollections,
 }
 impl ZoteroTable {
     pub const fn name(self) -> &'static str {
@@ -287,6 +316,11 @@ impl ZoteroTable {
             Self::DeletedItems => "deletedItems",
             Self::ItemNotes => "itemNotes",
             Self::ItemAttachments => "itemAttachments",
+            Self::Tags => "tags",
+            Self::ItemTags => "itemTags",
+            Self::Collections => "collections",
+            Self::CollectionItems => "collectionItems",
+            Self::DeletedCollections => "deletedCollections",
         }
     }
 }

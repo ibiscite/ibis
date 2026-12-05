@@ -1,7 +1,7 @@
 //! One native shell's picker connection: the engine answers each turn of the
 //! shell method table. The transport frames requests and replies, holds the
 //! delivery fence and bounds the acknowledgement; it knows nothing of turns.
-use super::{Drafts, PickerDraft, PickerPractice, PickerSession};
+use super::{Drafts, PickerDraft, PickerPractice, PickerResume, PickerSession};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -223,7 +223,7 @@ impl<'a> Connection<'a> {
     /// citations beside it.
     pub fn new(services: Services<'a>, access: Access<'a>, settings: PathBuf) -> Result<Self, EngineError> {
         Ok(Self {
-            engine: (services.engine)()?,
+            engine: (services.engine)()?.with_online_settings(settings.clone()),
             services,
             access,
             drafts: Drafts::beside(&settings),
@@ -400,7 +400,7 @@ impl<'a> Connection<'a> {
             Some(Found::Changes(read)) => self.engine.accept_zotero_reload(read).is_ok(),
             Some(Found::File(read)) => self.engine.accept_file_reload(read).is_ok(),
             Some(Found::Whole(engine)) if whole => {
-                self.engine = engine;
+                self.engine = engine.with_online_settings(self.settings.clone());
                 true
             }
             Some(Found::StartsOver) => {
@@ -458,6 +458,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| self.read_format()),
+            ShellMethod::FormatPreview => answer::<shell_methods::FormatPreview>(params, |request| {
+                self.session.format_preview(&self.engine, request)
+            }),
             ShellMethod::ChangeFormat => {
                 answer::<shell_methods::ChangeFormat>(params, |request| self.change_format(request))
             }
@@ -561,10 +564,15 @@ impl<'a> Connection<'a> {
         self.target = super::open_destination(&request);
         self.target_identity = request.identity.clone();
         let source = super::open_library_setting(&request, &self.settings)?;
-        let resume = if self.session.scope().is_some() {
+        let fresh = request.summoned.unwrap_or(!request.resume);
+        let resume = if self.source.is_some() {
             self.session.take_resume(request.resume)
         } else if request.resume && self.history().enabled(&self.settings) {
-            self.drafts.load().map(Into::into)
+            self.drafts.load().map(|(draft, age)| PickerResume {
+                citation: draft,
+                dismissed_for: fresh.then_some(age),
+                ..PickerResume::default()
+            })
         } else {
             None
         };
@@ -576,7 +584,7 @@ impl<'a> Connection<'a> {
             if source != self.source {
                 // Each picker connection has its own library selection; file
                 // reads and formatting still use the process's shared caches.
-                self.engine = (self.services.engine)()?;
+                self.engine = (self.services.engine)()?.with_online_settings(self.settings.clone());
                 self.source = None;
             }
             let cancel = Cancellation::default();
@@ -615,10 +623,12 @@ impl<'a> Connection<'a> {
         if resume.is_none() {
             let _ = self.drafts.save(&PickerDraft::default());
         }
-        if !request.resume {
+        if fresh {
             if let Ok((_, prior)) = self.owner().change(|saved| {
-                let prior = saved.device.picker_notices.clone();
-                saved.device.picker_notices.previous_opening_offered = false;
+                let memory = &mut saved.device.picker_notices;
+                memory.openings = memory.openings.saturating_add(1).min(4);
+                let prior = memory.clone();
+                memory.previous_opening_offered = false;
                 Ok::<_, settings::SettingsError>(prior)
             }) {
                 self.session.begin_notices(prior);
@@ -654,7 +664,19 @@ impl<'a> Connection<'a> {
         // fresh as its opening; one still loading leaves the file alone.
         self.saved = (!ready).then(|| (PickerDraft::default(), Instant::now()));
         if ready {
+            if request.reload {
+                self.session.set_remark(super::word(
+                    self.language,
+                    "library-reloaded",
+                    &[("name", &result.libraries[0].name)],
+                ));
+            } else if fresh {
+                self.milestone();
+            }
             self.keep();
+        }
+        if self.session.has_remark() {
+            result.state = self.session.refresh(&self.engine);
         }
         if ready
             && matches!(self.source, Some(settings::LibrarySetting::Zotero(_)))
@@ -681,6 +703,50 @@ impl<'a> Connection<'a> {
         Ok(result)
     }
 
+    fn milestone(&mut self) {
+        let references = self.engine.health().ok().map_or(0, |(_, libraries)| {
+            libraries.iter().map(|library| library.objects).sum()
+        });
+        let milestone = [
+            (10_000, "delight-library10000"),
+            (1_000, "delight-library1000"),
+            (100, "delight-library100"),
+        ]
+        .into_iter()
+        .find(|(threshold, _)| references >= *threshold);
+        let Ok((_, remark)) = self.owner().change(|saved| {
+            if !saved.portable.small_surprises() {
+                return Ok::<_, settings::SettingsError>(None);
+            }
+            if let Some(count) = saved
+                .device
+                .delights
+                .as_mut()
+                .and_then(|delights| delights.citation_milestone.take())
+            {
+                return Ok(crate::catalogue::count_in(
+                    self.language,
+                    "delight-citation",
+                    count as usize,
+                ));
+            }
+            let Some((threshold, id)) = milestone else {
+                return Ok(None);
+            };
+            let delights = saved.device.delights.get_or_insert_default();
+            if threshold <= delights.library_milestone {
+                return Ok(None);
+            }
+            delights.library_milestone = threshold;
+            Ok(Some(super::word(self.language, id, &[])))
+        }) else {
+            return;
+        };
+        if let Some(text) = remark {
+            self.session.set_remark(text);
+        }
+    }
+
     fn open_practice(&mut self, request: PickerPracticeOpenRequest) -> Result<PickerPracticeResult, EngineError> {
         self.session.clear_zotero_highlight();
         self.language = request.language;
@@ -695,6 +761,11 @@ impl<'a> Connection<'a> {
     }
 
     fn act(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        let before = matches!(
+            intent,
+            PickerIntent::Type { .. } | PickerIntent::InputUsed { mouse: false, .. }
+        )
+        .then(|| self.session.notice_memory().retired.clone());
         if let PickerIntent::NoticeFeedback {
             opening,
             prompt,
@@ -712,15 +783,39 @@ impl<'a> Connection<'a> {
             self.session.suppress_notices();
             return Err(ErrorCode::SourceUnavailable.into());
         }
+        let intent = match intent {
+            PickerIntent::ScreenText { lines } => self.session.screen_text(&lines)?,
+            intent => Some(intent),
+        };
         // Typing replaces the rows, so it takes up what a check found;
         // every other intent acts on the rows the shell last showed.
-        if let PickerIntent::Type { query } = &intent
+        if let Some(PickerIntent::Type { query }) = &intent
             && super::session::accepts_query(query)
             && self.take_found(false)
         {
             self.session.refresh(&self.engine);
         }
-        let state = self.session.act(&self.engine, intent)?;
+        let state = match intent {
+            Some(intent) => self.session.act(&self.engine, intent)?,
+            None => self.session.state(&self.engine),
+        };
+        if let Some(before) = before {
+            let mut learned = self
+                .session
+                .notice_memory()
+                .retired
+                .difference(&before)
+                .copied()
+                .peekable();
+            if learned.peek().is_some() {
+                let _ = self.owner().change(|saved| {
+                    for prompt in learned {
+                        saved.device.picker_notices.retire(prompt);
+                    }
+                    Ok::<_, settings::SettingsError>(())
+                });
+            }
+        }
         self.keep();
         Ok(state)
     }
@@ -808,7 +903,7 @@ impl<'a> Connection<'a> {
             &self.settings,
             request,
             // A copy-only connection is never granted a paste, whatever it asks.
-            self.paste_at_opening && may_paste,
+            self.paste_at_opening && may_paste && !session.shares_references(),
             target.map(|app| (app, self.target_identity.as_deref())),
             |saved| {
                 session
@@ -832,6 +927,15 @@ impl<'a> Connection<'a> {
                 if copied? {
                     let (settings, target) = (self.settings.clone(), self.target.clone());
                     self.history().record(&settings, target.as_ref(), &items);
+                    let _ = self.owner().change(|saved| {
+                        let surprises = saved.portable.small_surprises();
+                        let delights = saved.device.delights.get_or_insert_default();
+                        delights.paste_count = delights.paste_count.saturating_add(1);
+                        if surprises && matches!(delights.paste_count, 1 | 10 | 100 | 1_000 | 10_000) {
+                            delights.citation_milestone = Some(delights.paste_count);
+                        }
+                        Ok::<_, settings::SettingsError>(())
+                    });
                     self.session.delivered();
                     self.keep();
                 } else {

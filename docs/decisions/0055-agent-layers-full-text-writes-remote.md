@@ -57,6 +57,7 @@ search → read → cite with a page, from the person's own copy.
 | `outline` / `ibis outline REF` | `outline` | The reference's readable attachments as opaque ids, with kind, page count, whether text is available and whether printed pages are known; headings when the file has them. |
 | `read` / `ibis read ATTACHMENT --pages 3-5` | `read` | Text of at most 5 pages or 32 KiB, each page marked. |
 | `find_in` / `ibis find-in ATTACHMENT "QUERY"` | `find_in` | At most 10 short passages (about 400 characters) with their pages. |
+| `quote` / `ibis quote ATTACHMENT "WORDS"` | `quote` | Exact matched words on a verified physical PDF page. A verified printed page label or a page supplied by the reader gives paste-ready text through the citation engine. |
 
 Each page is reported as `pdf_page` (physical index) and `cite_page` (printed
 label, or none). Following 0036, a printed label comes only from `/PageLabels` or

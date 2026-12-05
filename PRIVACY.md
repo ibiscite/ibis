@@ -6,6 +6,13 @@ yourself in the app. It has no account or crash-upload service. This page descri
 
 ## What Ibis reads and writes
 
+**Search from Screen** reads only the area you draw or, on macOS, a screenshot
+you explicitly choose to read with **Use Copied Screenshot**. Ibis hides its
+windows before you draw so you can see the area that will be captured. It
+recognizes text on your device and releases the image when reading finishes or
+is cancelled. Neither the image nor the text is saved to disk or sent off the
+device. Ibis uses Screen Recording only to capture the box you draw.
+
 - **Libraries:** chosen files or selected Zotero personal/group libraries.
   Setup can inspect Zotero configuration and its local API greeting. When
   asked to look for libraries, it searches names and modification times of
@@ -66,8 +73,8 @@ yourself in the app. It has no account or crash-upload service. This page descri
 - **Selected text on macOS:** short selections in eligible apps can become
   the search. Ibis reads at opening and checks again before paste, under
   secure-input and permission guards. Text stays in memory and is not saved
-  or logged. Turning pasting off disables this read. It never reads clipboard
-  contents to seed the search.
+  or logged. Turning pasting off disables this read. Opening the picker does
+  not read the clipboard.
 - **Website in front of a browser:** when the picker opens over a browser Ibis
   lists, it reads the front tab's address (macOS: through the Accessibility
   permission, only if already granted; Windows: UI Automation of the address
@@ -80,6 +87,17 @@ yourself in the app. It has no account or crash-upload service. This page descri
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).
+- **Linux paste:** automatic paste starts off. On Wayland, turning it on can
+  open the desktop’s Remote Desktop prompt for keyboard permission. Ibis
+  requests a persistent keyboard grant and stores the desktop’s restore token
+  privately beside `settings.json`. **Turn On Pasting…** restores the grant in
+  a new Ibis session. Turning pasting off discards Ibis’s token. Ibis uses
+  opaque accessibility window identities on Wayland and X11 focus identities
+  on X11 to check that the previous window has focus. These identities stay in
+  memory. Ibis sends Ctrl+V once for each successful paste attempt. It requests
+  no screen, pointer or remote clipboard access and reads no fields or window
+  titles. If it cannot verify focus or use the desktop integration, the
+  citation stays on the local clipboard.
 - **Command line:** on macOS and Linux the app's first launch links
   `~/.local/bin/ibis` to its bundled command, unless another `ibis` comes first
   on PATH, with a receipt and a `command-settled` marker in
@@ -119,8 +137,9 @@ yourself in the app. It has no account or crash-upload service. This page descri
 - **Deliveries:** `deliveries.json` holds random IDs and times of the last 64
   Returns, none older than an hour, so a Return pastes at most once. It holds
   nothing about the citation, the app or the document.
-- **Start at login:** enabling it creates a macOS login item, Windows startup
-  value or Linux autostart file. Disabling it removes the launch entry.
+- **Start at login:** enabling it creates a macOS login item or Windows startup
+  value. On Linux the Background portal manages the autostart entry and
+  reports its decision. Disabling startup removes the launch entry.
 
 Ibis does not save searches. WebViews, OS caches, swap and crash dumps can
 contain runtime data. A terminal or launcher may retain standard-error output;
@@ -155,7 +174,18 @@ The command line and MCP share a local engine. On Unix a private domain
 socket checks the peer's user ID. On Windows a local named pipe checks the
 peer's user token. The engine holds loaded libraries and sessions in memory
 and has no network listener. Temporary runtime files contain no reference
-data. Zotero and MCP keep the data flows listed below.
+data. **Online actions** in Settings → Permissions is off by default. It
+stays on this computer and is left out of exported settings backups.
+Turning it on permits the requests below when you explicitly run an action.
+A library or manuscript check extracts the identifiers or links locally and
+sends them individually. Services see your IP address, the request URL, and a
+generic Ibis User-Agent. Ibis sends no cookies, email address, referrer, file
+path, document text, or library file with these requests.
+
+The Word pane sends searches and citation data only to Ibis on this computer
+over HTTPS on localhost. Ibis makes the certificate on this device. Ibis does
+not store document text or send it elsewhere. Word loads the Office.js runtime
+from Microsoft separately from these local requests.
 
 | Flow | Destination and consent |
 | --- | --- |
@@ -165,7 +195,11 @@ data. Zotero and MCP keep the data flows listed below.
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › About. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
-| DOI lookup | Planned for the native Mac app, not in this release ([0069](docs/decisions/0069-doi-lookup.md)). Off until you agree once. Then a pasted DOI that is not in your library can be looked up at `doi.org`: only that DOI is sent, never your library, search or document. |
+| Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID to NCBI’s citation exporter or its E-utilities summary endpoint. An arXiv ID goes through its DataCite DOI. |
+| Retraction and correction checks | Each DOI goes to Crossref. |
+| Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
+| Wayback snapshots | The link goes to `archive.org` to check for a snapshot. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |
+| Add a looked-up reference | Ibis appends the reference to the BibTeX file you choose, or sends its bibliographic fields to the running Zotero connector at `127.0.0.1:23119`. The Zotero request stays on this computer. |
 | AI clients | `ibis mcp` passes bibliographic fields and citations over stdio to its caller, and attachment text from libraries where you allow it. With `--allow-writes` it also takes proposed changes, kept on this computer as above. That client may send what it receives to its own service. [MCP privacy boundary](docs/cli.md#ai-agents-mcp). |
 
 The web interface has window-scoped native commands rather than file,

@@ -1,0 +1,416 @@
+//! The syntax shared by library search and picker discovery.
+use super::{MatchField, TERM_CHECK_INTERVAL};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FieldKind {
+    Text(MatchField),
+    Year,
+    Type,
+    Collection,
+    Has,
+    Library,
+    Sort,
+}
+
+pub struct Field {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub kind: FieldKind,
+}
+
+const FIELDS: &[Field] = &[
+    Field {
+        name: "author",
+        aliases: &["a"],
+        kind: FieldKind::Text(MatchField::Author),
+    },
+    Field {
+        name: "title",
+        aliases: &["t"],
+        kind: FieldKind::Text(MatchField::Title),
+    },
+    Field {
+        name: "journal",
+        aliases: &["j", "container"],
+        kind: FieldKind::Text(MatchField::Container),
+    },
+    Field {
+        name: "key",
+        aliases: &["k"],
+        kind: FieldKind::Text(MatchField::Citekey),
+    },
+    Field {
+        name: "tag",
+        aliases: &["#"],
+        kind: FieldKind::Text(MatchField::Keyword),
+    },
+    Field {
+        name: "year",
+        aliases: &["y"],
+        kind: FieldKind::Year,
+    },
+    Field {
+        name: "type",
+        aliases: &[],
+        kind: FieldKind::Type,
+    },
+    Field {
+        name: "collection",
+        aliases: &["in"],
+        kind: FieldKind::Collection,
+    },
+    Field {
+        name: "has",
+        aliases: &[],
+        kind: FieldKind::Has,
+    },
+    Field {
+        name: "library",
+        aliases: &["lib"],
+        kind: FieldKind::Library,
+    },
+    Field {
+        name: "sort",
+        aliases: &[],
+        kind: FieldKind::Sort,
+    },
+];
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Sort {
+    #[default]
+    Relevance,
+    Year,
+    NewestYear,
+    Author,
+    Title,
+    Added,
+}
+
+impl Sort {
+    fn parse(value: &str) -> Option<Self> {
+        Some(match value.to_ascii_lowercase().as_str() {
+            "year" => Self::Year,
+            "-year" => Self::NewestYear,
+            "author" => Self::Author,
+            "title" => Self::Title,
+            "added" => Self::Added,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Holding {
+    Pdf,
+    Doi,
+    Notes,
+}
+
+#[derive(Clone)]
+pub enum Filter {
+    Type(Vec<String>),
+    Collection(String),
+    Has(Holding),
+    Library(String),
+}
+
+#[derive(Clone)]
+pub(super) enum Years {
+    Range(i32, i32),
+    Prefix(String),
+}
+
+impl Years {
+    fn parse(text: &str) -> Option<Self> {
+        let digits = |text: &str| !text.is_empty() && text.len() <= 4 && text.bytes().all(|b| b.is_ascii_digit());
+        let year = |text: &str| {
+            (text.len() == 4 && digits(text))
+                .then(|| text.parse::<i32>().ok())
+                .flatten()
+        };
+        if let Some(after) = text.strip_prefix('>') {
+            return Some(Self::Range(year(after)? + 1, i32::MAX));
+        }
+        let bound = |text: &str, open| {
+            if text.is_empty() || digits(text) && text.len() < 4 {
+                Some(open)
+            } else {
+                year(text)
+            }
+        };
+        if let Some((from, to)) = text.split_once("..").or_else(|| text.split_once(['-', '–', '—'])) {
+            let (from, to) = (bound(from, i32::MIN)?, bound(to, i32::MAX)?);
+            return Some(Self::Range(from.min(to), from.max(to)));
+        }
+        if let Some(year) = year(text) {
+            return Some(Self::Range(year, year));
+        }
+        digits(text).then(|| Self::Prefix(text.into()))
+    }
+
+    pub(super) fn contains(&self, year: Option<i32>) -> bool {
+        year.is_some_and(|year| match self {
+            Self::Range(from, to) => (*from..=*to).contains(&year),
+            Self::Prefix(prefix) => year.to_string().starts_with(prefix),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueryTerm {
+    pub field: Option<String>,
+    pub value: String,
+    pub phrase: bool,
+    pub negated: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
+pub struct QueryExplanation {
+    pub terms: Vec<QueryTerm>,
+    pub sort: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum QueryIssueKind {
+    UnknownField,
+    MissingValue,
+    InvalidValue,
+    UnclosedQuote,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct QueryIssue {
+    pub token: String,
+    pub reason: QueryIssueKind,
+}
+
+impl QueryIssue {
+    pub fn message(&self) -> &'static str {
+        match self.reason {
+            QueryIssueKind::UnknownField => "Unknown prefix, searched as words",
+            QueryIssueKind::MissingValue => "Filter needs a value",
+            QueryIssueKind::InvalidValue => "Ignored invalid filter or sort",
+            QueryIssueKind::UnclosedQuote => "Treated the text after the open quote as a phrase",
+        }
+    }
+}
+
+pub(super) struct TextTerm {
+    pub text: String,
+    pub field: Option<MatchField>,
+    pub phrase: bool,
+    pub typing: bool,
+    pub negated: bool,
+}
+
+#[derive(Default)]
+pub struct ParsedQuery<'a> {
+    pub(super) raw: &'a str,
+    pub(super) words: Vec<TextTerm>,
+    pub(super) years: Vec<(Years, bool)>,
+    pub(super) sort: Sort,
+    pub filters: Vec<(Filter, bool)>,
+    pub issues: Vec<QueryIssue>,
+    pub hint: Option<&'static Field>,
+    pub(super) fielded: bool,
+    terms: Vec<QueryTerm>,
+    sort_name: Option<String>,
+}
+
+impl<'a> ParsedQuery<'a> {
+    pub fn parse(raw: &'a str, stop: &dyn Fn() -> bool) -> Option<Self> {
+        let mut parsed = Self { raw, ..Self::default() };
+        let tokens = split(raw, char::is_whitespace).filter(|token| !token.is_empty());
+        let mut tokens = tokens.enumerate().peekable();
+        while let Some((n, token)) = tokens.next() {
+            if n % TERM_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            let last = tokens.peek().is_none();
+            let typing = last && !raw.ends_with(char::is_whitespace);
+            let negation = token.strip_prefix('-').filter(|rest| !rest.is_empty());
+            let body = negation.unwrap_or(token);
+            let negated = negation.is_some();
+            let (field, text, unknown) = field(body);
+            let phrase = text.contains(is_quote);
+            if text.chars().filter(|&ch| is_quote(ch)).count() % 2 != 0 {
+                parsed.issue(token, QueryIssueKind::UnclosedQuote);
+            }
+            let value = if phrase {
+                text.replace(is_quote, "").trim().to_owned()
+            } else {
+                text.to_owned()
+            };
+            if unknown {
+                parsed.issue(token, QueryIssueKind::UnknownField);
+            }
+            if let Some(field) = field {
+                parsed.fielded = true;
+                if value.is_empty() {
+                    if last && !negated {
+                        parsed.hint = Some(field);
+                    }
+                    parsed.issue(token, QueryIssueKind::MissingValue);
+                    continue;
+                }
+                let valid = match field.kind {
+                    FieldKind::Text(field) => {
+                        parsed.words.push(TextTerm {
+                            text: value.clone(),
+                            field: Some(field),
+                            phrase,
+                            typing,
+                            negated,
+                        });
+                        true
+                    }
+                    FieldKind::Year => Years::parse(value.trim_end_matches([',', ';']))
+                        .map(|year| parsed.years.push((year, negated)))
+                        .is_some(),
+                    FieldKind::Sort => Sort::parse(&value)
+                        .filter(|_| !negated)
+                        .map(|sort| {
+                            parsed.sort = sort;
+                            parsed.sort_name = Some(value.to_ascii_lowercase());
+                        })
+                        .is_some(),
+                    kind => filter(kind, &value)
+                        .map(|filter| parsed.filters.push((filter, negated)))
+                        .is_some(),
+                };
+                if !valid {
+                    parsed.issue(token, QueryIssueKind::InvalidValue);
+                    continue;
+                }
+                if field.kind == FieldKind::Sort {
+                    continue;
+                }
+            } else {
+                parsed.words.push(TextTerm {
+                    text: value.clone(),
+                    field: None,
+                    phrase,
+                    typing,
+                    negated,
+                });
+            }
+            parsed.terms.push(QueryTerm {
+                field: field.map(|field| field.name.to_owned()),
+                value,
+                phrase,
+                negated,
+            });
+        }
+        Some(parsed)
+    }
+
+    pub fn explanation(&self) -> QueryExplanation {
+        QueryExplanation {
+            terms: self.terms.clone(),
+            sort: self.sort_name.clone(),
+        }
+    }
+
+    pub fn has_terms(&self) -> bool {
+        !self.terms.is_empty()
+    }
+
+    pub fn permits_shorthand(&self) -> bool {
+        let plain = |term: &QueryTerm| term.field.is_none() && !term.negated && !term.phrase;
+        let only_words = !self.fielded && self.terms.iter().all(plain);
+        let trailing_words = self.sort_name.is_none() && self.hint.is_none() && self.terms.last().is_some_and(plain);
+        only_words || trailing_words
+    }
+
+    fn issue(&mut self, token: &str, reason: QueryIssueKind) {
+        self.issues.push(QueryIssue {
+            token: token.to_owned(),
+            reason,
+        });
+    }
+}
+
+fn filter(kind: FieldKind, value: &str) -> Option<Filter> {
+    Some(match kind {
+        FieldKind::Type => {
+            let types = value
+                .split('|')
+                .map(|value| value.to_ascii_lowercase())
+                .collect::<Vec<_>>();
+            if types
+                .iter()
+                .any(|value| value.is_empty() || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            {
+                return None;
+            }
+            Filter::Type(types)
+        }
+        FieldKind::Collection => Filter::Collection(value.to_owned()),
+        FieldKind::Library => Filter::Library(value.to_owned()),
+        FieldKind::Has => Filter::Has(match value.to_ascii_lowercase().as_str() {
+            "pdf" => Holding::Pdf,
+            "doi" => Holding::Doi,
+            "notes" => Holding::Notes,
+            _ => return None,
+        }),
+        _ => return None,
+    })
+}
+
+fn field(token: &str) -> (Option<&'static Field>, &str, bool) {
+    let (name, value) = if let Some(tag) = token.strip_prefix('#') {
+        ("#", tag)
+    } else if let Some((name, value)) = token.split_once(':').filter(|(name, _)| {
+        !name.is_empty()
+            && name.as_bytes()[0].is_ascii_alphabetic()
+            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) {
+        (name, value)
+    } else {
+        return (None, token, false);
+    };
+    if let Some(field) = FIELDS.iter().find(|field| {
+        field.name.eq_ignore_ascii_case(name) || field.aliases.iter().any(|alias| alias.eq_ignore_ascii_case(name))
+    }) {
+        (Some(field), value, false)
+    } else {
+        (None, token, true)
+    }
+}
+
+pub(super) fn is_quote(ch: char) -> bool {
+    matches!(ch, '"' | '“' | '”')
+}
+
+/// Split query tokens or picker segments while respecting the same quotes.
+pub fn split(query: &str, delimiter: impl Fn(char) -> bool) -> impl Iterator<Item = &str> {
+    let mut quoted = false;
+    query.split(move |ch| {
+        if is_quote(ch) {
+            quoted = !quoted;
+        }
+        !quoted && delimiter(ch)
+    })
+}
+
+/// The command palette is a picker mode entered from the shared query box.
+pub fn palette_input(query: &str) -> Option<&str> {
+    query.trim_start().strip_prefix('>').map(str::trim)
+}
+
+pub fn without_filters(query: &str) -> Option<String> {
+    let mut removed = false;
+    let plain = split(query, char::is_whitespace)
+        .filter(|token| !token.is_empty())
+        .filter(|token| {
+            let keep = field(token.strip_prefix('-').unwrap_or(token)).0.is_none();
+            removed |= !keep;
+            keep
+        })
+        .collect::<Vec<_>>();
+    removed.then(|| plain.join(" "))
+}

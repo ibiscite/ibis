@@ -106,11 +106,13 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
                 )
             }
         }
-    } else if !request.starts_with("GET /api/users/0/items") {
+    } else if !request.starts_with("GET /api/users/0/items") && !path.starts_with("/api/users/0/collections?") {
         unexpected = Some(request.clone());
         ("404 Not Found", json!("Not found"))
     } else if sharing_off {
         ("403 Forbidden", json!("Local API is not enabled"))
+    } else if path.starts_with("/api/users/0/collections?") {
+        ("200 OK", json!([]))
     } else if path.starts_with("/api/users/0/items/top?") && path.contains("format=versions") {
         let versions: serde_json::Map<_, _> = items
             .iter()
@@ -143,7 +145,11 @@ fn answer(stream: std::net::TcpStream, items: &[Value], bbt: Option<&Value>, sha
          X-Zotero-Version: 10.0.6\r\nZotero-Server-ID: invented-matrix\r\nLast-Modified-Version: 1\r\n\
          Total-Results: {}\r\n\r\n{reply}",
         reply.len(),
-        items.len()
+        if path.starts_with("/api/users/0/collections?") {
+            0
+        } else {
+            items.len()
+        }
     );
     // Let the client hang up first, so the closed connection's wait does not
     // keep Zotero's port from being held closed next.
