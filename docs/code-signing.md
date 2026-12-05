@@ -14,7 +14,7 @@ ad-hoc signing; it does not establish which repository secrets are set.
 Preview's `sign-macos` job verifies source-bound package provenance before
 importing the identity into a temporary keychain. It signs with the pinned
 certificate, verifies signatures/designated requirements, removes the
-keychain and re-attests changed packages. It installs no dependencies and
+keychain; the sbom job attests the signed packages. It installs no dependencies and
 does not execute the app while holding the identity.
 
 Without `MACOS_SIGNING_LEAF`, the job is disabled and packages stay ad-hoc

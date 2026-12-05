@@ -22,7 +22,7 @@ See [Nix installation](nix.md) for version pins and declarative configuration.
 The standalone macOS CLI is unsigned; the bundled command follows the app's
 signing. If a trusted standalone download is quarantined,
 `xattr -d com.apple.quarantine ibis` removes that attribute.
-Shell completions and an fzf recipe are in the
+Bash, zsh, fish and PowerShell completions and an fzf recipe are in the
 [terminal kit](../crates/ibis-cli/README.md).
 
 ## Libraries
@@ -328,7 +328,7 @@ The options each command takes, as `ibis COMMAND --help` lists them.
 
 **`ibis agents`**: Connect Ibis to the AI apps on this computer, show them, or disconnect them
 
-**`ibis agents setup`**: Add Ibis's read-only MCP server to each AI app found here
+**`ibis agents setup`**: Add Ibis's read-only MCP server to each AI app found here, after showing what it writes where
 
 | Option | Does |
 | --- | --- |
@@ -503,7 +503,9 @@ skipped or read with problems. Later refreshes cannot change a result's health.
 
 Exit 0 means success, including empty results. Exit 1 means findings: refusals,
 losses, source warnings or `source_health` problems in libraries read.
-An output-write failure is `internal`; a closed reader pipe is not an error.
+Closing the output pipe early preserves the command's exit status. Other
+output-write failures and unexpected panics exit 70 (`internal`). With `--json`,
+a panic produces an internal error envelope if stdout is still empty.
 
 <!-- gen:errors -->
 
@@ -900,21 +902,25 @@ ibis agents status           # which apps have Ibis
 ibis agents remove           # undo; other servers stay
 ```
 
-Setup finds Claude Code, Claude Desktop, Codex, Cursor, VS Code, Gemini CLI,
-Windsurf and LM Studio, using `ibis mcp --app-libraries`. Claude Code and Codex
-use their own `mcp add` commands. Other apps get a JSON merge that preserves
-other servers and settings, with a private `<file>.ibis-backup-N` for each
-change; older backups stay. Links, non-JSON and files changed during setup are
-left alone. Claude Desktop and LM Studio need a durable full CLI path. The
-Ibis plugin already connects Claude Code, so setup adds nothing there.
-ChatGPT desktop shows steps for its own window.
+Setup finds Claude Code, Claude Desktop, Codex and the ChatGPT desktop app,
+Cursor, VS Code, Gemini CLI, Windsurf and LM Studio, using
+`ibis mcp --app-libraries`, and lists what it would write where before it asks.
+Claude Code uses its own `mcp add` command. Codex, its IDE extension and the
+ChatGPT desktop app share `~/.codex/config.toml` (or `$CODEX_HOME`), which gets
+one `[mcp_servers.ibis]` table, keeping its comments and other servers. VS Code
+gets Copilot's `~/.copilot/mcp-config.json` (or `$COPILOT_HOME`) with every
+tool on. Other apps get a JSON merge that preserves other servers and settings.
+Every written file keeps a private `<file>.ibis-backup-N` of each change; older
+backups stay. Links, unreadable files and files changed during setup are left
+alone. Claude Desktop and LM Studio need a durable full CLI path. The Ibis
+plugin already connects Claude Code, so setup adds nothing there.
 
-Status reports `connected`, `not-connected`, `stale`, `different`, `blocked`
-or `by-hand`; `stale`, `different` and `blocked` exit 1. Setup repairs its own
+Status reports `connected`, `not-connected`, `stale`, `different` or
+`blocked`; `stale`, `different` and `blocked` exit 1. Setup repairs its own
 stale path without a replacement question, reporting `replaced` and the diff.
 Different entries require agreement or `--replace`; removal takes out only
 setup’s own entry, including a stale path. Scripts use `--yes`; `--dry-run`
-changes nothing.
+changes nothing and shows each file and entry.
 
 For any other app, follow the [assistant setup guide](https://ibiscite.org/setup),
 or paste this prompt into your assistant:
@@ -1019,28 +1025,25 @@ as markup. Every other client gets the same answers as text and
 
 ### MCP Bundle and Registry listing
 
-`node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb ibis-macOS-*.tar.gz` makes an
-[MCP Bundle](https://github.com/modelcontextprotocol/mcpb) from release CLI
-archives: the `ibis` command (one universal binary from the two macOS
-archives), its licence and notices, the icon and
-[the manifest](../plugins/ibis/mcpb/manifest.json) with the release version.
-Opening the file in Claude Desktop installs `ibis mcp --app-libraries`
-without editing any configuration. `node scripts/mcpb.mjs server DIR` prints
-the MCP Registry entry, `server.json`, for the bundles in `DIR`, with each
-one's SHA-256, which clients check before installing.
+Every Nightly and release attaches `ibis-mcp-macOS.mcpb`, an
+[MCP Bundle](https://github.com/modelcontextprotocol/mcpb): the release's
+`ibis` command (one universal binary from the two macOS archives), its licence
+and notices, the icon and [the manifest](../plugins/ibis/mcpb/manifest.json)
+with the release version. Opening it in Claude Desktop installs
+`ibis mcp --app-libraries` without editing any configuration or putting `ibis`
+on PATH. It is checksummed and attested like every other release file, with
+the Apple silicon command line's SBOM.
 
-Releases do not attach bundles yet, and nothing is published to the registry.
-Publishing needs an owner of the `ibiscite` organization, whose namespace is
-`io.github.ibiscite`. The interactive `mcp-publisher login github` grants only
-a personal namespace, so log in with a token that can read organization roles
-(a classic token with `read:org`, or a fine-grained one with Members read
-access), or publish from GitHub Actions with OIDC:
+After a release is published, `preview.yml` lists it in the official MCP
+Registry as `io.github.ibiscite/ibis`: `node scripts/mcpb.mjs server VERSION DIR`
+writes `server.json` for the published bundles, with each one's SHA-256, which
+clients check before installing, and a pinned `mcp-publisher` logs in with the
+workflow's GitHub OIDC identity, so no token is stored. Only that job, in the
+`registry` environment, can ask for the identity; jobs that build or test
+never can. Nightlies are not listed. To build a bundle by hand from release archives:
 
 ```sh
-node scripts/mcpb.mjs server dist > server.json
-mcp-publisher validate
-mcp-publisher login github --token "$TOKEN"
-mcp-publisher publish
+node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb VERSION ibis-macOS-*.tar.gz
 ```
 
 Settings backup/restore instructions live in

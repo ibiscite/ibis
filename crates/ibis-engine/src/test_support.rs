@@ -86,6 +86,7 @@ impl AgentHome {
                 config: Some(directory.config_dir()),
                 path: vec![bin],
                 codex_home: None,
+                copilot_home: None,
                 ibis: None,
             },
             _directory: directory,

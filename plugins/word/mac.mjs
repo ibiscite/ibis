@@ -15,8 +15,8 @@
 // `ibis options` name the library, as for any `ibis` command (`--file refs.bib`).
 // IBIS names the `ibis` command; the default is `ibis` on the PATH.
 import { execFileSync } from "node:child_process";
-import { parseArgs } from "node:util";
-import { editText, joinPrefs, prefPieces, run } from "./client.mjs";
+import { pathToFileURL } from "node:url";
+import { desktop, desktopSnapshot } from "./client.mjs";
 
 const US = "\u001f";
 const RS = "\u001e";
@@ -105,8 +105,7 @@ export function read() {
     }
     if (kind === "P") properties.push(rest);
   }
-  fields.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-  return { name, prefs: joinPrefs(properties), fields: fields.map(({ at, ...field }) => field) };
+  return desktopSnapshot(name, properties, fields);
 }
 
 // Formatting moves the selection into the field; the caret goes back to
@@ -128,21 +127,8 @@ function caretAfter(id) {
  * Write one edit into the document named `name`, only into a field that
  * still has the code and the text it was read with.
  */
-function writeEdit(name, edit, text) {
+function writeEdit(name, edit) {
   const ref = fieldRef(edit.id);
-  // Paragraphs end with \r in Word; offsets count UTF-16 units, as Word does.
-  const shown = edit.code_only ? "" : editText(edit);
-  const spans = [];
-  let offset = 0;
-  edit.paragraphs.forEach((runs, index) => {
-    if (index) offset += 1;
-    for (const run of runs) {
-      const flags = [run.italic && "i", run.bold && "b", run.small_caps && "c", run.underline && "u",
-        run.script === "superscript" && "p", run.script === "subscript" && "s"].filter(Boolean).join("");
-      if (flags) spans.push(`${offset}:${offset + run.text.length}:${flags}`);
-      offset += run.text.length;
-    }
-  });
   const source = `${PLAIN}
 on run argv
   set {docName, expect, oldText, code, txt, spans, hanging, codeOnly} to argv
@@ -189,7 +175,8 @@ on run argv
   end tell
   return "written"
 end run`;
-  return osascript(source, [name, edit.expect, text, edit.code, shown, spans.join(","), edit.hanging_indent ? "1" : "0", edit.code_only ? "1" : "0"]);
+  const spans = edit.spans.map((span) => span.join(":")).join(",");
+  return osascript(source, [name, edit.expect, edit.oldText, edit.code, edit.text, spans, edit.hanging ? "1" : "0", edit.codeOnly ? "1" : "0"]);
 }
 
 // Word for Mac will not delete a document property (error -1708), so each
@@ -217,14 +204,10 @@ on run argv
   end tell
 end run`;
 
-/** Store the answer in the document the snapshot was read from. */
-export function apply(snapshot, answer) {
-  if (answer.prefs !== snapshot.prefs) osascript(WRITE_PREFS, [snapshot.name, ...prefPieces(answer.prefs).flat()]);
-  const texts = new Map(snapshot.fields.map((field) => [field.id, field.text]));
-  const changed = answer.edits
-    .filter((edit) => writeEdit(snapshot.name, edit, texts.get(edit.id) ?? "") !== "written")
+function write(name, prefs, edits) {
+  if (prefs) osascript(WRITE_PREFS, [name, ...prefs.flat()]);
+  return edits.filter((edit) => writeEdit(name, edit) !== "written")
     .map((edit) => edit.id);
-  return { written: answer.edits.length - changed.length, changed, kept: answer.kept };
 }
 
 // Word gives no usable reference to a field it has just made (Zotero says
@@ -293,65 +276,11 @@ on run argv
   end tell
 end run`;
 
-function main() {
-  const split = process.argv.indexOf("--");
-  const own = split < 0 ? process.argv.slice(2) : process.argv.slice(2, split);
-  const options = split < 0 ? [] : process.argv.slice(split + 1);
-  const { positionals: [command = "refresh"], values } = parseArgs({
-    args: own,
-    allowPositionals: true,
-    options: { style: { type: "string" }, key: { type: "string" }, page: { type: "string" }, field: { type: "string" } },
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await desktop({
+    read,
+    placeholder: (name, code, footnote) => osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]),
+    write,
+    remove: (name, id, code) => osascript(REMOVE, [name, id, code]),
   });
-  if (command === "read") {
-    console.log(JSON.stringify(read(), null, 1));
-    return;
-  }
-  // Every step acts on the document that was in front when this started.
-  let name = null;
-  const placed = new Map();
-  const doc = {
-    read() {
-      const snapshot = read();
-      name ??= snapshot.name;
-      if (snapshot.name !== name) throw new Error("Another document came to the front; nothing more was changed.");
-      return snapshot;
-    },
-    placeholder(code, footnote) {
-      const id = osascript(PLACEHOLDER, [name, code, footnote ? "1" : "0"]);
-      placed.set(id, code);
-      return id;
-    },
-    apply,
-    remove: (id) => placed.has(id) && osascript(REMOVE, [name, id, placed.get(id)]),
-  };
-  run(command, values, doc, (params) => fields(process.env.IBIS || "ibis", options, params)).then(
-    (written) => console.log(JSON.stringify(written)),
-    (failure) => {
-      console.error(failure.message);
-      process.exitCode = 1;
-    },
-  );
 }
-
-/**
- * Ask the `ibis` command (`ibis call fields`) with `options` naming the
- * library. A refusal exits 1 with its answer on stdout, like any finding.
- */
-export function fields(command, options, params) {
-  let out;
-  try {
-    out = execFileSync(command, ["call", "fields", "--stdin", "--json", ...options], {
-      input: JSON.stringify(params),
-      encoding: "utf8",
-      maxBuffer: 64 << 20,
-    });
-  } catch (failure) {
-    if (!failure.stdout) throw new Error("Ibis could not be asked.");
-    out = failure.stdout;
-  }
-  const answer = JSON.parse(out);
-  if (!answer.ok) throw new Error(`Ibis failed: ${answer.error?.code ?? "unknown"}`);
-  return answer.data;
-}
-
-if (import.meta.url === `file://${process.argv[1]}`) main();
